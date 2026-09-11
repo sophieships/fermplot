@@ -20,7 +20,7 @@ from app.models.domain import (
     RetainedStorageCapacity, ScientificStorageReservation, UploadedFile, Workspace,
 )
 from app.services import retained_storage as storage
-from tests.test_retained_input_graph import retained_graph  # noqa: F401
+from tests.retained_graph_fixtures import retained_graph  # noqa: F401
 
 from app.db import retained_storage as cli
 from app.schemas.retained_storage_configuration import (

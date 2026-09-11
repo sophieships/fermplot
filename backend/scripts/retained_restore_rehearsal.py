@@ -101,12 +101,14 @@ WORKSPACE = DEVELOPMENT_SANDBOX_ID
 
 
 def write_json(path: Path, value) -> None:
+    """Write new private JSON evidence without overwriting an existing file."""
     with path.open("x", encoding="utf-8") as output:
         json.dump(value, output, indent=2, sort_keys=True)
     path.chmod(0o600)
 
 
 def call_cli(module, arguments) -> None:
+    """Run an operator entry point and restore its original command-line arguments."""
     previous = sys.argv
     try:
         sys.argv = [module.__name__, *arguments]
@@ -116,6 +118,7 @@ def call_cli(module, arguments) -> None:
 
 
 def authenticated_actor(engine, token, workspace=WORKSPACE):
+    """Resolve a current session token into the requested workspace principal."""
     request = Request({"type": "http", "headers": [], "client": ("127.0.0.1", 1)})
     with Session(engine) as db:
         actor = get_current_actor(request, x_api_key=None, authorization=f"Bearer {token}", db=db)
@@ -124,6 +127,7 @@ def authenticated_actor(engine, token, workspace=WORKSPACE):
 
 
 def lock_identity(root: Path) -> dict:
+    """Capture lock-file identities while holding whole-volume exclusion."""
     with retained_file_exclusion(root, whole_volume=True):
         directory = root.parent / (
             ".fermplot-evidence-locks-" + hashlib.sha256(str(root).encode()).hexdigest()
@@ -139,6 +143,7 @@ def lock_identity(root: Path) -> dict:
 
 def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
     # HTTP route imports create the upload root; the initializer must first prove it empty.
+    """Publish screening, artifact and export evidence through the authenticated routes."""
     from app.main import app
     from tests.artifact_fixtures import (
         _timeseries_spec,
@@ -157,7 +162,7 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
         _claim,
         _attach,
     )
-    from tests.test_screening_imports_api import (
+    from tests.screening_fixtures import (
         _study, _mapping, _preview, _commit, _culture_csv, _assay_csv,
         _counts as screening_counts, _publish as publish_screening,
     )
@@ -296,6 +301,7 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
 
 
 def release_evidence(engine, root, publication_id, export_id, batch_id):
+    """Validate and describe the stored publication, export and screening evidence."""
     with Session(engine) as db:
         manifest = load_publication_manifest(db, WORKSPACE, publication_id)
         assert manifest is not None
@@ -370,6 +376,7 @@ def release_evidence(engine, root, publication_id, export_id, batch_id):
 
 
 def source_phase(window: int) -> None:
+    """Build retained evidence on Linux and back up its database and files."""
     config = validate_test_database_environment()
     assert platform.system() == "Linux"
     root = Path(ROOT)
@@ -630,6 +637,7 @@ def source_phase(window: int) -> None:
 
 
 def restore_phase(window: int) -> None:
+    """Restore into an isolated destination and verify replay and access refusals."""
     assert platform.system() == "Linux"
     config = validate_test_database_environment()
     blocked_database = os.environ["RETAINED_BLOCKED_SOURCE_DATABASE"]
@@ -828,6 +836,7 @@ def restore_phase(window: int) -> None:
 
 
 def negative_bundle_checks(bundle, manifest) -> None:
+    """Verify that damaged or incomplete bundles cannot restore retained files."""
     selected = next(iterate_inventory(bundle))
     for damage in ("missing", "corrupt", "dump"):
         with tempfile.TemporaryDirectory(dir=EVIDENCE) as scratch:
@@ -855,6 +864,7 @@ def negative_bundle_checks(bundle, manifest) -> None:
 
 
 def launch(args) -> None:
+    """Run source and restore containers against uniquely owned disposable resources."""
     config = validate_test_database_environment()
     run_id = uuid4().hex[:12]
     source = config.for_sibling_database(f"{config.target.database}_{run_id}_source")
@@ -925,7 +935,7 @@ def launch(args) -> None:
             }
 
         run_linux(
-            module="tests.retained_restore_rehearsal",
+            module="scripts.retained_restore_rehearsal",
             arguments=["initialize"],
             environment={
                 **environment(source),
@@ -937,7 +947,7 @@ def launch(args) -> None:
             **common,
         )
         source_report = run_linux(
-            module="tests.retained_restore_rehearsal",
+            module="scripts.retained_restore_rehearsal",
             arguments=["source", "--window-seconds", str(args.window_seconds)],
             environment=environment(source),
             storage_volume=source_volume,
@@ -961,7 +971,7 @@ def launch(args) -> None:
                 (source.target.database,),
             )
         restore_report = run_linux(
-            module="tests.retained_restore_rehearsal",
+            module="scripts.retained_restore_rehearsal",
             arguments=["restore", "--window-seconds", str(args.window_seconds)],
             environment={
                 **environment(destination),
@@ -1011,6 +1021,7 @@ def launch(args) -> None:
 
 
 def main() -> int:
+    """Dispatch a guarded Linux retained-evidence rehearsal phase."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=["launch", "initialize", "source", "restore"])
     parser.add_argument("--window-seconds", type=int, default=600)

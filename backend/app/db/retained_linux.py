@@ -24,7 +24,7 @@ MODULES = frozenset(
         "app.db.retained_storage",
         "app.db.retained_backup",
         "app.db.retained_restore",
-        "tests.retained_restore_rehearsal",
+        "scripts.retained_restore_rehearsal",
     }
 )
 
@@ -211,7 +211,7 @@ def run_linux(
         "--init",
         "--user",
         "0:0"
-        if module == "tests.retained_restore_rehearsal" and arguments[:1] == ["initialize"]
+        if module == "scripts.retained_restore_rehearsal" and arguments[:1] == ["initialize"]
         else f"{os.getuid()}:{os.getgid()}",
         "--mount",
         f"type=bind,src={evidence},dst={MOUNT}",

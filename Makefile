@@ -445,4 +445,4 @@ retained-linux: backend-env
 # This release rehearsal requires both caller-supplied DSNs; INTEGRATION_ENV defaults
 # and blanket test-database pruning must not broaden the invocation's ownership.
 ci-retained-restore: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- python -m tests.retained_restore_rehearsal launch $(RETAINED_RESTORE_ARGS)
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- python -m scripts.retained_restore_rehearsal launch $(RETAINED_RESTORE_ARGS)
