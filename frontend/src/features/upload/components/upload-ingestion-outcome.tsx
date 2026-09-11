@@ -1,0 +1,134 @@
+'use client';
+
+import Link from 'next/link';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
+import type { QueuedUpload } from '../hooks/use-upload-ingestion';
+
+export function UploadQueuedAlert({
+  acceptedUpload,
+  jobDetail,
+}: {
+  acceptedUpload: QueuedUpload;
+  jobDetail: IngestionJobDetail | null;
+}) {
+  return (
+    <Alert variant="info" className="mt-4 p-4">
+      <AlertTitle className="mb-2">
+        {jobDetail?.status === 'running' ? 'Processing upload' : 'Upload queued'}
+      </AlertTitle>
+      <AlertDescription className="block">
+        <p>
+          {acceptedUpload.filename} is safely stored. You can leave this page; its durable progress
+          remains in Recent uploads and the Data Library.
+        </p>
+        {acceptedUpload.destination && (
+          <>
+            <p className="mt-2" data-testid="destination-queued">
+              It is waiting to be ingested into{' '}
+              {acceptedUpload.place
+                ? `${acceptedUpload.place.unitLabel} of ${acceptedUpload.place.studyName}`
+                : 'its planned unit'}
+              . The unit stays empty until ingestion succeeds.
+            </p>
+            <p className="mt-1 text-xs text-current/80" data-testid="destination-queued-revision">
+              Checked against study revision{' '}
+              <span className="font-mono tabular-nums">
+                {acceptedUpload.destination.expected_record_revision}
+              </span>
+              .
+            </p>
+          </>
+        )}
+        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-info/15">
+          <div className="h-full w-1/3 animate-pulse rounded-full bg-info" />
+        </div>
+        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+          <dt className="text-current/75">State</dt>
+          <dd className="font-medium capitalize">{jobDetail?.status ?? acceptedUpload.status}</dd>
+          <dt className="text-current/75">Current step</dt>
+          <dd>{jobDetail?.current_step?.replaceAll('_', ' ') ?? 'Waiting for a worker'}</dd>
+          <dt className="text-current/75">Job</dt>
+          <dd className="truncate font-mono">{acceptedUpload.job_id}</dd>
+        </dl>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function UploadIngestionFailureAlert({
+  acceptedUpload,
+  jobDetail,
+  isRetrying,
+  retryJob,
+}: {
+  acceptedUpload: QueuedUpload;
+  jobDetail: IngestionJobDetail;
+  isRetrying: boolean;
+  retryJob: () => Promise<void>;
+}) {
+  return (
+    <Alert variant="error" className="mt-4 p-4">
+      <AlertTitle className="mb-2">Ingestion could not be completed</AlertTitle>
+      <AlertDescription className="block">
+        <p>
+          {jobDetail.safe_error_message ??
+            'The upload is still stored, but its data could not be processed.'}
+        </p>
+        {acceptedUpload.destination && (
+          <p className="mt-2" data-testid="destination-not-bound">
+            {jobDetail.error_code === 'upload_destination_unavailable'
+              ? 'The planned unit was not bound. Choose the destination again, review its current context, and upload the file again.'
+              : 'The planned unit was not bound; nothing in the study changed.'}
+          </p>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {jobDetail.retry_allowed && (
+            <button
+              type="button"
+              onClick={() => void retryJob()}
+              disabled={isRetrying}
+              className="rounded-md border border-current/35 px-3 py-1.5 text-sm font-medium hover:bg-error/10 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isRetrying ? 'Queuing retry…' : 'Retry ingestion'}
+            </button>
+          )}
+          <Link href="/data-library" className="font-medium underline underline-offset-4">
+            Open Data Library
+          </Link>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function DestinationUnconfirmedAlert({
+  acceptedUpload,
+  jobDetail,
+}: {
+  acceptedUpload: QueuedUpload;
+  jobDetail: IngestionJobDetail;
+}) {
+  return (
+    <Alert variant="warning" className="mt-4 p-4" data-testid="destination-unconfirmed">
+      <AlertTitle className="mb-2">Ingestion finished without a reported binding</AlertTitle>
+      <AlertDescription className="block">
+        <p>
+          The job reports {jobDetail.status} but no planned-unit binding. Open the study to check
+          the unit before uploading again.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+          <Link href={`/runs/${jobDetail.run_id}`} className="font-medium underline">
+            View run
+          </Link>
+          <Link
+            href={`/experiments/${acceptedUpload.destination?.destination.experiment_id}`}
+            className="font-medium underline"
+          >
+            Open study
+          </Link>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
