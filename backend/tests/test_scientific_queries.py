@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 
+from app.api.endpoints import scientific_queries as query_endpoint
 from app.core import capabilities
 from app.core.auth import require_auth
 from app.db import database as database_module
@@ -23,21 +24,21 @@ from app.models.domain import (
     Run,
     RunEvent,
     ScientificPreparationAdmission,
-    Unit,
     Workspace,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.api.endpoints import scientific_queries as query_endpoint
-from app.services import scientific_queries as query_service
-from app.services import series_queries
 from app.schemas.scientific_queries import SERIES_MAX_POINT_BUDGET
+from app.services import scientific_queries as query_service, series_queries
+from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_admission import (
     PREPARATION_CONCURRENT_LIMITS,
     admit_preparation,
     finish_preparation,
 )
-from app.services.run_data_revisions import bump_run_data_revisions
+
+from tests.scientific_query_fixtures import _seed_metrics, _seed_runs
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
+
 
 pytestmark = pytest.mark.integration
 
@@ -58,73 +59,6 @@ class Fixture:
         self.run_ids = run_ids
         self.metric_ids = metric_ids
         self.experiment_id = experiment_id
-
-
-def _seed_metrics(db, count):
-    metrics = []
-    for _index in range(count):
-        tag = uuid4().hex[:12]
-        unit = Unit(
-            id=uuid4(),
-            symbol=f"sq-{tag}",
-            name=f"Synthetic query unit {tag}",
-            unit_type="concentration",
-        )
-        db.add(unit)
-        db.flush()
-        metric = MeasurementType(
-            id=uuid4(),
-            code=f"synthetic_query_metric_{tag}",
-            name=f"Synthetic query metric {tag}",
-            data_type="numeric",
-            default_unit_id=unit.id,
-            is_active=True,
-            is_reviewed=True,
-            current_version=1,
-        )
-        db.add(metric)
-        metrics.append(metric)
-    db.flush()
-    return metrics
-
-
-def _seed_runs(db, experiment_id, metrics, *, count, points):
-    origin = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    runs = []
-    for index in range(count):
-        run = Run(
-            id=uuid4(),
-            workspace_id=DEVELOPMENT_SANDBOX_ID,
-            experiment_id=experiment_id,
-            name=f"Query run {index}",
-            status="completed",
-            origin_ts_utc=origin,
-            origin_kind="declared",
-            data_revision=0,
-        )
-        db.add(run)
-        runs.append(run)
-    db.flush()
-    for run in runs:
-        for metric in metrics:
-            for point in range(points):
-                db.add(
-                    Measurement(
-                        id=uuid4(),
-                        workspace_id=DEVELOPMENT_SANDBOX_ID,
-                        run_id=run.id,
-                        measurement_type_id=metric.id,
-                        measurement_type_version=1,
-                        unit_id=metric.default_unit_id,
-                        time_hours=float(point),
-                        ts_utc=origin + timedelta(hours=point),
-                        value_numeric=float(point + 1),
-                        quality="good",
-                    )
-                )
-    db.flush()
-    establish_scientific_read_fixture(db, run_ids=[run.id for run in runs])
-    return runs
 
 
 @pytest.fixture

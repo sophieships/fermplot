@@ -24,6 +24,7 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.mcp.tools import TOOL_NAMES
+
 from tests.mcp_fixtures import (
     BACKEND,
     adapter_environment,
@@ -37,7 +38,8 @@ from tests.mcp_fixtures import (
     sign_in,
     stdio_session,
 )
-from tests.test_scientific_queries import _seed_metrics, _seed_runs
+from tests.scientific_query_fixtures import _seed_metrics, _seed_runs
+
 
 pytestmark = pytest.mark.integration
 
