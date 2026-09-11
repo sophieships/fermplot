@@ -8,7 +8,7 @@ from functools import cache
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from time import monotonic, sleep
+from time import monotonic
 from uuid import UUID, uuid4
 
 import pytest
@@ -67,6 +67,8 @@ from app.services import delegated_credentials as credential_service
 from app.services.delegated_credentials import revoke_credential
 from app.services.initiating_authority import restore_initiating_authority
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
+
+from tests.database_synchronization import wait_for_blocked_session
 
 pytestmark = pytest.mark.integration
 
@@ -1171,7 +1173,7 @@ def test_revocation_waits_for_a_read_already_holding_the_credential(delegated):
         assert load_live_credential(reader, secret).id == credential_id
         revoker = threading.Thread(target=revoke)
         revoker.start()
-        sleep(0.5)
+        wait_for_blocked_session(reader)
         blocked_while_read_holds_it = revoked.is_set()
         with Session(engine) as concurrent:
             still_live = load_live_credential(concurrent, secret).revoked_at
