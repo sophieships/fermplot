@@ -19,7 +19,7 @@ from time import monotonic
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import Connection, Engine, func, select, text, update
+from sqlalchemy import Connection, Engine, func, select, text
 from sqlalchemy.orm import Session
 from pydantic import TypeAdapter
 
@@ -50,6 +50,7 @@ from app.services.scientific_admission import (
 )
 from app.services.audit_context import AuditContext
 from app.services.initiating_authority import restore_initiating_authority
+from app.workers.attempt_updates import update_unfinished_attempt
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import (
     AttemptRefused,
@@ -205,27 +206,17 @@ def claim_next_request(
     return None
 
 
-def _fenced_attempt_update(db: Session, claim: ArtifactClaim, values: dict) -> bool:
-    result = db.execute(
-        update(ArtifactMaterializationAttempt)
-        .where(
-            ArtifactMaterializationAttempt.id == claim.attempt_id,
-            ArtifactMaterializationAttempt.token == claim.token,
-            ArtifactMaterializationAttempt.finished_at.is_(None),
-        )
-        .values(**values)
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount == 1
-
-
 def record_child_identity(
     db: Session, claim: ArtifactClaim, *, child_pid: int, child_start_ticks: int
 ) -> bool:
     """Persist the verified child identity before the child is allowed to start work."""
     bound_control_session(db)
-    matched = _fenced_attempt_update(
-        db, claim, {"child_pid": child_pid, "child_start_ticks": child_start_ticks}
+    matched = update_unfinished_attempt(
+        db,
+        ArtifactMaterializationAttempt,
+        claim.attempt_id,
+        claim.token,
+        {"child_pid": child_pid, "child_start_ticks": child_start_ticks},
     )
     db.commit()
     return matched
@@ -237,9 +228,11 @@ def heartbeat_attempt(
     """Renew the lease of the exact attempt and token, or report that it is gone."""
     bound_control_session(db)
     moment = utc_now()
-    matched = _fenced_attempt_update(
+    matched = update_unfinished_attempt(
         db,
-        claim,
+        ArtifactMaterializationAttempt,
+        claim.attempt_id,
+        claim.token,
         {"heartbeat_at": moment, "lease_expires_at": moment + timedelta(seconds=lease_seconds)},
     )
     db.commit()
@@ -327,9 +320,11 @@ class ArtifactAttemptGuard:
         ).one()
         with Session(self._control) as db:
             bound_control_session(db)
-            matched = _fenced_attempt_update(
+            matched = update_unfinished_attempt(
                 db,
-                self.claim,
+                ArtifactMaterializationAttempt,
+                self.claim.attempt_id,
+                self.claim.token,
                 {
                     "backend_pid": pid,
                     "backend_start": backend_start,
@@ -345,9 +340,11 @@ class ArtifactAttemptGuard:
         """Forget the backend identity after its snapshot connection has closed."""
         with Session(self._control) as db:
             bound_control_session(db)
-            _fenced_attempt_update(
+            update_unfinished_attempt(
                 db,
-                self.claim,
+                ArtifactMaterializationAttempt,
+                self.claim.attempt_id,
+                self.claim.token,
                 {"backend_pid": None, "backend_start": None, "backend_application_name": None},
             )
             db.commit()

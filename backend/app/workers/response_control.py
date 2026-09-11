@@ -41,6 +41,7 @@ from app.services.scientific_admission import (
     lock_workspace_control,
     occupied_slot_count,
 )
+from app.workers.attempt_updates import update_unfinished_attempt
 from app.workers.process_identity import HostIdentity, process_start_ticks
 
 DEFAULT_LEASE_SECONDS = 120
@@ -231,20 +232,6 @@ def claim_next_attempt(
     return None
 
 
-def _fenced_attempt_update(db: Session, attempt_id: UUID, token: UUID, values: dict) -> bool:
-    result = db.execute(
-        update(ResponseJobAttempt)
-        .where(
-            ResponseJobAttempt.id == attempt_id,
-            ResponseJobAttempt.token == token,
-            ResponseJobAttempt.finished_at.is_(None),
-        )
-        .values(**values)
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount == 1
-
-
 def _live_attempt_predicates(attempt_id: UUID, token: UUID) -> tuple:
     # clock_timestamp(), not now(): the transaction may have waited on locks since it
     # began, and the original deadlines are compared against the wall clock at this instant.
@@ -301,8 +288,9 @@ def record_child_identity(
 ) -> bool:
     """Persist the verified child identity before the child is allowed to start."""
     bound_control_session(db)
-    matched = _fenced_attempt_update(
+    matched = update_unfinished_attempt(
         db,
+        ResponseJobAttempt,
         claimed.attempt_id,
         claimed.token,
         {"child_pid": child_pid, "child_start_ticks": child_start_ticks},
@@ -315,8 +303,9 @@ def finish_attempt(
     db: Session, attempt_id: UUID, token: UUID, *, reason: str, now: datetime | None = None
 ) -> bool:
     """Mark the exact attempt finished; its slot stays occupied until exit is proven."""
-    return _fenced_attempt_update(
+    return update_unfinished_attempt(
         db,
+        ResponseJobAttempt,
         attempt_id,
         token,
         {
@@ -511,8 +500,9 @@ class ResponseAttemptGuard:
         ).one()
         with Session(self._control) as db:
             bound_control_session(db)
-            matched = _fenced_attempt_update(
+            matched = update_unfinished_attempt(
                 db,
+                ResponseJobAttempt,
                 self.claimed.attempt_id,
                 self.claimed.token,
                 {
@@ -532,8 +522,9 @@ class ResponseAttemptGuard:
         self._backend_registered = False
         with Session(self._control) as db:
             bound_control_session(db)
-            _fenced_attempt_update(
+            update_unfinished_attempt(
                 db,
+                ResponseJobAttempt,
                 self.claimed.attempt_id,
                 self.claimed.token,
                 {"backend_pid": None, "backend_start": None, "backend_application_name": None},

@@ -23,6 +23,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJobAttempt
+from app.workers.child_process import ensure_child_exit, read_child_line
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
 from app.workers.response_control import (
     DEFAULT_HEARTBEAT_SECONDS,
@@ -129,7 +130,10 @@ class ResponseSupervisor:
                 self._stop_backend(claimed, terminate=False)
             finally:
                 try:
-                    exited = self._ensure_exit(process, handle)
+                    exited = ensure_child_exit(
+                        process, handle, grace_seconds=TERMINATE_GRACE_SECONDS,
+                        kill_wait_seconds=KILL_WAIT_SECONDS,
+                    )
                     backend_confirmed = self._stop_backend(claimed, terminate=True)
                 finally:
                     if handle is not None:
@@ -147,7 +151,7 @@ class ResponseSupervisor:
         }
         process.stdin.write(json.dumps(descriptor) + "\n")
         process.stdin.flush()
-        line = self._read_line(process, handle, HANDSHAKE_TIMEOUT_SECONDS)
+        line = read_child_line(process, handle, HANDSHAKE_TIMEOUT_SECONDS)
         if line is None:
             return None, "child_start_failed"
         identity = json.loads(line)
@@ -162,15 +166,6 @@ class ResponseSupervisor:
         process.stdin.write("GO\n")
         process.stdin.flush()
         return self._monitor(process, handle, claimed)
-
-    def _read_line(
-        self, process: subprocess.Popen, handle: ChildHandle, timeout: float
-    ) -> str | None:
-        readable, _, _ = select.select([process.stdout, handle.fd], [], [], timeout)
-        if process.stdout in readable:
-            line = process.stdout.readline()
-            return line if line else None
-        return None
 
     def _monitor(
         self, process: subprocess.Popen, handle: ChildHandle, claimed: ClaimedAttempt
@@ -244,18 +239,6 @@ class ResponseSupervisor:
         if attempt.wall_deadline_at <= datetime.now(timezone.utc):
             return "deadline_exceeded"
         return "lease_expired"
-
-    def _ensure_exit(self, process: subprocess.Popen, handle: ChildHandle | None) -> bool:
-        if process.poll() is None and handle is not None:
-            handle.terminate(
-                grace_seconds=TERMINATE_GRACE_SECONDS, kill_wait_seconds=KILL_WAIT_SECONDS
-            )
-        try:
-            process.wait(timeout=KILL_WAIT_SECONDS)
-        except subprocess.TimeoutExpired:
-            logger.error("Child %s did not exit; its slot stays occupied", process.pid)
-            return False
-        return True
 
     def _finalise(
         self,
