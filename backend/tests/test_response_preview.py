@@ -263,6 +263,23 @@ def test_a_report_is_framed_on_its_newline_and_trailing_bytes_are_not_consumed()
     assert (line, refusal) == (b'{"outcome":"refused"}', None)
 
 
+@pytest.mark.parametrize("size", [7, 8, 9])
+@pytest.mark.parametrize("chunk_bytes", [3, 64 * 1024])
+def test_a_terminated_report_obeys_the_payload_ceiling(monkeypatch, size, chunk_bytes):
+    monkeypatch.setattr(preview_supervisor, "READ_CHUNK_BYTES", chunk_bytes)
+    descriptors = _pipes()
+    output_read, output_write, exit_read, _exit_write = descriptors
+    try:
+        payload = b"x" * size
+        os.write(output_write, payload + b"\n")
+        result = read_framed_report(output_read, exit_read, timeout=1.0, limit=8)
+        expected = (payload, None) if size <= 8 else (None, "preview_payload_too_large")
+        assert result == expected
+    finally:
+        for descriptor in descriptors:
+            os.close(descriptor)
+
+
 def test_a_child_that_never_frames_its_report_is_refused_at_the_payload_ceiling():
     output_read, output_write, exit_read, _exit_write = _pipes()
     os.set_blocking(output_write, False)

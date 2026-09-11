@@ -86,6 +86,8 @@ def read_framed_report(
             buffer.extend(chunk)
             index = buffer.find(b"\n")
             if index >= 0:
+                if index > limit:
+                    return None, "preview_payload_too_large"
                 return bytes(buffer[:index]), None
             if len(buffer) > limit:
                 return None, "preview_payload_too_large"
