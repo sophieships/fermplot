@@ -399,3 +399,45 @@ def test_cli_only_restores_into_the_validated_test_database(monkeypatch, tmp_pat
         cli.main()
     assert database_address(OWNER_URL) == "localhost:5532/fermplot_test_fs"
     assert monotonic() > 0
+
+
+@pytest.mark.parametrize(
+    ("module_name", "message"),
+    [
+        ("retained_restore", "Binding plan exceeds 1 MiB"),
+        ("retained_storage", "Plan document exceeds 1 MiB"),
+        ("scientific_readiness", "Review document exceeds 4 MiB"),
+    ],
+)
+def test_operator_document_byte_limit_and_utf8(tmp_path, module_name, message):
+    from importlib import import_module
+
+    operator = import_module(f"app.db.{module_name}")
+    document = tmp_path / "plan.json"
+    payload = "é" * (operator.DOCUMENT_BYTE_LIMIT // 2)
+    document.write_bytes(payload.encode("utf-8"))
+    assert operator._read(document) == payload
+    document.write_bytes(payload.encode("utf-8") + b"x")
+    with pytest.raises(ValueError) as error:
+        operator._read(document)
+    assert str(error.value) == message
+    document.write_bytes(b"\xff")
+    with pytest.raises(UnicodeDecodeError):
+        operator._read(document)
+
+
+def test_operator_output_is_private_and_refuses_existing_destinations(tmp_path):
+    from app.db._files import write_private_text
+
+    output = tmp_path / "report.json"
+    write_private_text(output, "report\n")
+    assert output.read_text() == "report\n"
+    assert output.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(FileExistsError):
+        write_private_text(output, "replacement")
+    assert output.read_text() == "report\n"
+    link = tmp_path / "link.json"
+    link.symlink_to(output)
+    with pytest.raises(FileExistsError):
+        write_private_text(link, "replacement")
+    assert output.read_text() == "report\n"

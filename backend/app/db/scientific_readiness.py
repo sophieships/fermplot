@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from app.db._files import read_bounded_text, write_private_text
 from app.db.transaction_budget import transaction_budget
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_readiness import ReadinessBatch
@@ -26,16 +27,9 @@ INVENTORY_BYTE_LIMIT = 256 * 1024 * 1024
 
 
 def _read(path: Path) -> str:
-    with path.open("rb") as handle:
-        payload = handle.read(DOCUMENT_BYTE_LIMIT + 1)
-    if len(payload) > DOCUMENT_BYTE_LIMIT:
-        raise ValueError("Review document exceeds 4 MiB")
-    return payload.decode("utf-8")
-
-
-def _write(path: Path, payload: str) -> None:
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
-        handle.write(payload)
+    return read_bounded_text(
+        path, byte_limit=DOCUMENT_BYTE_LIMIT, size_error="Review document exceeds 4 MiB"
+    )
 
 
 def write_inventory(
@@ -61,7 +55,7 @@ def write_inventory(
                 total_bytes += len(payload.encode())
                 if total_bytes > INVENTORY_BYTE_LIMIT:
                     raise ValueError("Inventory exceeds 256 MiB; inventory smaller workspaces")
-                _write(Path(staging) / name, payload)
+                write_private_text(Path(staging) / name, payload)
                 manifests.append(
                     {"file": name, "digest": digest, "observations": len(batch.observations)}
                 )
@@ -78,7 +72,9 @@ def write_inventory(
             "counts": counts,
             "manifests": manifests,
         }
-        _write(Path(staging) / "inventory.json", json.dumps(report, indent=2, sort_keys=True))
+        write_private_text(
+            Path(staging) / "inventory.json", json.dumps(report, indent=2, sort_keys=True)
+        )
         inventory.check_budget()
         db.commit()
         os.rename(staging, output)
