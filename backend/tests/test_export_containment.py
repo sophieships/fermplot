@@ -27,7 +27,7 @@ from app.workers.export_control import expire_lost_attempts
 from app.workers.export_guardian import session_members
 from app.workers.export_supervisor import ExportSupervisor
 from app.workers.export_runtime import build_digests
-from app.workers.process_identity import ChildHandle, HostIdentity, require_linux_pidfd
+from app.workers.process_identity import ChildHandle, HostIdentity
 from app.workers.response_control import control_engine
 from tests.report_fixtures import build_manifest, fixture_payload, four_kind_items
 from tests.report_export_fixtures import (
@@ -40,6 +40,7 @@ from tests.report_publication_fixtures import (
     _published,
     study as study,
 )
+from tests.containment_fixtures import linux_only as linux_only
 
 pytestmark = [pytest.mark.integration, pytest.mark.export_containment]
 RENDER_ROOT = Path(os.environ.get("EXPORT_RENDER_ROOT", "/opt/fermplot-export"))
@@ -64,11 +65,6 @@ print("ready", flush=True)
 supervisor.run_once()
 print("done", flush=True)
 """
-
-
-@pytest.fixture(autouse=True)
-def linux_only():
-    require_linux_pidfd()
 
 
 def _supervisor(exports, render_command, **overrides) -> ExportSupervisor:  # noqa: F811
