@@ -9,6 +9,7 @@ import os
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from time import monotonic
 
 from sqlalchemy import text
@@ -47,6 +48,8 @@ def scripted(claim, *, database_url, storage_root, stop):
                 connection.execute(text("SELECT 1"))
         guard.clear_backend()
         if mode == "spin_cooperative":
+            if marker := os.environ.get("PREVIEW_RUNNING_MARKER"):
+                Path(marker).touch()
             while True:
                 guard.check_active()
                 sum(range(10_000))
