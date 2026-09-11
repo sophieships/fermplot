@@ -94,7 +94,7 @@ from app.services.retained_storage import (
 from app.services.retained_storage_operations import document_digest
 from app.services.sessions import start_session
 from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job, enqueue_reprocess_job
-from tests.test_retained_execution import prepare, publish
+from tests.retained_execution_fixtures import prepare, publish
 
 EVIDENCE = Path("/evidence")
 WORKSPACE = DEVELOPMENT_SANDBOX_ID

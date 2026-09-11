@@ -24,12 +24,11 @@ from app.workers.preview_supervisor import PREVIEW_ADDRESS_SPACE_BYTES
 from app.workers.process_identity import ChildHandle, HostIdentity, require_linux_pidfd
 from app.workers.response_control import control_engine
 from app.workers.response_watchdog import ResponseWatchdog
+from tests.response_fixtures import _spec, responses
 from tests.preview_fixtures import (  # noqa: F401
     _claim_with_backend,
     _dead_pid,
-    _spec,
     previewable,
-    responses,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]

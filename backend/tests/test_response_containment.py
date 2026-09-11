@@ -33,7 +33,7 @@ from app.workers.process_identity import (
 from app.workers.response_control import claim_next_attempt, finalize_attempt
 from app.workers.response_supervisor import CHILD_ADDRESS_SPACE_BYTES
 from app.workers.response_watchdog import ResponseWatchdog
-from tests.test_response_jobs_api import _queued_jobs, responses  # noqa: F401
+from tests.response_fixtures import _queued_jobs, responses  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]
 SUPERVISOR_SCRIPT = """

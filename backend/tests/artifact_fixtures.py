@@ -23,7 +23,7 @@ from app.workers.response_child import run_attempt
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import claim_next_attempt
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
-from tests.test_response_jobs_api import _plan, _spec
+from tests.response_fixtures import _plan, _spec
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
 ORIGIN = datetime(2026, 1, 1, tzinfo=timezone.utc)

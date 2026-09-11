@@ -17,11 +17,10 @@ from sqlalchemy.orm import Session
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import ResponsePreviewRequest
 from app.workers.process_identity import process_start_ticks
-from tests.test_response_jobs_api import (  # noqa: F401
+from tests.response_fixtures import (  # noqa: F401
     _activate_plan,
     _experiment_with_runs,
     _spec,
-    responses,
 )
 
 

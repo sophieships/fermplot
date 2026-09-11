@@ -43,6 +43,7 @@ from app.workers.preview_child import _read_bounded_line
 from app.workers.preview_control import PreviewGuard, storage_refusal_code
 from app.workers.preview_supervisor import read_framed_report
 from app.workers.response_control import AttemptRefused
+from tests.response_fixtures import _spec, responses
 from tests.preview_fixtures import (  # noqa: F401
     _admit,
     _age_admissions,
@@ -51,9 +52,7 @@ from tests.preview_fixtures import (  # noqa: F401
     _dead_pid,
     _post,
     _rows,
-    _spec,
     previewable,
-    responses,
 )
 
 SPEC = {
