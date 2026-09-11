@@ -1,20 +1,52 @@
-"""Publication, receipt and live-authority contracts exercised against PostgreSQL."""
+"""Study commands, design, binding and membership contracts."""
 
 from datetime import datetime, timedelta, timezone
 from time import monotonic, sleep
 from uuid import uuid4
-import pytest
+
+from fastapi import HTTPException
 from sqlalchemy import create_engine, event, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import DBAPIError
-from app.services.curation_errors import CurationValidationError
-from app.services.upload_destination import UploadDestinationError
+import pytest
+
 from app.core.auth import require_auth
 from app.core.authorization import get_authorization_context
-from app.db.seeds.workspaces import COMPANY_HISTORY_ID, COMPANY_SCIENTIST_USER_ID, DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id, WORKSPACE_ADMIN_USER_ID
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    COMPANY_SCIENTIST_USER_ID,
+    DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+    membership_id,
+    WORKSPACE_ADMIN_USER_ID,
+)
 from app.main import app
-from app.models.domain import CommandReceipt, Experiment, ExperimentChange, Role, User, UserSession, Workspace, WorkspaceMembership
+from app.models.domain import (
+    CommandReceipt,
+    Experiment,
+    ExperimentChange,
+    Role,
+    User,
+    UserSession,
+    Workspace,
+    WorkspaceMembership,
+    ServicePrincipal,
+    CommandReceiptExperiment,
+    ExperimentDesignUnit,
+    ExperimentUnitBinding,
+    Run,
+    ConditionAssignment,
+    FactorDefinitionVersion,
+    RunEvent,
+    ExperimentReferenceRun,
+)
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.experiments import ExperimentCreate
+from app.services.audit_context import AuditContext
+from app.services.command_receipts import CommandBusyError, CommandRequest, execute_command
+from app.services.experiments import create_experiment
+from scripts.synth_data.demo_reset import reset_workspace
+
 from tests.planning_fixtures import (
     planning,
     _create,
@@ -24,12 +56,9 @@ from tests.planning_fixtures import (
     _execution_rows,
     _binding_command,
     _unassign_command,
-    _transition,
     _planning_role,
     _move_request,
     _duplicate_command,
-    _destination_upload,
-    _destination_fixture,
 )
 
 pytestmark = pytest.mark.integration
@@ -154,7 +183,6 @@ def test_inactive_owner_is_retained_but_cannot_be_assigned(planning):
         owner.is_active = False
         db.commit()
     # Another live reader is needed after revoking the authoring membership.
-    from app.db.seeds.workspaces import WORKSPACE_ADMIN_USER_ID
 
     actor = Principal(
         id=WORKSPACE_ADMIN_USER_ID, display_name="Admin", principal_type="user", roles=["admin"]
@@ -289,10 +317,6 @@ def test_predecessors_reject_cycles_and_self(planning):
 
 
 def test_command_budget_spans_statements_and_rolls_back_all_publication(planning, monkeypatch):
-    from app.schemas.experiments import ExperimentCreate
-    from app.services.audit_context import AuditContext
-    from app.services.command_receipts import CommandBusyError, CommandRequest, execute_command
-    from app.services.experiments import create_experiment
 
     client, engine, actor = planning
     monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "300")
@@ -387,7 +411,6 @@ def test_noneditable_studies_reject_metadata_mutation(planning, status, legacy, 
 
 
 def test_service_key_rotation_revokes_command_replay(planning):
-    from app.models.domain import ServicePrincipal
 
     client, engine, _ = planning
     service_id = uuid4()
@@ -481,10 +504,6 @@ def test_history_cannot_reference_another_experiment_receipt(planning):
     ],
 )
 def test_live_authority_locks_prevent_revocation_during_publication(planning, revocation):
-    from app.schemas.experiments import ExperimentCreate
-    from app.services.audit_context import AuditContext
-    from app.services.command_receipts import CommandRequest, execute_command
-    from app.services.experiments import create_experiment
 
     _, engine, actor = planning
     session_id = uuid4()
@@ -534,11 +553,6 @@ def test_live_authority_locks_prevent_revocation_during_publication(planning, re
 
 
 def test_access_expiring_during_command_cannot_publish(planning):
-    from fastapi import HTTPException
-    from app.schemas.experiments import ExperimentCreate
-    from app.services.audit_context import AuditContext
-    from app.services.command_receipts import CommandRequest, execute_command
-    from app.services.experiments import create_experiment
 
     _, engine, actor = planning
     session_id = uuid4()
@@ -577,9 +591,6 @@ def test_access_expiring_during_command_cannot_publish(planning):
 
 
 def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(planning, tmp_path):
-    from app.models.domain import CommandReceiptExperiment, ExperimentDesignUnit, ExperimentUnitBinding, Run
-    from sqlalchemy.exc import IntegrityError
-    from scripts.synth_data.demo_reset import reset_workspace
 
     client, engine, _ = planning
     first = _create(client)
@@ -649,7 +660,6 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
 
 
 def test_owner_discovery_is_bounded_workspace_local_and_active_human_only(planning):
-    from app.models.domain import ServicePrincipal
 
     client, engine, _ = planning
     with Session(engine) as db:
@@ -731,7 +741,6 @@ def test_discovery_rejects_invalid_search_and_page_boundaries(planning, path, pa
 
 
 def test_design_versions_pin_conditions_and_keep_recorded_history(planning):
-    from app.models.domain import ConditionAssignment, FactorDefinitionVersion
 
     client, engine, _ = planning
     experiment_id, factors, units = _design_seed(client)
@@ -968,134 +977,7 @@ def test_design_references_precede_permission_and_validation_is_bounded(planning
     assert oversized.status_code == 413
 
 
-def test_lifecycle_completion_freezes_pinned_definitions_and_reopen_retains_evidence(planning):
-    from app.models.domain import Unit, Run
-    from sqlalchemy.exc import IntegrityError
-
-    client, engine, _ = planning
-    experiment_id, factors, units = _design_seed(client)
-    with Session(engine) as db:
-        catalog = db.query(Unit).filter(Unit.base_unit_id.is_(None)).order_by(Unit.id).limit(2).all()
-        catalog_ids = [str(row.id) for row in catalog]
-        catalog_names = {str(row.id): row.name for row in catalog}
-    for index, catalog_id in enumerate(catalog_ids):
-        edited = _design_edit(client, experiment_id, "factors", {"factors": [{
-            "id": factors[0]["id"], "unit_id": catalog_id, "dimensionless": False,
-        }]})
-        assert edited.status_code == 200, edited.text
-        if index == 0:
-            assigned = _design_edit(client, experiment_id, "conditions", {"assignments": [{
-                "unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "planned",
-                "value_numeric": "12345678901234567890.123456789012345678",
-            }]})
-            assert assigned.status_code == 200, assigned.text
-    run_id = _execution_rows(engine)[0]
-    bound = _binding_command(client, experiment_id, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]})
-    assert bound.status_code == 200, bound.text
-    before = client.get(f"/api/experiments/{experiment_id}")
-    assert before.json()["started_at"] is not None
-    body = {"action": "complete", "conclusion": "Observed a stable process.", "acknowledge_incomplete": True, "reason": "Response calculations are unavailable."}
-    completed = _transition(client, experiment_id, body, key="lifecycle-complete-01", etag=before.headers["ETag"])
-    assert completed.status_code == 200, completed.text
-    assert completed.json()["result"]["record_revision"] == str(int(before.json()["record_revision"]) + 1)
-    assert completed.json()["result"]["context_revision"] == before.json()["context_revision"]
-    replay = _transition(client, experiment_id, body, key="lifecycle-complete-01", etag=before.headers["ETag"])
-    assert replay.json() == completed.json() and replay.headers["Command-Replayed"] == "true"
-    listed = client.get(f"/api/experiments/{experiment_id}/completion-snapshots")
-    assert listed.status_code == 200, listed.text
-    assert listed.json()["total"] == 1
-    snapshot_id = listed.json()["snapshots"][0]["id"]
-    path = f"/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}"
-    snapshot = client.get(path).json()
-    other_id = _create(client, key="snapshot-other-parent").json()["result"]["id"]
-    assert client.get(f"/api/experiments/{other_id}/completion-snapshots/{snapshot_id}").status_code == 404
-    assert snapshot["response_manifest"] == {"schema_version": 1, "availability": "responses_unavailable", "responses": []}
-    assert {row["unit_id"] for row in snapshot["context"]["factor_versions"] if row["kind"] == "numeric"} == set(catalog_ids)
-    assert {row["id"]: row["name"] for row in snapshot["context"]["catalogue_units"]} == catalog_names
-    assert snapshot["context"]["conditions"][0]["value_numeric"] == "12345678901234567890.123456789012345678"
-    assert snapshot["context"]["runs"][0]["data_revision"] == "7"
-    with Session(engine) as db:
-        for statement in (
-            "UPDATE experiment_completion_snapshots SET conclusion='Rewritten' WHERE id=:id",
-            "DELETE FROM experiment_completion_snapshots WHERE id=:id",
-            "INSERT INTO experiment_completion_snapshots (workspace_id,experiment_id,record_revision,context_revision,conclusion,change_id,receipt_id,actor_name,actor_principal_id,reason,context_snapshot,response_manifest,digest) SELECT workspace_id,experiment_id,record_revision+1,context_revision,conclusion,change_id,receipt_id,actor_name,actor_principal_id,reason,context_snapshot,response_manifest,repeat('g',64) FROM experiment_completion_snapshots WHERE id=:id",
-        ):
-            with pytest.raises(IntegrityError) as caught:
-                db.execute(text(statement), {"id": snapshot_id})
-                db.commit()
-            assert caught.value.orig.sqlstate == "23514"
-            db.rollback()
-    assert _design_edit(client, experiment_id, "design-units", {"units": [{"id": units[0]["id"], "label": "Blocked"}]}).status_code == 409
-    reopened = _transition(client, experiment_id, {"action": "reopen", "reason": "Follow-up review"})
-    assert reopened.status_code == 200, reopened.text
-    assert reopened.json()["result"]["context_revision"] == before.json()["context_revision"]
-    with Session(engine) as db:
-        db.query(Unit).filter(Unit.id.in_(catalog_ids)).update({"name": "Edited after completion"}, synchronize_session=False)
-        db.query(Run).filter(Run.id == run_id).update({"name": "Renamed after completion"})
-        db.commit()
-    assert client.get(path).json() == snapshot
-
-
-def test_lifecycle_requires_measurement_acknowledgment_and_rolls_back_fence_failure(planning, monkeypatch):
-    from app.services.scientific_catalog import CatalogueEpochChanged
-    from app.services import completion_responses
-
-    client, engine, _ = planning
-    experiment_id = _create(client).json()["result"]["id"]
-    assert _transition(client, experiment_id, {"action": "start"}).status_code == 200
-    body = {"action": "complete", "conclusion": "Conclusion", "acknowledge_incomplete": True, "reason": "Unavailable responses"}
-    empty = _transition(client, experiment_id, body)
-    assert empty.status_code == 409 and empty.json()["detail"]["code"] == "completion_requires_home_execution"
-    run_id = _execution_rows(engine)[0]
-    assert _binding_command(client, experiment_id, {"bindings": [{"run_id": run_id, "unit": {"sample_role": "control"}}]}).status_code == 200
-    missing = _transition(client, experiment_id, {"action": "complete", "conclusion": "Conclusion"})
-    assert missing.status_code == 409 and missing.json()["detail"]["code"] == "completion_acknowledgment_required"
-    before = _counts(engine)
-
-    def changed(db, epoch):
-        raise CatalogueEpochChanged()
-
-    monkeypatch.setattr(completion_responses, "fence_catalog_epoch", changed)
-    conflict = _transition(client, experiment_id, body)
-    assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "scientific_catalogue_changed"
-    assert _counts(engine) == before
-    assert client.get(f"/api/experiments/{experiment_id}").json()["status"] == "active"
-    assert client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()["total"] == 0
-
-
-def test_lifecycle_admin_archive_restore_and_legacy_classification_do_not_invent_science(planning):
-    client, engine, actor = planning
-    experiment_id = _create(client).json()["result"]["id"]
-    body = {"action": "archive", "reason": "Study cancelled before execution"}
-    assert _transition(client, experiment_id, body).status_code == 403
-    _planning_role(engine, actor, "admin")
-    assert _transition(client, experiment_id, body).status_code == 200
-    archived = client.get(f"/api/experiments/{experiment_id}").json()
-    assert archived["archived_from_status"] == "planned"
-    assert archived["archived_at"] is not None and archived["started_at"] is None
-    assert _transition(client, experiment_id, {"action": "restore", "reason": "Resume planning"}).status_code == 200
-    assert client.get(f"/api/experiments/{experiment_id}").json()["status"] == "planned"
-    legacy_id, unknown_archive_id = uuid4(), uuid4()
-    with Session(engine) as db:
-        db.add_all([
-            Experiment(id=legacy_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Imported", status="legacy", legacy_status="prototype"),
-            Experiment(id=unknown_archive_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Old archive", status="archived"),
-        ])
-        db.commit()
-    classified = _transition(client, legacy_id, {"action": "classify_legacy", "target_status": "completed", "reason": "Historical record reviewed"})
-    assert classified.status_code == 200, classified.text
-    historic = client.get(f"/api/experiments/{legacy_id}").json()
-    assert historic["status"] == "completed" and historic["legacy_status"] is None
-    assert historic["started_at"] is None and historic["completed_at"] is None
-    assert client.get(f"/api/experiments/{legacy_id}/completion-snapshots").json()["total"] == 0
-    assert _transition(client, unknown_archive_id, {"action": "restore", "reason": "Historical restore"}).status_code == 422
-    restored = _transition(client, unknown_archive_id, {"action": "restore", "reason": "Explicit active classification", "restore_as": "active"})
-    assert restored.status_code == 200, restored.text
-    assert client.get(f"/api/experiments/{unknown_archive_id}").json()["started_at"] is None
-
-
 def test_reference_intervals_preserve_homes_and_archived_evidence(planning):
-    from app.models.domain import Run
 
     client, engine, _ = planning
     experiment_id = _create(client).json()["result"]["id"]
@@ -1123,13 +1005,6 @@ def test_reference_intervals_preserve_homes_and_archived_evidence(planning):
 
 
 def test_binding_activation_replay_unassign_and_rebind_preserve_execution_and_plan(planning):
-    from app.models.domain import (
-        ConditionAssignment,
-        ExperimentDesignUnit,
-        ExperimentUnitBinding,
-        Run,
-        RunEvent,
-    )
 
     client, engine, _ = planning
     experiment_id, factors, units = _design_seed(client)
@@ -1206,7 +1081,6 @@ def test_binding_activation_replay_unassign_and_rebind_preserve_execution_and_pl
 
 
 def test_binding_batch_conflicts_roll_back_and_hide_wrong_parent_units(planning):
-    from app.models.domain import Run
 
     client, engine, _ = planning
     experiment_id, _, units = _design_seed(client)
@@ -1238,7 +1112,6 @@ def test_binding_batch_conflicts_roll_back_and_hide_wrong_parent_units(planning)
 
 
 def test_binding_running_and_archived_execution_rules_preserve_historical_noops(planning):
-    from app.models.domain import Run
 
     client, engine, _ = planning
     experiment_id, _, units = _design_seed(client)
@@ -1287,9 +1160,6 @@ def test_binding_replay_rechecks_live_role_and_foreign_run_visibility(planning):
 
 
 def test_move_atomic_swap_retains_source_plan_history_and_grouped_replay(planning):
-    from app.models.domain import (
-        CommandReceiptExperiment, ExperimentDesignUnit, ExperimentUnitBinding, Run, RunEvent,
-    )
 
     client, engine, _ = planning
     parents = [_create(client, key=str(uuid4())).json()["result"]["id"] for _ in range(2)]
@@ -1339,7 +1209,6 @@ def test_move_atomic_swap_retains_source_plan_history_and_grouped_replay(plannin
 
 
 def test_move_preconditions_rollback_privacy_and_live_replay(planning):
-    from app.models.domain import Run
 
     client, engine, actor = planning
     source = _create(client, key=str(uuid4())).json()["result"]["id"]
@@ -1384,7 +1253,6 @@ def test_move_preconditions_rollback_privacy_and_live_replay(planning):
 
 
 def test_move_reference_removal_requires_acknowledgment_and_retains_evidence(planning):
-    from app.models.domain import ExperimentReferenceRun, Run
 
     client, engine, _ = planning
     source = _create(client, key=str(uuid4())).json()["result"]["id"]
@@ -1428,7 +1296,6 @@ def test_disabled_planning_refuses_new_commands_and_receipt_replay_but_keeps_rea
 
 
 def test_duplicate_selected_planned_values_pin_fresh_versions_without_execution_evidence(planning):
-    from app.models.domain import ConditionAssignment, FactorDefinitionVersion, Run
 
     client, engine, _ = planning
     source, factors, units = _design_seed(client)
@@ -1497,130 +1364,7 @@ def test_duplicate_references_are_explicit_and_source_selection_is_scoped(planni
     assert _duplicate_command(client, source, {"name": "Retired", "unit_ids": [units[0]["id"]]}).status_code == 409
 
 
-def test_export_selection_paging_and_typed_formula_safe_csv(planning):
-    import csv
-    import io
-    from app.models.domain import ExperimentDesignUnit
-
-    client, engine, _ = planning
-    source, factors, units = _design_seed(client)
-    assert _design_edit(client, source, "design-units", {"units": [{"id": units[0]["id"], "label": "=SUM(A1:A2)"}]}).status_code == 200
-    assigned = _design_edit(client, source, "conditions", {"assignments": [
-        {"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "planned", "value_numeric": "-7.20"},
-        {"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "recorded", "value_numeric": "-7.10", "provenance": "=external()"},
-    ]})
-    assert assigned.status_code == 200, assigned.text
-    with Session(engine) as db:
-        db.add_all([ExperimentDesignUnit(workspace_id=DEVELOPMENT_SANDBOX_ID, experiment_id=source,
-                    position=index, sample_role="blank") for index in range(3, 206)])
-        db.commit()
-    page = client.get(f"/api/experiments/{source}/export")
-    assert page.status_code == 200, page.text
-    selection = page.json()["selection"]
-    assert selection["total_units"] == 205 and selection["selected_units"] == selection["limit"] == 50
-    assert selection["has_more"] is True and selection["mode"] == "page"
-    assert len(page.json()["context"]["design_units"]) == 50
-    params = {"format": "csv", "unit_ids": units[0]["id"]}
-    exported = client.get(f"/api/experiments/{source}/export", params=params)
-    assert exported.status_code == 200, exported.text
-    rows = list(csv.DictReader(io.StringIO(exported.text)))
-    assert len(rows) == 2 and {row["condition_kind"] for row in rows} == {"planned", "recorded"}
-    assert {row["value_numeric"] for row in rows} == {"-7.20", "-7.10"}
-    assert all(row["unit_label"] == "'=SUM(A1:A2)" for row in rows)
-    assert next(row for row in rows if row["condition_kind"] == "recorded")["provenance"] == "'=external()"
-    assert all(row["selection_mode"] == "explicit" and row["total_units"] == "205" for row in rows)
-    assert exported.headers["Cache-Control"] == "private, no-store"
-    missing = client.get(f"/api/experiments/{source}/export", params={"unit_ids": str(uuid4())})
-    assert missing.status_code == 404
-    assert client.get(f"/api/experiments/{source}/export?limit=201").status_code == 422
-    assert client.get(f"/api/experiments/{source}/export", params={**params, "offset": 1}).status_code == 422
-
-
-def test_historical_export_uses_only_frozen_names_units_and_execution_revisions(planning):
-    from app.models.domain import Unit, Run
-
-    client, engine, _ = planning
-    source, factors, units = _design_seed(client)
-    with Session(engine) as db:
-        native = db.query(Unit).filter(Unit.base_unit_id.is_(None)).order_by(Unit.id).first()
-        unit_id, old_symbol = str(native.id), native.symbol
-    edited = _design_edit(client, source, "factors", {"factors": [{"id": factors[0]["id"], "unit_id": unit_id, "dimensionless": False}]})
-    assert edited.status_code == 200, edited.text
-    assigned = _design_edit(client, source, "conditions", {"assignments": [{"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "planned", "value_numeric": "1.25"}]})
-    assert assigned.status_code == 200, assigned.text
-    run = _execution_rows(engine)[0]
-    assert _binding_command(client, source, {"bindings": [{"run_id": run, "unit_id": units[0]["id"]}]}).status_code == 200
-    completed = _transition(client, source, {"action": "complete", "conclusion": "Original conclusion", "acknowledge_incomplete": True, "reason": "Responses unavailable"})
-    assert completed.status_code == 200, completed.text
-    snapshot = client.get(f"/api/experiments/{source}/completion-snapshots").json()["snapshots"][0]["id"]
-    params = {"completion_snapshot_id": snapshot, "unit_ids": units[0]["id"]}
-    original = client.get(f"/api/experiments/{source}/export", params=params)
-    assert original.status_code == 200, original.text
-    with Session(engine) as db:
-        db.get(Experiment, source).name = "Changed live title"
-        db.get(Unit, unit_id).symbol = "later-symbol"
-        db.get(Run, run).name = "Changed run"
-        db.commit()
-    later = client.get(f"/api/experiments/{source}/export", params=params)
-    assert later.json() == original.json()
-    assert later.json()["completion"]["conclusion"] == "Original conclusion"
-    assert later.json()["context"]["runs"][0]["data_revision"] == "7"
-    assert later.json()["context"]["catalogue_units"][0]["symbol"] == old_symbol
-    current = client.get(f"/api/experiments/{source}/export", params={"unit_ids": units[0]["id"]})
-    assert current.json()["context"]["experiment"]["name"] == "Changed live title"
-    assert current.json()["context"]["catalogue_units"][0]["symbol"] == "later-symbol"
-    hidden = _create(client, key=str(uuid4())).json()["result"]["id"]
-    assert client.get(f"/api/experiments/{hidden}/export", params=params).status_code == 404
-
-
-def test_matrix_export_refuses_mixed_selectors_and_original_unavailable_milestones(planning, monkeypatch):
-    from app.services import experiment_export
-
-    client, engine, _ = planning
-    source, _, units = _design_seed(client)
-    run = _execution_rows(engine)[0]
-    assert _binding_command(client, source, {"bindings": [{"run_id": run, "unit_id": units[0]["id"]}]}).status_code == 200
-    completed = _transition(client, source, {"action": "complete", "conclusion": "Original conclusion",
-                                             "acknowledge_incomplete": True, "reason": "Responses unavailable"})
-    assert completed.status_code == 200, completed.text
-    snapshot = client.get(f"/api/experiments/{source}/completion-snapshots").json()["snapshots"][0]["id"]
-    path = f"/api/experiments/{source}/export"
-    unavailable = client.get(path, params={"representation": "matrix", "completion_snapshot_id": snapshot})
-    assert unavailable.status_code == 409, unavailable.text
-    assert unavailable.json()["detail"]["code"] == "completion_responses_unavailable"
-    assert unavailable.headers["Cache-Control"] == "private, no-store"
-    design = client.get(path, params={"completion_snapshot_id": snapshot})
-    assert design.status_code == 200, design.text
-    assert design.json()["response_manifest"]["availability"] == "responses_unavailable"
-    for params in ({"representation": "matrix", "unit_ids": units[0]["id"]},
-                   {"representation": "matrix", "include_retired": "true"},
-                   {"representation": "matrix", "run_ids": [run, run]},
-                   {"response_ids": str(uuid4())}, {"direction": "desc"}):
-        refused = client.get(path, params=params)
-        assert refused.status_code == 422, refused.text
-        assert refused.json()["detail"]["code"] == "invalid_export_selection"
-        assert refused.headers["Cache-Control"] == "private, no-store"
-    current = client.get(path, params={"representation": "matrix"})
-    assert current.status_code == 200, current.text
-    assert current.json()["matrix"] == client.get(f"/api/experiments/{source}/matrix").json()
-    assert current.json()["source"] == {"kind": "current", "experiment_id": source,
-                                        "record_revision": current.json()["matrix"]["record_revision"],
-                                        "context_revision": current.json()["matrix"]["context_revision"],
-                                        "completion_snapshot_id": None}
-    other = _create(client, key=str(uuid4())).json()["result"]["id"]
-    foreign = client.get(f"/api/experiments/{other}/export",
-                         params={"representation": "matrix", "completion_snapshot_id": snapshot})
-    assert foreign.status_code == 404 and foreign.json()["detail"] == {"code": "not_found"}
-    unknown = client.get(path, params={"representation": "matrix", "completion_snapshot_id": str(uuid4())})
-    assert unknown.status_code == 404 and unknown.json()["detail"] == {"code": "not_found"}
-    monkeypatch.setattr(experiment_export, "MANIFEST_BYTES", 200)
-    for form in ("json", "csv"):
-        oversized = client.get(path, params={"representation": "matrix", "format": form})
-        assert oversized.status_code == 413, oversized.text
-
-
 def test_duplicate_legacy_selection_requires_explicit_type_and_sample_roles(planning):
-    from app.models.domain import ExperimentDesignUnit
 
     client, engine, _ = planning
     source = _create(client).json()["result"]["id"]
@@ -1643,486 +1387,3 @@ def test_duplicate_legacy_selection_requires_explicit_type_and_sample_roles(plan
     assert len(copied) == 1 and copied[0]["sample_role"] == "control"
     assert _duplicate_command(client, source, {**body, "sample_role_overrides": {str(identifiers[1]): "control"}}).status_code == 422
     assert _duplicate_command(client, source, {**body, "sample_role_overrides": {str(uuid4()): "control"}}).status_code == 404
-
-
-def test_current_export_keeps_one_snapshot_during_catalogue_and_design_changes(planning, monkeypatch):
-    from app.models.domain import Unit, ExperimentDesignUnit
-    from app.services import experiment_export
-
-    client, engine, _ = planning
-    source, factors, units = _design_seed(client)
-    with Session(engine) as db:
-        native = db.query(Unit).filter(Unit.base_unit_id.is_(None)).order_by(Unit.id).first()
-        unit_id, old_symbol = str(native.id), native.symbol
-    assert _design_edit(client, source, "factors", {"factors": [{"id": factors[0]["id"], "unit_id": unit_id, "dimensionless": False}]}).status_code == 200
-    original = experiment_export._current_context
-
-    def concurrent_edit(db, experiment, selected):
-        with Session(engine) as writer:
-            writer.get(Unit, unit_id).symbol = "concurrent-symbol"
-            writer.get(ExperimentDesignUnit, units[0]["id"]).label = "Concurrent label"
-            parent = writer.get(Experiment, source)
-            parent.name = "Concurrent title"
-            parent.record_revision += 1
-            parent.context_revision += 1
-            writer.commit()
-        return original(db, experiment, selected)
-
-    monkeypatch.setattr(experiment_export, "_current_context", concurrent_edit)
-    response = client.get(f"/api/experiments/{source}/export", params={"unit_ids": units[0]["id"]})
-    assert response.status_code == 200, response.text
-    context = response.json()["context"]
-    assert context["experiment"]["name"] == "pH screen"
-    assert context["design_units"][0]["label"] == "Control"
-    assert context["catalogue_units"][0]["symbol"] == old_symbol
-    assert response.json()["source"]["record_revision"] == context["experiment"]["record_revision"]
-    monkeypatch.setattr(experiment_export, "_current_context", original)
-    refreshed = client.get(f"/api/experiments/{source}/export", params={"unit_ids": units[0]["id"]})
-    assert refreshed.json()["context"]["catalogue_units"][0]["symbol"] == "concurrent-symbol"
-    assert refreshed.json()["context"]["design_units"][0]["label"] == "Concurrent label"
-
-
-def test_export_catalogue_chain_enforces_one_cumulative_context_budget(planning, monkeypatch):
-    from app.models.domain import Unit
-    from app.services import experiment_export
-
-    client, engine, _ = planning
-    source, factors, _ = _design_seed(client)
-    identifiers = [uuid4() for _ in range(20)]
-    with Session(engine) as db:
-        for index, identifier in enumerate(identifiers):
-            db.add(Unit(id=identifier, symbol=f"chain-{index}", name="Catalogue chain " + "x" * 80,
-                        unit_type="budget-test", conversion_factor_numerator=1,
-                        conversion_factor_denominator=1,
-                        base_unit_id=identifiers[index - 1] if 0 < index < 19 else None))
-            db.flush()
-        db.commit()
-    edited = _design_edit(client, source, "factors", {"factors": [{
-        "id": factors[0]["id"], "unit_id": str(identifiers[-1]), "dimensionless": False,
-    }]})
-    assert edited.status_code == 200, edited.text
-    with Session(engine) as db:
-        db.get(Unit, identifiers[-1]).base_unit_id = identifiers[-2]
-        db.commit()
-    original = experiment_export._rows
-    catalogue_reads = []
-
-    def count_catalogue_reads(db, statement):
-        if statement.get_final_froms()[0].name == "units":
-            catalogue_reads.append(True)
-        return original(db, statement)
-
-    monkeypatch.setattr(experiment_export, "_rows", count_catalogue_reads)
-    monkeypatch.setattr(experiment_export, "CONTEXT_BYTES", 5000)
-    response = client.get(f"/api/experiments/{source}/export")
-    assert response.status_code == 413, response.text
-    assert response.json()["detail"]["code"] == "context_snapshot_too_large"
-    assert 1 <= len(catalogue_reads) < len(identifiers)
-
-
-@pytest.mark.parametrize("file_kind", ["timeseries", "assay"])
-def test_destination_upload_publishes_binding_with_science(planning, monkeypatch, tmp_path, file_kind):
-    from app.models.domain import (
-        DataSource, ExperimentDesignUnit, ExperimentUnitBinding, IngestionJob,
-        IngestionUploadDestination, Measurement, Run, AssayResult, Sample,
-    )
-    from app.workers.ingestion import IngestionWorker
-
-    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
-    with Session(engine) as db:
-        membership = db.get(WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID))
-        membership.role_id = db.query(Role.id).filter_by(name="technician").scalar()
-        db.commit()
-    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
-    content = (b"sample_code,sample_time_hours,analyte,value,unit\nS1,0,glucose,1,g/L\nS2,1,glucose,2,g/L\n"
-               if file_kind == "assay" else None)
-    queued = _destination_upload(client, experiment_id, unit_id, key="destination-upload", etag=etag, content=content, file_kind=file_kind)
-    assert queued.status_code == 202, queued.text
-    assert queued.json()["expected_record_revision"] == "3"
-    job_id = queued.json()["job_id"]
-    before = _counts(engine)
-    with Session(engine) as db:
-        experiment = db.get(Experiment, experiment_id)
-        intent = db.query(IngestionUploadDestination).filter_by(job_id=job_id).one()
-        run_id = intent.run_id
-        assert experiment.status == "planned" and experiment.record_revision == 3
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id is None
-        assert db.get(Run, run_id).experiment_id is None
-        assert db.query(ExperimentUnitBinding).count() == 0
-        assert db.query(Measurement).count() == 0
-        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
-    with Session(engine) as db:
-        experiment = db.get(Experiment, experiment_id)
-        assert experiment.status == "active"
-        assert (experiment.record_revision, experiment.context_revision) == (4, 4)
-        assert db.get(Run, run_id).experiment_id == experiment.id
-        assert db.get(Run, run_id).data_revision == 1
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id == run_id
-        assert db.query(ExperimentUnitBinding).count() == 1
-        if file_kind == "timeseries":
-            assert db.query(Measurement).filter_by(run_id=run_id).count() == 2
-        else:
-            assert db.query(AssayResult).join(Sample).filter(Sample.run_id == run_id).count() == 2
-        assert db.get(IngestionJob, job_id).status == "completed"
-        assert db.query(DataSource).filter_by(run_id=run_id).count() == 1
-    detail = client.get(f"/api/ingestions/{job_id}")
-    assert detail.status_code == 200, detail.text
-    assert detail.json()["result"]["destination"]["record_revision"] == "4"
-    assert "api_key_fingerprint" not in detail.text and "destination_intent_id" not in detail.text
-    replay = _destination_upload(client, experiment_id, unit_id, key="destination-upload", etag=etag, content=content, file_kind=file_kind)
-    assert replay.status_code == 202 and replay.json() == queued.json(), replay.text
-    assert replay.headers["Command-Replayed"] == "true"
-    assert _counts(engine)[2] == before[2]
-    mismatch = _destination_upload(client, experiment_id, unit_id, key="destination-upload", etag=etag,
-                                   content=b"Time (h),OD 600\n0,0.3\n")
-    assert mismatch.status_code == 409
-    assert mismatch.json()["detail"]["code"] == "idempotency_key_mismatch"
-    assert len(list(tmp_path.rglob("*.csv"))) == 1
-    assert not list(tmp_path.glob("*.tmp"))
-
-
-@pytest.mark.parametrize("failure,exception_type", [
-    ("stale", UploadDestinationError),
-    ("retired", UploadDestinationError),
-    ("revoked", UploadDestinationError),
-    ("demoted", UploadDestinationError),
-    ("archived", UploadDestinationError),
-    ("capacity", UploadDestinationError),
-    ("flag", UploadDestinationError),
-    ("flag_at_commit", UploadDestinationError),
-    ("empty", CurationValidationError),
-    ("audit", RuntimeError),
-    ("lease", RuntimeError),
-])
-def test_destination_upload_failures_leave_no_binding(
-    planning, monkeypatch, tmp_path, failure, exception_type
-):
-    from app.models.domain import ExperimentDesignUnit, ExperimentUnitBinding, IngestionJob, IngestionUploadDestination, Measurement, Run
-    from app.services.ingestion_pipeline import IngestionPipeline
-    from app.workers.ingestion import IngestionWorker
-
-    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
-    content = b"Time (h),Unrecognized metric\n0,0.1\n" if failure == "empty" else None
-    queued = _destination_upload(client, experiment_id, unit_id, content=content)
-    assert queued.status_code == 202, queued.text
-    job_id = queued.json()["job_id"]
-    injected_error = RuntimeError(f"{failure} unavailable")
-    if failure == "stale":
-        assert client.patch(f"/api/experiments/{experiment_id}",
-            headers={"Idempotency-Key": str(uuid4()), "If-Match": client.get(f"/api/experiments/{experiment_id}").headers["ETag"]},
-            json={"name": "Changed"}).status_code == 200
-    elif failure == "retired":
-        assert _design_edit(client, experiment_id, "design-units", {"units": [{"id": unit_id, "retire": True}]}).status_code == 200
-    elif failure == "revoked":
-        with Session(engine) as db:
-            db.get(WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)).is_active = False
-            db.commit()
-    elif failure == "demoted":
-        with Session(engine) as db:
-            membership = db.get(WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID))
-            membership.role_id = db.query(Role.id).filter_by(name="viewer").scalar()
-            db.commit()
-    elif failure == "archived":
-        with Session(engine) as db:
-            db.get(Experiment, experiment_id).status = "archived"
-            db.commit()
-    elif failure == "capacity":
-        with Session(engine) as db:
-            db.add_all(Run(workspace_id=DEVELOPMENT_SANDBOX_ID, experiment_id=experiment_id,
-                           name=f"Existing home {index}", status="completed") for index in range(500))
-            db.commit()
-    elif failure == "flag_at_commit":
-        original_run = IngestionPipeline.run
-        def disable_after_science(self, **kwargs):
-            result = original_run(self, **kwargs)
-            monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "false")
-            return result
-        monkeypatch.setattr(IngestionPipeline, "run", disable_after_science)
-    elif failure == "flag":
-        monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "false")
-    elif failure == "audit":
-        from app.services import experiments
-        monkeypatch.setattr(experiments, "log_event", lambda *args, **kwargs: (_ for _ in ()).throw(injected_error))
-    elif failure == "lease":
-        monkeypatch.setattr(IngestionWorker, "_write_attempt_state", lambda *args, **kwargs: (_ for _ in ()).throw(injected_error))
-    before = _counts(engine)
-    with Session(engine) as db:
-        run_id = db.query(IngestionUploadDestination.run_id).filter_by(job_id=job_id).scalar()
-        with pytest.raises(exception_type) as refused:
-            IngestionWorker(db, pipeline_cls=IngestionPipeline, heartbeat_session_factory=None).run_once()
-    if failure in {"audit", "lease"}:
-        assert refused.value is injected_error
-    elif isinstance(refused.value, UploadDestinationError):
-        assert refused.value.code == "upload_destination_unavailable"
-    with Session(engine) as db:
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id is None
-        assert db.get(Run, run_id).experiment_id is None
-        assert db.get(Run, run_id).data_revision == 0
-        assert db.query(ExperimentUnitBinding).count() == 0
-        assert db.query(Measurement).filter_by(run_id=run_id).count() == 0
-        assert db.get(Experiment, experiment_id).status == ("archived" if failure == "archived" else "planned")
-        failed_job = db.get(IngestionJob, job_id)
-        assert failed_job.status != "completed"
-        if failure == "empty":
-            assert failed_job.error_detail["code"] == "no_columns_matched_metric_catalog"
-            assert failed_job.step_details["parse"]["total_rows"] == 1
-    assert _counts(engine)[1:3] == before[1:3]
-
-
-def test_destination_upload_is_new_run_only_and_private(planning, monkeypatch, tmp_path):
-    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
-    for data in ({"run_id": str(uuid4())}, {"force_reprocess": "true"}):
-        assert _destination_upload(client, experiment_id, unit_id, **data).status_code == 422
-    with Session(engine) as db:
-        membership = db.get(WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID))
-        membership.role_id = db.query(Role.id).filter_by(name="viewer").scalar()
-        db.commit()
-    assert _destination_upload(client, experiment_id, str(uuid4())).status_code == 404
-    assert _destination_upload(client, experiment_id, unit_id).status_code == 403
-
-
-@pytest.mark.parametrize("credential", ["revoked_session", "signed_expiry", "rotated_key"])
-def test_destination_upload_rechecks_original_credential(planning, monkeypatch, tmp_path, credential):
-    from app.models.domain import ExperimentDesignUnit, IngestionUploadDestination, Measurement, Run, ServicePrincipal
-    from app.services.ingestion_pipeline import IngestionPipeline
-    from app.services.upload_destination import UploadDestinationError
-    from app.workers.ingestion import IngestionWorker
-
-    client, engine, actor, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
-    if credential == "rotated_key":
-        service_id = uuid4()
-        with Session(engine) as db:
-            db.add(ServicePrincipal(id=service_id, name="Uploader", api_key_hash="f" * 64))
-            db.flush()
-            db.add(WorkspaceMembership(workspace_id=DEVELOPMENT_SANDBOX_ID,
-                service_principal_id=service_id, role_id=db.query(Role.id).filter_by(name="technician").scalar()))
-            db.commit()
-        actor = Principal(id=service_id, display_name="Uploader", principal_type="service",
-            roles=[], credential_type="api_key", api_key_hash="f" * 64,
-            active_workspace=actor.active_workspace)
-        app.dependency_overrides[require_auth] = lambda: actor
-    else:
-        with Session(engine) as db:
-            actor.session_id = uuid4()
-            db.add(UserSession(id=actor.session_id, user_id=actor.id, current_token_id=uuid4().hex))
-            db.commit()
-        actor.credential_type = "session"
-        actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(seconds=2 if credential == "signed_expiry" else 60)
-    queued = _destination_upload(client, experiment_id, unit_id)
-    assert queued.status_code == 202, queued.text
-    if credential == "rotated_key":
-        with Session(engine) as db:
-            db.get(ServicePrincipal, actor.id).api_key_hash = "e" * 64
-            db.commit()
-    elif credential == "revoked_session":
-        with Session(engine) as db:
-            db.get(UserSession, actor.session_id).revoked_at = datetime.now(timezone.utc)
-            db.commit()
-    else:
-        original_run = IngestionPipeline.run
-        def expire_after_science(self, **kwargs):
-            result = original_run(self, **kwargs)
-            sleep(max(0, (actor.credential_expires_at - datetime.now(timezone.utc)).total_seconds()) + 0.02)
-            return result
-        monkeypatch.setattr(IngestionPipeline, "run", expire_after_science)
-    with Session(engine) as db:
-        run_id = db.query(IngestionUploadDestination.run_id).filter_by(job_id=queued.json()["job_id"]).scalar()
-        with pytest.raises(UploadDestinationError):
-            IngestionWorker(db, heartbeat_session_factory=None).run_once()
-    with Session(engine) as db:
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id is None
-        assert db.get(Run, run_id).experiment_id is None
-        assert db.get(Run, run_id).data_revision == 0
-        assert db.query(Measurement).filter_by(run_id=run_id).count() == 0
-
-
-def test_destination_upload_intent_and_lineage_are_immutable(planning, monkeypatch, tmp_path):
-    from app.models.domain import IngestionUploadDestination, Run
-
-    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
-    queued = _destination_upload(client, experiment_id, unit_id)
-    assert queued.status_code == 202, queued.text
-    with Session(engine) as db:
-        intent = db.query(IngestionUploadDestination).filter_by(job_id=queued.json()["job_id"]).one()
-        params = {"intent": intent.id, "job": intent.job_id, "source": intent.data_source_id}
-        other = Run(workspace_id=DEVELOPMENT_SANDBOX_ID, name="Another run", status="draft")
-        db.add(other)
-        db.flush()
-        params["run"] = other.id
-        db.commit()
-    for statement, state in (
-        ("UPDATE ingestion_upload_destinations SET expected_record_revision=999 WHERE id=:intent", "23514"),
-        ("UPDATE ingestion_jobs SET step_details=step_details #- '{worker,destination_intent_id}' WHERE id=:job", "23514"),
-        ("UPDATE data_sources SET run_id=:run WHERE id=:source", "23514"),
-    ):
-        with engine.connect() as connection:
-            with pytest.raises(DBAPIError) as failure:
-                connection.execute(text(statement), params)
-                connection.commit()
-            assert failure.value.orig.sqlstate == state
-            connection.rollback()
-
-
-def test_destination_upload_competing_queue_keeps_one_binding(planning, monkeypatch, tmp_path):
-    from app.models.domain import ExperimentDesignUnit, ExperimentUnitBinding, IngestionUploadDestination, Measurement, Run
-    from app.services.upload_destination import UploadDestinationError
-    from app.workers.ingestion import IngestionWorker
-
-    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
-    first = _destination_upload(client, experiment_id, unit_id)
-    second = _destination_upload(client, experiment_id, unit_id)
-    assert first.status_code == second.status_code == 202
-    with Session(engine) as db:
-        first_run = db.query(IngestionUploadDestination.run_id).filter_by(job_id=first.json()["job_id"]).scalar()
-        second_run = db.query(IngestionUploadDestination.run_id).filter_by(job_id=second.json()["job_id"]).scalar()
-        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
-        with pytest.raises(UploadDestinationError):
-            IngestionWorker(db, heartbeat_session_factory=None).run_once()
-    with Session(engine) as db:
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id == first_run
-        assert db.get(Run, second_run).experiment_id is None
-        assert db.query(ExperimentUnitBinding).count() == 1
-        assert db.query(Measurement).filter_by(run_id=first_run).count() == 2
-        assert db.query(Measurement).filter_by(run_id=second_run).count() == 0
-
-
-@pytest.mark.parametrize("mismatch", ["principal_id", "result_id", "operation"])
-def test_destination_upload_receipt_identity_guard(planning, monkeypatch, tmp_path, mismatch):
-    from app.models.domain import IngestionUploadDestination
-
-    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
-    queued = _destination_upload(client, experiment_id, unit_id)
-    assert queued.status_code == 202, queued.text
-    with Session(engine) as db:
-        original = db.query(IngestionUploadDestination).filter_by(job_id=queued.json()["job_id"]).one()
-        receipt = db.get(CommandReceipt, original.receipt_id)
-        intent_values = {column.name: getattr(original, column.name) for column in original.__table__.columns}
-        receipt_values = {column.name: getattr(receipt, column.name) for column in receipt.__table__.columns}
-        receipt_values.update(id=uuid4(), idempotency_key=str(uuid4()))
-        receipt_values[mismatch] = "experiments.bind" if mismatch == "operation" else uuid4()
-        intent_values["receipt_id"] = receipt_values["id"]
-        db.execute(IngestionUploadDestination.__table__.delete().where(IngestionUploadDestination.id == original.id))
-        db.execute(CommandReceipt.__table__.insert().values(**receipt_values))
-        db.execute(IngestionUploadDestination.__table__.insert().values(**intent_values))
-        with pytest.raises(DBAPIError) as failure:
-            db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
-        assert failure.value.orig.sqlstate == "23514"
-        assert "initiating receipt" in str(failure.value.orig)
-        db.rollback()
-
-
-@pytest.mark.parametrize("outcome", ["published", "exhausted", "bookkeeping_failed"])
-def test_destination_upload_accounts_retained_volume(planning, monkeypatch, tmp_path, outcome):
-    from app.api.endpoints import upload
-    from app.models.domain import RetainedStorageCapacity, ScientificStorageReservation, UploadedFile
-
-    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
-    with Session(engine) as db:
-        db.add(RetainedStorageCapacity(id=1, volume_device=tmp_path.stat().st_dev,
-            minimum_free_bytes=(2**62 if outcome == "exhausted" else 0), measurement_digest="a" * 64))
-        db.commit()
-    if outcome == "bookkeeping_failed":
-        def fail_accounting(*args, **kwargs):
-            raise RuntimeError("accounting unavailable")
-        monkeypatch.setattr(upload, "finish_retained_upload", fail_accounting)
-    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
-    queued = _destination_upload(client, experiment_id, unit_id, key="capacity-upload", etag=etag)
-    if outcome == "exhausted":
-        assert queued.status_code == 409, queued.text
-        assert queued.json()["detail"]["code"] == "retained_capacity_exhausted"
-        assert not list(tmp_path.iterdir())
-    else:
-        assert queued.status_code == 202, queued.text
-        with Session(engine) as db:
-            uploaded = db.query(UploadedFile).one()
-            assert (tmp_path / uploaded.file_path).read_bytes() == b"Time (h),OD 600\n0,0.1\n1,0.2\n"
-        if outcome == "published":
-            replay = _destination_upload(client, experiment_id, unit_id, key="capacity-upload", etag=etag)
-            assert replay.status_code == 202 and replay.json() == queued.json()
-    with Session(engine) as db:
-        reservations = db.query(ScientificStorageReservation).order_by(ScientificStorageReservation.created_at).all()
-        if outcome == "published":
-            assert [row.state for row in reservations] == ["published", "abandoned"]
-            assert db.get(RetainedStorageCapacity, 1).reserved_bytes == 0
-        elif outcome == "exhausted":
-            assert reservations == []
-        else:
-            assert [row.state for row in reservations] == ["active"]
-            assert db.get(RetainedStorageCapacity, 1).reserved_bytes == upload.MAX_FILE_SIZE
-
-
-def test_destination_upload_source_lock_precedes_run(planning, monkeypatch, tmp_path):
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
-
-    from app.models.domain import DataSource, IngestionUploadDestination, Run
-    from app.workers.ingestion import IngestionWorker
-
-    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
-    queued = _destination_upload(client, experiment_id, unit_id)
-    assert queued.status_code == 202, queued.text
-    with Session(engine) as db:
-        intent = db.query(IngestionUploadDestination).filter_by(job_id=queued.json()["job_id"]).one()
-        source_id, run_id = intent.data_source_id, intent.run_id
-    source_wait = Event()
-
-    def detect_source_lock(connection, cursor, statement, parameters, context, many):
-        if "FROM data_sources" in statement and "FOR UPDATE" in statement:
-            source_wait.set()
-
-    def execute_worker():
-        with Session(engine) as db:
-            return IngestionWorker(db, heartbeat_session_factory=None).run_once()
-
-    with ThreadPoolExecutor(max_workers=1) as pool, Session(engine) as writer:
-        writer.query(DataSource).filter_by(id=source_id).with_for_update().one()
-        event.listen(engine, "before_cursor_execute", detect_source_lock)
-        try:
-            future = pool.submit(execute_worker)
-            assert source_wait.wait(5)
-            writer.query(Run).filter_by(id=run_id).with_for_update(nowait=True).one()
-            assert not future.done()
-            writer.commit()
-            assert future.result(timeout=10) is not None
-        finally:
-            event.remove(engine, "before_cursor_execute", detect_source_lock)
-
-
-def test_completion_pin_upgrade_preserves_populated_unavailable_snapshot(planning, guarded_database):
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    client, engine, _ = planning
-    experiment_id = _create(client).json()["result"]["id"]
-    run_id = _execution_rows(engine)[0]
-    assert _binding_command(client, experiment_id, {"bindings": [{"run_id": run_id,
-        "unit": {"sample_role": "control"}}]}).status_code == 200
-    completed = _transition(client, experiment_id, {"action": "complete", "conclusion": "Retained R1",
-        "acknowledge_incomplete": True, "reason": "Responses unavailable"})
-    assert completed.status_code == 200, completed.text
-    with engine.connect() as connection:
-        before = connection.execute(text("""
-            SELECT id, workspace_id, experiment_id, record_revision, context_revision,
-                   context_snapshot, response_manifest, digest
-            FROM experiment_completion_snapshots
-        """)).one()
-
-    def alembic(*arguments):
-        result = subprocess.run([sys.executable, "-m", "alembic", *arguments],
-            cwd=Path(__file__).resolve().parents[1], env=guarded_database.child_environment(),
-            capture_output=True, text=True, check=False)
-        assert result.returncode == 0, result.stdout + result.stderr
-
-    alembic("downgrade", "storage_ops_20260905_01")
-    alembic("upgrade", "head")
-    alembic("check")
-    with engine.connect() as connection:
-        after = connection.execute(text("""
-            SELECT id, workspace_id, experiment_id, record_revision, context_revision,
-                   context_snapshot, response_manifest, digest
-            FROM experiment_completion_snapshots
-        """)).one()
-        assert after == before
-        assert connection.execute(text("SELECT publishing_transaction_id FROM experiment_completion_snapshots")).scalar_one() is None
-        assert connection.execute(text("SELECT count(*) FROM experiment_completion_scalar_pins")).scalar_one() == 0
