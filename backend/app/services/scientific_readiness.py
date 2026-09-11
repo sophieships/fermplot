@@ -58,7 +58,7 @@ BATCH_SIZE = 1000
 SOURCE_BYTE_LIMIT = 256 * 1024 * 1024
 
 
-def _json_value(value):
+def _readiness_evidence_value(value):
     if isinstance(value, float) and not math.isfinite(value):
         return {"float": str(value)}
     if isinstance(value, bytes):
@@ -66,15 +66,17 @@ def _json_value(value):
     if isinstance(value, (UUID, datetime)):
         return str(value)
     if isinstance(value, dict):
-        return {str(key): _json_value(item) for key, item in value.items()}
+        return {str(key): _readiness_evidence_value(item) for key, item in value.items()}
     if isinstance(value, (tuple, list)):
-        return [_json_value(item) for item in value]
+        return [_readiness_evidence_value(item) for item in value]
     return value
 
 
 def readiness_digest(value: object) -> str:
     """Hash complete private evidence while exposing only its content identity."""
-    encoded = json.dumps(_json_value(value), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    encoded = json.dumps(
+        _readiness_evidence_value(value), sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
