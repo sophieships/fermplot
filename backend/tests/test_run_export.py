@@ -1,19 +1,21 @@
 """Tests for the streamed run export bundle service."""
 
-import io
 import csv
+import hashlib
+import io
 import json
+import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from uuid import uuid4, uuid5, NAMESPACE_URL
-from itertools import islice
-from app.schemas.series import AcquisitionRead
-from app.services.run_export import TIMESERIES_HEADER
+from uuid import uuid4
 
 import pytest
 
+from app.api.endpoints.upload import resolve_upload_path
+from app.db.database import ScientificReadUnavailable
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.services import run_export
 from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
     BUNDLE_COMPONENTS,
@@ -21,14 +23,17 @@ from app.services.run_export import (
     CHUNK_SIZE,
     COMPONENT_MEMBERS,
     MISSING_SOURCE_FILE,
+    NOT_REQUESTED,
     NO_DURABLE_UPLOAD,
     NO_SOURCE_PATH,
-    NOT_REQUESTED,
+    TIMESERIES_HEADER,
     UNSAFE_SOURCE_PATH,
     bundle_filename,
     iter_run_bundle,
     parse_bundle_components,
 )
+
+from tests.run_export_fixtures import FakeExportDB, _measurement_row
 
 
 @pytest.fixture(autouse=True)
@@ -38,84 +43,6 @@ def _catalog_fingerprint(monkeypatch):
 
 
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
-
-
-class FakeQuery:
-    """Chainable query double replaying preset rows, kept unmaterialized to prove lazy pulls."""
-
-    def __init__(self, rows):
-        self._rows = iter(rows)
-        self._limit = None
-
-    def limit(self, limit):
-        self._limit = limit
-        return self
-
-    def _same(self, *args, **kwargs):
-        return self
-
-    filter = _same
-    join = _same
-    outerjoin = _same
-    select_from = _same
-    order_by = _same
-    distinct = _same
-    yield_per = _same
-
-    def count(self):
-        return len(list(self._rows))
-
-    def all(self):
-        rows = list(islice(self._rows, self._limit)) if self._limit else list(self._rows)
-
-        class QueryRow(tuple):
-            _mapping = {}
-
-        return [QueryRow(row) if isinstance(row, tuple) else row for row in rows]
-
-    def __iter__(self):
-        return iter(self._rows)
-
-
-class FakeExportDB:
-    """DB double that dispatches export queries by their selected entities."""
-
-    DISPATCH = {
-        (
-            "Measurement",
-            "MeasurementType",
-            "Acquisition",
-            "anon_1.ineligibility_reason",
-        ): "measurements",
-        (
-            "MeasurementType.code",
-            "Measurement.measurement_type_version",
-        ): "metric_versions",
-        ("AssayResult",): "assay_projections",
-        ("RunEvent",): "events",
-        ("ProcessPhase",): "phases",
-        ("CurationAction",): "curation_actions",
-        ("AuditLog",): "audit_logs",
-        ("DataSource", "UploadedFile"): "data_source_uploads",
-    }
-
-    def __init__(self, **rows):
-        self.rows = rows
-
-    def query(self, *entities):
-        signature = tuple(
-            entity.__name__ if isinstance(entity, type) else str(entity) for entity in entities
-        )
-        name = (
-            "measurements"
-            if signature[:3] == ("Measurement", "MeasurementType", "Acquisition")
-            else "assays"
-            if signature[:4] == ("AssayResult", "Sample", "MeasurementType", "Unit")
-            else self.DISPATCH.get(signature)
-        )
-        if name is None:
-            raise AssertionError(f"unexpected export query for {signature}")
-        return FakeQuery(self.rows.get(name, []))
 
 
 def _principal(role: str | None = None) -> Principal:
@@ -153,35 +80,6 @@ def _run(**overrides):
     }
     values.update(overrides)
     return SimpleNamespace(**values)
-
-
-def _measurement_row(time_hours, value_numeric=1.0, *, code="od600", display=None, value_text=None):
-    measurement = SimpleNamespace(
-        id=uuid4(),
-        time_hours=time_hours,
-        value_numeric=value_numeric,
-        value_text=value_text,
-        quality="good",
-        measurement_metadata={"unit_symbol": "AU", "variable_display_name": display}
-        if display
-        else {"unit_symbol": "AU"},
-    )
-    metric = SimpleNamespace(
-        id=uuid5(NAMESPACE_URL, code), code=code, name="OD 600", method=None, basis=None
-    )
-    acquisition = AcquisitionRead(
-        id=uuid5(NAMESPACE_URL, "probe"),
-        run_id=uuid5(NAMESPACE_URL, "run"),
-        source_kind="timeseries",
-        identity_status="recorded",
-        native_origin={"schema_version": 1, "kind": "absolute_utc"},
-    )
-    measurement.id = uuid5(NAMESPACE_URL, str(time_hours))
-    measurement.acquisition_id = acquisition.id
-    measurement.measurement_type_version = 1
-    measurement.unit_id = None
-    measurement.observation_origin = {"kind": "manual_entry", "entry_id": str(measurement.id)}
-    return (measurement, metric, acquisition, None, "AU")
 
 
 def _bundle(db, run, include, actor=None):
@@ -377,7 +275,6 @@ def _upload(filename, file_path):
 
 
 def _stored(relative_path, payload=b"time,od600\n0,0.1\n"):
-    from app.api.endpoints.upload import resolve_upload_path
 
     path = resolve_upload_path(relative_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -653,10 +550,6 @@ def test_parse_bundle_components_accepts_known_components():
 
 @pytest.mark.parametrize("failure", ["size", "deadline", "checksum"])
 def test_prepared_bundle_failure_removes_private_artifact(tmp_path, monkeypatch, failure):
-    import hashlib
-    import tempfile
-    from app.db.database import ScientificReadUnavailable
-    from app.services import run_export
 
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     data_source_id = str(uuid4())
@@ -682,7 +575,6 @@ def test_prepared_bundle_failure_removes_private_artifact(tmp_path, monkeypatch,
 
 
 def test_source_checksum_is_verified_from_copied_bytes():
-    import hashlib
 
     data_source_id = str(uuid4())
     payload = b"time,probe\n0,1\n"
