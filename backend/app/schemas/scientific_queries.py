@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, computed_field, model_validator
 
+from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import Closed, Digest
 from app.schemas.prepared_study import (
     PreparedCell,
@@ -255,21 +256,7 @@ class QuerySeries(Closed):
     @model_validator(mode="after")
     def _validate_coordinates(self) -> "QuerySeries":
         """Refuse a series whose coordinates or counts do not correspond."""
-        lengths = {
-            len(self.observation_origins),
-            len(self.times),
-            len(self.timestamps),
-            len(self.values),
-            len(self.qualities),
-            len(self.gap_after),
-            self.retained_point_count,
-        }
-        if len(lengths) != 1:
-            raise ValueError("Every series coordinate must have the same length")
-        if self.original_point_count != self.retained_point_count + self.excluded_point_count:
-            raise ValueError("Retained and excluded points must account for the original count")
-        if self.times != sorted(self.times):
-            raise ValueError("points must be sorted by time_hours")
+        validate_series_coordinates(self)
         return self
 
 

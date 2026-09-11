@@ -17,17 +17,19 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from app.core.screening_limits import (
+    MAX_FILE_BYTES,
+    MAX_MAPPED_METRIC_COLUMNS,
+    MAX_ROWS,
+    REPORTED_PROBLEM_LIMIT,
+)
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 from app.models.domain import ScreeningImportMode, ScreeningPlateFormat
 from app.services.csv_reader import CsvDocument, CsvStructureError, read_csv_document
 
 SCREENING_PARSER_VERSION = "fermplot_screening_csv_v1"
-MAX_FILE_BYTES = 16 * 1024 * 1024
-MAX_ROWS = 500
 MAX_ORIGINAL_CELLS_BYTES = 65536
-MAX_MAPPED_METRIC_COLUMNS = 12
-REPORTED_PROBLEM_LIMIT = 100
 # A design unit's placement is ``plate_key/well`` in a 120-character column.
 MAX_PLATE_KEY = 116
 MAX_SAMPLE_CODE = 100

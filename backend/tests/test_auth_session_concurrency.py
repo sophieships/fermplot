@@ -195,7 +195,7 @@ def test_refresh_rotation_serializes_stale_session_reads(auth_engine):
             db.commit()
         assert following[0] == following[1]
         assert family.revoked_at is None
-        family.last_rotated_at = sessions._now() - sessions.ROTATION_GRACE - timedelta(seconds=1)
+        family.last_rotated_at = sessions.utc_now() - sessions.ROTATION_GRACE - timedelta(seconds=1)
         db.commit()
         with pytest.raises(sessions.SessionReuseError):
             sessions.rotate_session(db, successors[0])

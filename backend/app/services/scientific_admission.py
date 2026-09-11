@@ -9,13 +9,14 @@ previews and the artifact materialization attempts a supervisor claims. Moving t
 work to another route cannot multiply a principal's allowance.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJob,
@@ -41,10 +42,6 @@ class AdmissionRefused(Exception):
         super().__init__(code)
         self.code = code
         self.detail = {"code": code, **detail}
-
-
-def _now(now: datetime | None) -> datetime:
-    return now or datetime.now(timezone.utc)
 
 
 def preview_occupies_slot():
@@ -179,7 +176,7 @@ def admit_preparation(
     """
     if ttl_seconds <= 0:
         raise ValueError("ttl_seconds must be positive")
-    moment = _now(now)
+    moment = now or utc_now()
     # The per-principal limits span workspaces, so the principal is serialised before the
     # workspace control row; the caller's live authority locks precede both.
     db.execute(
@@ -241,7 +238,7 @@ def finish_preparation(db: Session, token: UUID, *, now: datetime | None = None)
     ).scalar_one_or_none()
     if admission is None:
         return False
-    admission.finished_at = _now(now)
+    admission.finished_at = now or utc_now()
     db.flush()
     return True
 
@@ -255,7 +252,7 @@ def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
     admission. A materialization attempt is durable control state that is never deleted and
     references its admission, so an admission any attempt consumed is retained with it.
     """
-    stale = ScientificPreparationAdmission.expires_at < _now(now) - _MINUTE
+    stale = ScientificPreparationAdmission.expires_at < (now or utc_now()) - _MINUTE
     db.execute(
         delete(ScientificPreviewAttempt).where(
             ~preview_occupies_slot(),

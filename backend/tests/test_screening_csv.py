@@ -2,11 +2,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app.core.screening_limits import MAX_ROWS, REPORTED_PROBLEM_LIMIT
 from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import ScreeningImportMode, ScreeningPlateFormat
 from app.services.screening_csv import (
-    MAX_ROWS,
-    REPORTED_PROBLEM_LIMIT,
     ScreeningColumnMapping,
     ScreeningMapping,
     ScreeningMappingError,

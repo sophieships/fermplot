@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.common import Closed, Digest, Revision
-from app.services.screening_csv import MAX_MAPPED_METRIC_COLUMNS
+from app.core.screening_limits import MAX_MAPPED_METRIC_COLUMNS
 
 ScreeningModeName = Literal["culture_endpoint:v1", "sample_assay:v1"]
 PlateFormatName = Literal["96", "384"]

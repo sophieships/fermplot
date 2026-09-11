@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import planning_command_errors, run_scoped_command
 from app.api.endpoints.upload import ALLOWED_MIME_TYPES
+from app.core.screening_limits import MAX_FILE_BYTES
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -55,7 +56,6 @@ from app.schemas.screening_imports import (
 from app.services.command_receipts import CommandRequest
 from app.services.experiments import visible_experiment
 from app.services.screening_csv import (
-    MAX_FILE_BYTES,
     ScreeningColumnMapping,
     ScreeningMapping,
     ScreeningMappingError,

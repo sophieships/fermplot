@@ -10,6 +10,13 @@ from fastapi import HTTPException
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_policy import granted_operations
+from app.core.screening_limits import (
+    MAX_FILE_BYTES,
+    MAX_MAPPED_METRIC_COLUMNS,
+    MAX_ROWS,
+    PREVIEW_TTL_HOURS,
+    REPORTED_PROBLEM_LIMIT,
+)
 from app.schemas.auth import Principal
 from app.schemas.capabilities import (
     CapabilityName,
@@ -80,11 +87,11 @@ AGENT_ACCESS_OPERATIONS = {
 
 
 SCREENING_LIMITS = {
-    "file_bytes": 16 * 1024 * 1024,
-    "rows": 500,
-    "mapped_metrics": 12,
-    "reported_problems": 100,
-    "preview_ttl_hours": 24,
+    "file_bytes": MAX_FILE_BYTES,
+    "rows": MAX_ROWS,
+    "mapped_metrics": MAX_MAPPED_METRIC_COLUMNS,
+    "reported_problems": REPORTED_PROBLEM_LIMIT,
+    "preview_ttl_hours": PREVIEW_TTL_HOURS,
     "culture_positions": 500,
 }
 SCREENING_OPERATIONS = {

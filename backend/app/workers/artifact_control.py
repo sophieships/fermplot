@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from time import monotonic
 from uuid import UUID, uuid4
 
@@ -23,6 +23,7 @@ from sqlalchemy import Connection, Engine, func, select, text, update
 from sqlalchemy.orm import Session
 from pydantic import TypeAdapter
 
+from app.core.clock import utc_now
 from app.core.authorization import (
     assert_command_credential_current,
     assert_live_workspace_authority,
@@ -77,10 +78,6 @@ _AUTHORITY_FIELDS = (
 _SPECS = TypeAdapter(ArtifactSpec)
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
 @dataclass(frozen=True)
 class ArtifactClaim:
     """Immutable identity of one claimed materialization attempt."""
@@ -96,8 +93,8 @@ class ArtifactClaim:
     kind: str
     admission_id: UUID
     intent: dict = field(repr=False)
-    sql_deadline_at: datetime = field(default_factory=_now)
-    wall_deadline_at: datetime = field(default_factory=_now)
+    sql_deadline_at: datetime = field(default_factory=utc_now)
+    wall_deadline_at: datetime = field(default_factory=utc_now)
 
     @property
     def spec(self) -> ArtifactSpec:
@@ -164,7 +161,7 @@ def claim_next_request(
             db.rollback()
             bound_control_session(db)
             continue
-        moment = _now()
+        moment = utc_now()
         attempt = ArtifactMaterializationAttempt(
             id=uuid4(),
             workspace_id=workspace_id,
@@ -239,7 +236,7 @@ def heartbeat_attempt(
 ) -> bool:
     """Renew the lease of the exact attempt and token, or report that it is gone."""
     bound_control_session(db)
-    moment = _now()
+    moment = utc_now()
     matched = _fenced_attempt_update(
         db,
         claim,
@@ -468,7 +465,7 @@ def publish_materialization(
         artifact.record_revision += 1
         request.state = "succeeded"
         request.materialization_id = materialization.id
-        request.finished_at = _now()
+        request.finished_at = utc_now()
         request.control_revision += 1
         log_event(
             db,
@@ -541,7 +538,7 @@ def finalize_attempt(
     attempt cannot reach the transition at all. Returns the request state the row now
     carries, or None when a stale owner matched nothing.
     """
-    moment = _now()
+    moment = utc_now()
     bound_control_session(db)
     request = db.execute(
         select(ArtifactMaterializationRequest)

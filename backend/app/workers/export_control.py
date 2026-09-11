@@ -11,7 +11,7 @@ A failed or stale attempt inserts no file.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -19,6 +19,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.authorization import (
     assert_command_credential_current,
     assert_live_workspace_authority,
@@ -64,10 +65,6 @@ _AUTHORITY_FIELDS = (
 )
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
 @dataclass(frozen=True)
 class ExportClaim:
     """Immutable identity of one claimed export attempt."""
@@ -97,7 +94,7 @@ def register_worker(
     sandbox: str,
 ) -> None:
     """Record a worker that proved its sandbox and isolation, and commit it."""
-    moment = _now()
+    moment = utc_now()
     db.merge(
         ReportExportWorker(
             service_instance_id=service_instance_id,
@@ -120,7 +117,7 @@ def heartbeat_worker(db: Session, service_instance_id: UUID) -> bool:
     matched = db.execute(
         update(ReportExportWorker)
         .where(ReportExportWorker.service_instance_id == service_instance_id)
-        .values(heartbeat_at=_now())
+        .values(heartbeat_at=utc_now())
         .execution_options(synchronize_session=False)
     ).rowcount
     db.commit()
@@ -145,7 +142,7 @@ def expire_lost_attempts(db: Session) -> int:
     later attachment cannot match its token any more.
     """
     bound_control_session(db)
-    moment = _now()
+    moment = utc_now()
     lost = db.execute(
         select(ReportExportAttempt)
         .where(
@@ -206,7 +203,7 @@ def claim_next_request(
     if request is None:
         db.rollback()
         return None
-    moment = _now()
+    moment = utc_now()
     attempt = ReportExportAttempt(
         id=uuid4(),
         workspace_id=request.workspace_id,
@@ -285,7 +282,7 @@ def heartbeat_attempt(
 ) -> bool:
     """Renew the lease of the exact attempt and token, or report that it is gone."""
     bound_control_session(db)
-    moment = _now()
+    moment = utc_now()
     matched = _fenced_attempt_update(
         db,
         claim,
@@ -354,7 +351,7 @@ def load_manifest(db: Session, claim: ExportClaim) -> PublicationManifest:
             longer hashes to what the request observed, or a bounded database wait expired.
     """
     connection = db.connection()
-    remaining_ms = int((claim.wall_deadline_at - _now()).total_seconds() * 1000)
+    remaining_ms = int((claim.wall_deadline_at - utc_now()).total_seconds() * 1000)
     if remaining_ms <= 0:
         raise AttemptRefused("deadline_exceeded")
     try:
@@ -433,7 +430,7 @@ def attach_output(
             ).scalar_one_or_none()
             if request is None:
                 raise AttemptRefused("superseded")
-            moment = _now()
+            moment = utc_now()
             file = ReportExportFile(
                 id=uuid4(),
                 workspace_id=claim.workspace_id,
@@ -508,7 +505,7 @@ def finalize_attempt(
     unpublished outcome fails it. Returns the request state, or None when a stale owner
     matched nothing.
     """
-    moment = _now()
+    moment = utc_now()
     bound_control_session(db)
     attempt = db.execute(
         select(ReportExportAttempt)
