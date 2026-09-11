@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "ci_changed.py"
 SPEC = importlib.util.spec_from_file_location("ci_changed", SCRIPT_PATH)
 assert SPEC is not None and SPEC.loader is not None
@@ -12,11 +14,58 @@ sys.modules[SPEC.name] = ci_changed
 SPEC.loader.exec_module(ci_changed)
 
 
-def test_frontend_only_skips_postgres_lane():
-    lanes, unknown = ci_changed.classify_paths(["frontend/app/runs/page.tsx"])
+@pytest.mark.parametrize(
+    "path", ["frontend/src/app/runs/page.tsx", "frontend/src/components/ui/button.tsx"]
+)
+def test_frontend_only_skips_postgres_lane(path):
+    lanes, unknown = ci_changed.classify_paths([path])
 
     assert unknown == []
     assert lanes.make_targets() == "ci-frontend"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "frontend/src/export/render-entry.ts",
+        "frontend/src/export/publication-html.ts",
+        "frontend/src/lib/render/render-artifact.ts",
+        "frontend/src/lib/validation/common.schema.ts",
+        "frontend/src/lib/format-measurement.ts",
+        "frontend/src/lib/numeric-extent.ts",
+        "frontend/src/components/charts/metric-panel-option.ts",
+        "frontend/src/components/charts/event-label-placement.ts",
+        "frontend/src/features/experiments/lib/results-display.ts",
+        "frontend/src/features/runs/types/index.ts",
+        "frontend/package.json",
+        "frontend/bun.lock",
+        "frontend/tsconfig.json",
+    ],
+)
+def test_export_frontend_inputs_select_backend_and_frontend_lanes(path):
+    lanes, unknown = ci_changed.classify_paths([path])
+
+    assert unknown == []
+    assert lanes.backend
+    assert lanes.frontend
+    assert "backend=true" in lanes.outputs().splitlines()
+    assert "ci-export-containment" in lanes.make_targets().split()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docker/export/Dockerfile",
+        "docker/export/Dockerfile.dockerignore",
+        "docker/export/build-manifest.py",
+        "docker/export/seccomp.json",
+    ],
+)
+def test_export_image_inputs_select_containment(path):
+    lanes, _ = ci_changed.classify_paths([path])
+
+    assert lanes.backend
+    assert "ci-export-containment" in lanes.make_targets().split()
 
 
 def test_database_change_selects_backend_style_and_docs_lanes():

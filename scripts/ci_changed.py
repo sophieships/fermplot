@@ -72,6 +72,21 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes = LaneSelection.all()
         elif path.startswith(".github/workflows/"):
             lanes = LaneSelection.all()
+        # The export image bundles shared frontend code; its Linux checks use the backend lane.
+        elif path.startswith(
+            (
+                "frontend/src/export/",
+                "frontend/src/lib/",
+                "frontend/src/components/charts/",
+                "frontend/src/features/experiments/lib/",
+                "frontend/src/features/runs/types/",
+            )
+        ) or path in {
+            "frontend/package.json",
+            "frontend/bun.lock",
+            "frontend/tsconfig.json",
+        }:
+            lanes.enable("backend", "frontend")
         elif path.startswith(("frontend/", "docker/frontend/", "scripts/")) or path == (
             ".env.publish.example"
         ):
