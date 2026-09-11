@@ -39,3 +39,29 @@ def test_missing_and_short_docstrings_are_reported():
 
 def test_repository_models_pass():
     assert main() == 0
+
+
+def test_domain_aggregate_exposes_every_partition_model():
+    import inspect
+    from importlib import import_module
+
+    from app.models import domain
+    from app.models.base import Base
+
+    partition_models = set()
+    for name in (
+        "core", "experiments", "responses", "retained", "artifacts",
+        "boards", "screening", "delegation", "reports",
+    ):
+        module = import_module(f"app.models.{name}")
+        for model_name, model in inspect.getmembers(module, inspect.isclass):
+            if model.__module__ != module.__name__ or not hasattr(model, "__tablename__"):
+                continue
+            assert getattr(domain, model_name) is model
+            assert model.metadata is Base.metadata
+            assert model.__mapper__.registry is Base.registry
+            partition_models.add(model)
+    assert partition_models == {
+        model for _, model in inspect.getmembers(domain, inspect.isclass)
+        if hasattr(model, "__tablename__")
+    }
