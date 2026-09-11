@@ -18,6 +18,7 @@ from tests.migration_fixtures import (
     _refused,
     _seed_domain,
     _write_graph,
+    migrated_engine,
 )
 
 pytestmark = pytest.mark.integration
@@ -89,10 +90,8 @@ def test_artifact_upgrade_preserves_prior_rows_and_admits_its_audit_targets(upgr
     assert (state, constraint) == ("23514", "audit_logs_target_type_check")
 
 
-def test_direct_sql_refuses_wrong_artifact_parent_chains(upgraded):
-    target, engine = upgraded
-    head = _alembic(target, "upgrade", "head")
-    assert head.returncode == 0, head.stderr
+def test_direct_sql_refuses_wrong_artifact_parent_chains(migrated_engine):
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
 
@@ -200,10 +199,8 @@ def test_direct_sql_refuses_wrong_artifact_parent_chains(upgraded):
     assert state == "23514"
 
 
-def test_direct_sql_refuses_mutating_or_deleting_frozen_evidence(upgraded):
-    target, engine = upgraded
-    head = _alembic(target, "upgrade", "head")
-    assert head.returncode == 0, head.stderr
+def test_direct_sql_refuses_mutating_or_deleting_frozen_evidence(migrated_engine):
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
 
@@ -291,10 +288,8 @@ def test_direct_sql_refuses_mutating_or_deleting_frozen_evidence(upgraded):
         ).scalar_one() == DIGEST
 
 
-def test_direct_sql_refuses_truncating_the_immutable_artifact_tables(upgraded):
-    target, engine = upgraded
-    head = _alembic(target, "upgrade", "head")
-    assert head.returncode == 0, head.stderr
+def test_direct_sql_refuses_truncating_the_immutable_artifact_tables(migrated_engine):
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
 
@@ -314,11 +309,9 @@ def test_direct_sql_refuses_truncating_the_immutable_artifact_tables(upgraded):
         ).scalar_one() == 1
 
 
-def test_direct_sql_refuses_an_edge_a_published_manifest_never_declared(upgraded):
+def test_direct_sql_refuses_an_edge_a_published_manifest_never_declared(migrated_engine):
     """A manifest's edge set is exactly the count it published; it can never grow."""
-    target, engine = upgraded
-    head = _alembic(target, "upgrade", "head")
-    assert head.returncode == 0, head.stderr
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
 
@@ -362,11 +355,9 @@ def test_direct_sql_refuses_an_edge_a_published_manifest_never_declared(upgraded
         ).scalar_one() == 2
 
 
-def test_direct_sql_refuses_an_edge_carrying_an_identity_its_kind_never_pins(upgraded):
+def test_direct_sql_refuses_an_edge_carrying_an_identity_its_kind_never_pins(migrated_engine):
     """A run edge cannot smuggle a response identity past its composite foreign keys."""
-    target, engine = upgraded
-    head = _alembic(target, "upgrade", "head")
-    assert head.returncode == 0, head.stderr
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
 
@@ -393,11 +384,9 @@ def test_direct_sql_refuses_an_edge_carrying_an_identity_its_kind_never_pins(upg
         assert (state, constraint) == ("23514", "chk_artifact_dep_shape"), column
 
 
-def test_direct_sql_refuses_changing_an_upload_a_saved_artifact_pinned(upgraded):
+def test_direct_sql_refuses_changing_an_upload_a_saved_artifact_pinned(migrated_engine):
     """A chart's pinned source keeps the exact upload and checksum it was captured from."""
-    target, engine = upgraded
-    head = _alembic(target, "upgrade", "head")
-    assert head.returncode == 0, head.stderr
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
         upload_id = connection.execute(

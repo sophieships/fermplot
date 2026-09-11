@@ -15,6 +15,7 @@ from tests.migration_fixtures import (
     _alembic,
     OTHER_DIGEST,
     _refused,
+    migrated_engine,
 )
 
 pytestmark = pytest.mark.integration
@@ -219,10 +220,8 @@ def test_publication_upgrade_preserves_prior_rows_and_admits_its_audit_target(up
     assert (state, constraint) == ("23514", "audit_logs_target_type_check")
 
 
-def test_direct_sql_refuses_wrong_pin_chains_and_non_human_publishers(upgraded):
-    target, engine = upgraded
-    head = _alembic(target, "upgrade", "head")
-    assert head.returncode == 0, head.stderr
+def test_direct_sql_refuses_wrong_pin_chains_and_non_human_publishers(migrated_engine):
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
         other = Graph(graph.workspace_id, graph.run_id, graph.acquisition_id)
@@ -303,10 +302,8 @@ def test_direct_sql_refuses_wrong_pin_chains_and_non_human_publishers(upgraded):
     assert state in {"23503", "23514"}
 
 
-def test_direct_sql_cannot_alter_remove_or_truncate_an_edition(upgraded):
-    target, engine = upgraded
-    head = _alembic(target, "upgrade", "head")
-    assert head.returncode == 0, head.stderr
+def test_direct_sql_cannot_alter_remove_or_truncate_an_edition(migrated_engine):
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
         published = _write_edition(connection, graph)
@@ -335,9 +332,8 @@ def test_direct_sql_cannot_alter_remove_or_truncate_an_edition(upgraded):
 
 
 @pytest.mark.parametrize("child", ["item", "citation"])
-def test_committed_publication_refuses_later_child_inserts(upgraded, child):
-    target, engine = upgraded
-    assert _alembic(target, "upgrade", "head").returncode == 0
+def test_committed_publication_refuses_later_child_inserts(migrated_engine, child):
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
         published = _write_edition(connection, graph)
@@ -383,9 +379,8 @@ def test_publication_downgrade_preserves_retained_history(upgraded, retained):
             assert connection.execute(text("SELECT to_regclass('public.report_publications')")).scalar()
 
 
-def test_export_requests_require_a_same_workspace_publication(upgraded):
-    target, engine = upgraded
-    assert _alembic(target, "upgrade", "head").returncode == 0
+def test_export_requests_require_a_same_workspace_publication(migrated_engine):
+    engine = migrated_engine
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
         published = _write_edition(connection, graph)

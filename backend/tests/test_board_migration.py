@@ -16,6 +16,7 @@ from tests.migration_fixtures import (
     _seed_domain,
     _write_graph,
     _alembic,
+    migrated_engine,
 )
 
 pytestmark = pytest.mark.integration
@@ -147,11 +148,9 @@ def upgraded(guarded_database):
 
 
 @pytest.fixture
-def populated(upgraded):
+def populated(migrated_engine):
     """A board carrying one pinned chart and one narrative that cites it."""
-    target, engine = upgraded
-    head = _alembic(target, "upgrade", "head")
-    assert head.returncode == 0, head.stderr
+    engine = migrated_engine
     with engine.begin() as connection:
         domain = _seed_domain(connection)
         chart = _write_graph(connection, domain)

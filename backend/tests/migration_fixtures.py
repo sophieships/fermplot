@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -212,3 +212,13 @@ def _refused(engine, statement, parameters=None):
         with engine.begin() as connection:
             connection.execute(text(statement), parameters or {})
     return error.value.orig.sqlstate, error.value.orig.diag.constraint_name
+
+
+@pytest.fixture
+def migrated_engine(guarded_database):
+    """Open an owner engine on the integration fixture's existing per-test head clone."""
+    engine = create_engine(guarded_database.migration_database_url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
