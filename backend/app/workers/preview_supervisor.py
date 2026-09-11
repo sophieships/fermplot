@@ -40,6 +40,7 @@ from app.workers.preview_control import (
     record_preview_child,
     stop_preview_backend,
 )
+from app.workers.child_process import ensure_child_exit
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
 
 logger = logging.getLogger(__name__)
@@ -173,7 +174,10 @@ class PreviewSupervisor:
         finally:
             try:
                 self._stop_backend(claim, terminate=False)
-                exited = self._ensure_exit(process, handle)
+                exited = ensure_child_exit(
+                        process, handle, grace_seconds=TERMINATE_GRACE_SECONDS,
+                        kill_wait_seconds=KILL_WAIT_SECONDS,
+                    )
                 backend_confirmed = self._stop_backend(claim, terminate=True)
             except Exception:
                 logger.exception(
@@ -276,18 +280,6 @@ class PreviewSupervisor:
                 "Backend stop unconfirmed for preview %s; occupancy retained", claim.preview_id
             )
             return False
-
-    def _ensure_exit(self, process: subprocess.Popen, handle: ChildHandle | None) -> bool:
-        if process.poll() is None and handle is not None:
-            handle.terminate(
-                grace_seconds=TERMINATE_GRACE_SECONDS, kill_wait_seconds=KILL_WAIT_SECONDS
-            )
-        try:
-            process.wait(timeout=KILL_WAIT_SECONDS)
-        except subprocess.TimeoutExpired:
-            logger.error("Preview child %s did not exit; its slot stays held", process.pid)
-            return False
-        return True
 
     def _finalise(
         self,
