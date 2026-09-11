@@ -67,7 +67,7 @@ print("done", flush=True)
 """
 
 
-def _supervisor(exports, render_command, **overrides) -> ExportSupervisor:  # noqa: F811
+def _supervisor(exports, render_command, **overrides) -> ExportSupervisor:
     engine = control_engine(exports.database_url, "export-containment")
     return ExportSupervisor(
         engine,
@@ -82,14 +82,14 @@ def _supervisor(exports, render_command, **overrides) -> ExportSupervisor:  # no
     )
 
 
-def _request(exports, export_format="pdf", publication_id=None) -> UUID:  # noqa: F811
+def _request(exports, export_format="pdf", publication_id=None) -> UUID:
     register_worker(exports.engine)
     response = exports.request(publication_id, body={"format": export_format})
     assert response.status_code == 202, response.text
     return UUID(response.json()["result"]["id"])
 
 
-def _rows(exports, export_id):  # noqa: F811
+def _rows(exports, export_id):
     with Session(exports.engine) as db:
         request = db.get_one(ReportExportRequest, export_id)
         attempts = db.scalars(
@@ -191,7 +191,7 @@ def test_http_publication_renders_and_retains_real_export_bytes(study, export_fo
     _no_work_left()
 
 
-def test_the_real_renderer_publishes_a_pdf_that_downloads_byte_identically(exports):  # noqa: F811
+def test_the_real_renderer_publishes_a_pdf_that_downloads_byte_identically(exports):
     items = four_kind_items(copies=6)
     for item in items:
         item["title"] = "Long scientific label " * 7
@@ -229,7 +229,7 @@ def test_the_real_renderer_publishes_a_pdf_that_downloads_byte_identically(expor
     _no_work_left()
 
 
-def test_the_real_renderer_html_carries_the_numbers_and_escapes_hostile_text(exports):  # noqa: F811
+def test_the_real_renderer_html_carries_the_numbers_and_escapes_hostile_text(exports):
     items = four_kind_items()
     hostile = '<script>alert(1)</script> see https://example.test/x.png =HYPERLINK("x")'
     items[3]["payload"]["blocks"] = [
@@ -266,7 +266,7 @@ def test_the_real_renderer_html_carries_the_numbers_and_escapes_hostile_text(exp
     assert parser.values["kpi-v1-1"] == [entry["value"] for entry in kpi["contributors"]]
 
 
-def test_the_probe_proves_the_browser_sandbox_and_the_empty_network(exports):  # noqa: F811
+def test_the_probe_proves_the_browser_sandbox_and_the_empty_network(exports):
     probe = _supervisor(exports, REAL_RENDERER).probe()
     assert probe["ok"] is True, probe
     assert probe["sandbox"]["adequate"] is True
@@ -275,7 +275,7 @@ def test_the_probe_proves_the_browser_sandbox_and_the_empty_network(exports):  #
     assert probe["browser"].startswith("Chromium ")
 
 
-def test_a_render_child_cannot_reach_the_database(exports, monkeypatch):  # noqa: F811
+def test_a_render_child_cannot_reach_the_database(exports, monkeypatch):
     monkeypatch.setenv("EXPORT_CHILD_MODE", "network")
     monkeypatch.setenv("EXPORT_CHILD_DATABASE_URL", exports.database_url)
     export_id = _request(exports)
@@ -284,7 +284,7 @@ def test_a_render_child_cannot_reach_the_database(exports, monkeypatch):  # noqa
     assert bytes(files[0].content).startswith(b"network unreachable: OSError")
 
 
-def _hanging_child_pid(exports, export_id, timeout=20):  # noqa: F811
+def _hanging_child_pid(exports, export_id, timeout=20):
     deadline = monotonic() + timeout
     while monotonic() < deadline:
         _, attempts, _ = _rows(exports, export_id)
@@ -294,7 +294,7 @@ def _hanging_child_pid(exports, export_id, timeout=20):  # noqa: F811
     raise AssertionError("the render child never reported its identity")
 
 
-def test_the_deadline_ends_the_render_tree_and_publishes_nothing(exports, monkeypatch):  # noqa: F811
+def test_the_deadline_ends_the_render_tree_and_publishes_nothing(exports, monkeypatch):
     monkeypatch.setenv("EXPORT_CHILD_MODE", "hang")
     export_id = _request(exports)
     supervisor = _supervisor(exports, SCRIPTED, wall_deadline_seconds=2)
@@ -313,7 +313,7 @@ def test_the_deadline_ends_the_render_tree_and_publishes_nothing(exports, monkey
     _no_work_left()
 
 
-def test_a_lost_lease_kills_the_render_and_requeues(exports, monkeypatch):  # noqa: F811
+def test_a_lost_lease_kills_the_render_and_requeues(exports, monkeypatch):
     monkeypatch.setenv("EXPORT_CHILD_MODE", "slow")
     monkeypatch.setenv("EXPORT_CHILD_SLEEP_SECONDS", "8")
     export_id = _request(exports)
@@ -349,7 +349,7 @@ def test_a_lost_lease_kills_the_render_and_requeues(exports, monkeypatch):  # no
     assert files[0].attempt_id == attempts[1].id
 
 
-def test_memory_beyond_the_cap_fails_closed_without_retry(exports, monkeypatch):  # noqa: F811
+def test_memory_beyond_the_cap_fails_closed_without_retry(exports, monkeypatch):
     monkeypatch.setenv("EXPORT_CHILD_MODE", "allocate")
     export_id = _request(exports)
     assert _supervisor(exports, SCRIPTED, data_limit_bytes=256 * 1024**2).run_once() is True
@@ -360,7 +360,7 @@ def test_memory_beyond_the_cap_fails_closed_without_retry(exports, monkeypatch):
     _no_work_left()
 
 
-def test_an_oversized_output_is_refused_without_retry(exports, monkeypatch):  # noqa: F811
+def test_an_oversized_output_is_refused_without_retry(exports, monkeypatch):
     monkeypatch.setenv("EXPORT_CHILD_MODE", "oversize")
     export_id = _request(exports)
     assert _supervisor(exports, SCRIPTED).run_once() is True
@@ -370,7 +370,7 @@ def test_an_oversized_output_is_refused_without_retry(exports, monkeypatch):  # 
     _no_work_left()
 
 
-def test_a_dead_coordinator_removes_the_whole_render_tree_and_directory(exports, monkeypatch):  # noqa: F811
+def test_a_dead_coordinator_removes_the_whole_render_tree_and_directory(exports, monkeypatch):
     monkeypatch.setenv("EXPORT_CHILD_MODE", "hang")
     export_id = _request(exports)
     parent = subprocess.Popen(

@@ -24,10 +24,10 @@ from app.workers.process_identity import ChildHandle, HostIdentity
 from app.workers.response_control import control_engine
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.response_fixtures import _spec, responses as responses
-from tests.preview_fixtures import (  # noqa: F401
+from tests.preview_fixtures import (
     _claim_with_backend,
     _dead_pid,
-    previewable,
+    previewable as previewable,
 )
 from tests.containment_fixtures import _alive, _wait, linux_only as linux_only
 
@@ -58,7 +58,7 @@ print("done", flush=True)
 
 
 @pytest.fixture
-def contained_preview(previewable, monkeypatch, tmp_path):  # noqa: F811
+def contained_preview(previewable, monkeypatch, tmp_path):
     monkeypatch.setenv("RESPONSE_SERVICE_INSTANCE_ID", str(uuid4()))
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     return previewable

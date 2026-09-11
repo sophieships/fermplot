@@ -32,7 +32,7 @@ from app.workers.process_identity import (
 from app.workers.response_control import claim_next_attempt, finalize_attempt
 from app.workers.response_supervisor import CHILD_ADDRESS_SPACE_BYTES
 from app.workers.response_watchdog import ResponseWatchdog
-from tests.response_fixtures import _queued_jobs, responses  # noqa: F401
+from tests.response_fixtures import _queued_jobs, responses as responses
 from tests.containment_fixtures import _alive, _wait, linux_only as linux_only
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]
@@ -77,7 +77,7 @@ print("done", flush=True)
 
 
 @pytest.fixture
-def contained(responses, guarded_database, monkeypatch, tmp_path):  # noqa: F811
+def contained(responses, guarded_database, monkeypatch, tmp_path):
     client, engine, actor, catalogue = responses
     experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
     instance = uuid4()

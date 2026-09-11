@@ -15,7 +15,8 @@ from app.models.domain import Experiment, Run, ScreeningImportAttempt, Screening
 from app.services import screening_publish
 from app.services.screening_csv import canonical_digest
 from app.workers import screening as screening_worker
-from test_screening_imports_api import (
+
+from tests.screening_fixtures import (
     _commit,
     _counts,
     _culture_csv,
@@ -24,8 +25,9 @@ from test_screening_imports_api import (
     _publish,
     _study,
     _wells,
-    screening,  # noqa: F401
+    screening as screening,
 )
+
 
 pytestmark = [pytest.mark.integration, pytest.mark.fault_injection]
 

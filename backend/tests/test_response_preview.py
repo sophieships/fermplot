@@ -36,24 +36,41 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.services.response_preview import preview_refusal
-from app.services.scientific_methods import Outcome
+from app.services import response_preview, response_preview as service
+from app.services.response_preview import cancel_preview, preview_refusal, release_preview_payload
 from app.services.retained_storage import RetainedStorageError
-from app.workers.preview_child import _read_bounded_line
-from app.workers.preview_control import PreviewGuard, storage_refusal_code
+from app.services.scientific_admission import (
+    AdmissionRefused,
+    PREPARATION_CONCURRENT_LIMITS,
+    admit_preparation,
+    expire_preparations,
+)
+from app.services.scientific_methods import Outcome
+from app.workers import preview_child, preview_supervisor
+from app.workers.preview_child import _read_bounded_line, run_preview
+from app.workers.preview_control import (
+    PreviewGuard,
+    claim_next_preview,
+    finalize_preview,
+    record_preview_child,
+    storage_refusal_code,
+)
 from app.workers.preview_supervisor import read_framed_report
+from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused
-from tests.response_fixtures import _spec, responses
-from tests.preview_fixtures import (  # noqa: F401
+from app.workers.response_watchdog import ResponseWatchdog
+
+from tests.preview_fixtures import (
     _admit,
     _age_admissions,
     _claim_with_backend,
     _claim_with_child,
-    _dead_pid,
     _post,
     _rows,
-    previewable,
+    previewable as previewable,
 )
+from tests.response_fixtures import _spec, responses as responses
+
 
 SPEC = {
     "input": {"metric_id": str(uuid4()), "source_kind": "measurements"},
@@ -321,7 +338,6 @@ def test_a_steadily_writing_child_is_still_cancelled_and_still_hits_its_deadline
 
 def test_a_read_without_a_poll_callback_never_spins_on_a_zero_timeout(monkeypatch):
     """The handshake read has no poll, so its interval must still advance between waits."""
-    from app.workers import preview_supervisor
 
     waits = []
     real_select = preview_supervisor.select.select
@@ -342,7 +358,6 @@ def test_a_read_without_a_poll_callback_never_spins_on_a_zero_timeout(monkeypatc
 
 def test_the_child_timer_never_grants_time_past_the_deadline(monkeypatch):
     """signal.alarm rounds a sub-second remainder up to a whole second; setitimer does not."""
-    from app.workers import preview_child
 
     armed = []
     monkeypatch.setattr(
@@ -390,7 +405,7 @@ def test_the_child_frames_its_stdin_lines_and_refuses_an_oversized_descriptor():
 
 
 @pytest.mark.integration
-def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusal(previewable):  # noqa: F811
+def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusal(previewable):
     before = {model: _rows(previewable.engine, model) for model in DOMAIN_TABLES}
     started = monotonic()
     response = _post(previewable)
@@ -415,7 +430,7 @@ def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusa
 
 @pytest.mark.integration
 def test_a_specification_the_trusted_plan_does_not_cover_is_refused_before_dispatch(
-    previewable,  # noqa: F811
+    previewable,
 ):
     unapproved = _spec(previewable.catalogue)
     unapproved["input"]["metric_id"] = str(uuid4())
@@ -432,7 +447,7 @@ def test_a_specification_the_trusted_plan_does_not_cover_is_refused_before_dispa
 
 
 @pytest.mark.integration
-def test_a_foreign_run_and_a_foreign_binding_are_both_a_generic_not_found(previewable):  # noqa: F811
+def test_a_foreign_run_and_a_foreign_binding_are_both_a_generic_not_found(previewable):
     hidden = _post(previewable, run_id=uuid4())
     assert hidden.status_code == 404 and hidden.json()["detail"]["code"] == "not_found"
     bound = _spec(previewable.catalogue)
@@ -451,7 +466,7 @@ def test_a_foreign_run_and_a_foreign_binding_are_both_a_generic_not_found(previe
 
 
 @pytest.mark.integration
-def test_an_oversized_request_is_refused_before_it_is_parsed(previewable):  # noqa: F811
+def test_an_oversized_request_is_refused_before_it_is_parsed(previewable):
     spec = _spec(previewable.catalogue)
     spec["input"]["acquisition_selection"] = {
         "policy": "explicit_per_run:v1",
@@ -466,8 +481,7 @@ def test_an_oversized_request_is_refused_before_it_is_parsed(previewable):  # no
 
 
 @pytest.mark.integration
-def test_a_preview_the_route_cancelled_releases_nothing(previewable):  # noqa: F811
-    from app.services.response_preview import release_preview_payload
+def test_a_preview_the_route_cancelled_releases_nothing(previewable):
 
     engine = previewable.engine
     assert _post(previewable).status_code == 503
@@ -482,8 +496,7 @@ def test_a_preview_the_route_cancelled_releases_nothing(previewable):  # noqa: F
 
 
 @pytest.mark.integration
-def test_a_cancelled_preview_never_releases_private_output(previewable):  # noqa: F811
-    from app.services.response_preview import cancel_preview, release_preview_payload
+def test_a_cancelled_preview_never_releases_private_output(previewable):
 
     engine = previewable.engine
     assert _post(previewable).status_code == 503
@@ -500,12 +513,8 @@ def test_a_cancelled_preview_never_releases_private_output(previewable):  # noqa
 
 
 @pytest.mark.integration
-def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(previewable):  # noqa: F811
+def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(previewable):
     """Two undispatched previews must not exhaust the concurrency limit for good."""
-    from app.services.scientific_admission import (
-        PREPARATION_CONCURRENT_LIMITS,
-        admit_preparation,
-    )
 
     engine = previewable.engine
     for _ in range(PREPARATION_CONCURRENT_LIMITS["principal"]):
@@ -531,13 +540,8 @@ def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(previe
 
 
 @pytest.mark.integration
-def test_occupancy_is_a_database_predicate_that_outlives_the_logical_deadline(previewable):  # noqa: F811
+def test_occupancy_is_a_database_predicate_that_outlives_the_logical_deadline(previewable):
     """Recorded process identity, not liveness, is what an admission counts."""
-    from app.services.scientific_admission import (
-        PREPARATION_CONCURRENT_LIMITS,
-        AdmissionRefused,
-        admit_preparation,
-    )
 
     engine = previewable.engine
     _admit(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
@@ -555,8 +559,7 @@ def test_occupancy_is_a_database_predicate_that_outlives_the_logical_deadline(pr
 
 
 @pytest.mark.integration
-def test_expiry_deletes_an_unclaimed_preview_and_keeps_one_with_a_live_child(previewable):  # noqa: F811
-    from app.services.scientific_admission import expire_preparations
+def test_expiry_deletes_an_unclaimed_preview_and_keeps_one_with_a_live_child(previewable):
 
     engine = previewable.engine
     _admit(previewable, 2)
@@ -572,7 +575,7 @@ def test_expiry_deletes_an_unclaimed_preview_and_keeps_one_with_a_live_child(pre
 
 
 @pytest.mark.integration
-def test_the_database_refuses_to_rewrite_a_preview_identity(previewable):  # noqa: F811
+def test_the_database_refuses_to_rewrite_a_preview_identity(previewable):
     engine = previewable.engine
     assert _post(previewable).status_code == 503
     with Session(engine) as db:
@@ -597,7 +600,7 @@ def test_the_database_refuses_to_rewrite_a_preview_identity(previewable):  # noq
 
 
 @pytest.mark.integration
-def test_the_database_refuses_to_rewrite_a_recorded_child_identity(previewable):  # noqa: F811
+def test_the_database_refuses_to_rewrite_a_recorded_child_identity(previewable):
     engine = previewable.engine
     _admit(previewable)
     with Session(engine) as db:
@@ -613,8 +616,7 @@ def test_the_database_refuses_to_rewrite_a_recorded_child_identity(previewable):
 
 
 @pytest.mark.integration
-def test_a_prepared_preview_is_withheld_until_containment_is_proven(previewable):  # noqa: F811
-    from app.services.response_preview import release_preview_payload
+def test_a_prepared_preview_is_withheld_until_containment_is_proven(previewable):
 
     engine = previewable.engine
     _admit(previewable)
@@ -636,9 +638,7 @@ def test_a_prepared_preview_is_withheld_until_containment_is_proven(previewable)
 
 
 @pytest.mark.integration
-def test_a_cancelled_preview_is_never_sent_go(previewable):  # noqa: F811
-    from app.services.response_preview import cancel_preview
-    from app.workers.preview_control import record_preview_child
+def test_a_cancelled_preview_is_never_sent_go(previewable):
 
     engine = previewable.engine
     _admit(previewable)
@@ -660,11 +660,8 @@ def test_a_cancelled_preview_is_never_sent_go(previewable):  # noqa: F811
 
 
 @pytest.mark.integration
-def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable, monkeypatch):  # noqa: F811
+def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable, monkeypatch):
     """Without this pass a claimed preview whose supervisor died stays occupied for ever."""
-    from app.services import response_preview
-    from app.workers.process_identity import HostIdentity
-    from app.workers.response_watchdog import ResponseWatchdog
 
     engine = previewable.engine
     boot, inode = uuid4(), 4026531836
@@ -688,11 +685,8 @@ def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable, monke
 
 @pytest.mark.integration
 @pytest.mark.containment
-def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable, monkeypatch):  # noqa: F811
+def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable, monkeypatch):
     """Liveness comes from /proc, so only a real Linux host can prove the owner is alive."""
-    from app.services import response_preview
-    from app.workers.process_identity import HostIdentity
-    from app.workers.response_watchdog import ResponseWatchdog
 
     engine = previewable.engine
     boot, inode = uuid4(), 4026531836
@@ -710,10 +704,8 @@ def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable
 
 
 @pytest.mark.integration
-def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previewable):  # noqa: F811
+def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previewable):
     """Nothing else sweeps admissions, so without this pass they accumulate for ever."""
-    from app.workers.process_identity import HostIdentity
-    from app.workers.response_watchdog import ResponseWatchdog
 
     engine = previewable.engine
     _admit(previewable, 2)
@@ -733,9 +725,6 @@ def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previe
 
 def _be_the_consumer(fixture, storage_root):
     """Claim, evaluate and finalise one preview exactly as the real consumer does."""
-    from app.workers.preview_child import run_preview
-    from app.workers.preview_control import claim_next_preview, finalize_preview
-    from app.workers.process_identity import HostIdentity
 
     url = str(fixture.engine.url.render_as_string(hide_password=False))
     with Session(fixture.engine) as db:
@@ -772,7 +761,7 @@ def _be_the_consumer(fixture, storage_root):
 
 @pytest.mark.integration
 def test_a_successful_preview_reaches_its_caller_exactly_once(
-    previewable,  # noqa: F811
+    previewable,
     monkeypatch,
     tmp_path,
 ):
@@ -782,7 +771,6 @@ def test_a_successful_preview_reaches_its_caller_exactly_once(
     that hands the payload over. Nothing asserted a 200 through the route, so nothing
     caught it.
     """
-    from app.services import response_preview as service
 
     engine = previewable.engine
     consumed = []
@@ -814,7 +802,6 @@ def test_the_handshake_wait_is_taken_from_the_original_deadline(
     monkeypatch, remaining, expected
 ):
     """A cold start may spend the caller's budget; it may never extend it."""
-    from app.workers import preview_supervisor
 
     waits = []
 

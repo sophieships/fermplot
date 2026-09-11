@@ -27,26 +27,20 @@ from app.workers.export_control import (
     record_child_identity,
 )
 from app.workers.response_control import AttemptRefused
-from tests.export_control_fixtures import (
-    _attach,
-    _claim,
-)
-from tests.report_export_fixtures import (
-    exports as exports,
-)
-from tests.report_export_fixtures import (
-    register_worker,
-)
+
+from tests.export_control_fixtures import _attach, _claim
+from tests.report_export_fixtures import exports as exports, register_worker
+
 
 pytestmark = pytest.mark.integration
 
 
-def _queued(exports, export_format="pdf") -> UUID:  # noqa: F811
+def _queued(exports, export_format="pdf") -> UUID:
     register_worker(exports.engine)
     return UUID(exports.request(body={"format": export_format}).json()["result"]["id"])
 
 
-def test_claims_take_the_oldest_queued_request_of_the_worker_profile(exports):  # noqa: F811
+def test_claims_take_the_oldest_queued_request_of_the_worker_profile(exports):
     first = _queued(exports)
     second = _queued(exports, "html")
     with Session(exports.engine) as db:
@@ -67,7 +61,7 @@ def test_claims_take_the_oldest_queued_request_of_the_worker_profile(exports):  
         assert attempt_refused(db, claim) is None
 
 
-def test_a_lost_lease_requeues_twice_and_fails_the_third_attempt(exports):  # noqa: F811
+def test_a_lost_lease_requeues_twice_and_fails_the_third_attempt(exports):
     export_id = _queued(exports)
     with Session(exports.engine) as db:
         for attempt_number in (1, 2, 3):
@@ -93,7 +87,7 @@ def test_a_lost_lease_requeues_twice_and_fails_the_third_attempt(exports):  # no
         assert db.query(ReportExportFile).count() == 0
 
 
-def test_a_superseded_owner_attaches_nothing(exports):  # noqa: F811
+def test_a_superseded_owner_attaches_nothing(exports):
     export_id = _queued(exports)
     with Session(exports.engine) as db:
         stale = _claim(db, lease_seconds=1)
@@ -133,7 +127,7 @@ def test_a_superseded_owner_attaches_nothing(exports):  # noqa: F811
         assert attempt.terminal_reason == "rendered" and attempt.released_at is not None
 
 
-def test_a_changed_or_hidden_publication_is_refused_before_rendering(exports, monkeypatch):  # noqa: F811
+def test_a_changed_or_hidden_publication_is_refused_before_rendering(exports, monkeypatch):
     _queued(exports)
     with Session(exports.engine) as db:
         claim = _claim(db)
@@ -152,7 +146,7 @@ def test_a_changed_or_hidden_publication_is_refused_before_rendering(exports, mo
         assert load_manifest(db, claim).publication_id == claim.publication_id
 
 
-def test_revoked_authority_refuses_load_and_attachment(exports):  # noqa: F811
+def test_revoked_authority_refuses_load_and_attachment(exports):
     export_id = _queued(exports)
     with Session(exports.engine) as db:
         claim = _claim(db)
@@ -179,7 +173,7 @@ def test_revoked_authority_refuses_load_and_attachment(exports):  # noqa: F811
         assert request.failure_code == "authorization_revoked" and request.attempt_count == 1
 
 
-def test_a_crossed_deadline_or_an_oversized_file_stores_no_bytes(exports):  # noqa: F811
+def test_a_crossed_deadline_or_an_oversized_file_stores_no_bytes(exports):
     export_id = _queued(exports)
     with Session(exports.engine) as db:
         claim = _claim(db, wall_deadline_seconds=0.2)
