@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
+from app.core.screening_limits import PREVIEW_TTL_HOURS, REPORTED_PROBLEM_LIMIT
 from app.core.source_interpretation import current_interpretation
 from app.models.domain import (
     Acquisition,
@@ -49,7 +50,6 @@ from app.services.command_receipts import (
 from app.services.experiments import assert_experiment_editable, visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.screening_csv import (
-    REPORTED_PROBLEM_LIMIT,
     ScreeningManifest,
     ScreeningMapping,
     ScreeningProblem,
@@ -60,7 +60,7 @@ from app.services.unit_resolution import load_unit_resolver, units_share_dimensi
 from app.services.upload_storage import resolve_upload_path
 
 BATCH_ETAG_KIND = "screening_import"
-PREVIEW_TTL = timedelta(hours=24)
+PREVIEW_TTL = timedelta(hours=PREVIEW_TTL_HOURS)
 MAX_CULTURE_POSITIONS = 500
 
 CultureWellState = Literal[
