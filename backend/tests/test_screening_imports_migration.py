@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -12,24 +9,13 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.db.test_database import reset_test_database
+from tests.migration_fixtures import _alembic
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "delegated_tokens_20260906_01"
 SCREENING_REVISION = "screening_imports_20260906_01"
 
 WORKSPACE = "00000000-0000-4000-8000-000000000099"
 RUN = "68900000-0000-4000-8000-0000000000c1"
-
-
-def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "alembic", *arguments],
-        cwd=BACKEND_ROOT,
-        env=target.child_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def _prepared_target(guarded_database, suffix: str):

@@ -28,12 +28,12 @@ from app.workers.process_identity import (
     ChildHandle,
     HostIdentity,
     process_start_ticks,
-    require_linux_pidfd,
 )
 from app.workers.response_control import claim_next_attempt, finalize_attempt
 from app.workers.response_supervisor import CHILD_ADDRESS_SPACE_BYTES
 from app.workers.response_watchdog import ResponseWatchdog
-from tests.test_response_jobs_api import _queued_jobs, responses  # noqa: F401
+from tests.response_fixtures import _queued_jobs, responses as responses
+from tests.containment_fixtures import _alive, _wait, linux_only as linux_only
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]
 SUPERVISOR_SCRIPT = """
@@ -76,13 +76,8 @@ print("done", flush=True)
 """
 
 
-@pytest.fixture(autouse=True)
-def linux_only():
-    require_linux_pidfd()
-
-
 @pytest.fixture
-def contained(responses, guarded_database, monkeypatch, tmp_path):  # noqa: F811
+def contained(responses, guarded_database, monkeypatch, tmp_path):
     client, engine, actor, catalogue = responses
     experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
     instance = uuid4()
@@ -107,16 +102,6 @@ def _supervisor(mode: str, **env) -> subprocess.Popen:
     )
 
 
-def _wait(predicate, *, timeout: float = 30.0, interval: float = 0.1):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        value = predicate()
-        if value:
-            return value
-        time.sleep(interval)
-    raise AssertionError("condition not reached in time")
-
-
 def _attempt(engine, experiment_id):
     with Session(engine) as db:
         return db.execute(
@@ -131,16 +116,6 @@ def _attempt(engine, experiment_id):
 def _job(engine, experiment_id):
     with Session(engine) as db:
         return db.execute(select(ResponseJob).where(ResponseJob.experiment_id == experiment_id)).scalar_one()
-
-
-def _alive(pid: int, start_ticks: int) -> bool:
-    handle = ChildHandle.open(pid, start_ticks)
-    if handle is None:
-        return False
-    try:
-        return not handle.wait_exit(0)
-    finally:
-        handle.close()
 
 
 def _kill(process: subprocess.Popen) -> None:

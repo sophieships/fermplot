@@ -8,7 +8,6 @@ import socket
 import sys
 import threading
 from contextlib import asynccontextmanager, contextmanager
-from functools import cache
 from pathlib import Path
 from uuid import UUID
 
@@ -19,7 +18,6 @@ from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from sqlalchemy import text
 
-from app.core.passwords import hash_password
 from app.mcp.client import FermplotApi
 from app.mcp.journal import CommandJournal
 from app.mcp.settings import (
@@ -31,16 +29,12 @@ from app.mcp.settings import (
     DelegatedCredential,
 )
 from app.mcp.tools import build_server
+from tests.password_fixtures import suite_password_hash
 
 BACKEND = Path(__file__).resolve().parents[1]
 APP_ORIGIN_URL = "http://app.test"
 SUITE_PASSWORD = "mcp-suite-password"
 SCIENTIST_EMAIL = "developer@fermplot.local"
-
-
-@cache
-def _suite_password_hash() -> str:
-    return hash_password(SUITE_PASSWORD)
 
 
 def grant_suite_password(db) -> None:
@@ -49,7 +43,10 @@ def grant_suite_password(db) -> None:
     Only a signed-in scientist or admin may mint a delegated credential; the development
     persona cannot, so these suites run with ``AUTH_MODE=jwt`` and a real session.
     """
-    db.execute(text("UPDATE users SET password_hash = :hash"), {"hash": _suite_password_hash()})
+    db.execute(
+        text("UPDATE users SET password_hash = :hash"),
+        {"hash": suite_password_hash(SUITE_PASSWORD)},
+    )
 
 
 def sign_in(client, email: str = SCIENTIST_EMAIL) -> None:

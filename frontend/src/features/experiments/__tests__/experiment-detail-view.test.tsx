@@ -1,3 +1,4 @@
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { useQueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -60,7 +61,7 @@ const getExperiment = vi.mocked(experimentsAPI.get);
 const listRuns = vi.mocked(runsAPI.list);
 
 function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail {
-  return {
+  return experimentFixture({
     id: experimentId,
     name: 'Glucose feed screen',
     description: 'Two-factor DOE on feed rate and pH.\nSecond line.',
@@ -68,24 +69,10 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
     run_count: 3,
     created_at: '2026-08-01T09:00:00Z',
     updated_at: '2026-08-02T09:00:00Z',
-    owner: null,
-    predecessor: null,
-    objective: null,
-    experiment_type: 'unknown',
-    program: null,
-    legacy_status: null,
-    owner_membership_id: null,
-    predecessor_id: null,
     record_revision: '0',
     context_revision: '0',
-    planned_unit_count: 0,
-    bound_unit_count: 0,
-    started_at: null,
-    completed_at: null,
-    archived_at: null,
-    archived_from_status: null,
     ...overrides,
-  };
+  });
 }
 
 function run(index: number): RunSummary {

@@ -1,3 +1,4 @@
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,31 +41,11 @@ vi.mock('@/lib/api/endpoints/experiments', () => ({
   },
 }));
 const id = 'ffffffff-1111-4222-8333-444444444444';
-const experiment: ExperimentDetail = {
+const experiment: ExperimentDetail = experimentFixture({
   id,
   name: 'Feed study',
-  status: 'planned',
-  run_count: 0,
-  created_at: '2026-09-05T00:00:00Z',
-  updated_at: '2026-09-05T00:00:00Z',
-  objective: null,
-  description: null,
   experiment_type: 'optimization',
-  program: null,
-  legacy_status: null,
-  owner_membership_id: null,
-  predecessor_id: null,
-  owner: null,
-  predecessor: null,
-  record_revision: '1',
-  context_revision: '1',
-  planned_unit_count: 0,
-  bound_unit_count: 0,
-  started_at: null,
-  completed_at: null,
-  archived_at: null,
-  archived_from_status: null,
-};
+});
 const receipt = {
   receipt_id: id,
   operation: 'experiment.create' as const,

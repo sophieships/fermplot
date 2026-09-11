@@ -8,7 +8,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.core.delegated_credentials import fingerprint_of
 from app.db.test_database import reset_test_database
-from tests.test_schema_baseline import _alembic
+from tests.migration_fixtures import _alembic
 
 pytestmark = pytest.mark.integration
 

@@ -16,13 +16,10 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import ResponsePreviewRequest
+from app.services.response_preview import admit_preview
 from app.workers.process_identity import process_start_ticks
-from tests.test_response_jobs_api import (  # noqa: F401
-    _activate_plan,
-    _experiment_with_runs,
-    _spec,
-    responses,
-)
+
+from tests.response_fixtures import _activate_plan, _experiment_with_runs, _spec
 
 
 def _age_admissions(db) -> None:
@@ -91,7 +88,7 @@ def _claim_with_child(db, *, limit=None, child_pid=None) -> None:
 
 
 @pytest.fixture
-def previewable(responses):  # noqa: F811
+def previewable(responses):
     client, engine, actor, catalogue = responses
     experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=1)
     _activate_plan(engine, catalogue)
@@ -126,7 +123,6 @@ def _admit(fixture, count=1) -> None:
     The route cancels its own request when no consumer claims it, and a cancellation is
     immutable, so a case about what happens to a live preview cannot go through it.
     """
-    from app.services.response_preview import admit_preview
 
     with Session(fixture.engine) as db:
         for _ in range(count):

@@ -17,9 +17,30 @@ const FIXTURES = path.resolve(
   '../../../../../docs/contracts/fixtures/report-publications'
 );
 export function manifestFixture(name = 'four-kinds') {
-  return PublicationManifestSchema.parse(
-    JSON.parse(readFileSync(path.join(FIXTURES, `${name}.json`), 'utf8'))
+  const source = name === 'twenty-four-items' ? 'four-kinds' : name;
+  const manifest = PublicationManifestSchema.parse(
+    JSON.parse(readFileSync(path.join(FIXTURES, `${source}.json`), 'utf8'))
   );
+  if (name !== 'twenty-four-items') return manifest;
+  const copies = 6;
+  return PublicationManifestSchema.parse({
+    ...manifest,
+    items: Array.from({ length: copies }, (_, copy) =>
+      manifest.items.map((item) => ({
+        ...structuredClone(item),
+        position: copy * manifest.items.length + item.position,
+        item_key: item.item_key.replace(/-1$/, `-${copy + 1}`),
+        title: item.title.replace(/ 1$/, ` ${copy + 1}`),
+      }))
+    ).flat(),
+    counts: {
+      ...manifest.counts,
+      items: manifest.counts.items * copies,
+      chart_panels: manifest.counts.chart_panels * copies,
+      retained_points: manifest.counts.retained_points * copies,
+      payload_bytes: manifest.counts.payload_bytes * copies,
+    },
+  });
 }
 
 // The envelope follows test_report_publication_api.py's publication read assertions;

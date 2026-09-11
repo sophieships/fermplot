@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { manifestFixture as uiManifestFixture } from '@/features/reports/__tests__/report-test-fixtures';
 import {
   escapeHtml,
   formulaSafe,
@@ -13,13 +12,10 @@ import { PublicationManifestSchema as UiPublicationManifestSchema } from '@/lib/
 import { ExportPublicationManifestSchema as PublicationManifestSchema } from '../publication-html';
 type PublicationManifest = z.infer<typeof PublicationManifestSchema>;
 
-const FIXTURES = path.resolve(__dirname, '../../../../docs/contracts/fixtures/report-publications');
 const HASH = 'a'.repeat(64);
 
 function manifestFixture(name: string): PublicationManifest {
-  return PublicationManifestSchema.parse(
-    JSON.parse(readFileSync(path.join(FIXTURES, `${name}.json`), 'utf8'))
-  );
+  return PublicationManifestSchema.parse(uiManifestFixture(name));
 }
 
 function numericCells(html: string, itemKey: string): number[] {
@@ -30,7 +26,7 @@ function numericCells(html: string, itemKey: string): number[] {
 }
 
 describe('publication manifest mirror', () => {
-  it('validates both shared fixtures and refuses an unknown field', () => {
+  it('validates the shared fixture and expanded document and refuses an unknown field', () => {
     expect(manifestFixture('four-kinds').items).toHaveLength(4);
     expect(manifestFixture('twenty-four-items').items).toHaveLength(24);
     const loose = { ...manifestFixture('four-kinds'), current_head: true };

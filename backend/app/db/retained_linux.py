@@ -24,7 +24,7 @@ MODULES = frozenset(
         "app.db.retained_storage",
         "app.db.retained_backup",
         "app.db.retained_restore",
-        "tests.retained_restore_rehearsal",
+        "scripts.retained_restore_rehearsal",
     }
 )
 
@@ -211,7 +211,7 @@ def run_linux(
         "--init",
         "--user",
         "0:0"
-        if module == "tests.retained_restore_rehearsal" and arguments[:1] == ["initialize"]
+        if module == "scripts.retained_restore_rehearsal" and arguments[:1] == ["initialize"]
         else f"{os.getuid()}:{os.getgid()}",
         "--mount",
         f"type=bind,src={evidence},dst={MOUNT}",
@@ -221,10 +221,11 @@ def run_linux(
     else:
         command += ["--mount", f"type=volume,src={storage_volume},dst=/app/storage,volume-nocopy"]
     if source_tree is not None:
-        command += [
-            "--mount",
-            f"type=bind,src={source_tree.resolve() / 'tests'},dst=/app/tests,readonly",
-        ]
+        for directory in ("tests", "scripts"):
+            command += [
+                "--mount",
+                f"type=bind,src={source_tree.resolve() / directory},dst=/app/{directory},readonly",
+            ]
     child_environment = {
         **environment,
         "UPLOAD_STORAGE_DIR": ROOT,

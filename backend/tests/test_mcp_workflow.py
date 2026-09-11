@@ -24,7 +24,9 @@ from app.main import app
 from app.mcp.journal import CommandJournal
 from app.models.domain import Board, BoardItem, MeasurementType, Unit
 from app.schemas.auth import Principal, WorkspaceAccess
-from tests.artifact_fixtures import build_study
+from tests.artifact_fixtures import (
+    build_study,
+)
 from tests.mcp_fixtures import (
     APP_ORIGIN_URL,
     adapter_over,

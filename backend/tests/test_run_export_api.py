@@ -1,23 +1,27 @@
 """Tests for the run export bundle endpoint."""
 
 import io
-from contextlib import nullcontext
 import json
 import zipfile
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.endpoints import runs
+from app.api.endpoints.runs import _PreparedBundleResponse
 from app.core.auth import require_auth
 from app.core.authorization import get_authorization_context
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import Run
 from app.schemas.auth import Principal, WorkspaceAccess
-from tests.test_run_export import FakeExportDB, _measurement_row
+
+from tests.run_export_fixtures import FakeExportDB, _measurement_row
 
 
 @pytest.fixture(autouse=True)
@@ -207,9 +211,6 @@ def test_export_404_uses_the_generic_envelope_under_enforcement(monkeypatch):
 
 
 def test_export_releases_snapshot_before_delivery_and_removes_file(monkeypatch):
-    from contextlib import contextmanager
-    from pathlib import Path
-    from app.api.endpoints import runs
 
     state = {"open": False, "path": None}
 
@@ -239,7 +240,6 @@ def test_export_releases_snapshot_before_delivery_and_removes_file(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_export_removes_prepared_file_when_delivery_fails(tmp_path):
-    from app.api.endpoints.runs import _PreparedBundleResponse
 
     path = tmp_path / "prepared.zip"
     path.write_bytes(b"prepared artifact")

@@ -1,3 +1,4 @@
+import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { requestUrl } from '@/__tests__/request-url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,12 +40,6 @@ const experiment = {
   updated_at: '2026-08-02T00:00:00Z',
 };
 
-function jsonResponse(body: unknown) {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 describe('experimentsAPI', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;

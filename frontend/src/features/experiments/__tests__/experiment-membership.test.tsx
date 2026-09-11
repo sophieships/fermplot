@@ -1,3 +1,4 @@
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -24,9 +25,7 @@ vi.mock('@/lib/api/endpoints/experiment-membership', () => ({
 }));
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
+vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const runId = (index: number) => `aaaaaaaa-1111-4222-8333-${String(index).padStart(12, '0')}`;
 const unit: PlannedUnit = {
@@ -43,31 +42,10 @@ const unit: PlannedUnit = {
   note: null,
   retired_at: null,
 };
-const experiment: ExperimentDetail = {
+const experiment: ExperimentDetail = experimentFixture({
   id,
-  name: 'Study',
-  objective: null,
-  description: null,
-  program: null,
-  experiment_type: 'unknown',
-  owner_membership_id: null,
-  predecessor_id: null,
-  owner: null,
-  predecessor: null,
-  status: 'planned',
-  legacy_status: null,
-  record_revision: '1',
-  context_revision: '1',
-  run_count: 0,
   planned_unit_count: 1,
-  bound_unit_count: 0,
-  started_at: null,
-  completed_at: null,
-  archived_at: null,
-  archived_from_status: null,
-  created_at: '2026-09-05T00:00:00Z',
-  updated_at: '2026-09-05T00:00:00Z',
-};
+});
 function run(index = 1): RunSummary {
   return {
     id: runId(index),

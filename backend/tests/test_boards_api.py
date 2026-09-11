@@ -18,13 +18,13 @@ from app.models.domain import (
     BoardItem,
 )
 from app.services.run_data_revisions import bump_run_data_revisions
-from tests.test_artifacts_api import (  # noqa: F401  the shared study fixture
+from tests.artifact_fixtures import (
     _created_artifact,
     _detail,
     _kpi_spec,
     _markdown_spec,
     _timeseries_spec,
-    study,
+    study as study,
 )
 
 pytestmark = pytest.mark.integration

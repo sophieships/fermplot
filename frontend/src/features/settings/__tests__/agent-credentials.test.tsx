@@ -1,3 +1,4 @@
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -108,7 +109,7 @@ it('shows a minted secret once, then discards it with no way back', async () => 
     secret,
     secret_available: true,
   });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   render(
     <QueryClientProvider client={client}>
       <AgentCredentialsView />

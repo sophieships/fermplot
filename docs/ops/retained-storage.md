@@ -206,7 +206,8 @@ completed bundle marker, and failed invocation logs remain private for diagnosis
 ordinary CI lanes. It does real database restore and retained scalar replay, not a copied-file
 simulation. It requires the final response schema followed by the reserved retained-storage
 audit migration, **both caller-supplied test DSNs**, Docker, and a current **development**
-backend image. The rehearsal imports pytest and a neighboring response fixture guard; the
+backend image. The rehearsal entry point is `backend/scripts/retained_restore_rehearsal.py`. It imports
+pytest and shared fixture modules from `backend/tests/`; the
 production `runner` image intentionally lacks those test dependencies. Build a uniquely
 named development image from the accepted source only when the database/container slot is
 available:

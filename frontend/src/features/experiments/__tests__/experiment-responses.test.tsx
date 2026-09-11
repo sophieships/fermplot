@@ -1,4 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -87,31 +89,9 @@ const definition: ResponseDefinition = {
     created_at: '2026-09-05T00:00:00Z',
   },
 };
-const experiment: ExperimentDetail = {
+const experiment: ExperimentDetail = experimentFixture({
   id,
-  name: 'Study',
-  objective: null,
-  description: null,
-  program: null,
-  experiment_type: 'unknown',
-  owner_membership_id: null,
-  predecessor_id: null,
-  owner: null,
-  predecessor: null,
-  status: 'planned',
-  legacy_status: null,
-  record_revision: '1',
-  context_revision: '1',
-  run_count: 0,
-  planned_unit_count: 0,
-  bound_unit_count: 0,
-  started_at: null,
-  completed_at: null,
-  archived_at: null,
-  archived_from_status: null,
-  created_at: '2026-09-05T00:00:00Z',
-  updated_at: '2026-09-05T00:00:00Z',
-};
+});
 const page = (revision = '1') => ({
   data: { responses: [definition], total: 1, limit: 20, offset: 0 },
   etag: `"experiment:${id}:${revision}"`,
@@ -302,7 +282,7 @@ describe('Responses section', () => {
 });
 
 function setupCommand() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   return renderHook(
     () =>
       useStudyCommand<ResponsePage, ResponseBatch>({

@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
-from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.test_database import reset_test_database
+from tests.migration_fixtures import _alembic
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "run_origin_20260903_01"
 INDEX_REVISION = "dup_ts_index_20260904_01"
 INDEX_NAME = "uq_measurements_generation_metric_instant"
@@ -42,17 +39,6 @@ INSERT INTO measurements
 VALUES ('{WORKSPACE}', '{RUN}', '{METRIC}', :time_hours, :ts_utc,
         :value, 'good', '{JOB}')
 """
-
-
-def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "alembic", *arguments],
-        cwd=BACKEND_ROOT,
-        env=target.child_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def _seed_lineage(engine) -> None:

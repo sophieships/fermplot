@@ -8,7 +8,6 @@ run is not containment evidence.
 import os
 import subprocess
 import sys
-import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -21,16 +20,16 @@ from app.schemas.response_preview import PREVIEW_TOTAL_SECONDS
 from app.schemas.response_preview import ResponsePreviewRequest
 from app.services.response_preview import admit_preview, cancel_preview
 from app.workers.preview_supervisor import PREVIEW_ADDRESS_SPACE_BYTES
-from app.workers.process_identity import ChildHandle, HostIdentity, require_linux_pidfd
+from app.workers.process_identity import ChildHandle, HostIdentity
 from app.workers.response_control import control_engine
 from app.workers.response_watchdog import ResponseWatchdog
-from tests.preview_fixtures import (  # noqa: F401
+from tests.response_fixtures import _spec, responses as responses
+from tests.preview_fixtures import (
     _claim_with_backend,
     _dead_pid,
-    _spec,
-    previewable,
-    responses,
+    previewable as previewable,
 )
+from tests.containment_fixtures import _alive, _wait, linux_only as linux_only
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]
 SUPERVISOR_SCRIPT = """
@@ -58,13 +57,8 @@ print("done", flush=True)
 """
 
 
-@pytest.fixture(autouse=True)
-def linux_only():
-    require_linux_pidfd()
-
-
 @pytest.fixture
-def contained_preview(previewable, monkeypatch, tmp_path):  # noqa: F811
+def contained_preview(previewable, monkeypatch, tmp_path):
     monkeypatch.setenv("RESPONSE_SERVICE_INSTANCE_ID", str(uuid4()))
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     return previewable
@@ -89,16 +83,6 @@ def _supervisor(mode: str, *, child_module="tests.preview_containment_child", **
     return process
 
 
-def _wait(predicate, *, timeout: float = 30.0, interval: float = 0.1):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        value = predicate()
-        if value:
-            return value
-        time.sleep(interval)
-    raise AssertionError("condition not reached in time")
-
-
 def _preview(engine) -> ScientificPreviewAttempt | None:
     with Session(engine) as db:
         return db.execute(
@@ -106,16 +90,6 @@ def _preview(engine) -> ScientificPreviewAttempt | None:
             .order_by(ScientificPreviewAttempt.created_at.desc())
             .limit(1)
         ).scalar_one_or_none()
-
-
-def _alive(pid: int, start_ticks: int) -> bool:
-    handle = ChildHandle.open(pid, start_ticks)
-    if handle is None:
-        return False
-    try:
-        return not handle.wait_exit(0)
-    finally:
-        handle.close()
 
 
 def _queue_preview(fixture) -> ScientificPreviewAttempt:

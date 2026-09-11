@@ -6,8 +6,8 @@ import stat
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from time import monotonic
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -16,13 +16,13 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.models.domain import (
-    RetainedStorageCapacity, ScientificStorageReservation, UploadedFile, Workspace,
-)
-from app.services import retained_storage as storage
-from tests.test_retained_input_graph import retained_graph  # noqa: F401
-
 from app.db import retained_storage as cli
+from app.models.domain import (
+    RetainedStorageCapacity,
+    ScientificStorageReservation,
+    UploadedFile,
+    Workspace,
+)
 from app.schemas.retained_storage_configuration import (
     BudgetRecord,
     CapacityRecord,
@@ -33,7 +33,7 @@ from app.schemas.retained_storage_configuration import (
     RetainedStoragePlan,
     VolumeMeasurement,
 )
-from app.services import retained_storage_operations as operations
+from app.services import retained_storage as storage, retained_storage_operations as operations
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_storage_operations import (
     AccountingState,
@@ -44,6 +44,9 @@ from app.services.retained_storage_operations import (
     plan_template,
     unledgered_chunk_bytes,
 )
+
+from tests.retained_graph_fixtures import retained_graph as retained_graph
+
 
 WORKSPACE = UUID("00000000-0000-4000-8000-00000000000a")
 DIGEST = "a" * 64

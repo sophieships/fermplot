@@ -37,8 +37,22 @@ UNSUPPORTED = (
 )
 
 
+TIMESERIES_VARIANTS = {
+    "timeseries-unequal-lengths": ("values", [1.0, 3.0]),
+    "timeseries-unordered-times": ("times", [2.0, 1.0, 0.0]),
+    "timeseries-miscounted-points": ("excluded_point_count", 1),
+    "timeseries-unsupported-schema": ("schema_version", 2),
+}
+
+
 def _load(name):
-    return json.loads((FIXTURES / f"{name}.json").read_text())
+    source = "timeseries-v1" if name in TIMESERIES_VARIANTS else name
+    document = json.loads((FIXTURES / f"{source}.json").read_text())
+    if name in TIMESERIES_VARIANTS:
+        field, value = TIMESERIES_VARIANTS[name]
+        target = document if field == "schema_version" else document["series"][0]
+        target[field] = value
+    return document
 
 
 @pytest.mark.parametrize(("name", "payload_hash"), sorted(SUPPORTED.items()))

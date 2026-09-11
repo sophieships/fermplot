@@ -18,9 +18,9 @@ from app.models.domain import (
 from app.schemas.scientific_queries import QueryRefusal
 from app.services import artifact_templates as templates
 from app.services.scientific_queries import QueryRefused
-from tests.test_artifacts_api import (  # noqa: F401  the shared study fixture
+from tests.artifact_fixtures import (
     _timeseries_spec,
-    study,
+    study as study,
 )
 
 pytestmark = pytest.mark.integration

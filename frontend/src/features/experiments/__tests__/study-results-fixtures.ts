@@ -1,3 +1,4 @@
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type {
   PreparedCell,
@@ -50,31 +51,15 @@ export const spec = {
   output: { unit_id: ids.unit, dimensionless: false },
 };
 
-export const experiment: ExperimentDetail = {
+export const experiment: ExperimentDetail = experimentFixture({
   id: ids.experiment,
-  name: 'Study',
-  objective: null,
-  description: null,
-  program: null,
-  experiment_type: 'unknown',
-  owner_membership_id: null,
-  predecessor_id: null,
-  owner: null,
-  predecessor: null,
   status: 'active',
-  legacy_status: null,
   record_revision: '7',
   context_revision: '3',
   run_count: 2,
   planned_unit_count: 3,
   bound_unit_count: 2,
-  started_at: null,
-  completed_at: null,
-  archived_at: null,
-  archived_from_status: null,
-  created_at: '2026-09-05T00:00:00Z',
-  updated_at: '2026-09-05T00:00:00Z',
-};
+});
 
 const outputUnit = {
   id: ids.unit,

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import threading
-from functools import cache
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -44,7 +43,6 @@ from app.db.seeds.workspaces import (
 )
 from app.main import app
 from app.core import capabilities
-from app.core.passwords import hash_password
 from app.models.domain import (
     AuditLog,
     Board,
@@ -67,6 +65,7 @@ from app.services import delegated_credentials as credential_service
 from app.services.delegated_credentials import revoke_credential
 from app.services.initiating_authority import restore_initiating_authority
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
+from tests.password_fixtures import suite_password_hash
 
 from tests.database_synchronization import wait_for_blocked_session
 
@@ -81,11 +80,6 @@ VIEWER = "sandbox-viewer@fermplot.local"
 TECHNICIAN = "sandbox-technician@fermplot.local"
 VIEWER_USER_ID = UUID("00000000-0000-0000-0000-0000000005f1")
 TECHNICIAN_USER_ID = UUID("00000000-0000-0000-0000-0000000005f2")
-
-
-@cache
-def _suite_password_hash() -> str:
-    return hash_password(SUITE_PASSWORD)
 FIRST_RUN = UUID("00000000-0000-0000-0000-0000000005a1")
 SECOND_RUN = UUID("00000000-0000-0000-0000-0000000005a2")
 STUDY = UUID("00000000-0000-0000-0000-0000000005e1")
@@ -158,7 +152,7 @@ def delegated(guarded_database, monkeypatch):
                 current_version=1,
             )
         )
-        password = _suite_password_hash()
+        password = suite_password_hash(SUITE_PASSWORD)
         db.execute(text("UPDATE users SET password_hash = :hash"), {"hash": password})
         _seed_member(
             db,
