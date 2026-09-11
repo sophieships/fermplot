@@ -11,10 +11,11 @@ import { useSessionCapabilities } from '../use-session-capabilities';
 const auth = vi.hoisted(() => ({
   workspaceId: 'ffffffff-1111-4222-8333-444444444444',
   switching: false,
+  role: 'scientist',
 }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
-    principal: { active_workspace: { id: auth.workspaceId, role: 'scientist' } },
+    principal: { active_workspace: { id: auth.workspaceId, role: auth.role } },
     scopeKey: `person:${auth.workspaceId}`,
     isSwitching: auth.switching,
   }),
@@ -50,6 +51,7 @@ function setup() {
 beforeEach(() => {
   auth.workspaceId = 'ffffffff-1111-4222-8333-444444444444';
   auth.switching = false;
+  auth.role = 'scientist';
   vi.mocked(capabilitiesAPI.get).mockReset().mockResolvedValue(payload());
 });
 it('offers response operations only while the responses capability is enabled', async () => {
@@ -107,12 +109,18 @@ it('clears writes while switching and rejects capability data for the old worksp
   await waitFor(() => expect(result.current.isLoading).toBe(false));
   expect(result.current.can('experiments.create')).toBe(false);
 });
-it('reports each capability enabled only as the projection says', async () => {
+it('reports the technician capability grants only as the projection says', async () => {
+  auth.role = 'technician';
   vi.mocked(capabilitiesAPI.get).mockResolvedValue(
     sessionCapabilities({
       workspaceId: auth.workspaceId,
-      role: 'technician',
-      enabled: ['planning', 'artifacts'],
+      capabilities: {
+        planning: { enabled: true, operations: ['experiments.read', 'experiments.export'] },
+        artifacts: {
+          enabled: true,
+          operations: ['artifacts.create', 'boards.update', 'templates.instantiate'],
+        },
+      },
     })
   );
   const { result } = setup();
@@ -124,9 +132,10 @@ it('reports each capability enabled only as the projection says', async () => {
   expect(result.current.can('templates.instantiate')).toBe(true);
   expect(result.current.can('experiments.create')).toBe(false);
 });
-it('keeps the saved graph readable with artifacts disabled and everything else closed', async () => {
+it('keeps the saved graph readable without giving an admin unadvertised writes', async () => {
+  auth.role = 'admin';
   vi.mocked(capabilitiesAPI.get).mockResolvedValue(
-    sessionCapabilities({ workspaceId: auth.workspaceId, role: 'admin', enabled: [] })
+    sessionCapabilities({ workspaceId: auth.workspaceId })
   );
   const { result } = setup();
   await waitFor(() => expect(result.current.can('artifacts.read')).toBe(true));
@@ -139,7 +148,14 @@ it('keeps the saved graph readable with artifacts disabled and everything else c
 
 
 it('uses the Reports capability for publication grants and withdraws them on discovery failure', async () => {
-  vi.mocked(capabilitiesAPI.get).mockResolvedValue(sessionCapabilities({ workspaceId: auth.workspaceId, role: 'scientist', enabled: ['reports'] }));
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(
+    sessionCapabilities({
+      workspaceId: auth.workspaceId,
+      capabilities: {
+        reports: { enabled: true, operations: ['reports.read', 'reports.publish'] },
+      },
+    })
+  );
   const { result } = setup();
   await waitFor(() => expect(result.current.can('reports.publish')).toBe(true));
   expect(result.current.can('artifacts.create')).toBe(false);
