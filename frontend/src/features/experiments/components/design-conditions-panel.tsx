@@ -4,7 +4,6 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import type {
@@ -13,6 +12,10 @@ import type {
   DesignCatalogUnit,
   Factor,
 } from '@/lib/validation/experiment-design.schema';
+import { ConditionEvidence } from './condition-evidence';
+import { ConditionPaste } from './condition-paste';
+import { ConditionDraftEditor } from './condition-draft-editor';
+import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import { useStudyCommand } from '../hooks/use-study-command';
 import {
   readConditionMatrix,
@@ -23,13 +26,7 @@ import {
   type ConditionMatrix,
 } from '../hooks/use-design-pages';
 import { conditionDraft, prepareConditions, type ConditionDraft } from '../lib/design-drafts';
-import {
-  DESIGN_PAGE_SIZE,
-  designSelectClass,
-  designTextareaClass,
-  factorUnitLabel,
-  plannedUnitLabel,
-} from '../lib/design-utils';
+import { DESIGN_PAGE_SIZE, designSelectClass, plannedUnitLabel } from '../lib/design-utils';
 import {
   DesignCommandFeedback,
   DesignLoadError,
@@ -38,47 +35,6 @@ import {
   DesignUnavailable,
 } from './design-controls';
 
-function ConditionEvidence({
-  assignment,
-  factor,
-  units,
-}: {
-  assignment?: Condition;
-  factor: Factor;
-  units: readonly DesignCatalogUnit[];
-}) {
-  if (!assignment) return <span className="text-muted-foreground">Missing</span>;
-  return (
-    <div className="space-y-1">
-      <p className="font-mono">
-        {assignment.value_numeric ?? assignment.value_categorical}{' '}
-        {assignment.value_numeric !== null && factorUnitLabel(assignment.factor_version, units)}
-      </p>
-      <p className="text-muted-foreground text-xs">
-        Definition v{assignment.factor_version.version}
-        {assignment.factor_version.id !== factor.active_version.id
-          ? ' · Earlier definition retained'
-          : ''}
-      </p>
-      {assignment.provenance && (
-        <p className="text-xs whitespace-pre-wrap break-words">
-          Provenance: {assignment.provenance}
-        </p>
-      )}
-      <details className="text-xs">
-        <summary className="cursor-pointer">Recorded evidence</summary>
-        <p>
-          {assignment.actor} · {assignment.created_at}
-        </p>
-        {assignment.reason && <p>Reason: {assignment.reason}</p>}
-        <p>Factor: {assignment.factor_version.name}</p>
-        {assignment.factor_version.levels && (
-          <p>Levels: {assignment.factor_version.levels.join(', ')}</p>
-        )}
-      </details>
-    </div>
-  );
-}
 function ConditionTable({
   assignments,
   factors,
@@ -133,115 +89,6 @@ function ConditionTable({
     </div>
   );
 }
-function ConditionPaste({
-  unitId,
-  drafts,
-  kind,
-  disabled,
-  onApply,
-}: {
-  unitId: string;
-  drafts: ConditionDraft[];
-  kind: ConditionKind;
-  disabled: boolean;
-  onApply: (drafts: ConditionDraft[]) => void;
-}) {
-  const [text, setText] = useState(''),
-    [preview, setPreview] = useState<ConditionDraft[] | null>(null),
-    [errors, setErrors] = useState<string[]>([]);
-  function inspect() {
-    const rows = text.trimEnd().split(/\r?\n/),
-      failures: string[] = [],
-      seen = new Set<string>();
-    if (!text.trim() || rows.length > drafts.length) {
-      setErrors(['Paste one row per visible factor, within the current page.']);
-      return;
-    }
-    const next = drafts.map((draft) => ({ ...draft }));
-    rows.forEach((row, index) => {
-      const [name, value = '', provenance = '', reason = '', ...extra] = row.split('\t');
-      const match = next.find((draft) => draft.factor.name === name?.trim());
-      if (!match || seen.has(name.trim()) || extra.length) {
-        failures.push(
-          `Row ${index + 1}: use a distinct visible factor name and no more than four columns.`
-        );
-        return;
-      }
-      seen.add(name.trim());
-      match.value = value.trim();
-      match.provenance = provenance.trim();
-      match.reason = reason.trim();
-    });
-    const prepared = prepareConditions(unitId, kind, next);
-    if (!prepared.ok) failures.push(...prepared.errors);
-    setErrors(failures);
-    setPreview(failures.length ? null : next);
-  }
-  return (
-    <details className="rounded-md border p-3">
-      <summary className="text-primary cursor-pointer text-sm">
-        Paste {kind} conditions for this unit
-      </summary>
-      <div className="mt-3 space-y-3">
-        <p className="text-muted-foreground text-xs">
-          Tab-separated columns without a header: exact visible factor name, value, provenance,
-          correction reason. Leave provenance and reason empty for planned values. An empty value
-          clears an existing assignment; missing factors keep their draft values.
-        </p>
-        <textarea
-          aria-label={`Tab-separated ${kind} conditions`}
-          className={designTextareaClass}
-          value={text}
-          disabled={disabled}
-          maxLength={4 * 1024 * 1024}
-          onChange={(event) => {
-            setText(event.target.value);
-            setPreview(null);
-            setErrors([]);
-          }}
-        />
-        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={inspect}>
-          Preview pasted conditions
-        </Button>
-        {errors.length > 0 && (
-          <ul role="alert" className="text-error list-disc pl-5 text-sm">
-            {errors.map((message, index) => (
-              <li key={index}>{message}</li>
-            ))}
-          </ul>
-        )}
-        {preview && (
-          <>
-            <ul className="space-y-1 text-sm">
-              {preview.map((draft) => (
-                <li key={draft.factor.id}>
-                  {draft.factor.name}:{' '}
-                  <span className="font-mono">
-                    {draft.value || (draft.original ? 'Clear assignment' : 'Missing')}
-                  </span>
-                  {kind === 'recorded' && draft.value && <> · Provenance: {draft.provenance}</>}
-                  {draft.reason && <> · Reason: {draft.reason}</>}
-                </li>
-              ))}
-            </ul>
-            <Button
-              type="button"
-              size="sm"
-              disabled={disabled}
-              onClick={() => {
-                onApply(preview);
-                setPreview(null);
-                setText('');
-              }}
-            >
-              Apply preview to draft
-            </Button>
-          </>
-        )}
-      </div>
-    </details>
-  );
-}
 export function DesignConditionsPanel({
   experimentId,
   active,
@@ -261,8 +108,7 @@ export function DesignConditionsPanel({
   const matrix = useConditionMatrix(experimentId, unitId, factors.data, active);
   const [drafts, setDrafts] = useState<ConditionDraft[] | null>(null),
     [kind, setKind] = useState<ConditionKind>('planned'),
-    [editing, setEditing] = useState(false),
-    [draftEtag, setDraftEtag] = useState('');
+    [editing, setEditing] = useState(false);
   const onDenied = useCallback(() => {
     setDrafts(null);
     setEditing(false);
@@ -282,9 +128,8 @@ export function DesignConditionsPanel({
     },
     onDenied,
   });
-  const denied = [units.error, factors.error, matrix.error, catalog.error].some(
-      isAccessRefusal
-    ),
+  const editor = useDesignBatchEditor(command, setEditing);
+  const denied = [units.error, factors.error, matrix.error, catalog.error].some(isAccessRefusal),
     reset = command.reset;
   useEffect(() => {
     if (denied) {
@@ -303,15 +148,13 @@ export function DesignConditionsPanel({
     units.data?.etag === matrix.data?.etag && factors.data?.etag === matrix.data?.etag;
   function begin(nextKind: ConditionKind) {
     if (!matrix.data || !factors.data || !coherent) return;
-    command.reset();
+    editor.begin(matrix.data.etag);
     setKind(nextKind);
     setDrafts(
       factors.data.data.factors
         .filter((factor) => !factor.retired_at)
         .map((factor) => conditionDraft(factor, nextKind, matrix.data!.data.assignments))
     );
-    setDraftEtag(matrix.data.etag);
-    setEditing(true);
   }
   function update(
     id: string,
@@ -327,25 +170,8 @@ export function DesignConditionsPanel({
   async function save() {
     if (readOnly) return;
     if (!drafts || !unitId) return;
-    const prepared = prepareConditions(unitId, kind, drafts);
-    if (!prepared.ok) {
-      command.localErrors(prepared.errors);
-      return;
-    }
-    if (!prepared.body && !command.pending) {
-      setEditing(false);
-      setDrafts(null);
-      return;
-    }
-    const fresh = await command.submit(
-      command.pending?.body ?? prepared.body!,
-      draftEtag,
-      prepared.labels
-    );
-    if (fresh) {
-      setEditing(false);
-      setDrafts(null);
-    }
+    const outcome = await editor.save(prepareConditions(unitId, kind, drafts));
+    if (outcome) setDrafts(null);
   }
   function refresh() {
     void catalog.refetch();
@@ -488,117 +314,13 @@ export function DesignConditionsPanel({
                     className="space-y-4"
                   >
                     {drafts.map((draft) => (
-                      <fieldset
+                      <ConditionDraftEditor
                         key={draft.factor.id}
-                        className="space-y-3 rounded-md border bg-card p-4"
-                      >
-                        <legend className="px-1 text-sm font-medium">{draft.factor.name}</legend>
-                        {draft.original && (
-                          <ConditionEvidence
-                            assignment={draft.original}
-                            factor={draft.factor}
-                            units={catalog.data ?? []}
-                          />
-                        )}
-                        <div className="space-y-1">
-                          <Label htmlFor={`condition-value-${draft.factor.id}`}>
-                            {humanizeCode(kind)} value ·{' '}
-                            {factorUnitLabel(draft.factor.active_version, catalog.data ?? [])}
-                          </Label>
-                          {draft.factor.kind === 'numeric' ? (
-                            <Input
-                              id={`condition-value-${draft.factor.id}`}
-                              inputMode="decimal"
-                              value={draft.value}
-                              maxLength={80}
-                              onChange={(event) =>
-                                update(draft.factor.id, 'value', event.target.value)
-                              }
-                              className="font-mono"
-                              placeholder="Missing"
-                            />
-                          ) : (
-                            <select
-                              id={`condition-value-${draft.factor.id}`}
-                              value={draft.value}
-                              className={designSelectClass}
-                              onChange={(event) =>
-                                update(draft.factor.id, 'value', event.target.value)
-                              }
-                            >
-                              <option value="">Missing / clear existing value</option>
-                              {draft.original?.value_categorical &&
-                                !draft.factor.active_version.levels?.includes(
-                                  draft.original.value_categorical
-                                ) && (
-                                  <option value={draft.original.value_categorical}>
-                                    {draft.original.value_categorical} (earlier definition)
-                                  </option>
-                                )}
-                              {draft.factor.active_version.levels?.map((level) => (
-                                <option value={level} key={level}>
-                                  {level}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                          <p className="text-muted-foreground text-xs">
-                            Leaving an existing value empty clears it on Save. Changes use current
-                            definition v{draft.factor.active_version.version}.
-                          </p>
-                        </div>
-                        {draft.original &&
-                          draft.original.factor_version.id !== draft.factor.active_version.id && (
-                            <label className="flex items-start gap-2 text-sm">
-                              <input
-                                type="checkbox"
-                                checked={draft.useCurrentDefinition}
-                                onChange={(event) =>
-                                  update(
-                                    draft.factor.id,
-                                    'useCurrentDefinition',
-                                    event.target.checked
-                                  )
-                                }
-                              />
-                              Explicitly reapply this value to the current definition
-                            </label>
-                          )}
-                        {kind === 'recorded' && (
-                          <>
-                            <div className="space-y-1">
-                              <Label htmlFor={`condition-provenance-${draft.factor.id}`}>
-                                Provenance (required for a value)
-                              </Label>
-                              <textarea
-                                id={`condition-provenance-${draft.factor.id}`}
-                                className={designTextareaClass}
-                                maxLength={2000}
-                                value={draft.provenance}
-                                onChange={(event) =>
-                                  update(draft.factor.id, 'provenance', event.target.value)
-                                }
-                              />
-                            </div>
-                            {draft.original && (
-                              <div className="space-y-1">
-                                <Label htmlFor={`condition-reason-${draft.factor.id}`}>
-                                  Correction reason (required to change or clear)
-                                </Label>
-                                <textarea
-                                  id={`condition-reason-${draft.factor.id}`}
-                                  className={designTextareaClass}
-                                  maxLength={2000}
-                                  value={draft.reason}
-                                  onChange={(event) =>
-                                    update(draft.factor.id, 'reason', event.target.value)
-                                  }
-                                />
-                              </div>
-                            )}
-                          </>
-                        )}
-                      </fieldset>
+                        draft={draft}
+                        kind={kind}
+                        units={catalog.data ?? []}
+                        update={update}
+                      />
                     ))}
                     <ConditionPaste
                       unitId={unitId}
@@ -622,8 +344,7 @@ export function DesignConditionsPanel({
                     pending={Boolean(command.pending)}
                     conflict={command.conflict || Boolean(readOnly)}
                     onCancel={() => {
-                      command.close();
-                      setEditing(false);
+                      editor.close();
                       if (!command.pending) setDrafts(null);
                     }}
                   />
