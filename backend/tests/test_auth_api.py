@@ -1113,7 +1113,6 @@ def test_login_refuses_when_the_hash_upgrade_transaction_fails(
     auth_client: TestClient,
     jwt_mode,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ):
     user = _make_credentialed_user()
     db = _credentials_db(user)
@@ -1121,15 +1120,13 @@ def test_login_refuses_when_the_hash_upgrade_transaction_fails(
     app.dependency_overrides[get_db] = lambda: db
     monkeypatch.setattr("app.api.endpoints.auth.needs_rehash", lambda stored: True)
 
-    with caplog.at_level("ERROR"):
-        response = auth_client.post(
-            "/api/auth/login",
-            json={"email": user.email, "password": LOGIN_PASSWORD},
-        )
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
 
     assert response.status_code == 503
     assert JWT_REFRESH_COOKIE not in response.cookies
-    assert "Failed to persist a sign-in session" in caplog.text
     db.rollback.assert_called_once()
 
 

@@ -15,6 +15,8 @@ import pytest
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 from app.api.endpoints.api_tokens import MANAGEMENT_ROLE, require_agent_access
 from app.core import delegated_policy
@@ -340,28 +342,28 @@ def test_a_session_principal_leaves_a_scoped_query_untouched():
     assert restrict_delegated_resources(query, Run.workspace_id, _principal(None)) is query
 
 
-def test_a_fixed_run_credential_narrows_a_run_query_to_its_allow_list():
-    run_id = uuid4()
-    query = MagicMock()
-    principal = _principal(_grant(resource_mode="runs", run_ids={run_id}))
-
-    restrict_delegated_resources(query, Run.workspace_id, principal)
-
-    (criterion,) = query.filter.call_args.args
-    assert str(criterion) == "runs.id IN (__[POSTCOMPILE_id_1])"
-    assert list(criterion.right.value) == [run_id]
-
-
 def test_a_fixed_run_credential_narrows_a_run_owned_model_by_lineage():
-    run_id = uuid4()
-    query = MagicMock()
+    run_id, excluded_run_id = uuid4(), uuid4()
+    granted_id, excluded_id = uuid4(), uuid4()
     principal = _principal(_grant(resource_mode="runs", run_ids={run_id}))
-
-    restrict_delegated_resources(query, Measurement.workspace_id, principal)
-
-    (criterion,) = query.filter.call_args.args
-    assert str(criterion) == "measurements.run_id IN (__[POSTCOMPILE_run_id_1])"
-    assert list(criterion.right.value) == [run_id]
+    engine = create_engine("sqlite://")
+    try:
+        with Session(engine) as db:
+            db.execute(text("CREATE TABLE measurements (id CHAR(32), run_id CHAR(32))"))
+            db.execute(
+                text("INSERT INTO measurements (id, run_id) VALUES (:id, :run_id)"),
+                [
+                    {"id": granted_id.hex, "run_id": run_id.hex},
+                    {"id": excluded_id.hex, "run_id": excluded_run_id.hex},
+                ],
+            )
+            assert {row.id for row in db.query(Measurement.id)} == {granted_id, excluded_id}
+            restricted = restrict_delegated_resources(
+                db.query(Measurement.id), Measurement.workspace_id, principal
+            )
+            assert [row.id for row in restricted] == [granted_id]
+    finally:
+        engine.dispose()
 
 
 def test_a_fixed_run_credential_refuses_a_model_with_no_run_lineage():

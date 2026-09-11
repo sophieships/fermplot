@@ -67,6 +67,22 @@ def _mint(connection, workspace_id, user_id, *, credential_id=None):
     return credential_id
 
 
+def _credential_state(engine, credential_id):
+    with engine.connect() as connection:
+        return connection.execute(
+            text("SELECT * FROM delegated_credentials WHERE id = :id"),
+            {"id": credential_id},
+        ).mappings().one()
+
+
+def _grant_values(engine, credential_id, table="delegated_credential_scopes", column="scope"):
+    with engine.connect() as connection:
+        return connection.execute(
+            text(f"SELECT {column} FROM {table} WHERE credential_id = :id"),
+            {"id": credential_id},
+        ).scalars().all()
+
+
 @pytest.fixture
 def minted(guarded_database):
     """Upgrade a sibling database to head and leave one issued credential in it."""
@@ -147,6 +163,8 @@ def test_direct_sql_refuses_a_fingerprint_that_is_not_its_own_digest(minted):
             },
         )
 
+    assert mislabelled.value.orig.sqlstate == "23514"
+    assert unhashed.value.orig.sqlstate == "23514"
     assert (
         mislabelled.value.orig.diag.constraint_name == "chk_delegated_credentials_fingerprint"
     )
@@ -162,11 +180,14 @@ def test_the_narrowed_vocabulary_still_refuses_a_new_delegated_audit_row(minted)
             _INSERT_AUDIT, {"target_id": str(uuid4()), "row_hash": uuid4().hex}
         )
 
-    assert "audit_logs_target_type_check" in str(refused.value)
+    assert refused.value.orig.sqlstate == "23514"
+    assert refused.value.orig.diag.constraint_name == "audit_logs_target_type_check"
 
 
 def test_an_issued_credential_takes_no_edit_but_its_own_revocation(minted):
     _, engine, _, _, credential_id = minted
+
+    issued = _credential_state(engine, credential_id)
 
     with pytest.raises(DBAPIError) as renamed, engine.begin() as connection:
         connection.execute(
@@ -188,6 +209,7 @@ def test_an_issued_credential_takes_no_edit_but_its_own_revocation(minted):
             ),
             {"id": credential_id},
         )
+    assert _credential_state(engine, credential_id) == issued
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -202,9 +224,9 @@ def test_an_issued_credential_takes_no_edit_but_its_own_revocation(minted):
             {"id": credential_id},
         ).scalar_one()
 
-    assert "accepts no edit but revocation" in str(renamed.value)
-    assert "accepts no edit but revocation" in str(raised.value)
-    assert "accepts no edit but revocation" in str(extended.value)
+    assert renamed.value.orig.sqlstate == "23514"
+    assert raised.value.orig.sqlstate == "23514"
+    assert extended.value.orig.sqlstate == "23514"
     assert revoked_at is not None
 
 
@@ -220,6 +242,8 @@ def test_a_revocation_cannot_be_undone(minted):
             {"id": credential_id},
         )
 
+    revoked = _credential_state(engine, credential_id)
+    assert revoked["revoked_at"] is not None
     with pytest.raises(DBAPIError) as restored, engine.begin() as connection:
         connection.execute(
             text(
@@ -229,7 +253,8 @@ def test_a_revocation_cannot_be_undone(minted):
             {"id": credential_id},
         )
 
-    assert "is revoked and takes no further update" in str(restored.value)
+    assert restored.value.orig.sqlstate == "23514"
+    assert _credential_state(engine, credential_id) == revoked
 
 
 def test_a_revoked_credential_takes_no_further_write(minted):
@@ -257,7 +282,7 @@ def test_a_revoked_credential_takes_no_further_write(minted):
             {"id": credential_id},
         ).scalar_one()
 
-    assert "is revoked and takes no further update" in str(rewritten.value)
+    assert rewritten.value.orig.sqlstate == "23514"
     assert reason == "revoked_by_holder"
 
 
@@ -285,7 +310,7 @@ def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
             {"id": credential_id},
         ).scalars().all()
 
-    assert "accepts no update but its revocation" in str(widened.value)
+    assert widened.value.orig.sqlstate == "23514"
     assert scopes == ["data:read"]
 
 
@@ -314,8 +339,9 @@ def test_a_revoking_transaction_cannot_widen_the_grant_it_closes(minted):
             {"id": credential_id},
         ).scalar_one()
 
-    assert "issued in an earlier transaction" in str(widened.value)
+    assert widened.value.orig.sqlstate == "23514"
     assert state is None
+    assert _grant_values(engine, credential_id) == ["data:read"]
 
 
 @pytest.mark.parametrize(
@@ -346,7 +372,11 @@ def test_a_grant_table_refuses_a_row_added_after_issue(minted, table, columns, v
             {"credential_id": credential_id, "run_id": run_id, "workspace_id": workspace_id},
         )
 
-    assert "issued in an earlier transaction" in str(widened.value)
+    assert widened.value.orig.sqlstate == "23514"
+    if table == "delegated_credential_scopes":
+        assert _grant_values(engine, credential_id) == ["data:read"]
+    else:
+        assert _grant_values(engine, credential_id, table, "run_id") == []
 
 
 def test_a_scope_row_cannot_be_repointed_after_issue(minted):
@@ -361,7 +391,8 @@ def test_a_scope_row_cannot_be_repointed_after_issue(minted):
             {"id": credential_id},
         )
 
-    assert "issued in an earlier transaction" in str(repointed.value)
+    assert repointed.value.orig.sqlstate == "23514"
+    assert _grant_values(engine, credential_id) == ["data:read"]
 
 
 def test_a_grant_row_is_accepted_in_the_transaction_that_issues_it(minted):
