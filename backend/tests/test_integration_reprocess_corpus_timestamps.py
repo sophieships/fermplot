@@ -14,15 +14,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.corpus.loader import load_corpus
-from app.models.domain import (
-    DataSource,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
-    Run,
-)
+from app.models.domain import DataSource, Measurement, MeasurementNormalized, MeasurementRaw, Run
 from app.services.ingestion_pipeline import IngestionPipeline
-from tests.test_corpus_loader import _one_entry_manifest, _seed_workspace
+
+from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
 
 
 def _session():
