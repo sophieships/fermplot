@@ -9,6 +9,8 @@ from time import monotonic
 from types import SimpleNamespace
 from uuid import uuid4
 
+from tests.planning_fixtures import _transition
+
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -714,7 +716,6 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     from app.db.seeds.workspaces import COMPANY_HISTORY_ID
     from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
     from app.services import completion_responses
-    from tests.test_study_planning_commands import _transition
 
     contested_files = tuple(fixture.root / item.storage_key for item in contested.file_proofs)
     frozen_prepare = completion_responses.prepare_study

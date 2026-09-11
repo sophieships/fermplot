@@ -8,6 +8,8 @@ from time import sleep
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from tests.planning_fixtures import _transition
+
 import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -1166,7 +1168,6 @@ def test_summary_reports_uncomputed_denominators_and_requires_explicit_visible_f
 def test_prepared_completion_freezes_all_columns_and_home_reference_coverage(responses, monkeypatch):
     from app.models.domain import ExperimentCompletionSnapshot, ExperimentCompletionScalarPin
     from app.services import completion_responses
-    from tests.test_study_planning_commands import _transition
 
     client, engine, _, catalogue = responses
     experiment_id, run_ids, reference_id = _experiment_with_runs(client, engine, runs=3)
