@@ -221,10 +221,11 @@ def run_linux(
     else:
         command += ["--mount", f"type=volume,src={storage_volume},dst=/app/storage,volume-nocopy"]
     if source_tree is not None:
-        command += [
-            "--mount",
-            f"type=bind,src={source_tree.resolve() / 'tests'},dst=/app/tests,readonly",
-        ]
+        for directory in ("tests", "scripts"):
+            command += [
+                "--mount",
+                f"type=bind,src={source_tree.resolve() / directory},dst=/app/{directory},readonly",
+            ]
     child_environment = {
         **environment,
         "UPLOAD_STORAGE_DIR": ROOT,
