@@ -55,3 +55,25 @@ The schema baseline froze on 2026-08-27. Migration history is append-only from i
 
 `make dev-db-rebuild` remains the way to reset a disposable local development database;
 it is never the answer for beta or any database holding accounts.
+
+## Future repairs and rollback (2026-09-11)
+
+Required data backfills stay with the schema change that depends on them, as rule 2
+requires. A repeatable maintenance operation can be an operator command when an actual
+operational need exists; it is not a reason to relocate a merged migration. Adding a
+later revision cannot prevent an earlier repair from executing during a forward upgrade.
+
+For new migrations, describe what a downgrade can preserve. Reversing a schema change
+must not silently discard retained evidence or restore a representation that cannot hold
+the existing rows. Refuse that reversal when it is unsafe and use the coherent backup
+and matching released images described in the deployment procedure. A data repair that
+cannot reconstruct the original values keeps the corrected values; it does not invent
+old values or decrease monotonic data revisions merely to make downgrade symmetrical.
+Test the specific preservation or refusal behavior rather than imposing one historical
+downgrade implementation on every kind of change.
+
+The existing sample-time repair remains revision-local. Current sample creation projects
+elapsed hours when the run's origin is known and preserves missing hours when it is not;
+the migration repairs older timestamp-only rows once. There is no demonstrated recurring
+repair requirement in that path, so this cleanup adds neither an operator command nor a
+new database revision. A future operational defect requires its own evidence and scope.
