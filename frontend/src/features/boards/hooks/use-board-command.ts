@@ -1,10 +1,10 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
-import { newIdempotencyKey } from '@/lib/api/idempotency';
+import { commandSignature, useCommandReplay } from '@/hooks/use-command-replay';
 import type { BoardDocument, BoardReceipt } from '@/lib/validation/boards.schema';
 import type { TemplateBindings } from '@/lib/validation/artifact-templates.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -19,12 +19,6 @@ type BoardCommandState = {
 
 const IDLE: BoardCommandState = { busy: false, error: null, conflict: false, receipt: null };
 
-type Retained = { signature: string; key: string };
-
-function signatureOf(operation: string, body: unknown): string {
-  return JSON.stringify([operation, body]);
-}
-
 /**
  * Runs a board command with its revision precondition. A lost-response retry reuses
  * the key only for the same route, target, revision and body; a refusal clears that key.
@@ -32,17 +26,8 @@ function signatureOf(operation: string, body: unknown): string {
 export function useBoardCommand(boardId: string | null) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
-  const retained = useRef<Retained | null>(null);
-  const running = useRef(false);
-  const mounted = useRef(true);
+  const replay = useCommandReplay();
   const [state, setState] = useState<BoardCommandState>(IDLE);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
   const invalidate = useCallback(async () => {
     await client.invalidateQueries({ queryKey: ['boards', scopeKey] });
@@ -54,19 +39,17 @@ export function useBoardCommand(boardId: string | null) {
       signature: string,
       send: (key: string) => Promise<BoardReceipt>
     ): Promise<BoardReceipt | null> => {
-      if (running.current) return null;
-      running.current = true;
-      const replay = retained.current?.signature === signature ? retained.current : null;
-      const key = replay?.key ?? newIdempotencyKey();
+      const attempt = replay.begin(signature);
+      if (!attempt) return null;
       setState({ ...IDLE, busy: true });
       try {
-        const receipt = await send(key);
-        if (replay) retained.current = null;
-        if (mounted.current) setState({ ...IDLE, receipt });
+        const receipt = await send(attempt.key);
+        replay.confirm(attempt);
+        if (replay.isMounted()) setState({ ...IDLE, receipt });
         await invalidate();
         return receipt;
       } catch (failure) {
-        if (!mounted.current) return null;
+        if (!replay.isMounted()) return null;
         if (isUnsentRequest(failure)) {
           setState({
             ...IDLE,
@@ -75,7 +58,7 @@ export function useBoardCommand(boardId: string | null) {
           return null;
         }
         if (isAPIError(failure) && failure.status === 412) {
-          if (replay) retained.current = null;
+          replay.confirm(attempt);
           setState({
             ...IDLE,
             conflict: true,
@@ -86,7 +69,7 @@ export function useBoardCommand(boardId: string | null) {
           return null;
         }
         if (isAPIError(failure) && failure.status < 500) {
-          if (replay) retained.current = null;
+          replay.confirm(attempt);
           setState({
             ...IDLE,
             error: refusalMessage(failure, 'The command was refused and nothing was saved.'),
@@ -94,7 +77,7 @@ export function useBoardCommand(boardId: string | null) {
           await invalidate();
           return null;
         }
-        retained.current = { signature, key };
+        replay.retain(attempt);
         setState({
           ...IDLE,
           error:
@@ -102,28 +85,28 @@ export function useBoardCommand(boardId: string | null) {
         });
         return null;
       } finally {
-        running.current = false;
+        replay.finish();
       }
     },
-    [invalidate]
+    [invalidate, replay]
   );
 
   return {
     ...state,
     reset: () => {
-      retained.current = null;
+      replay.reset();
       setState(IDLE);
     },
     create: (document: BoardDocument) =>
-      run(signatureOf('create', document), (key) => boardsAPI.create(document, key)),
+      run(commandSignature('create', document), (key) => boardsAPI.create(document, key)),
     update: (id: string, document: BoardDocument, etag: string) =>
-      run(signatureOf('update', [id, etag, document]), (key) =>
+      run(commandSignature('update', [id, etag, document]), (key) =>
         boardsAPI.update(id, document, key, etag)
       ),
     archive: (id: string, etag: string) =>
-      run(signatureOf('archive', [id, etag]), (key) => boardsAPI.archive(id, key, etag)),
+      run(commandSignature('archive', [id, etag]), (key) => boardsAPI.archive(id, key, etag)),
     instantiate: (templateKey: string, bindings: TemplateBindings) =>
-      run(signatureOf('instantiate', [templateKey, bindings]), (key) =>
+      run(commandSignature('instantiate', [templateKey, bindings]), (key) =>
         templatesAPI.instantiate(templateKey, bindings, key)
       ),
   };
