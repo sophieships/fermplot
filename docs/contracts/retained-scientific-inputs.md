@@ -120,3 +120,21 @@ alignment evidence consumed to resolve it; `unresolved` records only a reason. A
 record without its bounds is not evidence of an unbounded evaluation, so a bounded
 scalar can never be read back as one computed over the whole run. Exclusion accounting
 is unchanged and remains the separate count of what the window removed.
+
+## Released software recovery amendment (2026-09-11)
+
+Retain the approved released software images needed to recover their saved scientific
+evidence. Identify each retained release by its immutable image digest, with its source
+revision and matching deployment configuration. Recovery uses those images with the
+corresponding coherent database-and-file backup and verifies the retained inputs and
+replayed result through the existing recovery procedure.
+
+The running application does not need a general framework for selecting or executing
+every historical implementation. An unavailable required image means recovery for that
+release is unavailable; a newer image is not silently substituted. Keeping an image or
+recording its identifier does not itself establish successful restoration: the release
+still needs the applicable restore and replay evidence.
+
+This decision does not change calculation compatibility, result freshness, queued-job
+admission, content-checksum verification or the existing replay comparisons. Those rules
+remain in force until a separate scientific-versioning decision changes them.
