@@ -1,4 +1,5 @@
-import { QueryClient, useQuery } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { useQuery } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
@@ -24,7 +25,7 @@ it.each([
   [401, 'Principal deactivated', 'query'],
   [404, { code: 'workspace_not_found' }, 'query'],
 ])('clears cached results and removes painted private rows on %s %j', async (status, detail, source) => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   vi.mocked(getQueryClient).mockReturnValue(client);
   render(<QueryProvider><SessionBoundary><PrivateView /></SessionBoundary></QueryProvider>);
   await screen.findByText('Private run name');
@@ -55,7 +56,7 @@ it.each([
 });
 
 it('keeps the session for an ordinary hidden-object refusal', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   vi.mocked(getQueryClient).mockReturnValue(client);
   render(<QueryProvider><SessionBoundary><PrivateView /></SessionBoundary></QueryProvider>);
   await screen.findByText('Private run name');

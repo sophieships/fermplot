@@ -1,3 +1,4 @@
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -65,7 +66,7 @@ describe('useRunDetail revision freshness', () => {
       data: run('7'),
       etag: '"run-7"',
     });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const client = createTestQueryClient();
     const oldKey = runDataQueryKey('workspace-1', RUN_ID, { rev: '7' });
     client.setQueryData(oldKey, { stale: true });
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
@@ -87,7 +88,7 @@ describe('useRunDetail revision freshness', () => {
     vi.mocked(runsAPI.getConditional)
       .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"run-7"' })
       .mockResolvedValueOnce({ notModified: true, etag: '"run-7"' });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const client = createTestQueryClient();
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
     await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
 
@@ -108,7 +109,7 @@ describe('useRunDetail revision freshness', () => {
       data: run('7'),
       etag: '"run-7"',
     });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const client = createTestQueryClient();
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
     await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
     const channel = FakeBroadcastChannel.instances[0];
@@ -138,7 +139,7 @@ it('does not overwrite a broadcast revision with an older detail refresh', async
   vi.mocked(runsAPI.getConditional)
     .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"run-7"' })
     .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }) as never);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
   await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
   act(() => window.dispatchEvent(new Event('focus')));

@@ -1,10 +1,11 @@
+import { createTestQueryClient } from '@/__tests__/query-client';
 import {
   fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -304,7 +305,7 @@ function useWideRun(): string[] {
 }
 
 function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <DataTab
@@ -961,7 +962,7 @@ describe('DataTab assay overlay reads', () => {
     const view = renderTab();
     view.rerender(
       <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        client={createTestQueryClient()}
       >
         <DataTab
           runName="Test Run"

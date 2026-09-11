@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/features/runs/types';
@@ -92,9 +93,7 @@ function experiment(overrides: Partial<Experiment> = {}): Experiment {
 }
 
 function renderPage(): RenderResult {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = createTestQueryClient();
   return render(<RunDetailPage />, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>

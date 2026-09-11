@@ -1,3 +1,4 @@
+import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
@@ -46,12 +47,6 @@ const derivedMetricResponse = {
   created_at: '2026-08-10T09:00:00Z',
 };
 
-function jsonResponse(body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 describe('analysis API client', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;

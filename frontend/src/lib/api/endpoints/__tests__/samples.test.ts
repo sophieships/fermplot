@@ -1,3 +1,4 @@
+import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import {
   FIXTURE_ACQUISITION_ID,
@@ -74,12 +75,6 @@ const assayResultRead = {
   updated_at: '2026-06-01T00:00:00Z',
 };
 
-function jsonResponse(body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 describe('samplesAPI / assayResultsAPI', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;

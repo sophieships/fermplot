@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,7 +34,7 @@ describe('atomic scientific datasets', () => {
       if (params?.rev === '0') return Promise.resolve(old);
       return new Promise((resolve) => pending.set(params?.rev ?? '', resolve));
     });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const client = createTestQueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
     const { result, rerender } = renderHook((revision: string) => useRunData(old.run_id, revision, { catalog: old.catalog_fingerprint }), {
       initialProps: '0', wrapper,

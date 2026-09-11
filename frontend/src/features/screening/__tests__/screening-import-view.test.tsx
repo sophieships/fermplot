@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -508,7 +509,7 @@ it.each([
 
 
 it.each(['mutation', 'URL'] as const)('invalidates published science observed through %s', async (source) => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   const affected = [
     ['experiment', 'person:workspace', ids.experiment, 'design'],
     ['experiment', 'person:workspace', ids.experiment, 'runs'],
@@ -571,7 +572,7 @@ it.each([
 ] as const)('distinguishes a %s recovery failure and retries current state', async (_kind, error, unavailable) => {
   searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
   vi.mocked(screeningImportsAPI.batch).mockRejectedValue(error);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   client.setQueryData(['screening-import', 'person:workspace', ids.batch], batch({ state: 'running' }));
   renderWithProviders(<QueryClientProvider client={client}><ScreeningImportView experimentId={ids.experiment} /></QueryClientProvider>);
   const message = unavailable ? 'This import is unavailable in this workspace.'

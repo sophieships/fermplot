@@ -10,9 +10,7 @@ vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { units: vi.fn(), save: vi.fn() },
 }));
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
+vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 function unit(id: string, overrides: Partial<PlannedUnit> = {}): PlannedUnit {

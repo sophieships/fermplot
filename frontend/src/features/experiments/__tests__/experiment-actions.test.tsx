@@ -1,4 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -68,31 +70,15 @@ vi.mock('@/features/runs/lib/export', () => ({ downloadBlob: vi.fn() }));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const otherId = 'eeeeeeee-1111-4222-8333-444444444444';
 const runId = 'aaaaaaaa-1111-4222-8333-444444444444';
-const experiment: ExperimentDetail = {
+const experiment: ExperimentDetail = experimentFixture({
   id,
   name: 'Feed study',
   status: 'active',
   run_count: 1,
-  created_at: '2026-09-05T00:00:00Z',
-  updated_at: '2026-09-05T00:00:00Z',
-  objective: null,
-  description: null,
-  program: null,
   experiment_type: 'optimization',
-  legacy_status: null,
-  owner_membership_id: null,
-  predecessor_id: null,
-  owner: null,
-  predecessor: null,
-  record_revision: '1',
-  context_revision: '1',
   planned_unit_count: 1,
   bound_unit_count: 1,
-  started_at: null,
-  completed_at: null,
-  archived_at: null,
-  archived_from_status: null,
-};
+});
 const unit: PlannedUnit = {
   id,
   current_run_id: null,
@@ -506,7 +492,7 @@ it('sends one action when the same render submits twice', async () => {
       resolve = done;
     })
   );
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   const { result } = renderHook(
     () => useExperimentAction({ allowed: true, write, onDenied: vi.fn() }),
     {

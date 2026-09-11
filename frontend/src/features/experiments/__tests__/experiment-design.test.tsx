@@ -1,3 +1,4 @@
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -28,9 +29,7 @@ vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn(), save: vi.fn(), units: vi.fn(), conditions: vi.fn() },
 }));
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
+vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const factor: Factor = {
   id,
@@ -52,31 +51,9 @@ const snapshot = {
   data: { factors: [factor], total: 1, limit: 20, offset: 0 },
   etag: `"experiment:${id}:1"`,
 };
-const experiment: ExperimentDetail = {
+const experiment: ExperimentDetail = experimentFixture({
   id,
-  name: 'Study',
-  objective: null,
-  description: null,
-  program: null,
-  experiment_type: 'unknown',
-  owner_membership_id: null,
-  predecessor_id: null,
-  owner: null,
-  predecessor: null,
-  status: 'planned',
-  legacy_status: null,
-  record_revision: '1',
-  context_revision: '1',
-  run_count: 0,
-  planned_unit_count: 0,
-  bound_unit_count: 0,
-  started_at: null,
-  completed_at: null,
-  archived_at: null,
-  archived_from_status: null,
-  created_at: '2026-09-05T00:00:00Z',
-  updated_at: '2026-09-05T00:00:00Z',
-};
+});
 beforeEach(() => {
   vi.clearAllMocks();
   for (const method of Object.values(experimentDesignAPI)) vi.mocked(method).mockReset();
