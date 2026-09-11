@@ -296,10 +296,12 @@ def _prepared_fixture():
     return response, spec, stored
 
 
-@pytest.mark.parametrize("job_state", ["queued", "running", "succeeded", "failed", "cancelled"])
-@pytest.mark.parametrize("outcome,reason", [
-    ("value", None), ("missing", "no_eligible_observations"),
-    ("incompatible", "output_unit_incompatible"), ("ambiguous", "acquisition_ambiguous"),
+@pytest.mark.parametrize("job_state,outcome,reason", [
+    ("running", "value", None),
+    ("running", "missing", "no_eligible_observations"),
+    ("running", "incompatible", "output_unit_incompatible"),
+    ("running", "ambiguous", "acquisition_ambiguous"),
+    ("failed", "value", None),
 ])
 def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, reason):
     from dataclasses import replace

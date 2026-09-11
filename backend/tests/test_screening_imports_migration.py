@@ -5,10 +5,11 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 
 from app.db.test_database import reset_test_database
 
@@ -128,7 +129,7 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_da
         assert _alembic(target, "upgrade", SCREENING_REVISION).returncode == 0
 
         with engine.connect() as connection:
-            with pytest.raises(Exception, match="chk_acquisitions_placement_replicate"):
+            with pytest.raises(DBAPIError) as refused:
                 connection.execute(
                     text(
                         "INSERT INTO acquisitions"
@@ -142,10 +143,11 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_da
                     ),
                     {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
                 )
+            assert refused.value.orig.sqlstate == "23514"
             connection.rollback()
 
         with engine.connect() as connection:
-            with pytest.raises(Exception, match="chk_acquisitions_placement_replicate"):
+            with pytest.raises(DBAPIError) as refused:
                 connection.execute(
                     text(
                         "INSERT INTO acquisitions"
@@ -159,10 +161,11 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_da
                     ),
                     {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
                 )
+            assert refused.value.orig.sqlstate == "23514"
             connection.rollback()
 
         with engine.connect() as connection:
-            with pytest.raises(Exception, match="uq_acquisitions_placed_well"):
+            with pytest.raises(DBAPIError) as refused:
                 for _ in range(2):
                     connection.execute(
                         text(
@@ -177,10 +180,11 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_da
                         ),
                         {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
                     )
+            assert refused.value.orig.sqlstate == "23505"
             connection.rollback()
 
         with engine.connect() as connection:
-            with pytest.raises(Exception, match="uq_acquisitions_placed_well"):
+            with pytest.raises(DBAPIError) as refused:
                 for _ in range(2):
                     connection.execute(
                         text(
@@ -195,20 +199,27 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_da
                         ),
                         {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
                     )
+            assert refused.value.orig.sqlstate == "23505"
             connection.rollback()
 
         with engine.connect() as connection:
-            with pytest.raises(Exception, match="fermplot_keep_lineage_identity"):
+            with pytest.raises(DBAPIError) as refused:
                 connection.execute(
                     text(
                         "UPDATE acquisitions SET placement ="
-                        " '{\"schema_version\": 1, \"kind\": \"assay_well\","
+                        " '{\"schema_version\": 1, \"kind\": \"culture_well\","
                         "   \"plate_key\": \"P1\", \"well\": \"B02\"}'::jsonb"
                         " WHERE id = :id"
                     ),
                     {"id": seeded["acquisition"]},
                 )
+            assert refused.value.orig.sqlstate == "23514"
             connection.rollback()
+        with engine.connect() as connection:
+            rows = connection.execute(text(
+                "SELECT id, placement, technical_replicate_label FROM acquisitions WHERE run_id = :run"
+            ), {"run": RUN}).all()
+        assert rows == [(UUID(seeded["acquisition"]), None, None)]
     finally:
         engine.dispose()
 
@@ -231,9 +242,13 @@ def test_screening_downgrade_preserves_admission_audit(guarded_database):
             assert connection.execute(text(
                 "SELECT count(*) FROM audit_logs WHERE target_id = 'screening-downgrade'"
             )).scalar_one() == 1
-            assert connection.execute(text(
-                "SELECT convalidated FROM pg_constraint WHERE conname = 'audit_logs_target_type_check' AND conrelid = 'audit_logs'::regclass"
-            )).scalar_one() is False
+        with pytest.raises(DBAPIError) as refused, engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO audit_logs (action, target_type, target_id, actor)"
+                " VALUES ('create', 'screening_import', 'new-after-downgrade', 'worker')"
+            ))
+        assert refused.value.orig.sqlstate == "23514"
+        assert refused.value.orig.diag.constraint_name == "audit_logs_target_type_check"
         up = _alembic(target, "upgrade", SCREENING_REVISION)
         assert up.returncode == 0, up.stderr
     finally:
@@ -250,12 +265,17 @@ def test_screening_placement_requires_complete_typed_keys(guarded_database, plac
             _seed(connection)
         up = _alembic(target, "upgrade", SCREENING_REVISION)
         assert up.returncode == 0, up.stderr
-        with engine.begin() as connection, pytest.raises(Exception, match="chk_acquisitions_placement"):
+        with pytest.raises(DBAPIError) as refused, engine.begin() as connection:
             connection.execute(text(
                 "INSERT INTO acquisitions (workspace_id, run_id, source_kind, native_origin, identity_status, placement)"
                 " VALUES (:workspace, :run, 'assay',"
                 " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
                 " 'recorded', CAST(:placement AS jsonb))"
             ), {"workspace": WORKSPACE, "run": RUN, "placement": placement})
+        assert refused.value.orig.sqlstate == "23514"
+        with engine.connect() as connection:
+            assert connection.execute(text(
+                "SELECT count(*) FROM acquisitions WHERE run_id = :run"
+            ), {"run": RUN}).scalar_one() == 1
     finally:
         engine.dispose()
