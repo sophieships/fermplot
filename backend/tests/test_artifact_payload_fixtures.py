@@ -76,3 +76,33 @@ def test_the_kpi_fixture_reports_the_mean_of_exactly_the_runs_it_pins():
     assert kpi["statistic"] == "mean"
     assert kpi["eligible_count"] == len(contributed)
     assert kpi["value"] == pytest.approx(sum(contributed) / len(contributed))
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("timeseries-unequal-lengths", "Every series coordinate must have the same length"),
+        (
+            "timeseries-miscounted-points",
+            "Retained and excluded points must account for the original count",
+        ),
+        ("timeseries-unordered-times", "points must be sorted by time_hours"),
+    ],
+)
+def test_series_coordinate_refusals_preserve_model_error_paths(name, message):
+    from app.schemas.scientific_queries import QuerySeries
+
+    document = _load(name)
+    with pytest.raises(ValidationError) as artifact_error:
+        PAYLOADS.validate_json(json.dumps(document))
+    error = artifact_error.value.errors()[0]
+    assert error["loc"] == ("timeseries:v1", "series", 0)
+    assert error["msg"] == f"Value error, {message}"
+    series = document["series"][0].copy()
+    del series["series_id"]
+    del series["run_label"]
+    with pytest.raises(ValidationError) as query_error:
+        TypeAdapter(list[QuerySeries]).validate_json(json.dumps([series]))
+    error = query_error.value.errors()[0]
+    assert error["loc"] == (0,)
+    assert error["msg"] == f"Value error, {message}"
