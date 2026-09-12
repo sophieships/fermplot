@@ -1,7 +1,8 @@
 # Response refresh and scientific history
 
-Accepted direction: 2026-09-12. Implementation wave in progress, following the
-scientific regression gate in PR #801. This document is the current implementation
+Accepted direction: 2026-09-12. Implementation and local verification are complete;
+the response PR is awaiting hosted checks after the scientific regression gate
+merged in PR #801. This document is the current implementation
 tracker and decision ledger; older manual behavior-version proposals in #781 and
 the September 11 assessment are superseded by the accepted direction below.
 
@@ -82,14 +83,14 @@ changes are new forward-only revisions preserving existing rows.
 
 | Package | Deliverable and acceptance | Status |
 | --- | --- | --- |
-| Foundation | PR #801 regression profile, candidate verification and failure proof | All 14 local lanes passed at `62e2b0f0` in 672.8 seconds; PR ready with matching hosted checks running |
+| Foundation | PR #801 regression profile, candidate verification and failure proof | Merged after all 14 local lanes passed at `62e2b0f0` in 672.8 seconds and matching hosted checks passed |
 | Policy and tracking | Dated contract amendments, accepted defaults and this gate ledger | Accepted direction recorded; GitHub and owner ledger reconciled |
 | Backend identity | Append-only dependency pins, resolver freshness, old-record readability, publication race fences | Implemented; focused checks pass; independent review fixes integrated |
 | Refresh command | Bounded sparse admission, concurrent deduplication, no-op receipts, terminal-failure suppression and explicit resubmission | Implemented; focused checks pass; independent review fixes integrated |
 | History and differences | Scoped bounded immutable history, typed scientific differences, window evidence | Implemented; focused checks pass; independent review fixes integrated |
-| Frontend | Existing results UI gains refresh status, change notice, accessible history/diff and scoped one-time trigger | Implemented; 2,306-test full frontend gate and desktop/mobile/keyboard synthetic browser checks pass |
-| Verification | Focused race/authority/history tests, scientific regression, populated migration tests and browser checks | Review, populated upgrade and corpus candidate complete; migration compatibility and public-read assertion corrected with passing focused checks; combined rerun required |
-| Integration and shipping | Review findings resolved, full gate on final candidate, draft PR to ready and merge | Slices and gate corrections integrated; final validation pending; no production deployment |
+| Frontend | Existing results UI gains refresh status, change notice, accessible history/diff and scoped one-time trigger | Implemented; 2,307-test full frontend gate and desktop/mobile/keyboard synthetic browser checks pass |
+| Verification | Focused race/authority/history tests, scientific regression, populated migration tests and browser checks | Independent review, populated upgrade, corpus candidate and all 14 combined CI lanes pass |
+| Integration and shipping | Review findings resolved, full gate on final candidate, draft PR to ready and merge | Final local gate passed; merged foundation integrated with identical validated file contents; matching hosted checks remain before merge; no production deployment |
 | Release preparation | Candidate-specific synthetic upgrade/restore and resource evidence; list remaining real-pilot inputs | Populated previous-head upgrade preserved the retained graph exactly; operational activation remains separately gated |
 
 Implementers use isolated worktrees and distinct short disposable database bases.
@@ -161,12 +162,18 @@ alongside validation rather than creating a separate approval system.
   cases and the real-worker legacy downgrade/reupgrade rehearsal preserves exact rows.
   Any refresh batch or pinned job still blocks downgrade. A bounded subprocess test
   reproduces and resolves transitive CI failure handling while preserving independent
-  lanes. A new full combined gate and matching hosted checks remain required.
+  lanes. The subsequent full gate passed; matching hosted checks remain required.
 - Subsequent combined runs exposed test-environment sensitivity: an unchanged
   150-millisecond command retry passed in isolation after failing under load, and
   planning cases accumulated a shared HTTP rate-limit counter. Planning and response
   fixtures now reset that counter on entry and exit, preserving active production
   limits. The full gate runs with a four-CPU lane budget; its test inventory is unchanged.
+- Final unconditional `make ci` passed all 14 lanes at `cfc96246` in 751.9 seconds:
+  2,609 backend unit tests, 1,156 PostgreSQL integration tests, 2,307 frontend tests,
+  41 Linux response containment cases and 13 Linux export containment cases, plus
+  static checks, production build, documentation and dependency audit. Integration
+  includes the complete scientific profile and perturbation proof. Merging the
+  prerequisite's final `origin/main` changed no tracked file contents.
 
 ## Remaining decisions and what they gate
 
