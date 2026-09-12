@@ -18,6 +18,8 @@ source is right; `bash scripts/discover.sh` prints the current state.
   failure reports and reviewed baseline updates.
 - [scientific-regression-ci-plan.md](scientific-regression-ci-plan.md) — implementation
   scope, acceptance criteria and architectural decisions.
+- [response-refresh-history-plan.md](response-refresh-history-plan.md) — accepted
+  refresh/history policy, implementation wave and remaining pilot/release gates.
 - `testing-speed-lessons.md` — what made `make ci` fast and what did not.
 
 ## `contracts/`
