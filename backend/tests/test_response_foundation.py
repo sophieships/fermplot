@@ -824,3 +824,48 @@ def test_the_snapshot_records_the_window_the_evaluation_actually_applied():
     ):
         with pytest.raises(ValidationError):
             RetainedWindow(**invalid)
+
+
+@pytest.mark.parametrize("relative", [
+    "schemas/series.py", "schemas/catalogue_readiness.py", "models/core.py",
+    "services/catalogue_readiness.py", "services/catalogue_json.py",
+    "services/unit_resolution.py", "services/scientific_catalog.py",
+])
+def test_consumed_resolver_source_changes_invalidate_dependencies_and_freshness(monkeypatch, relative):
+    from pathlib import Path
+    from app.services import prepared_study, retained_execution
+    from app.services.response_dependencies import current_response_dependencies
+
+    response, spec, stored = _prepared_fixture()
+    arguments = dict(
+        workspace_id=stored.pointer.workspace_id, experiment_id=stored.pointer.experiment_id,
+        run_id=stored.pointer.run_id, response_id=response.id, spec_version_id=spec.id,
+        spec_digest=spec.spec_digest, method=spec.spec.calculation.method,
+        run_data_revision=7, catalogue_epoch=3,
+        plan_registration_id=stored.pointer.plan_registration_id, plan_digest=stored.pointer.plan_digest,
+    )
+    before = current_response_dependencies(**arguments)
+    target = Path(retained_execution.__file__).parent.parent / relative
+    original = Path.read_bytes
+    changed = original(target) + b"\n# Isolated changed consumed rule\n"
+    if relative == "schemas/series.py":
+        from pydantic import TypeAdapter, ValidationError
+        from app.schemas.series import ObservationOrigin
+        changed = original(target).replace(b"row_index: int = Field(ge=0)", b"row_index: int = Field(ge=1)")
+        namespace = {"__name__": "isolated_series_rule"}
+        exec(compile(changed, str(target), "exec"), namespace)
+        origin = {"kind": "source_cell", "data_source_id": uuid4(), "row_index": 0, "column_name": "Titer"}
+        assert TypeAdapter(ObservationOrigin).validate_python(origin).row_index == 0
+        with pytest.raises(ValidationError):
+            TypeAdapter(namespace["ObservationOrigin"]).validate_python(origin)
+    monkeypatch.setattr(Path, "read_bytes", lambda path: changed if path == target else original(path))
+    digest = retained_execution._resolver_digest()
+    assert digest != before.resolver_implementation_digest
+    monkeypatch.setattr(retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", digest)
+    monkeypatch.setattr(prepared_study, "RESOLVER_IMPLEMENTATION_DIGEST", digest)
+    assert current_response_dependencies(**arguments).digest != before.digest
+    cell = prepared_study.prepared_cell(
+        response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+        stored.pointer.plan_digest, stored, None,
+    )
+    assert cell.freshness == "stale" and cell.freshness_reasons == ["resolver_changed"]

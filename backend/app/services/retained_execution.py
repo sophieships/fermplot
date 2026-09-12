@@ -259,6 +259,13 @@ def _resolver_digest() -> str:
         Path(__file__).with_name("retained_snapshot.py"),
         Path(__file__).with_name("unit_conversion.py"),
         Path(__file__).with_name("scientific_eligibility.py"),
+        Path(__file__).with_name("scientific_catalog.py"),
+        Path(__file__).with_name("catalogue_readiness.py"),
+        Path(__file__).with_name("catalogue_json.py"),
+        Path(__file__).with_name("unit_resolution.py"),
+        Path(__file__).parent.parent / "models" / "core.py",
+        Path(__file__).parent.parent / "schemas" / "series.py",
+        Path(__file__).parent.parent / "schemas" / "catalogue_readiness.py",
         Path(__file__).parent.parent / "schemas" / "retained_inputs.py",
         Path(__file__).parent.parent / "schemas" / "common.py",
     )

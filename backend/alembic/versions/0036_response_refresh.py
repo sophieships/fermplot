@@ -91,9 +91,9 @@ def upgrade() -> None:
         DECLARE previous_job record; next_job record;
         BEGIN
             SELECT admission_order, dependency_digest INTO previous_job
-              FROM response_jobs WHERE id = OLD.job_id;
+              FROM public.response_jobs WHERE id = OLD.job_id;
             SELECT admission_order, dependency_digest INTO next_job
-              FROM response_jobs WHERE id = NEW.job_id;
+              FROM public.response_jobs WHERE id = NEW.job_id;
             IF next_job.admission_order < previous_job.admission_order THEN
                 RAISE EXCEPTION 'response result pointer cannot move to an older admission'
                     USING ERRCODE = '23514';

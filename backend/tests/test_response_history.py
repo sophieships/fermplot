@@ -8,7 +8,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select
+from sqlalchemy import event, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
@@ -297,6 +298,17 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(histor
     entries = _history(fixture).json()["entries"]
     assert len(entries) == 2 and entries[0]["job_id"] == str(newer.job_id)
     assert entries[0]["is_current"] and not entries[1]["is_current"]
+    with Session(fixture.engine) as db:
+        db.execute(text("CREATE TEMP TABLE response_jobs (id uuid, admission_order bigint, dependency_digest text)"))
+        with pytest.raises(IntegrityError, match="older admission"):
+            db.execute(text("""UPDATE public.experiment_response_results SET
+                job_id=:job, analysis_run_id=:execution, analysis_result_id=:result,
+                input_manifest_id=:manifest WHERE run_id=:run"""), {
+                    "job": older.job_id, "execution": entries[1]["analysis_run_id"],
+                    "result": entries[1]["analysis_result_id"], "manifest": entries[1]["input_manifest_id"],
+                    "run": fixture.run_id,
+                })
+        db.rollback()
     _admit(fixture, manual=True)
     completed = _transition(fixture.client, fixture.experiment_id, {
         "action": "complete", "conclusion": "Freeze the reviewed peak.",
