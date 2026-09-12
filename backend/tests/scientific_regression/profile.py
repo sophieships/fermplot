@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
+from app.schemas.scientific_specs import MethodName, ScientificSpecV1
+from uuid import UUID
 
 BACKEND = Path(__file__).resolve().parents[2]
 FIXTURES = BACKEND / "tests" / "fixtures" / "scientific_regression"
@@ -23,10 +25,13 @@ class Artifact(Closed):
 class Response(Closed):
     key: str
     metric: str
-    method: str
+    method: MethodName
     unit: str
     coverage: tuple[str, ...]
     overrides: dict = {}
+    source_kind: Literal["measurements", "assay_results"] = "measurements"
+    assay_method: str | None = None
+    binding_missing: bool = False
 
 
 class Case(Closed):
@@ -36,6 +41,7 @@ class Case(Closed):
     model: str
     artifacts: tuple[Artifact, ...]
     responses: tuple[Response, ...]
+    quality_setup: dict = {}
 
 
 class Profile(Closed):
@@ -53,6 +59,19 @@ def validate_profile(profile: Profile, root: Path = BACKEND) -> Profile:
         responses = [response.key for response in case.responses]
         if not responses or len(responses) != len(set(responses)):
             raise ValueError(f"{case.key}: empty or duplicate response keys")
+        for response in case.responses:
+            ScientificSpecV1.model_validate(
+                {
+                    "input": {
+                        "metric_id": UUID(int=1),
+                        "source_kind": response.source_kind,
+                        "assay_method": response.assay_method,
+                    },
+                    "calculation": {"method": response.method},
+                    "output": {"unit_id": UUID(int=2)},
+                    **response.overrides,
+                }
+            )
         for artifact in case.artifacts:
             actual = hashlib.sha256((root / artifact.path).read_bytes()).hexdigest()
             if actual != artifact.sha256:

@@ -7,7 +7,7 @@ import platform
 import subprocess
 import sys
 from pathlib import Path
-from uuid import uuid4
+import re
 
 from tests.scientific_regression.profile import BACKEND, FIXTURES, load_profile
 
@@ -18,24 +18,36 @@ def output_root():
     ).resolve()
 
 
+def invocation():
+    token = os.environ["SCIENTIFIC_REGRESSION_INVOCATION"]
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", token) is None:
+        raise ValueError("invalid scientific regression invocation")
+    return token
+
+
+def profile_digest():
+    return hashlib.sha256((FIXTURES / "profile.json").read_bytes()).hexdigest()
+
+
 def prepare():
     root = output_root()
     if root == FIXTURES or FIXTURES in root.parents:
         raise ValueError("report output cannot overwrite tracked expectations")
     root.mkdir(parents=True, exist_ok=True)
-    token = str(uuid4())
-    (root / token).mkdir()
-    (root / "current.json").write_text(json.dumps({"invocation": token}))
-    return root / token
+    token = invocation()
+    directory = root / token
+    directory.mkdir()
+    manifest = {"invocation": token, "profile_sha256": profile_digest()}
+    (directory / "invocation.json").write_text(json.dumps(manifest))
+    (root / "current.json").write_text(json.dumps(manifest))
+    return directory
 
 
 def current():
-    root = output_root()
-    token = json.loads((root / "current.json").read_text())["invocation"]
-    from uuid import UUID
-
-    assert str(UUID(token)) == token
-    return root / token
+    directory = output_root() / invocation()
+    manifest = json.loads((directory / "invocation.json").read_text())
+    assert manifest == {"invocation": directory.name, "profile_sha256": profile_digest()}
+    return directory
 
 
 def differences(expected, actual, path=""):
@@ -81,6 +93,7 @@ def compare(case, actual, inputs, metadata):
     metadata = {
         **metadata,
         "invocation": directory.name,
+        "profile_sha256": profile_digest(),
         "case": case.key,
         "status": "failed" if changes else "passed",
         "build_sha": subprocess.check_output(
@@ -133,12 +146,18 @@ def verify():
     assert actual_keys == required, (
         f"scientific case inventory: missing={required - actual_keys}, extra={actual_keys - required}"
     )
+    actual_cases = {}
     for case in profile.cases:
         actual = json.loads((directory / f"{case.key}.actual.json").read_text())
         metadata = json.loads((directory / f"{case.key}.metadata.json").read_text())
+        actual_cases[case.key] = actual
+        assert metadata["profile_sha256"] == profile_digest()
         assert metadata["invocation"] == directory.name and metadata["status"] == "passed", case.key
         assert set(actual["responses"]) == {response.key for response in case.responses}, case.key
         assert (directory / f"{case.key}.diff.md").is_file(), case.key
+    from tests.scientific_regression.coverage import check_profile
+
+    check_profile(profile, actual_cases)
     print(f"Verified {len(required)} complete scientific cases in {directory}")
 
 

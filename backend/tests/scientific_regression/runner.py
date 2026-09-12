@@ -3,6 +3,7 @@
 import hashlib
 import json
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
@@ -18,6 +19,10 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AcquisitionSourceSegment,
+    Acquisition,
+    AssayResult,
+    Sample,
+    UploadedFile,
     DataSource,
     IngestionJob,
     Measurement,
@@ -38,6 +43,13 @@ from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.run_temporal_boundaries import declare_run_origin
+from tests.scientific_regression.edge_fixtures import (
+    ABSENT_RUN,
+    ABSENT_ACQUISITION,
+    create_manual_edges,
+)
 from tests.retained_execution_fixtures import prepare, publish
 from tests.retained_replay import _chunk_records
 from tests.scientific_regression.profile import BACKEND
@@ -50,7 +62,7 @@ from tests.scientific_regression.records import (
 )
 
 FIXED_CLOCK = datetime(2026, 1, 1, tzinfo=timezone.utc)
-APPROVALS = {"product_concentration": "g/L", "temperature": "C", "do": "%"}
+APPROVALS = {"product_concentration": "g/L", "temperature": "C", "do": "%", "glucose": "g/L"}
 
 
 def fixture_setup(engine, root, case, monkeypatch):
@@ -72,8 +84,26 @@ def fixture_setup(engine, root, case, monkeypatch):
         seed_development(db)
         units = {unit.symbol: unit for unit in db.scalars(select(Unit))}
         metrics = {metric.code: metric for metric in db.scalars(select(MeasurementType))}
+        for symbol, base, factor, offset in (
+            ("fixture-mg/L", "g/L", Fraction(1, 1000), Fraction(0)),
+            ("fixture-F", "C", Fraction(5, 9), Fraction(-160, 9)),
+        ):
+            assert symbol not in units, f"fixture unit collides with catalogue: {symbol}"
+            unit = Unit(
+                id=uuid4(),
+                symbol=symbol,
+                name=symbol,
+                unit_type="synthetic regression",
+                base_unit_id=units[base].id,
+            )
+            unit.set_conversion_factor(factor)
+            unit.set_conversion_offset(offset)
+            db.add(unit)
+            units[symbol] = unit
+        db.flush()
         original = {}
-        for code, symbol in APPROVALS.items():
+        for code in set(APPROVALS) | set(case.quality_setup):
+            symbol = APPROVALS.get(code)
             metric = metrics[code]
             original[code] = {
                 "code": code,
@@ -87,8 +117,12 @@ def fixture_setup(engine, root, case, monkeypatch):
                 "valid_range_max": metric.valid_range_max,
                 "quality_rules": metric.quality_rules,
             }
-            metric.is_reviewed = True
-            metric.default_unit_id = units[symbol].id
+            if symbol is not None:
+                metric.is_reviewed = True
+                metric.default_unit_id = units[symbol].id
+            for field, value in case.quality_setup.get(code, {}).items():
+                assert field in {"quality_rules", "valid_range_min", "valid_range_max"}
+                setattr(metric, field, value)
         db.commit()
         plan = PilotCataloguePlan(
             schema_version=1,
@@ -114,24 +148,32 @@ def fixture_setup(engine, root, case, monkeypatch):
         monkeypatch.setattr(
             loader, "corpus_timeline", lambda entries, anchor: timeline(entries, FIXED_CLOCK)
         )
-        manifest = manifest_for(case, root.parent / "manifest")
         started = monotonic()
-        summary = loader.load_corpus(
-            db, manifest, workspace=workspace, actor="scientific-regression", storage_root=root
-        )
+        if case.kind == "preview":
+            manifest = manifest_for(case, root.parent / "manifest")
+            summary = loader.load_corpus(
+                db, manifest, workspace=workspace, actor="scientific-regression", storage_root=root
+            )
+            assert (
+                summary.created == summary.expected == 1
+                and summary.failed == summary.skipped == summary.adopted == 0
+            ), summary
+            run = db.scalar(select(Run).where(Run.workspace_id == workspace.id))
+            expected_measurements = summary.expected_measurements
+        else:
+            run = ingest_csv(db, workspace, case, root)
+            expected_measurements = None
+        if case.kind == "edge":
+            create_manual_edges(db, run, metrics["temperature"])
+            db.commit()
         elapsed = monotonic() - started
-        assert (
-            summary.created == summary.expected == 1
-            and summary.failed == summary.skipped == summary.adopted == 0
-        ), summary
-        run = db.scalar(select(Run).where(Run.workspace_id == workspace.id))
         jobs = list(db.scalars(select(IngestionJob)))
         assert jobs and all(job.status == "completed" for job in jobs)
         counts = {
             model.__tablename__: db.query(model).count()
             for model in (MeasurementRaw, MeasurementNormalized, Measurement)
         }
-        counts["expected_measurements"] = summary.expected_measurements
+        counts["expected_measurements"] = expected_measurements
         counts["jobs"] = [
             {
                 "status": job.status,
@@ -155,6 +197,31 @@ def fixture_setup(engine, root, case, monkeypatch):
             }
             for job in jobs
         ]
+        counts["quality_flags"] = [
+            {
+                "metric": db.get(MeasurementType, row.measurement_type_id).code,
+                "origin": {
+                    "column_name": db.get(MeasurementRaw, row.raw_measurement_id).column_name,
+                    "row_index": db.get(MeasurementRaw, row.raw_measurement_id).row_index,
+                },
+                "time_hours": row.time_hours,
+                "quality": row.quality,
+                "flags": row.validation_flags,
+            }
+            for row in db.scalars(
+                select(MeasurementNormalized)
+                .where(MeasurementNormalized.validation_flags.is_not(None))
+                .order_by(MeasurementNormalized.time_hours, MeasurementNormalized.id)
+            )
+            if row.validation_flags
+        ]
+        counts["quality_flags"].sort(
+            key=lambda item: (
+                item["metric"],
+                item["origin"]["column_name"],
+                item["origin"]["row_index"],
+            )
+        )
         quota = hashlib.sha256(b"Synthetic regression storage allowance").hexdigest()
         db.add(
             RetainedStorageCapacity(
@@ -186,6 +253,7 @@ def fixture_setup(engine, root, case, monkeypatch):
             original_catalogue=original,
             ingestion=counts,
             import_seconds=elapsed,
+            quality_setup=case.quality_setup,
         )
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     from app.core import capabilities
@@ -194,6 +262,67 @@ def fixture_setup(engine, root, case, monkeypatch):
         capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "responses"})
     )
     return result
+
+
+def ingest_csv(db, workspace, case, root):
+    artifact = next(artifact for artifact in case.artifacts if artifact.path.endswith(".csv"))
+    path = BACKEND / artifact.path
+    run = Run(id=uuid4(), workspace_id=workspace.id, name=case.key, status="completed")
+    uploaded = UploadedFile(
+        id=uuid4(), workspace_id=workspace.id, filename=path.name, file_size=path.stat().st_size
+    )
+    db.add_all([run, uploaded])
+    db.flush()
+    source = DataSource(
+        id=uuid4(),
+        workspace_id=workspace.id,
+        run_id=run.id,
+        uploaded_file_id=uploaded.id,
+        source_type="csv_upload",
+        source_kind="timeseries",
+        source_name=case.key,
+        checksum=artifact.sha256,
+    )
+    db.add(source)
+    db.flush()
+    retained = root / str(source.id) / path.name
+    retained.parent.mkdir()
+    retained.write_bytes(path.read_bytes())
+    uploaded.file_path = str(retained.relative_to(root))
+    declare_run_origin(db, run, FIXED_CLOCK)
+    job = IngestionPipeline(db).run(
+        file_path=str(retained),
+        data_source_id=str(source.id),
+        run_id=str(run.id),
+        timezone="UTC",
+        actor="scientific-regression",
+        workspace_id=workspace.id,
+    )
+    assert job.status == "completed", job.error_message
+    uploaded.status = "completed"
+    db.commit()
+    return run
+
+
+def response_spec(fixture, response):
+    input_spec = {
+        "metric_id": fixture.metric_ids[response.metric],
+        "source_kind": response.source_kind,
+        "assay_method": response.assay_method,
+    }
+    if response.binding_missing:
+        input_spec["acquisition_selection"] = {
+            "policy": "explicit_per_run:v1",
+            "bindings": [{"run_id": ABSENT_RUN, "acquisition_id": ABSENT_ACQUISITION}],
+        }
+    return ScientificSpecV1.model_validate(
+        {
+            "input": input_spec,
+            "calculation": {"method": response.method},
+            "output": {"unit_id": fixture.unit_ids[response.unit]},
+            **response.overrides,
+        }
+    )
 
 
 def manifest_for(case, destination):
@@ -222,6 +351,8 @@ def identities_for(fixture, case):
     identities = Identities()
     identities.add(fixture.actor.active_workspace.id, "workspace:regression")
     identities.add(fixture.run_id, f"run:{case.key}")
+    identities.add(ABSENT_RUN, "fixture:absent-run-binding")
+    identities.add(ABSENT_ACQUISITION, "fixture:absent-acquisition-binding")
     with Session(fixture.engine) as db:
         for metric in db.scalars(select(MeasurementType)):
             identities.add(metric.id, f"metric:{metric.code}")
@@ -253,6 +384,17 @@ def identities_for(fixture, case):
                 measurement.id,
                 f"observation:{identities.canonical(measurement.normalized_measurement_id)}",
             )
+        for sample in db.scalars(select(Sample)):
+            identities.add(sample.id, f"sample:{case.key}:{sample.sample_code}")
+        for assay in db.scalars(select(AssayResult)):
+            if assay.method in {"zero", "censored", "projection"}:
+                identity = f"manual:{case.key}:{assay.method}"
+            else:
+                identity = f"assay:{identities.canonical(assay.sample_id)}:{identities.canonical(assay.measurement_type_id)}:{assay.method}"
+            identities.add(assay.id, identity)
+            acquisition = db.get(Acquisition, assay.acquisition_id)
+            if acquisition.native_origin["kind"] == "manual_entry":
+                identities.add(acquisition.id, f"acquisition:{identity}")
         for model, prefix, kind in (
             (RunEvent, "event", "event_type"),
             (ProcessPhase, "phase", "phase_type"),
@@ -267,17 +409,7 @@ def collect_case(fixture, case):
     responses, inputs, publications = {}, {}, {}
     started = monotonic()
     for response in case.responses:
-        fixture.spec = ScientificSpecV1.model_validate(
-            {
-                "input": {
-                    "metric_id": fixture.metric_ids[response.metric],
-                    "source_kind": "measurements",
-                },
-                "calculation": {"method": response.method},
-                "output": {"unit_id": fixture.unit_ids[response.unit]},
-                **response.overrides,
-            }
-        )
+        fixture.spec = response_spec(fixture, response)
         prepared, guard = prepare(fixture)
         context = prepared.context.model_dump(mode="json")
         records = []
@@ -318,6 +450,21 @@ def collect_case(fixture, case):
             key=lambda unit: unit["symbol"],
         )
         science = identities.canonical(science)
+        science["retained_sources"] = sorted(
+            (
+                identities.canonical(
+                    {
+                        "data_source_id": source.data_source_id,
+                        "uploaded_file_id": source.uploaded_file_id,
+                        "role": source.role,
+                        "sha256": source.sha256,
+                        "byte_length": source.byte_length,
+                    }
+                )
+                for source in prepared.sources
+            ),
+            key=lambda source: (source["data_source_id"], source["role"]),
+        )
         science["prepared_input_digest"] = digest(records)
         science["prepared_input_count"] = len(records)
         responses[response.key] = science
@@ -330,6 +477,7 @@ def collect_case(fixture, case):
         catalogue={
             "seed": identities.canonical(fixture.original_catalogue),
             "fixture_approvals": APPROVALS,
+            "fixture_quality_setup": identities.canonical(fixture.quality_setup),
         },
         responses=responses,
         reads={},

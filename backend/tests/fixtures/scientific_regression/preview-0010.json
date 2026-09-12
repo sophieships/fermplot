@@ -1,0 +1,980 @@
+{
+  "schema_version": 1,
+  "case": "preview-0010",
+  "sources": [
+    {
+      "path": "sample-data/v3/company_history_preview/run_300010_fp_bac_720_redwood_0010.csv",
+      "sha256": "6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb"
+    },
+    {
+      "path": "sample-data/v3/company_history_preview/run_300010_fp_bac_720_redwood_0010.truth.json",
+      "sha256": "ecd59b9fef9381fba6ab62aacd2a4f9a2f7f07b4c18f3157a6eb2ed3dea15863"
+    },
+    {
+      "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+      "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+    }
+  ],
+  "ingestion": {
+    "measurements_raw": 3850,
+    "measurements_normalized": 3850,
+    "measurements": 3850,
+    "expected_measurements": 3850,
+    "jobs": [
+      {
+        "status": "completed",
+        "steps": {
+          "parse": {
+            "variables": [
+              {
+                "unit": null,
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "OD 600",
+                "point_count": 22
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "Dry Cell Weight (g/L)",
+                "point_count": 22
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "Product Concentration (g/L)",
+                "point_count": 22
+              },
+              {
+                "unit": "%",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "DO (%)",
+                "point_count": 337
+              },
+              {
+                "unit": "kg",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "Glucose Delivered (kg)",
+                "point_count": 337
+              },
+              {
+                "unit": "kg",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "Feed Delivered (kg)",
+                "point_count": 337
+              },
+              {
+                "unit": "mmol/L*hr",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "CER (mmol/L*hr)",
+                "point_count": 337
+              },
+              {
+                "unit": "mmol/L*hr",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "OUR (mmol/L*hr)",
+                "point_count": 337
+              },
+              {
+                "unit": "kg",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "Vessel Weight (kg)",
+                "point_count": 337
+              },
+              {
+                "unit": null,
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "pH",
+                "point_count": 337
+              },
+              {
+                "unit": "C",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "Temperature (C)",
+                "point_count": 337
+              },
+              {
+                "unit": "RPM",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "Agitation (RPM)",
+                "point_count": 337
+              },
+              {
+                "unit": "kg",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "Base Weight (kg)",
+                "point_count": 337
+              },
+              {
+                "unit": "L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.5000000000000p+6"
+                  }
+                ],
+                "column_name": "Vessel Volume (L)",
+                "point_count": 337
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.4000000000000p+6"
+                  }
+                ],
+                "column_name": "Glucose (g/L)",
+                "point_count": 11
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.4000000000000p+6"
+                  }
+                ],
+                "column_name": "Total Nitrogen (g/L)",
+                "point_count": 11
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.4000000000000p+6"
+                  }
+                ],
+                "column_name": "Acetate (g/L)",
+                "point_count": 11
+              },
+              {
+                "unit": "AU/mL",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.4000000000000p+6"
+                  }
+                ],
+                "column_name": "Protease Activity (AU/mL)",
+                "point_count": 11
+              },
+              {
+                "unit": null,
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.4000000000000p+6"
+                  }
+                ],
+                "column_name": "Foam Proxy",
+                "point_count": 11
+              },
+              {
+                "unit": "g/L/h",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.4000000000000p+6"
+                  }
+                ],
+                "column_name": "Productivity (g/L/h)",
+                "point_count": 11
+              },
+              {
+                "unit": "%",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.4000000000000p+6"
+                  }
+                ],
+                "column_name": "Yield (%)",
+                "point_count": 11
+              }
+            ],
+            "total_rows": 337,
+            "rows_parsed": 3850,
+            "origin_ts_utc": "2025-12-28T12:00:00+00:00",
+            "origin_rebased": false,
+            "original_columns": [
+              "Time (h)",
+              "OD 600",
+              "Dry Cell Weight (g/L)",
+              "Product Concentration (g/L)",
+              "Time (h).1",
+              "DO (%)",
+              "Glucose Delivered (kg)",
+              "Feed Delivered (kg)",
+              "CER (mmol/L*hr)",
+              "OUR (mmol/L*hr)",
+              "Vessel Weight (kg)",
+              "pH",
+              "Temperature (C)",
+              "Agitation (RPM)",
+              "Base Weight (kg)",
+              "Vessel Volume (L)",
+              "Time (h).2",
+              "Glucose (g/L)",
+              "Total Nitrogen (g/L)",
+              "Acetate (g/L)",
+              "Protease Activity (AU/mL)",
+              "Foam Proxy",
+              "Productivity (g/L/h)",
+              "Yield (%)"
+            ],
+            "origin_provenance": "relative_frame",
+            "origin_rows_rebased": 0,
+            "skipped_non_numeric": 0,
+            "skipped_time_parsing": 0,
+            "origin_candidate_ts_utc": null,
+            "relative_rows_projected": 11550
+          },
+          "normalize": {
+            "rows_skipped": 0,
+            "columns_matched": 21,
+            "rows_normalized": 3850,
+            "columns_resolved": 21,
+            "unresolved_units": {
+              "columns": [],
+              "row_count": 0
+            },
+            "resolution_status": {
+              "fallback": [],
+              "resolved": [
+                "Acetate (g/L)",
+                "Agitation (RPM)",
+                "Base Weight (kg)",
+                "CER (mmol/L*hr)",
+                "DO (%)",
+                "Dry Cell Weight (g/L)",
+                "Feed Delivered (kg)",
+                "Foam Proxy",
+                "Glucose (g/L)",
+                "Glucose Delivered (kg)",
+                "OD 600",
+                "OUR (mmol/L*hr)",
+                "Product Concentration (g/L)",
+                "Productivity (g/L/h)",
+                "Protease Activity (AU/mL)",
+                "Temperature (C)",
+                "Total Nitrogen (g/L)",
+                "Vessel Volume (L)",
+                "Vessel Weight (kg)",
+                "Yield (%)",
+                "pH"
+              ],
+              "ambiguous": {},
+              "unresolved": [],
+              "auto_created": []
+            },
+            "unresolved_columns": [],
+            "rows_normalization_failed": 0
+          },
+          "validate": {
+            "rows_flagged": 0,
+            "duplicate_time": {
+              "groups": [],
+              "row_count": 0
+            },
+            "rows_validated": 3850
+          },
+          "curate": {
+            "rows_curated": 3850
+          }
+        }
+      }
+    ],
+    "quality_flags": []
+  },
+  "catalogue": {
+    "seed": {
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "temperature": {
+        "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": []
+      }
+    },
+    "fixture_approvals": {
+      "product_concentration": "g/L",
+      "temperature": "C",
+      "do": "%",
+      "glucose": "g/L"
+    },
+    "fixture_quality_setup": {}
+  },
+  "responses": {
+    "product-max": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2025-12-28T12:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:product_concentration",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "max:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:g/L",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:product_concentration",
+        "code": "product_concentration",
+        "default_unit_id": "unit:g/L",
+        "data_type": "numeric",
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [],
+        "metadata_schema": null,
+        "alternative_names": [
+          "Product Concentration",
+          "Product Concentration (g/L)"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "offline_assay",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "product",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:g/L",
+          "symbol": "g/L",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb/parser_column:Product Concentration (g/L)",
+        "run_id": "run:preview-0010",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 22,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:preview-0010",
+        "method": "max:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 22
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.ef6aa8eb46349p+3"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "column_name": "Product Concentration (g/L)",
+            "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+            "kind": "source_cell",
+            "row_index": 19
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:product_concentration",
+          "canonical_unit_id": "unit:g/L",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:g/L"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": []
+        }
+      },
+      "retained_sources": [
+        {
+          "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "uploaded_file_id": "upload:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "role": "original_upload",
+          "sha256": "6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "byte_length": 39554
+        },
+        {
+          "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "uploaded_file_id": "upload:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "role": "synthetic_truth",
+          "sha256": "ecd59b9fef9381fba6ab62aacd2a4f9a2f7f07b4c18f3157a6eb2ed3dea15863",
+          "byte_length": 2708
+        }
+      ],
+      "prepared_input_digest": "2f70874d41b40129f4179456506e8859c3aee05a5e6be65a8d905d3bb13d70a6",
+      "prepared_input_count": 22
+    },
+    "product-mean": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2025-12-28T12:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:product_concentration",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "sample_mean:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:g/L",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:product_concentration",
+        "code": "product_concentration",
+        "default_unit_id": "unit:g/L",
+        "data_type": "numeric",
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [],
+        "metadata_schema": null,
+        "alternative_names": [
+          "Product Concentration",
+          "Product Concentration (g/L)"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "offline_assay",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "product",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:g/L",
+          "symbol": "g/L",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb/parser_column:Product Concentration (g/L)",
+        "run_id": "run:preview-0010",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 22,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:preview-0010",
+        "method": "sample_mean:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 22
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.3e860844378e8p+3"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:product_concentration",
+          "canonical_unit_id": "unit:g/L",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:g/L"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": []
+        }
+      },
+      "retained_sources": [
+        {
+          "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "uploaded_file_id": "upload:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "role": "original_upload",
+          "sha256": "6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "byte_length": 39554
+        },
+        {
+          "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "uploaded_file_id": "upload:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "role": "synthetic_truth",
+          "sha256": "ecd59b9fef9381fba6ab62aacd2a4f9a2f7f07b4c18f3157a6eb2ed3dea15863",
+          "byte_length": 2708
+        }
+      ],
+      "prepared_input_digest": "2f70874d41b40129f4179456506e8859c3aee05a5e6be65a8d905d3bb13d70a6",
+      "prepared_input_count": 22
+    },
+    "product-last": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2025-12-28T12:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:product_concentration",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "last:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:g/L",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:product_concentration",
+        "code": "product_concentration",
+        "default_unit_id": "unit:g/L",
+        "data_type": "numeric",
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [],
+        "metadata_schema": null,
+        "alternative_names": [
+          "Product Concentration",
+          "Product Concentration (g/L)"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "offline_assay",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "product",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:g/L",
+          "symbol": "g/L",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb/parser_column:Product Concentration (g/L)",
+        "run_id": "run:preview-0010",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 22,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:preview-0010",
+        "method": "last:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 22
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.ee8ce703afb7fp+3"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "column_name": "Product Concentration (g/L)",
+            "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+            "kind": "source_cell",
+            "row_index": 21
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.5000000000000p+6"
+        },
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:product_concentration",
+          "canonical_unit_id": "unit:g/L",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:g/L"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": []
+        }
+      },
+      "retained_sources": [
+        {
+          "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "uploaded_file_id": "upload:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "role": "original_upload",
+          "sha256": "6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "byte_length": 39554
+        },
+        {
+          "data_source_id": "source:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "uploaded_file_id": "upload:preview-0010:6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb",
+          "role": "synthetic_truth",
+          "sha256": "ecd59b9fef9381fba6ab62aacd2a4f9a2f7f07b4c18f3157a6eb2ed3dea15863",
+          "byte_length": 2708
+        }
+      ],
+      "prepared_input_digest": "2f70874d41b40129f4179456506e8859c3aee05a5e6be65a8d905d3bb13d70a6",
+      "prepared_input_count": 22
+    }
+  },
+  "reads": {}
+}

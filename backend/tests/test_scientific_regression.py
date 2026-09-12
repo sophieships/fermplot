@@ -14,12 +14,9 @@ def test_scientific_regression(guarded_database, tmp_path, monkeypatch, case):
     try:
         fixture = fixture_setup(engine, tmp_path / "sources", case, monkeypatch)
         actual, inputs, metadata, publications = collect_case(fixture, case)
-        if case.key == "preview-0001":
-            sentinel = actual["responses"]["product-max"]["result"]
-            assert sentinel["outcome"] == "value"
-            assert sentinel["value"]["hexadecimal"] == "0x1.f578811b1d92bp+1"
-            assert sentinel["accounting"]["included"] == 7
-            assert sentinel["origin_ids"][0]["row_index"] == 6
+        from tests.scientific_regression.coverage import check_case
+
+        check_case(case, actual)
         from tests.scientific_regression.report import compare
 
         compare(case, actual, inputs, metadata)

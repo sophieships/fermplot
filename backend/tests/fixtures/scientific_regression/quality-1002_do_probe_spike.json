@@ -1,0 +1,1911 @@
+{
+  "schema_version": 1,
+  "case": "quality-1002_do_probe_spike",
+  "sources": [
+    {
+      "path": "sample-data/v2/qa/run_1002_do_probe_spike.csv",
+      "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
+    },
+    {
+      "path": "sample-data/v2/qa/run_1002_do_probe_spike.truth.json",
+      "sha256": "a406c811d039d9678d46c87c6d990490cf6614adba53942ed0f7711e29691d13"
+    }
+  ],
+  "ingestion": {
+    "measurements_raw": 2021,
+    "measurements_normalized": 2021,
+    "measurements": 2021,
+    "expected_measurements": null,
+    "jobs": [
+      {
+        "status": "completed",
+        "steps": {
+          "parse": {
+            "variables": [
+              {
+                "unit": null,
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "OD 600",
+                "point_count": 13
+              },
+              {
+                "unit": "kg",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Product (kg)",
+                "point_count": 13
+              },
+              {
+                "unit": "%",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "DO (%)",
+                "point_count": 193
+              },
+              {
+                "unit": "kg",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Glucose Delivered (kg)",
+                "point_count": 193
+              },
+              {
+                "unit": "kg",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Feed Delivered (kg)",
+                "point_count": 193
+              },
+              {
+                "unit": "mmol/L*hr",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "CER (mmol/L*hr)",
+                "point_count": 193
+              },
+              {
+                "unit": "kg",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Vessel Weight (kg)",
+                "point_count": 193
+              },
+              {
+                "unit": null,
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "pH",
+                "point_count": 193
+              },
+              {
+                "unit": "C",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Temperature (C)",
+                "point_count": 193
+              },
+              {
+                "unit": "RPM",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Agitation (RPM)",
+                "point_count": 193
+              },
+              {
+                "unit": "kg",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Base Weight (kg)",
+                "point_count": 193
+              },
+              {
+                "unit": "L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Vessel Volume (L)",
+                "point_count": 193
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Glucose (g/L)",
+                "point_count": 13
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Dry Cell Weight (g/L)",
+                "point_count": 13
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Product Concentration (g/L)",
+                "point_count": 13
+              },
+              {
+                "unit": "g/L/h",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Productivity (g/L/h)",
+                "point_count": 13
+              },
+              {
+                "unit": "%",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Yield (%)",
+                "point_count": 13
+              }
+            ],
+            "total_rows": 193,
+            "rows_parsed": 2021,
+            "origin_ts_utc": "2026-01-01T00:00:00+00:00",
+            "origin_rebased": false,
+            "original_columns": [
+              "Time (h)",
+              "OD 600",
+              "Product (kg)",
+              "Time (h).1",
+              "DO (%)",
+              "Glucose Delivered (kg)",
+              "Feed Delivered (kg)",
+              "CER (mmol/L*hr)",
+              "Vessel Weight (kg)",
+              "pH",
+              "Temperature (C)",
+              "Agitation (RPM)",
+              "Base Weight (kg)",
+              "Vessel Volume (L)",
+              "Time (h).2",
+              "Glucose (g/L)",
+              "Dry Cell Weight (g/L)",
+              "Product Concentration (g/L)",
+              "Productivity (g/L/h)",
+              "Yield (%)"
+            ],
+            "origin_provenance": "relative_frame",
+            "origin_rows_rebased": 0,
+            "skipped_non_numeric": 0,
+            "skipped_time_parsing": 0,
+            "origin_candidate_ts_utc": null,
+            "relative_rows_projected": 6063
+          },
+          "normalize": {
+            "rows_skipped": 0,
+            "columns_matched": 17,
+            "rows_normalized": 2021,
+            "columns_resolved": 17,
+            "unresolved_units": {
+              "columns": [],
+              "row_count": 0
+            },
+            "resolution_status": {
+              "fallback": [],
+              "resolved": [
+                "Agitation (RPM)",
+                "Base Weight (kg)",
+                "CER (mmol/L*hr)",
+                "DO (%)",
+                "Dry Cell Weight (g/L)",
+                "Feed Delivered (kg)",
+                "Glucose (g/L)",
+                "Glucose Delivered (kg)",
+                "OD 600",
+                "Product (kg)",
+                "Product Concentration (g/L)",
+                "Productivity (g/L/h)",
+                "Temperature (C)",
+                "Vessel Volume (L)",
+                "Vessel Weight (kg)",
+                "Yield (%)",
+                "pH"
+              ],
+              "ambiguous": {},
+              "unresolved": [],
+              "auto_created": []
+            },
+            "unresolved_columns": [],
+            "rows_normalization_failed": 0
+          },
+          "validate": {
+            "rows_flagged": 22,
+            "duplicate_time": {
+              "groups": [],
+              "row_count": 0
+            },
+            "rows_validated": 2021
+          },
+          "curate": {
+            "rows_curated": 2021
+          }
+        }
+      }
+    ],
+    "quality_flags": [
+      {
+        "metric": "base_weight",
+        "origin": {
+          "column_name": "Base Weight (kg)",
+          "row_index": 3
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p-1"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.018e757928e0dp-8"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "base_weight",
+        "origin": {
+          "column_name": "Base Weight (kg)",
+          "row_index": 6
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p+0"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.f0c34c1a8ac5cp-9"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "base_weight",
+        "origin": {
+          "column_name": "Base Weight (kg)",
+          "row_index": 9
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.2000000000000p+1"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.c8216c61522a7p-9"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "base_weight",
+        "origin": {
+          "column_name": "Base Weight (kg)",
+          "row_index": 16
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.797cc39ffd60fp-14"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "base_weight",
+        "origin": {
+          "column_name": "Base Weight (kg)",
+          "row_index": 87
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.5c00000000000p+4"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.3a92a30553261p-10"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "do",
+        "origin": {
+          "column_name": "DO (%)",
+          "row_index": 50
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.9000000000000p+3"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "spike",
+            "params": {
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "0x1.bed210385c67ep+6"
+              },
+              "window": 13,
+              "rolling_mean": {
+                "kind": "finite",
+                "hexadecimal": "0x1.54938f26ecb2dp+6"
+              },
+              "rolling_stddev": {
+                "kind": "finite",
+                "hexadecimal": "0x1.ef4f01341a577p+0"
+              },
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "message": "Value deviates from the prior rolling window",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 0
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x0.0p+0"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.719f7f8ca8199p-9"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 2
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p-1"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.4a4d2b2bfdb4dp-11"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 7
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.c000000000000p+0"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.40789613d31bap-8"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 9
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.2000000000000p+1"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.64840e1719f80p-12"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 12
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p+1"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.5a07b352a8438p-10"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 14
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.c000000000000p+1"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.1b1d92b7fe08bp-10"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 15
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.e000000000000p+1"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.a36e2eb1c432dp-12"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 16
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.a36e2eb1c432dp-13"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 19
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.3000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.0385c67dfe32ap-9"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 20
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.4000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.2ad81adea8976p-10"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 21
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.5000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.08c3f3e0370cep-9"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 24
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.743e963dc486bp-10"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 25
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.9000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.7c1bda5119ce0p-10"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 27
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.b000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.1b1d92b7fe08bp-10"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 29
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.d000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.ea35935fc3b4fp-10"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      },
+      {
+        "metric": "glucose_delivered",
+        "origin": {
+          "column_name": "Glucose Delivered (kg)",
+          "row_index": 30
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.e000000000000p+2"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "below_range",
+            "params": {
+              "min": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.64840e1719f80p-13"
+              }
+            },
+            "message": "Value fell below the configured minimum",
+            "severity": "warn"
+          }
+        ]
+      }
+    ]
+  },
+  "catalogue": {
+    "seed": {
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "temperature": {
+        "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": []
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      }
+    },
+    "fixture_approvals": {
+      "product_concentration": "g/L",
+      "temperature": "C",
+      "do": "%",
+      "glucose": "g/L"
+    },
+    "fixture_quality_setup": {
+      "do": {
+        "quality_rules": [
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      }
+    }
+  },
+  "responses": {
+    "product-max": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:product_concentration",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "max:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:g/L",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:product_concentration",
+        "code": "product_concentration",
+        "default_unit_id": "unit:g/L",
+        "data_type": "numeric",
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [],
+        "metadata_schema": null,
+        "alternative_names": [
+          "Product Concentration",
+          "Product Concentration (g/L)"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "offline_assay",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "product",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:g/L",
+          "symbol": "g/L",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975/parser_column:Product Concentration (g/L)",
+        "run_id": "run:quality-1002_do_probe_spike",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 13,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:quality-1002_do_probe_spike",
+        "method": "max:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 13
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.c183f91e646f1p+1"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "column_name": "Product Concentration (g/L)",
+            "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+            "kind": "source_cell",
+            "row_index": 12
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:product_concentration",
+          "canonical_unit_id": "unit:g/L",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:g/L"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": []
+        }
+      },
+      "retained_sources": [
+        {
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "role": "original_upload",
+          "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "byte_length": 20263
+        }
+      ],
+      "prepared_input_digest": "34c60c651889311cde18b8982445a32a233e6f50e8f3ce57c98bb7b5beec8718",
+      "prepared_input_count": 13
+    },
+    "quality-min-good": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:do",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "min:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:%",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:do",
+        "code": "do",
+        "default_unit_id": "unit:%",
+        "data_type": "numeric",
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
+        "metadata_schema": null,
+        "alternative_names": [
+          "DO",
+          "DO (%)",
+          "Dissolved O2",
+          "dO2",
+          "DO%"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "process_variable",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "peak",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:%",
+          "symbol": "%",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975/parser_column:DO (%)",
+        "run_id": "run:quality-1002_do_probe_spike",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 193,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:quality-1002_do_probe_spike",
+        "method": "min:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 1,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 192
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.a60d1b71758e2p+5"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "column_name": "DO (%)",
+            "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+            "kind": "source_cell",
+            "row_index": 192
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:do",
+          "canonical_unit_id": "unit:%",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:%"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": []
+        }
+      },
+      "retained_sources": [
+        {
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "role": "original_upload",
+          "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "byte_length": 20263
+        }
+      ],
+      "prepared_input_digest": "4d4d9f611b24c6d5dfb7f8771f77317ad1278f160a73341a27c6d3bded0bbf78",
+      "prepared_input_count": 193
+    },
+    "quality-min-suspect": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:do",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good",
+            "suspect"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "min:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:%",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:do",
+        "code": "do",
+        "default_unit_id": "unit:%",
+        "data_type": "numeric",
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
+        "metadata_schema": null,
+        "alternative_names": [
+          "DO",
+          "DO (%)",
+          "Dissolved O2",
+          "dO2",
+          "DO%"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "process_variable",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "peak",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:%",
+          "symbol": "%",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975/parser_column:DO (%)",
+        "run_id": "run:quality-1002_do_probe_spike",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 193,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:quality-1002_do_probe_spike",
+        "method": "min:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 193
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.a60d1b71758e2p+5"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "column_name": "DO (%)",
+            "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+            "kind": "source_cell",
+            "row_index": 192
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:do",
+          "canonical_unit_id": "unit:%",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:%"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": []
+        }
+      },
+      "retained_sources": [
+        {
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "role": "original_upload",
+          "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "byte_length": 20263
+        }
+      ],
+      "prepared_input_digest": "4d4d9f611b24c6d5dfb7f8771f77317ad1278f160a73341a27c6d3bded0bbf78",
+      "prepared_input_count": 193
+    },
+    "quality-mean-good": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:do",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "sample_mean:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:%",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:do",
+        "code": "do",
+        "default_unit_id": "unit:%",
+        "data_type": "numeric",
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
+        "metadata_schema": null,
+        "alternative_names": [
+          "DO",
+          "DO (%)",
+          "Dissolved O2",
+          "dO2",
+          "DO%"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "process_variable",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "peak",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:%",
+          "symbol": "%",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975/parser_column:DO (%)",
+        "run_id": "run:quality-1002_do_probe_spike",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 193,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:quality-1002_do_probe_spike",
+        "method": "sample_mean:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 1,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 192
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.29f4715619115p+6"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:do",
+          "canonical_unit_id": "unit:%",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:%"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": []
+        }
+      },
+      "retained_sources": [
+        {
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "role": "original_upload",
+          "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "byte_length": 20263
+        }
+      ],
+      "prepared_input_digest": "4d4d9f611b24c6d5dfb7f8771f77317ad1278f160a73341a27c6d3bded0bbf78",
+      "prepared_input_count": 193
+    },
+    "quality-mean-suspect": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:do",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good",
+            "suspect"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "sample_mean:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:%",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:do",
+        "code": "do",
+        "default_unit_id": "unit:%",
+        "data_type": "numeric",
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
+        "metadata_schema": null,
+        "alternative_names": [
+          "DO",
+          "DO (%)",
+          "Dissolved O2",
+          "dO2",
+          "DO%"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "process_variable",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "peak",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:%",
+          "symbol": "%",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975/parser_column:DO (%)",
+        "run_id": "run:quality-1002_do_probe_spike",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 193,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:quality-1002_do_probe_spike",
+        "method": "sample_mean:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 193
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.2ab9e6e28b7d3p+6"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:do",
+          "canonical_unit_id": "unit:%",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:%"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": []
+        }
+      },
+      "retained_sources": [
+        {
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "role": "original_upload",
+          "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "byte_length": 20263
+        }
+      ],
+      "prepared_input_digest": "4d4d9f611b24c6d5dfb7f8771f77317ad1278f160a73341a27c6d3bded0bbf78",
+      "prepared_input_count": 193
+    }
+  },
+  "reads": {}
+}
