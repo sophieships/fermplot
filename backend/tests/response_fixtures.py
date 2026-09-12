@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core import capabilities
 from app.core.auth import require_auth
+from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -27,6 +28,7 @@ HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_ins
 
 @pytest.fixture
 def responses(guarded_database, monkeypatch):
+    limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -61,6 +63,7 @@ def responses(guarded_database, monkeypatch):
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+        limiter.reset()
 
 
 def _plan(db, catalogue, **overrides) -> PilotCataloguePlan:

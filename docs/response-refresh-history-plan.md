@@ -82,7 +82,7 @@ changes are new forward-only revisions preserving existing rows.
 
 | Package | Deliverable and acceptance | Status |
 | --- | --- | --- |
-| Foundation | PR #801 regression profile, candidate verification and failure proof | All 14 local lanes passed at `23487993`; hosted tests/profile passed but backend hit its 30-minute limit during audit; CI corrections integrated and full gate rerunning |
+| Foundation | PR #801 regression profile, candidate verification and failure proof | All 14 local lanes passed at `62e2b0f0` in 672.8 seconds; PR ready with matching hosted checks running |
 | Policy and tracking | Dated contract amendments, accepted defaults and this gate ledger | Accepted direction recorded; GitHub and owner ledger reconciled |
 | Backend identity | Append-only dependency pins, resolver freshness, old-record readability, publication race fences | Implemented; focused checks pass; independent review fixes integrated |
 | Refresh command | Bounded sparse admission, concurrent deduplication, no-op receipts, terminal-failure suppression and explicit resubmission | Implemented; focused checks pass; independent review fixes integrated |
@@ -162,6 +162,11 @@ alongside validation rather than creating a separate approval system.
   Any refresh batch or pinned job still blocks downgrade. A bounded subprocess test
   reproduces and resolves transitive CI failure handling while preserving independent
   lanes. A new full combined gate and matching hosted checks remain required.
+- Subsequent combined runs exposed test-environment sensitivity: an unchanged
+  150-millisecond command retry passed in isolation after failing under load, and
+  planning cases accumulated a shared HTTP rate-limit counter. Planning and response
+  fixtures now reset that counter on entry and exit, preserving active production
+  limits. The full gate runs with a four-CPU lane budget; its test inventory is unchanged.
 
 ## Remaining decisions and what they gate
 
