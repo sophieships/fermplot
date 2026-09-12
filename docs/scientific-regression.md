@@ -68,8 +68,8 @@ hashes are checked before loading; generator regeneration tests remain separate.
 | `edge-contracts` | 1 | 11 | Timestamped CSV and manual assay fixtures: resolved phase/event windows, ties, missing candidates, offset conversion, zero/censored values, projection aliases, absent binding, incompatible units and ambiguous acquisition selection |
 
 The five scalar methods are `min:v1`, `max:v1`, `sample_mean:v1`, `last:v1` and
-`event_value:v1`. Executed coverage includes value, missing, incompatible and ambiguous outcomes, all/interval/phase/
-event windows, good-only and good-plus-suspect selection, scaling and offset
+`event_value:v1`. Executed coverage includes value, missing, incompatible and ambiguous
+outcomes, all/interval/phase/event windows, good-only and good-plus-suspect selection, scaling and offset
 conversion. Coverage assertions inspect actual results rather than trusting the
 profile's labels. The existing v2 dropout fixture is outside this selected profile.
 
@@ -86,7 +86,7 @@ specifications, resolved acquisition/window information, outcomes and reasons,
 values and units, method/schema versions, scientific times, selected origins,
 resolver exclusions, evaluator accounting and prepared-input digests.
 
-Every field of the retained result, context and observation models has an explicit
+Every field of the retained result, context, observation, plan identity and source-reference models has an explicit
 classification as scientific content, mapped identity or execution metadata.
 Database identities map through fixture lineage, including source artifact,
 segment and row/column origin. Missing or ambiguous mappings fail. Scientific times
@@ -140,6 +140,13 @@ For the failing case, inspect:
 - `<case>.metadata.json`: execution identity, pass/fail status and stage timings.
 - `<case>.inputs.json`: complete actual canonical input evidence when its digest
   changed or no expected baseline exists.
+
+Independent validation failures also preserve inputs. A failure during ingestion,
+collection or API readback records its stage and error, plus any scientific records
+already collected. Such failures cannot produce a passing or complete candidate.
+The separate `pipeline-perturbation` proof and diff must also be present: this test
+changes a real ingestion quality decision while retaining the same maximum and
+selected origin, and checks that input/accounting drift is detected.
 
 The assertion names the case, affected fields and report path. A digest-only
 baseline cannot provide old-versus-new observation records; inspect the actual
@@ -207,21 +214,24 @@ source files intact and avoid a Cartesian product of every option.
 
 ## Measured cost
 
-Measurements on 2026-09-12 are preliminary scalar/context-profile results, before
-completion of the public-read additions. Both runs passed 192 independent/contract
-unit tests and all 19 integration groups. The parent run used six integration
-workers (four unit workers); the independent core run used four integration workers:
+Measurements on 2026-09-12 cover all 19 fixture groups, public reads and the additional
+pipeline perturbation test (20 integration tests). The final parent run also passed
+195 independent/contract unit tests and verified the complete candidate inventory.
+The parent run used six integration workers; the independent implementation run used
+four. Both used four unit workers.
 
 | Measurement | Time |
 | --- | ---: |
-| Parent validation: integration pytest wall time, excluding Make setup | 46.73 s |
-| Independent core validation: integration pytest wall time, excluding Make setup | 54.81 s |
-| Core run: sum of per-case import times | 114.96 s |
-| Core run: sum of per-case evaluation times | 22.98 s |
+| Parent validation: integration pytest wall time, excluding Make setup | 50.83 s |
+| Independent implementation validation: integration pytest wall time, excluding Make setup | 68.82 s |
+| Parent run: sum of per-case import times | 118.83 s |
+| Parent run: sum of per-case evaluation times | 26.36 s |
+| Parent run: sum of per-case public-read times | 31.20 s |
 
-Per-case stage sums overlap across workers and are not wall time. These samples do
-not establish a performance threshold or the final combined gate's incremental
-cost. Final readback-inclusive local timing and hosted-runner timing are pending.
+Per-case stage sums overlap across workers and are not wall time. They exclude the
+separate perturbation fixture. These samples do not establish a performance threshold
+or isolate incremental cost inside the full gate. Hosted timing was not measured in
+these local runs.
 
 See [verification commands](verification-commands.md) for gate operations and the
 [implementation plan](scientific-regression-ci-plan.md) for scope and rationale.

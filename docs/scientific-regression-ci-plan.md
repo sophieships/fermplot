@@ -1,9 +1,9 @@
 # Scientific regression CI: implementation plan
 
-Status: implementation plan and delivery record, 2026-09-12. The fixed 19-group,
-83-response profile and CI wiring are implemented. Public-read additions and final
-combined-gate measurements are being completed; the operating guide labels existing
-timings as preliminary. No production behavior changes are included.
+Status: implemented, 2026-09-12. The fixed 19-group, 83-response profile, public-read
+checks, drift reports, candidate verification and CI routing are complete. Independent
+local runs passed the profile and the real pipeline perturbation proof. No production
+behavior changes are included. The operating guide records measured focused-run cost.
 
 Operating instructions and the selected-case inventory:
 [`scientific-regression.md`](scientific-regression.md).
