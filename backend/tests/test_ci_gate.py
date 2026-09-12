@@ -134,6 +134,10 @@ def test_scientific_make_targets_enforce_inventory_and_strip_unit_dsns():
     assert "env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL" in unit
     assert "tests/test_scientific_methods.py" in unit
     assert "tests/test_unit_conversion.py" in unit
+    candidate = MAKEFILE.split("ci-scientific-candidate-verify:\n")[1].split("\n\n")[0]
+    assert "scientific_regression.report verify-candidate" in candidate
+    assert "env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL" in candidate
+    assert "app.db.test_database" not in candidate
 
 
 def test_hosted_scientific_fallback_is_required_and_preserves_failure_artifacts():

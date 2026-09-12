@@ -1,0 +1,227 @@
+# Scientific regression review
+
+`make ci-scientific` runs the fixed scientific profile through current ingestion,
+retained preparation and publication, alongside independent scalar, specification
+and unit-conversion goldens. Unexpected scientific differences fail the command.
+The check detects changes in behavior; the independent arithmetic and literal
+sentinels provide separate correctness evidence. The synthetic inputs do not certify
+an analysis method or organism model.
+
+## Run the check
+
+From the repository root, start the disposable compose database and run:
+
+```bash
+docker compose -f docker-compose.dev.yml up -d db
+make ci-scientific
+```
+
+The normal Make defaults supply both guarded test DSNs. To use an isolated test
+base, explicitly supply both values:
+
+```bash
+export TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_science'
+export TEST_MIGRATION_DATABASE_URL="$TEST_DATABASE_URL"
+make ci-scientific CI_INTEGRATION_WORKERS=4
+```
+
+The test-database guard validates the pair before any reset. Do not run two
+reset-owning targets against the same base concurrently. Separate invocation tokens
+isolate report files, not database resets.
+
+`make ci` and `make ci-integration` run the profile once in ordinary integration;
+it is not scale-marked. `make ci-changed` uses that run when backend integration is
+selected, otherwise it adds the focused scientific lane. Hosted CI follows the same
+rule, including frontend-only and documentation-only changes and every push to main.
+Draft PRs keep the existing no-jobs policy. `CI success` requires exactly one
+successful backend or focused scientific execution. `make ci-fast` remains the
+no-services subset and does not supply this evidence.
+
+For a partial debugging run:
+
+```bash
+make ci-scientific-case SCIENTIFIC_PYTEST_ARGS='-k preview-0001'
+```
+
+This runs the independent goldens and selected integration cases but omits the
+complete-profile verifier. It is not a passing scientific gate. The ordinary target
+requires every declared case, every response and each case's actual, metadata and
+diff files; an omitted or skipped case cannot pass.
+
+## Selected profile
+
+The authoritative inventory is
+[`profile.json`](../backend/tests/fixtures/scientific_regression/profile.json):
+19 fixture groups and 83 retained response scenarios. Each group imports its full
+source once before evaluating its related responses. Source CSV, truth and manifest
+hashes are checked before loading; generator regeneration tests remain separate.
+
+| Case keys | Groups | Responses | Inputs and purpose |
+| --- | ---: | ---: | --- |
+| `preview-0001`–`preview-0012` | 12 | 42 | All twelve company-preview CSV files: two each for E. coli recombinant, CHO fed-batch, Pichia methanol, yeast ethanol, Bacillus secreted-product and Penicillium penicillin models |
+| `quality-1001_clean` | 1 | 5 | Clean v2 control |
+| `quality-1002_do_probe_spike` | 1 | 5 | Dissolved-oxygen probe spike |
+| `quality-1003_ph_probe_flatline` | 1 | 5 | pH probe flatline |
+| `quality-1004_temp_warmup` | 1 | 5 | Temperature warmup |
+| `quality-1005_negative_glucose` | 1 | 5 | Negative glucose |
+| `quality-1006_range_excursion` | 1 | 5 | Range excursion |
+| `edge-contracts` | 1 | 11 | Timestamped CSV and manual assay fixtures: resolved phase/event windows, ties, missing candidates, offset conversion, zero/censored values, projection aliases, absent binding, incompatible units and ambiguous acquisition selection |
+
+The five scalar methods are `min:v1`, `max:v1`, `sample_mean:v1`, `last:v1` and
+`event_value:v1`. Executed coverage includes value, missing, incompatible and ambiguous outcomes, all/interval/phase/
+event windows, good-only and good-plus-suspect selection, scaling and offset
+conversion. Coverage assertions inspect actual results rather than trusting the
+profile's labels. The existing v2 dropout fixture is outside this selected profile.
+
+Company-preview sources use `SOURCE_RELATIVE` time. Their phase/event requests
+correctly produce `native_time_frame_incompatible`; they are refusal sentinels.
+The timestamped edge fixture supplies successful resolved phase/event coverage.
+The preview is a bounded first-site/2 L sample, not the full multi-site corpus.
+
+## What is compared
+
+Expected JSON files live beside the profile, one per group. They contain source
+identities and ingestion evidence, relevant catalogue semantics, effective response
+specifications, resolved acquisition/window information, outcomes and reasons,
+values and units, method/schema versions, scientific times, selected origins,
+resolver exclusions, evaluator accounting and prepared-input digests.
+
+Every field of the retained result, context and observation models has an explicit
+classification as scientific content, mapped identity or execution metadata.
+Database identities map through fixture lineage, including source artifact,
+segment and row/column origin. Missing or ambiguous mappings fail. Scientific times
+and meaningful ordering remain part of the comparison.
+
+Finite values compare exactly using retained binary64 encoding, without a blanket
+epsilon. Zero, missing and non-finite markers stay distinct. Build identity,
+dependency-lock hash, runtime and implementation digests are report metadata;
+changing them alone does not make the science unequal. Relevant catalogue changes
+remain scientific context and must be reviewed even when a scalar is unchanged.
+
+The prepared-input digest covers complete canonical observation records, including
+excluded observations and their reasons. Committed baselines store that digest,
+not a second copy of every observation.
+
+### Public-read boundaries
+
+The readback checks compare retained results with prepared scientific reads, response
+matrix values and preview results. A four-run manual study has values 2 and 6, one
+blank run and one uncomputed run: four candidates, two eligible, and one exclusion
+for each missing state. Its mean/median are 4, minimum 2 and maximum 6; the high run
+ranks first and the low run second. A one-row result limit preserves the denominator.
+The first preview is read at point budgets 4 and 2,000, returning 4 and 7 points
+respectively while preserving retained/preview scalars and durable result counts.
+
+Admitted response scenarios compare their public representations with retained
+results. The wrong-dimensional edge instead asserts the public recompute admission
+refusal and its uncomputed matrix cell. A refused request is not represented as a
+successful publication.
+
+The current prepared-study API omits window evidence. Its empty window-evidence
+projection is an explicit assertion; full evidence remains covered by standalone
+retained results and preview reads. Restoring window evidence to that API is a
+separate production follow-up, not a baseline update hidden in this test change.
+
+## Read a failure
+
+Each invocation writes into `.scientific-regression/<invocation>/`. Make creates one
+immutable exported `SCIENTIFIC_REGRESSION_INVOCATION` token and preserves a supplied
+value through child Make invocations. Hosted tokens include run, attempt and job
+identity. Each invocation directory is created exclusively and pins the profile
+hash. `current.json` is a convenience pointer to the latest invocation, not the
+identity used by workers or verification.
+
+For the failing case, inspect:
+
+- `<case>.diff.md`: differing field paths and expected/actual values; binary64
+  changes also show readable decimals and absolute/relative deltas. Relative change
+  from a zero baseline is explicitly undefined.
+- `<case>.actual.json`: the collected comparable scientific record.
+- `<case>.metadata.json`: execution identity, pass/fail status and stage timings.
+- `<case>.inputs.json`: complete actual canonical input evidence when its digest
+  changed or no expected baseline exists.
+
+The assertion names the case, affected fields and report path. A digest-only
+baseline cannot provide old-versus-new observation records; inspect the actual
+input artifact and the committed source bytes to trace the change.
+
+Hosted backend and focused jobs upload this generated report directory even on
+failure, including hidden files, with 14-day retention. Missing artifacts fail the
+upload step. Tracked expectations and candidate files are never accepted as CI
+output automatically.
+
+## Review an intended baseline update
+
+First establish why the behavior should change and check the independent goldens.
+Generate candidates into a separate ignored directory, preserving an explicit
+invocation token for subsequent verification:
+
+```bash
+export SCIENTIFIC_REGRESSION_INVOCATION="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+export SCIENTIFIC_REGRESSION_CANDIDATE="$PWD/.scientific-regression-candidates"
+make ci-scientific
+make ci-scientific-candidate-verify
+```
+
+Run the verification command even when the preceding comparison fails as expected.
+It reads the existing invocation; it does not rerun pytest or reset a database.
+Candidate generation uses the same collector and still fails on mismatches with
+committed expectations. Candidates live in
+`.scientific-regression-candidates/<invocation>/`; the verifier requires the exact
+case/response inventory, completed comparisons and successful independent validation,
+and checks candidate content against that invocation's actual results. It accepts
+a comparison failure caused by baseline drift, but refuses runtime or validation
+failures. It does not treat expected scientific drift as approval.
+
+The writer refuses the tracked fixture directory. Inspect the reports, compare
+each candidate with its committed case JSON, and copy only reviewed candidate files
+into `backend/tests/fixtures/scientific_regression/`. Explain the intended scientific
+change in the ordinary PR diff. Before a fresh run, release the explicit token so
+Make creates a new invocation directory:
+
+```bash
+unset SCIENTIFIC_REGRESSION_INVOCATION SCIENTIFIC_REGRESSION_CANDIDATE
+make ci-scientific
+```
+
+Then run the required full gate. Do not accept output solely because current code
+produced it.
+
+For example, deliberately changing a response's output from g/L to mg/L should
+change its unit/specification context and scale the numeric result by 1,000. Review
+both changes against the conversion golden and source values before updating that
+case's expectation.
+
+By contrast, an upstream quality decision can exclude an additional observation
+while leaving the maximum unchanged because another row still supplies it. Changed
+exclusions/accounting or the prepared-input digest must fail the check despite the
+same scalar. Investigate ingestion and preparation before considering an expected
+update.
+
+To add an uncovered behavior, add or reference a small fixed source artifact, pin
+its hash, and declare a unique case/response in the profile. Supply a literal or
+independently calculated sentinel and an assertion for the behavior actually
+executed. Collect a candidate through production ingestion, inspect its evidence,
+review the expected JSON, and rerun the complete profile. Keep the existing full
+source files intact and avoid a Cartesian product of every option.
+
+## Measured cost
+
+Measurements on 2026-09-12 are preliminary scalar/context-profile results, before
+completion of the public-read additions. Both runs passed 192 independent/contract
+unit tests and all 19 integration groups. The parent run used six integration
+workers (four unit workers); the independent core run used four integration workers:
+
+| Measurement | Time |
+| --- | ---: |
+| Parent validation: integration pytest wall time, excluding Make setup | 46.73 s |
+| Independent core validation: integration pytest wall time, excluding Make setup | 54.81 s |
+| Core run: sum of per-case import times | 114.96 s |
+| Core run: sum of per-case evaluation times | 22.98 s |
+
+Per-case stage sums overlap across workers and are not wall time. These samples do
+not establish a performance threshold or the final combined gate's incremental
+cost. Final readback-inclusive local timing and hosted-runner timing are pending.
+
+See [verification commands](verification-commands.md) for gate operations and the
+[implementation plan](scientific-regression-ci-plan.md) for scope and rationale.
