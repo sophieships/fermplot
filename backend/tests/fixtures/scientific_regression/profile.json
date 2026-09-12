@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "key": "preview-0001",
+      "kind": "preview",
+      "manifest_key": "company_history:0001",
+      "model": "ecoli_recombinant",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300001_fp_ecp_101_redwood_0001.csv",
+          "sha256": "4911611e4400bf96aed64a0091b6de2668d7b4fe8acfe3a2fb8fddefc81ff5fa"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300001_fp_ecp_101_redwood_0001.truth.json",
+          "sha256": "15cfc9ef1818ac83e36adfcddb9a0fcc6cb7ef002c1bf859a3c671488c2ba026"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    }
+  ]
+}
