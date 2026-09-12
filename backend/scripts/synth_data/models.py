@@ -25,7 +25,7 @@ from app.db.corpus.manifest import (
 )
 
 SamplingProfile = Literal["standard", "company_history"]
-GENERATOR_REVISION = "v3-corpus-2"
+GENERATOR_REVISION = "v4-mechanistic-1"
 
 __all__ = [
     "GENERATOR_REVISION",
@@ -91,6 +91,20 @@ class RunRecipe(BaseModel):
     maintenance_g_per_g_h: float = 0.025
     alpha_g_per_g: float = 0.025
     beta_g_per_g_h: float = 0.004
+    # Planned factor settings (designed-study inputs). None means the family default.
+    # Semantics per family: state dir CONTRACT.md "RunRecipe planned-condition fields".
+    temperature_c: float | None = None
+    production_temperature_c: float | None = None
+    temperature_shift_h: float | None = None
+    inducer_mm: float | None = None
+    feed_rate_g_l_h: float | None = None
+    feed_bolus_percent_per_day: float | None = None
+    methanol_setpoint_g_l: float | None = None
+    ph_setpoint: float | None = None
+    do_setpoint_percent: float | None = None
+    inoculum_density: float | None = None
+    clone: str | None = None
+    medium: str | None = None
     pathologies: list[PathologySpec] = Field(default_factory=list)
 
 
