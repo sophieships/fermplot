@@ -125,6 +125,7 @@ def test_overlapping_invocations_cannot_mix_results(monkeypatch, tmp_path):
     import json
     from tests.scientific_regression import report
 
+    monkeypatch.delenv("SCIENTIFIC_REGRESSION_CANDIDATE", raising=False)
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_OUTPUT", str(tmp_path))
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "first-worker")
     first = report.prepare()
