@@ -296,17 +296,22 @@ def collected_cases(*, candidates=False):
     return actual_cases
 
 
-def verify():
-    actual_cases = collected_cases()
+def verify_pipeline_perturbation():
     proof = json.loads((current() / "pipeline-perturbation.proof.json").read_text())
     assert proof["invocation"] == invocation() and proof["profile_sha256"] == profile_digest()
     assert proof["status"] == "detected"
     assert (current() / "pipeline-perturbation.diff.md").is_file()
+
+
+def verify():
+    actual_cases = collected_cases()
+    verify_pipeline_perturbation()
     print(f"Verified {len(actual_cases)} complete scientific cases in {current()}")
 
 
 def verify_candidate():
     actual_cases = collected_cases(candidates=True)
+    verify_pipeline_perturbation()
     directory = candidate_directory()
     assert directory is not None, "SCIENTIFIC_REGRESSION_CANDIDATE is required"
     assert json.loads((directory / "invocation.json").read_text()) == invocation_manifest()

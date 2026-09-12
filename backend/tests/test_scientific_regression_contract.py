@@ -192,6 +192,50 @@ def test_candidate_generation_is_separate_and_requires_complete_inventory(monkey
     assert path.read_bytes() == original
 
 
+def test_complete_drift_candidates_require_matching_detected_pipeline_proof(monkeypatch, tmp_path):
+    import json
+    from tests.scientific_regression import report
+    from tests.scientific_regression.profile import FIXTURES
+
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_OUTPUT", str(tmp_path / "reports"))
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_CANDIDATE", str(tmp_path / "candidates"))
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "candidate-proof")
+    directory = report.prepare()
+    for index, case in enumerate(load_profile().cases):
+        actual = json.loads((FIXTURES / f"{case.key}.json").read_text())
+        if index == 0:
+            actual["ingestion"]["expected_measurements"] += 1
+            with pytest.raises(AssertionError, match="ingestion.expected_measurements"):
+                report.compare(case, actual, {}, {})
+        else:
+            report.compare(case, actual, {}, {})
+
+    proof_path = directory / "pipeline-perturbation.proof.json"
+    diff_path = directory / "pipeline-perturbation.diff.md"
+    proof = {
+        "invocation": report.invocation(),
+        "profile_sha256": report.profile_digest(),
+        "status": "detected",
+    }
+    with pytest.raises(FileNotFoundError, match="pipeline-perturbation.proof.json"):
+        report.verify_candidate()
+    report.write_json(proof_path, proof)
+    with pytest.raises(AssertionError):
+        report.verify_candidate()
+    diff_path.write_text("Perturbation detected")
+    report.verify_candidate()
+    for field, invalid in (
+        ("status", "failed"),
+        ("invocation", "another-invocation"),
+        ("profile_sha256", "0" * 64),
+    ):
+        report.write_json(proof_path, {**proof, field: invalid})
+        with pytest.raises(AssertionError):
+            report.verify_candidate()
+    report.write_json(proof_path, proof)
+    report.verify_candidate()
+
+
 def test_completion_error_marks_an_already_compared_case_failed(monkeypatch, tmp_path):
     import json
     from tests.scientific_regression import report
