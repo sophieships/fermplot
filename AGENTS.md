@@ -21,7 +21,15 @@ index is `docs/README.md`.
   start (Actions spending limit).
 - `make ci-changed BASE_REF=origin/main` — the branch-aware gate shared with hosted
   path classification. Unknown paths and empty or unresolvable diffs run everything.
-  `make ci` remains the unconditional release/merge gate.
+  Frontend-only and documentation-only selections still run `ci-scientific`; backend
+  selections run the same profile once inside `ci-integration`. `make ci` remains the
+  unconditional release/merge gate.
+- `make ci-scientific` — the fixed scientific corpus plus independent scalar,
+  specification and unit goldens, using both guarded test DSNs. Required per-case
+  actuals, metadata and diff reports live under `.scientific-regression/`; incomplete
+  profiles fail. `make ci-scientific-case SCIENTIFIC_PYTEST_ARGS='-k CASE_KEY'` is for
+  partial debugging only. `ci-fast` does not run this database-backed profile. Review
+  and candidate instructions: `docs/scientific-regression.md`.
 - `make ci-scale` — the production-sized data-volume scenarios (`@pytest.mark.scale`,
   excluded from `ci`/`ci-integration`). Run it before a release and after any change to
   the ingestion, corpus-loading, reset, or measurement-lineage paths. A scale-marked

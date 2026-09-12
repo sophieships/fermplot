@@ -16,7 +16,10 @@ root prints the same target list with one-line descriptions.
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration"` | Tests that need no PostgreSQL |
 | Backend lint | `backend` | `uv run ruff check .` | Lint and docstring rules from `pyproject.toml` |
-| Integration | root | `make ci-integration` | Creates the test database if absent, migrates one template per pytest worker, clones a database per case; excludes `scale` |
+| Integration | root | `make ci-integration` | Creates the test database if absent, migrates one template per pytest worker, clones a database per case; includes the complete scientific regression profile, excludes `scale` |
+| Scientific regression | root | `make ci-scientific` | Independent scalar/specification/unit goldens plus the complete fixed corpus profile and required report inventory; see [scientific regression](scientific-regression.md) |
+| Scientific candidate verification | root | `make ci-scientific-candidate-verify` | Verify the exact candidate inventory/content for an explicit invocation without database work; environment setup in [scientific regression](scientific-regression.md) |
+| Scientific case debugging | root | `make ci-scientific-case SCIENTIFIC_PYTEST_ARGS='-k CASE_KEY'` | Selected profile cases plus independent goldens; skips complete-profile verification and is not merge evidence |
 | Scale | root | `make ci-scale` | `@pytest.mark.scale` cases (production-sized data); not part of `ci` |
 | Fault injection | root | `make ci-fault-injection` | The process-level ingestion fault suite, serially (also inside `ci-integration`) |
 | Coverage | root | `make coverage` | Unit + integration with coverage; HTML in `backend/htmlcov/` |
@@ -35,7 +38,7 @@ root prints the same target list with one-line descriptions.
 
 ### Databases
 
-The integration, scale, fault and coverage lanes need the compose database
+The integration, scientific regression, scale, fault and coverage lanes need the compose database
 (`docker compose -f docker-compose.dev.yml up -d db`, published on `localhost:5532`).
 `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` default to its `fermplot_test`;
 an exported pair overrides that, and `DATABASE_URL` is never a fallback. The database
@@ -79,8 +82,12 @@ and `\unrestrict` lines before comparing schema fingerprints.
 `.github/workflows/ci.yml` runs on `pull_request` (`opened`, `synchronize`, `reopened`,
 `ready_for_review`) and `push`. Draft PRs start no jobs; marking one ready starts the first
 gate and later pushes rerun it. `detect-changes` classifies the diff, each job runs only
-when it owns a changed area, and `CI success` is the one required status check. A change
-under `.github/workflows/` runs every job.
+when it owns a changed area, and `CI success` is the one required status check. Every
+non-draft PR run, every push to main (including documentation-only pushes), and manual
+workflow dispatch runs the scientific profile exactly once: inside backend integration
+when selected, otherwise through the focused scientific job. A workflow change selects
+the full backend and frontend jobs. `make ci-changed` applies the same fallback locally;
+`make ci-fast` remains a no-services subset and is not scientific regression evidence.
 
 Jobs run on the self-hosted `fleet` runners on the runner host, selected by the `CI_RUNNER`
 repository variable. Self-hosted minutes are free. If the host is down, move CI back to
@@ -93,6 +100,7 @@ GitHub-hosted runners with
 | Backend step: Docstring style (ruff) | `backend/app/**`, `backend/pyproject.toml` | `uvx ruff check app/` |
 | Backend step: Validate model docstrings | `backend/app/models/**` | `uv run python -m scripts.validate_model_docstrings` |
 | Backend steps: Sphinx documentation | `backend/docs/**`, `backend/app/models/**`, `backend/app/db/**`, `backend/alembic/versions/**`, `backend/pyproject.toml`, `backend/uv.lock` | `python generate_diagram.py`, `make html` (both via `uv run --project ../..`) |
+| Scientific regression (focused) | Backend job not selected | `make ci-scientific CI_ENV_READY=1` |
 | Frontend (lint, typecheck, unit tests, build) | `frontend/**`, `docker/frontend/**` | `bun run lint`, `bun run typecheck`, `bun run test:run`, `node node_modules/next/dist/bin/next build` |
 
 A green `make ci` is the merge evidence when the hosted run does not start (Actions

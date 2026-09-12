@@ -1,0 +1,1667 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "key": "preview-0001",
+      "kind": "preview",
+      "manifest_key": "company_history:0001",
+      "model": "ecoli_recombinant",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300001_fp_ecp_101_redwood_0001.csv",
+          "sha256": "4911611e4400bf96aed64a0091b6de2668d7b4fe8acfe3a2fb8fddefc81ff5fa"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300001_fp_ecp_101_redwood_0001.truth.json",
+          "sha256": "15cfc9ef1818ac83e36adfcddb9a0fcc6cb7ef002c1bf859a3c671488c2ba026"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-min",
+          "metric": "product_concentration",
+          "method": "min:v1",
+          "unit": "g/L",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-interval-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "interval",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "interval",
+                "start_hours": 8,
+                "end_hours": 24
+              },
+              "quality": [
+                "good"
+              ]
+            }
+          }
+        },
+        {
+          "key": "product-phase-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "unresolved",
+            "good",
+            "incompatible"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "phase",
+                "phase": {
+                  "policy": "unique_phase_type:v1",
+                  "phase_type": "production"
+                }
+              },
+              "quality": [
+                "good"
+              ]
+            }
+          }
+        },
+        {
+          "key": "product-scaled-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "fixture-mg/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "temperature-offset-min",
+          "metric": "temperature",
+          "method": "min:v1",
+          "unit": "fixture-F",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-event-nearest",
+          "metric": "product_concentration",
+          "method": "event_value:v1",
+          "unit": "g/L",
+          "coverage": [
+            "event_value:v1",
+            "unresolved",
+            "good",
+            "incompatible"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "event",
+                "event": {
+                  "policy": "unique_event_type:v1",
+                  "event_type": "induction"
+                }
+              },
+              "quality": [
+                "good"
+              ]
+            },
+            "calculation": {
+              "method": "event_value:v1",
+              "parameters": {
+                "selection": "nearest",
+                "tolerance_hours": 3
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "preview-0002",
+      "kind": "preview",
+      "manifest_key": "company_history:0002",
+      "model": "ecoli_recombinant",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300002_fp_pld_202_redwood_0002.csv",
+          "sha256": "76c5c5dd1d4f7ab2bc0d5c5610d19fa5e65062667dcfb19f2f45ad56b718d3de"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300002_fp_pld_202_redwood_0002.truth.json",
+          "sha256": "aabc3257799c48af2ca5c3a40ec83541a4edd848a82c6feb9a5d2ef9296fc21f"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0003",
+      "kind": "preview",
+      "manifest_key": "company_history:0003",
+      "model": "cho_fed_batch",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300003_fp_mab_310_redwood_0003.csv",
+          "sha256": "55f0e5e4fc25fa9b8461b1b03dc83e06ff01cd5dbde4b71f6b2a822fb80c0e36"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300003_fp_mab_310_redwood_0003.truth.json",
+          "sha256": "bc0c555b3d049352d22f8c04ed96b6ff20474abfc2e50536d66c2030d42b883b"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0004",
+      "kind": "preview",
+      "manifest_key": "company_history:0004",
+      "model": "cho_fed_batch",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300004_fp_mab_411_redwood_0004.csv",
+          "sha256": "a6a01b49c15318108ecbf3911515cf286bef53b2e3d4cdb065e4ac7ebadb8764"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300004_fp_mab_411_redwood_0004.truth.json",
+          "sha256": "80de4d6c1a9d0960d02a84941d7b8cbe8cd0a0c76d99d903ab7787f4b28e5e21"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0005",
+      "kind": "preview",
+      "manifest_key": "company_history:0005",
+      "model": "pichia_methanol",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300005_fp_kom_510_redwood_0005.csv",
+          "sha256": "95bcefbc8e8e9a843ad59ad00a2281403a3054706fc39d575246a9d0f150593d"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300005_fp_kom_510_redwood_0005.truth.json",
+          "sha256": "ee9c43a0c0f500797b3b292042b18c0a51b49a3ea4d1967a67f77bd9743efb6c"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0006",
+      "kind": "preview",
+      "manifest_key": "company_history:0006",
+      "model": "pichia_methanol",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300006_fp_kom_512_redwood_0006.csv",
+          "sha256": "de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300006_fp_kom_512_redwood_0006.truth.json",
+          "sha256": "6595b1b7c3eeb770d56b8557f8277cda2352f9e9a93ab9f214bbb945014ea9bc"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0007",
+      "kind": "preview",
+      "manifest_key": "company_history:0007",
+      "model": "yeast_ethanol",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300007_fp_yea_610_redwood_0007.csv",
+          "sha256": "5da58d0821d1aa9a768c654f087e81300669c55731c9627dda2ff4171ab7169f"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300007_fp_yea_610_redwood_0007.truth.json",
+          "sha256": "56fad56398b8fa44712939abb7e49f42a775b07c19778586b62bc3738067a07e"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0008",
+      "kind": "preview",
+      "manifest_key": "company_history:0008",
+      "model": "yeast_ethanol",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300008_fp_yea_620_redwood_0008.csv",
+          "sha256": "084efadc88e8741cd92daa13ac2cf6a3f65062e664ee8901dc62d23db7b99a32"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300008_fp_yea_620_redwood_0008.truth.json",
+          "sha256": "370eada12ec27f2fd385caf99e8a8c0e8c5ce2e5548344b670ab711e97c19077"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0009",
+      "kind": "preview",
+      "manifest_key": "company_history:0009",
+      "model": "bacillus_secreted",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300009_fp_bac_710_redwood_0009.csv",
+          "sha256": "1ee2a0b166187c95187e1317f50c6566964a88b51b85b90cad755c821afdef6e"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300009_fp_bac_710_redwood_0009.truth.json",
+          "sha256": "421a9c275866e250676c2c4d059b4095838a5529086a15579664e1ec8dac9fe3"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0010",
+      "kind": "preview",
+      "manifest_key": "company_history:0010",
+      "model": "bacillus_secreted",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300010_fp_bac_720_redwood_0010.csv",
+          "sha256": "6d95ad893c6d3bbb2a0df196b6cf822d69424f4466a7288d308c217a22e9a8cb"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300010_fp_bac_720_redwood_0010.truth.json",
+          "sha256": "ecd59b9fef9381fba6ab62aacd2a4f9a2f7f07b4c18f3157a6eb2ed3dea15863"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0011",
+      "kind": "preview",
+      "manifest_key": "company_history:0011",
+      "model": "penicillium_penicillin",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300011_fp_pen_810_redwood_0011.csv",
+          "sha256": "74a2df1750f6c069e377e99fc3404b513501895d8ff83288177d4e262c0ac3dc"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300011_fp_pen_810_redwood_0011.truth.json",
+          "sha256": "257ab10784991d5857c13b56d6577ceea59bcec8ac845f3bb936c4b8ec03a829"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "preview-0012",
+      "kind": "preview",
+      "manifest_key": "company_history:0012",
+      "model": "penicillium_penicillin",
+      "artifacts": [
+        {
+          "path": "sample-data/v3/company_history_preview/run_300012_fp_pen_820_redwood_0012.csv",
+          "sha256": "818de12fbe3f293ac04c6e284d51aa1f7d8baa552f0c5c27e7a31bc979523277"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/run_300012_fp_pen_820_redwood_0012.truth.json",
+          "sha256": "6735b3e5f84e424d5aef380d13355e615eccfe40ca9ae3bc35b9f9e1f8858b71"
+        },
+        {
+          "path": "sample-data/v3/company_history_preview/manifest.jsonl",
+          "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-mean",
+          "metric": "product_concentration",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "product-last",
+          "metric": "product_concentration",
+          "method": "last:v1",
+          "unit": "g/L",
+          "coverage": [
+            "last:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "quality-1001_clean",
+      "kind": "quality",
+      "model": "ecoli_k12",
+      "artifacts": [
+        {
+          "path": "sample-data/v2/qa/run_1001_clean.csv",
+          "sha256": "d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b"
+        },
+        {
+          "path": "sample-data/v2/qa/run_1001_clean.truth.json",
+          "sha256": "d2d7ce5974e7ccdb0de69150c39b0e1c0c38d82a7948622d4d5d9efbdaa32ba4"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-good",
+          "metric": "do",
+          "method": "min:v1",
+          "unit": "%",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-suspect",
+          "metric": "do",
+          "method": "min:v1",
+          "unit": "%",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        },
+        {
+          "key": "quality-mean-good",
+          "metric": "do",
+          "method": "sample_mean:v1",
+          "unit": "%",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-mean-suspect",
+          "metric": "do",
+          "method": "sample_mean:v1",
+          "unit": "%",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        }
+      ],
+      "quality_setup": {}
+    },
+    {
+      "key": "quality-1002_do_probe_spike",
+      "kind": "quality",
+      "model": "ecoli_k12",
+      "artifacts": [
+        {
+          "path": "sample-data/v2/qa/run_1002_do_probe_spike.csv",
+          "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
+        },
+        {
+          "path": "sample-data/v2/qa/run_1002_do_probe_spike.truth.json",
+          "sha256": "a406c811d039d9678d46c87c6d990490cf6614adba53942ed0f7711e29691d13"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-good",
+          "metric": "do",
+          "method": "min:v1",
+          "unit": "%",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-suspect",
+          "metric": "do",
+          "method": "min:v1",
+          "unit": "%",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        },
+        {
+          "key": "quality-mean-good",
+          "metric": "do",
+          "method": "sample_mean:v1",
+          "unit": "%",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-mean-suspect",
+          "metric": "do",
+          "method": "sample_mean:v1",
+          "unit": "%",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        }
+      ],
+      "quality_setup": {
+        "do": {
+          "quality_rules": [
+            {
+              "rule": "spike",
+              "params": {
+                "window": 13,
+                "threshold_sigma": 4.0
+              },
+              "severity": "warn"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "quality-1003_ph_probe_flatline",
+      "kind": "quality",
+      "model": "ecoli_k12",
+      "artifacts": [
+        {
+          "path": "sample-data/v2/qa/run_1003_ph_probe_flatline.csv",
+          "sha256": "caa97f4d291121d3ead4c5c811f49711b2d9470cbb9acdc6a9453a0478f6110c"
+        },
+        {
+          "path": "sample-data/v2/qa/run_1003_ph_probe_flatline.truth.json",
+          "sha256": "1a32283bed7f7823d84cfb14a588369183d56cd1c5ff492a23695b2ee1691980"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-good",
+          "metric": "do",
+          "method": "min:v1",
+          "unit": "%",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-suspect",
+          "metric": "do",
+          "method": "min:v1",
+          "unit": "%",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        },
+        {
+          "key": "quality-mean-good",
+          "metric": "do",
+          "method": "sample_mean:v1",
+          "unit": "%",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-mean-suspect",
+          "metric": "do",
+          "method": "sample_mean:v1",
+          "unit": "%",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        }
+      ],
+      "quality_setup": {
+        "ph": {
+          "quality_rules": [
+            {
+              "rule": "flatline",
+              "params": {
+                "min_consecutive": 10,
+                "epsilon": 0.01
+              },
+              "severity": "warn"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "quality-1004_temp_warmup",
+      "kind": "quality",
+      "model": "ecoli_k12",
+      "artifacts": [
+        {
+          "path": "sample-data/v2/qa/run_1004_temp_warmup.csv",
+          "sha256": "b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f"
+        },
+        {
+          "path": "sample-data/v2/qa/run_1004_temp_warmup.truth.json",
+          "sha256": "599205519ea0a3ddea37ecc39e4573ac481cc2252eb29898f7b8d5e8edbcafbb"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-good",
+          "metric": "temperature",
+          "method": "min:v1",
+          "unit": "C",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-suspect",
+          "metric": "temperature",
+          "method": "min:v1",
+          "unit": "C",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        },
+        {
+          "key": "quality-mean-good",
+          "metric": "temperature",
+          "method": "sample_mean:v1",
+          "unit": "C",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-mean-suspect",
+          "metric": "temperature",
+          "method": "sample_mean:v1",
+          "unit": "C",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        }
+      ],
+      "quality_setup": {
+        "temperature": {
+          "quality_rules": [
+            {
+              "rule": "warmup",
+              "params": {
+                "duration_hours": 0.25
+              },
+              "severity": "warn"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "quality-1005_negative_glucose",
+      "kind": "quality",
+      "model": "ecoli_k12",
+      "artifacts": [
+        {
+          "path": "sample-data/v2/qa/run_1005_negative_glucose.csv",
+          "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+        },
+        {
+          "path": "sample-data/v2/qa/run_1005_negative_glucose.truth.json",
+          "sha256": "361dec6b5042fad1a11dd2638797aac9f0742587cc79dbc23dbf51109353901c"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-good",
+          "metric": "glucose",
+          "method": "min:v1",
+          "unit": "g/L",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-suspect",
+          "metric": "glucose",
+          "method": "min:v1",
+          "unit": "g/L",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        },
+        {
+          "key": "quality-mean-good",
+          "metric": "glucose",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-mean-suspect",
+          "metric": "glucose",
+          "method": "sample_mean:v1",
+          "unit": "g/L",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        }
+      ],
+      "quality_setup": {
+        "glucose": {
+          "quality_rules": [
+            {
+              "rule": "impossible",
+              "params": {
+                "hard_min": -0.05
+              },
+              "severity": "warn"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "quality-1006_range_excursion",
+      "kind": "quality",
+      "model": "ecoli_k12",
+      "artifacts": [
+        {
+          "path": "sample-data/v2/qa/run_1006_range_excursion.csv",
+          "sha256": "07a4a0b5ae9c219b89a4d8fe962c58e605bb235b73104f3e253dbd209bbd9b16"
+        },
+        {
+          "path": "sample-data/v2/qa/run_1006_range_excursion.truth.json",
+          "sha256": "d9c2a2eca697218f7376d5e76cccc73875ec615cf98b16974852ca0a537c1f38"
+        }
+      ],
+      "responses": [
+        {
+          "key": "product-max",
+          "metric": "product_concentration",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-good",
+          "metric": "temperature",
+          "method": "min:v1",
+          "unit": "C",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-min-suspect",
+          "metric": "temperature",
+          "method": "min:v1",
+          "unit": "C",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        },
+        {
+          "key": "quality-mean-good",
+          "metric": "temperature",
+          "method": "sample_mean:v1",
+          "unit": "C",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "quality-mean-suspect",
+          "metric": "temperature",
+          "method": "sample_mean:v1",
+          "unit": "C",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good+suspect",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "quality": [
+                "good",
+                "suspect"
+              ]
+            }
+          }
+        }
+      ],
+      "quality_setup": {
+        "temperature": {
+          "quality_rules": [
+            {
+              "rule": "range",
+              "params": {},
+              "severity": "warn"
+            }
+          ],
+          "valid_range_min": 30.0,
+          "valid_range_max": 39.0
+        }
+      }
+    },
+    {
+      "key": "edge-contracts",
+      "kind": "edge",
+      "model": "explicit",
+      "artifacts": [
+        {
+          "path": "tests/fixtures/scientific_regression/edge.csv",
+          "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
+        },
+        {
+          "path": "tests/fixtures/scientific_regression/edge-input.json",
+          "sha256": "44e8d5736b19b41dff34e624021f82635743a0adcb1ed2aedbfa01810c78d23c"
+        }
+      ],
+      "responses": [
+        {
+          "key": "ambiguous-glucose",
+          "metric": "glucose",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "ambiguous"
+          ]
+        },
+        {
+          "key": "unit-incompatible",
+          "metric": "temperature",
+          "method": "max:v1",
+          "unit": "g/L",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "incompatible"
+          ]
+        },
+        {
+          "key": "binding-missing",
+          "metric": "temperature",
+          "method": "max:v1",
+          "unit": "C",
+          "coverage": [
+            "max:v1",
+            "all",
+            "good",
+            "incompatible"
+          ],
+          "binding_missing": true
+        },
+        {
+          "key": "offset-min",
+          "metric": "temperature",
+          "method": "min:v1",
+          "unit": "fixture-F",
+          "coverage": [
+            "min:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "manual-zero",
+          "metric": "temperature",
+          "method": "sample_mean:v1",
+          "unit": "C",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "value"
+          ],
+          "source_kind": "assay_results",
+          "assay_method": "zero"
+        },
+        {
+          "key": "manual-censored",
+          "metric": "temperature",
+          "method": "sample_mean:v1",
+          "unit": "C",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "missing"
+          ],
+          "source_kind": "assay_results",
+          "assay_method": "censored"
+        },
+        {
+          "key": "manual-projection",
+          "metric": "temperature",
+          "method": "sample_mean:v1",
+          "unit": "C",
+          "coverage": [
+            "sample_mean:v1",
+            "all",
+            "good",
+            "missing"
+          ],
+          "source_kind": "assay_results",
+          "assay_method": "projection"
+        },
+        {
+          "key": "phase-mean",
+          "metric": "temperature",
+          "method": "sample_mean:v1",
+          "unit": "C",
+          "coverage": [
+            "sample_mean:v1",
+            "phase",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "phase",
+                "phase": {
+                  "policy": "unique_phase_type:v1",
+                  "phase_type": "first-hour"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "event-nearest",
+          "metric": "temperature",
+          "method": "event_value:v1",
+          "unit": "C",
+          "coverage": [
+            "event_value:v1",
+            "event",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "event",
+                "event": {
+                  "policy": "unique_event_type:v1",
+                  "event_type": "quarter-past"
+                }
+              }
+            },
+            "calculation": {
+              "method": "event_value:v1",
+              "parameters": {
+                "selection": "nearest",
+                "tolerance_hours": 0.5
+              }
+            }
+          }
+        },
+        {
+          "key": "event-missing",
+          "metric": "temperature",
+          "method": "event_value:v1",
+          "unit": "C",
+          "coverage": [
+            "event_value:v1",
+            "event",
+            "good",
+            "missing"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "event",
+                "event": {
+                  "policy": "unique_event_type:v1",
+                  "event_type": "quarter-past"
+                }
+              }
+            },
+            "calculation": {
+              "method": "event_value:v1",
+              "parameters": {
+                "selection": "nearest",
+                "tolerance_hours": 0.1
+              }
+            }
+          }
+        },
+        {
+          "key": "event-tie",
+          "metric": "temperature",
+          "method": "event_value:v1",
+          "unit": "C",
+          "coverage": [
+            "event_value:v1",
+            "event",
+            "good",
+            "ambiguous"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "event",
+                "event": {
+                  "policy": "unique_event_type:v1",
+                  "event_type": "midpoint"
+                }
+              }
+            },
+            "calculation": {
+              "method": "event_value:v1",
+              "parameters": {
+                "selection": "nearest",
+                "tolerance_hours": 1.0
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

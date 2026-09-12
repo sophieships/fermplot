@@ -1,0 +1,33 @@
+{
+  "sample": {
+    "code": "manual-contract-sample",
+    "time_hours": 0
+  },
+  "manual_results": [
+    {
+      "method": "zero",
+      "value": 0.0,
+      "text": null
+    },
+    {
+      "method": "censored",
+      "value": null,
+      "text": "<LOD"
+    }
+  ],
+  "phase": {
+    "type": "first-hour",
+    "start_hours": 0,
+    "end_hours": 1
+  },
+  "events": [
+    {
+      "type": "quarter-past",
+      "time_hours": 1.25
+    },
+    {
+      "type": "midpoint",
+      "time_hours": 0.5
+    }
+  ]
+}
