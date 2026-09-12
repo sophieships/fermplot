@@ -167,18 +167,24 @@ class Gate:
         )
 
     def blocked(self) -> list[Run]:
-        """Lanes that can never start because a dependency failed."""
-        return [
-            run
-            for run in self.runs.values()
-            if run.process is None
-            and run.exit_code is None
-            and any(
-                (self.runs[dep].exit_code not in (None, 0))
-                for dep in run.lane.deps
-                if dep in self.runs
-            )
-        ]
+        """Return pending lanes blocked by failed or transitively blocked dependencies."""
+        unavailable = {
+            name for name, run in self.runs.items() if run.exit_code not in (None, 0)
+        }
+        pending = {
+            name: run
+            for name, run in self.runs.items()
+            if run.process is None and run.exit_code is None
+        }
+        while True:
+            dependents = {
+                name for name, run in pending.items()
+                if any(dep in unavailable for dep in run.lane.deps)
+            }
+            if dependents <= unavailable:
+                break
+            unavailable.update(dependents)
+        return [run for name, run in pending.items() if name in unavailable]
 
     def start(self, run: Run) -> None:
         run.log = self.log_dir / f"{run.lane.name}.log"

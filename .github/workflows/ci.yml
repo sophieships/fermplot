@@ -68,7 +68,8 @@ jobs:
     # checkout, a uv install and a full billed minute for 10-40 seconds of work.
     if: needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: backend

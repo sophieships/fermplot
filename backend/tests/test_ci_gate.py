@@ -192,3 +192,38 @@ def test_scientific_invocation_is_stable_and_inherited_by_child_make(tmp_path, s
         assert UUID(tokens[0]).hex == tokens[0]
     else:
         assert tokens[0] == supplied
+
+
+def test_failed_integration_skips_transitive_dependents_and_finishes_independent_lanes(tmp_path):
+    (tmp_path / "Makefile").write_text(
+        "backend-env ci-compose ci-response-containment ci-export-containment:\n"
+        '\t@echo "$@" >> executed\n'
+        "ci-integration:\n"
+        '\t@echo "$@" >> executed\n'
+        "\t@exit 1\n"
+    )
+    code = """
+import sys
+from pathlib import Path
+from scripts import ci_gate
+
+ci_gate.REPO_ROOT = Path(sys.argv[1])
+names = ci_gate.resolve(["ci-export-containment", "ci-compose"])
+gate = ci_gate.Gate(list(reversed(names)), cpu_budget=1, label="test", quiet=True)
+raise SystemExit(gate.run_all())
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)],
+        cwd=REPO_ROOT,
+        env=dict(os.environ, CI_TIMING_FILE=str(tmp_path / "timings.ndjson")),
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert (tmp_path / "executed").read_text().splitlines() == [
+        "backend-env", "ci-integration", "ci-compose",
+    ]
+    for lane in ("ci-response-containment", "ci-export-containment"):
+        assert re.search(rf"{lane}\s+not run", result.stderr), result.stderr
