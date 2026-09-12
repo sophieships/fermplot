@@ -82,14 +82,14 @@ changes are new forward-only revisions preserving existing rows.
 
 | Package | Deliverable and acceptance | Status |
 | --- | --- | --- |
-| Foundation | PR #801 regression profile, candidate verification and failure proof | All 14 local lanes passed at `23487993`; hosted tests/profile passed but backend hit its 30-minute limit during audit; CI corrections in progress |
+| Foundation | PR #801 regression profile, candidate verification and failure proof | All 14 local lanes passed at `23487993`; hosted tests/profile passed but backend hit its 30-minute limit during audit; CI corrections integrated and full gate rerunning |
 | Policy and tracking | Dated contract amendments, accepted defaults and this gate ledger | Accepted direction recorded; GitHub and owner ledger reconciled |
 | Backend identity | Append-only dependency pins, resolver freshness, old-record readability, publication race fences | Implemented; focused checks pass; independent review fixes integrated |
 | Refresh command | Bounded sparse admission, concurrent deduplication, no-op receipts, terminal-failure suppression and explicit resubmission | Implemented; focused checks pass; independent review fixes integrated |
 | History and differences | Scoped bounded immutable history, typed scientific differences, window evidence | Implemented; focused checks pass; independent review fixes integrated |
 | Frontend | Existing results UI gains refresh status, change notice, accessible history/diff and scoped one-time trigger | Implemented; 2,306-test full frontend gate and desktop/mobile/keyboard synthetic browser checks pass |
-| Verification | Focused race/authority/history tests, scientific regression, populated migration tests and browser checks | Review, populated upgrade and corpus candidate complete; combined gate exposed migration downgrade compatibility and a public-read assertion requiring correction |
-| Integration and shipping | Review findings resolved, full gate on final candidate, draft PR to ready and merge | Slices integrated; final gate corrections in progress; no production deployment |
+| Verification | Focused race/authority/history tests, scientific regression, populated migration tests and browser checks | Review, populated upgrade and corpus candidate complete; migration compatibility and public-read assertion corrected with passing focused checks; combined rerun required |
+| Integration and shipping | Review findings resolved, full gate on final candidate, draft PR to ready and merge | Slices and gate corrections integrated; final validation pending; no production deployment |
 | Release preparation | Candidate-specific synthetic upgrade/restore and resource evidence; list remaining real-pilot inputs | Populated previous-head upgrade preserved the retained graph exactly; operational activation remains separately gated |
 
 Implementers use isolated worktrees and distinct short disposable database bases.
@@ -157,8 +157,11 @@ alongside validation rather than creating a separate approval system.
 - The first combined gate exposed eight historical migration tests blocked by the new
   revision's unconditional downgrade refusal and an empty-cell assertion missing the
   two explicit null live-read fields. The corrected edge case passes with its baseline
-  unchanged. Safe-unused downgrade and transitive CI failure handling are being fixed;
-  a new full combined gate and matching hosted checks remain required.
+  unchanged. Safe-unused downgrade now passes all 11 focused/historical migration
+  cases and the real-worker legacy downgrade/reupgrade rehearsal preserves exact rows.
+  Any refresh batch or pinned job still blocks downgrade. A bounded subprocess test
+  reproduces and resolves transitive CI failure handling while preserving independent
+  lanes. A new full combined gate and matching hosted checks remain required.
 
 ## Remaining decisions and what they gate
 
