@@ -67,7 +67,10 @@ accounting, specification, resolved windows/times and selected origins. Separate
 execution identifiers and implementation metadata from scientific changes. Show when
 inputs, settings or software dependencies changed without asserting that software
 caused a numerical difference when other dependencies also changed. Restore the
-currently omitted API window evidence as part of this provenance path.
+currently omitted API window evidence as part of this provenance path. Include a
+bounded digest and counts of retained input records so changed non-extremum inputs
+are detectable even when the scalar is equal. A changed retained-input digest reports
+changed evidence bytes; it does not by itself imply a numerical change or significance.
 
 Existing version-1 evidence must remain readable and unchanged. The September 11
 prototype inventory found 251 manifests and 242 current pointers; those counts are
@@ -92,11 +95,11 @@ changes are new forward-only revisions preserving existing rows.
 Implementers use isolated worktrees and distinct short disposable database bases.
 The backend owns the single migration sequence; frontend work follows the agreed API
 contract. Parent review handles scope, integration and incremental corrections.
-The requested review loop uses independent Astra High review. A proposed refinement
-is parent review for small increments and fresh Astra High review for completed
-backend contracts/migrations and the integrated workflow, with the original reviewer
-verifying fixes in the same context. That cadence refinement is awaiting the owner’s
-response; implementers continue. Record concrete findings and their disposition
+The owner accepted discretionary review cadence on 2026-09-12. Parent review handles
+small increments; independent Astra High review is used when a completed change merits
+fresh scrutiny, especially backend contracts/migrations, authorization/publication
+fences and the integrated scientific workflow. The original reviewer verifies fixes
+in the same context where possible. Record concrete findings and their disposition
 alongside validation rather than creating a separate approval system.
 
 ## Verification and merge gates
