@@ -97,3 +97,7 @@ frontend/scripts/performance/results/
 
 # local CI timing records (scripts/ci_timing.py); evidence lives in PRs, not here
 .ci-timings/
+
+# Scientific comparison artifacts and candidate expectations
+.scientific-regression/
+.scientific-regression-candidates/

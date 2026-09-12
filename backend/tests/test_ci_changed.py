@@ -17,11 +17,11 @@ SPEC.loader.exec_module(ci_changed)
 @pytest.mark.parametrize(
     "path", ["frontend/src/app/runs/page.tsx", "frontend/src/components/ui/button.tsx"]
 )
-def test_frontend_only_skips_postgres_lane(path):
+def test_frontend_only_selects_focused_scientific_lane(path):
     lanes, unknown = ci_changed.classify_paths([path])
 
     assert unknown == []
-    assert lanes.make_targets() == "ci-frontend"
+    assert lanes.make_targets() == "ci-frontend ci-scientific"
 
 
 @pytest.mark.parametrize(
@@ -85,8 +85,31 @@ def test_unknown_path_fails_open_to_full_gate():
     assert lanes == ci_changed.LaneSelection.all()
 
 
-def test_known_repository_prose_needs_no_lane():
+def test_known_repository_prose_requires_scientific_lane():
     lanes, unknown = ci_changed.classify_paths(["docs/verification-commands.md"])
 
     assert unknown == []
-    assert lanes.make_targets() == ""
+    assert lanes.make_targets() == "ci-scientific"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/app/services/scientific_methods.py",
+        "frontend/src/app/runs/page.tsx",
+        "sample-data/company/manifest.json",
+        "backend/tests/fixtures/scientific_regression/profile.json",
+        "backend/uv.lock",
+        "frontend/bun.lock",
+        "docs/verification-commands.md",
+    ],
+)
+def test_every_diff_selects_exactly_one_scientific_execution(path):
+    lanes, _ = ci_changed.classify_paths([path])
+    targets = lanes.make_targets().split()
+
+    assert ("ci-integration" in targets) != ("ci-scientific" in targets)
+    if lanes.backend:
+        assert "ci-backend-unit" in targets
+    else:
+        assert "ci-scientific" in targets
