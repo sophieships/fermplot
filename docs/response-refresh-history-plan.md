@@ -1,8 +1,9 @@
 # Response refresh and scientific history
 
-Accepted direction: 2026-09-12. Implementation and local verification are complete;
-the response PR is awaiting hosted checks after the scientific regression gate
-merged in PR #801. This document is the current implementation
+Accepted direction: 2026-09-12. Implementation and local verification are complete.
+[PR #802](https://github.com/sophieships/fermplot-redesign/pull/802) records hosted
+checks and merge status; the scientific regression gate merged in PR #801.
+This document is the current implementation
 tracker and decision ledger; older manual behavior-version proposals in #781 and
 the September 11 assessment are superseded by the accepted direction below.
 
@@ -90,7 +91,7 @@ changes are new forward-only revisions preserving existing rows.
 | History and differences | Scoped bounded immutable history, typed scientific differences, window evidence | Implemented; focused checks pass; independent review fixes integrated |
 | Frontend | Existing results UI gains refresh status, change notice, accessible history/diff and scoped one-time trigger | Implemented; 2,307-test full frontend gate and desktop/mobile/keyboard synthetic browser checks pass |
 | Verification | Focused race/authority/history tests, scientific regression, populated migration tests and browser checks | Independent review, populated upgrade, corpus candidate and all 14 combined CI lanes pass |
-| Integration and shipping | Review findings resolved, full gate on final candidate, draft PR to ready and merge | Final local gate passed; merged foundation integrated with identical validated file contents; matching hosted checks remain before merge; no production deployment |
+| Integration and shipping | Review findings resolved, full gate on final candidate, draft PR to ready and merge | Final local gate passed; merged foundation integrated with identical validated file contents; PR #802 records hosted checks and merge status; no production deployment |
 | Release preparation | Candidate-specific synthetic upgrade/restore and resource evidence; list remaining real-pilot inputs | Populated previous-head upgrade preserved the retained graph exactly; operational activation remains separately gated |
 
 Implementers use isolated worktrees and distinct short disposable database bases.
