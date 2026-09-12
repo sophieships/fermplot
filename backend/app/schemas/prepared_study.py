@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import model_serializer, Field, model_validator
 
 from app.models.domain import ResponseObjective
 from app.schemas.common import ClosedStrict, Digest, Revision
@@ -163,6 +163,16 @@ class PreparedCell(ClosedStrict):
     scalar: RetainedScalarResult | None = None
     evidence: PreparedEvidence | None = None
     latest_job: PreparedJob | None = None
+
+
+    @model_serializer(mode="wrap")
+    def preserve_retained_field_presence(self, handler):
+        """Keep pre-refresh frozen payload bytes stable while live cells supply both fields."""
+        value = handler(self)
+        for field in ("resolver_implementation_digest", "refresh"):
+            if field not in self.model_fields_set:
+                value.pop(field, None)
+        return value
 
 
 class PreparedRun(ClosedStrict):

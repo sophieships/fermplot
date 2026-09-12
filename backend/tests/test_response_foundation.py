@@ -827,7 +827,7 @@ def test_the_snapshot_records_the_window_the_evaluation_actually_applied():
 
 
 @pytest.mark.parametrize("relative", [
-    "schemas/series.py", "schemas/catalogue_readiness.py", "models/core.py",
+    "schemas/series.py", "schemas/catalogue_readiness.py", "models/core.py", "core/exact_ratio.py",
     "services/catalogue_readiness.py", "services/catalogue_json.py",
     "services/unit_resolution.py", "services/scientific_catalog.py",
 ])
@@ -858,6 +858,25 @@ def test_consumed_resolver_source_changes_invalidate_dependencies_and_freshness(
         assert TypeAdapter(ObservationOrigin).validate_python(origin).row_index == 0
         with pytest.raises(ValidationError):
             TypeAdapter(namespace["ObservationOrigin"]).validate_python(origin)
+    if relative == "core/exact_ratio.py":
+        from fractions import Fraction
+        from app.models import core
+        from app.services.unit_conversion import normalize_value
+        changed = original(target).replace(
+            b"return Fraction(int(numerator), int(denominator))",
+            b"return Fraction(int(numerator) * 2, int(denominator))",
+        )
+        namespace = {}
+        exec(compile(changed, str(target), "exec"), namespace)
+        assert namespace["ratio_from_columns"](2, 3) == Fraction(4, 3)
+        base = core.Unit(id=uuid4(), symbol="base", name="Base", unit_type="test")
+        unit = core.Unit(id=uuid4(), symbol="scaled", name="Scaled", unit_type="test",
+                         base_unit_id=base.id, base_unit=base,
+                         conversion_factor_numerator=2, conversion_factor_denominator=3,
+                         conversion_offset_numerator=0, conversion_offset_denominator=1)
+        assert normalize_value(3.0, unit, base) == 2.0
+        monkeypatch.setattr(core, "ratio_from_columns", namespace["ratio_from_columns"])
+        assert normalize_value(3.0, unit, base) == 4.0
     monkeypatch.setattr(Path, "read_bytes", lambda path: changed if path == target else original(path))
     digest = retained_execution._resolver_digest()
     assert digest != before.resolver_implementation_digest

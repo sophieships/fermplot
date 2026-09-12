@@ -264,6 +264,7 @@ def _resolver_digest() -> str:
         Path(__file__).with_name("catalogue_json.py"),
         Path(__file__).with_name("unit_resolution.py"),
         Path(__file__).parent.parent / "models" / "core.py",
+        Path(__file__).parent.parent / "core" / "exact_ratio.py",
         Path(__file__).parent.parent / "schemas" / "series.py",
         Path(__file__).parent.parent / "schemas" / "catalogue_readiness.py",
         Path(__file__).parent.parent / "schemas" / "retained_inputs.py",

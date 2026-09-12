@@ -464,7 +464,8 @@ def prepared_cell(
 ) -> PreparedCell:
     """Classify stored evidence without conflating scientific outcome and job failure."""
     if retained is None:
-        return PreparedCell(response_id=response.id, freshness="uncomputed", latest_job=job)
+        return PreparedCell(response_id=response.id, freshness="uncomputed", latest_job=job,
+                            resolver_implementation_digest=None, refresh=None)
     pointer = retained.pointer
     identities = dict(
         response_id=response.id,
@@ -475,6 +476,7 @@ def prepared_cell(
         method=pointer.method,
         implementation_digest=pointer.implementation_digest,
         resolver_implementation_digest=retained.manifest_resolver,
+        refresh=None,
         run_data_revision=str(pointer.run_data_revision),
         catalogue_epoch=str(pointer.catalogue_epoch),
         plan_registration_id=pointer.plan_registration_id,
