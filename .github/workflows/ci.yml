@@ -93,6 +93,7 @@ jobs:
     env:
       UV_NO_SYNC: "1"
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
+      SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -323,6 +324,7 @@ jobs:
       postgres: *ci-postgres
     env:
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
+      SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-scientific
       CI_UNIT_WORKERS: "2"
       CI_INTEGRATION_WORKERS: "2"
     steps:

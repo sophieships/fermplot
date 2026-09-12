@@ -1,10 +1,14 @@
 """Contract tests for the local CI lane graph (scripts/ci_gate.py)."""
 
 import importlib.util
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+from uuid import UUID
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "ci_gate.py"
@@ -147,3 +151,40 @@ def test_hosted_scientific_fallback_is_required_and_preserves_failure_artifacts(
     assert workflow.count("path: .scientific-regression/\n          include-hidden-files: true") == 2
     assert "scientific_regression.report verify" in workflow
     assert "paths:" not in push
+    assert "SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend" in workflow
+    assert "SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-scientific" in focused
+
+
+@pytest.mark.parametrize("supplied", [None, "hosted-42-3-scientific"])
+def test_scientific_invocation_is_stable_and_inherited_by_child_make(tmp_path, supplied):
+    probe = tmp_path / "probe.mk"
+    probe.write_text(
+        f"include {REPO_ROOT / 'Makefile'}\n"
+        "probe:\n"
+        '\t@echo "$(SCIENTIFIC_REGRESSION_INVOCATION)"\n'
+        '\t@echo "$(SCIENTIFIC_REGRESSION_INVOCATION)"\n'
+        f'\t@$(MAKE) --no-print-directory -f "{probe}" child\n'
+        "child:\n"
+        '\t@echo "$(SCIENTIFIC_REGRESSION_INVOCATION)"\n'
+        '\t@echo "$$SCIENTIFIC_REGRESSION_INVOCATION"\n'
+    )
+    env = dict(os.environ)
+    env.pop("SCIENTIFIC_REGRESSION_INVOCATION", None)
+    if supplied is not None:
+        env["SCIENTIFIC_REGRESSION_INVOCATION"] = supplied
+    result = subprocess.run(
+        ["make", "--no-print-directory", "-f", str(probe), "probe"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    tokens = result.stdout.splitlines()
+    assert len(tokens) == 4
+    assert len(set(tokens)) == 1
+    if supplied is None:
+        assert UUID(tokens[0]).hex == tokens[0]
+    else:
+        assert tokens[0] == supplied

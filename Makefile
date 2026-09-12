@@ -207,6 +207,10 @@ ci-integration: test-db-check
 
 SCIENTIFIC_REGRESSION_OUTPUT ?= $(CURDIR)/.scientific-regression
 export SCIENTIFIC_REGRESSION_OUTPUT
+ifeq ($(origin SCIENTIFIC_REGRESSION_INVOCATION), undefined)
+SCIENTIFIC_REGRESSION_INVOCATION := $(shell python3 -c 'import uuid; print(uuid.uuid4().hex)')
+endif
+export SCIENTIFIC_REGRESSION_INVOCATION
 SCIENTIFIC_PYTEST_ARGS ?=
 
 ci-scientific-unit:
