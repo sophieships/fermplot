@@ -1,12 +1,44 @@
 """Canonical numerical dependency identities for response admission and freshness."""
 
 import hashlib
+from dataclasses import dataclass
 from uuid import UUID
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.domain import ResponseJob
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.retained_inputs import canonical_retained_bytes
 from app.schemas.scientific_specs import MethodName
 from app.services import retained_execution, scientific_methods
+
+
+@dataclass(frozen=True)
+class MatchingResponseJob:
+    """Latest matching operational state, with live jobs preferred over terminal history."""
+
+    id: UUID
+    state: str
+    dependency_digest: str
+
+
+def matching_response_jobs(
+    db: Session, workspace_id: UUID, experiment_id: UUID, digests: list[str]
+) -> dict[str, MatchingResponseJob]:
+    """Resolve one bounded matching job per dependency identity without exposing authority."""
+    job = ResponseJob
+    query = select(job.id, job.state, job.dependency_digest).where(
+        job.workspace_id == workspace_id, job.experiment_id == experiment_id,
+        job.dependency_digest.in_(digests),
+    ).distinct(job.dependency_digest).order_by(
+        job.dependency_digest, job.state.in_(("queued", "running")).desc(),
+        job.admission_order.desc(),
+    )
+    return {
+        row.dependency_digest: MatchingResponseJob(row.id, row.state, row.dependency_digest)
+        for row in db.execute(query)
+    }
 
 
 class ResponseDependencies(ClosedStrict):

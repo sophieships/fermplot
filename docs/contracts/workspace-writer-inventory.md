@@ -658,3 +658,18 @@ still edge → `data_sources`/`uploaded_files` row → path, and `retained_stora
 guards are unchanged. Only a human session or the registered development identity can
 publish; the `report_publications` check constraint refuses a service principal's API
 key even if an application path ever reached the insert.
+
+
+## Response dependency refresh (2026-09-12)
+
+`POST /api/experiments/{experiment_id}/responses/refresh` uses the existing response-job
+writer and command receipt transaction. It resolves every selected run/specification in
+one workspace before authority detail, locks the workspace control and editable study,
+and admits only needed pairs. Its immutable batches distinguish sparse refresh from
+explicit recompute. New jobs pin run/catalogue generations and both implementation
+digests; admission ordering is allocated under the control lock. Matching work retains
+its original initiating credential and expiry, and terminal failures require explicit
+resubmission. Publication keeps immutable executions and advances only an editable
+study's current pointer without replacing a newer successful admission. No refresh
+changes a run revision, completion scalar pin or publication pin.
+

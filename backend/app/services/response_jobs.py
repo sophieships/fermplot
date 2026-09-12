@@ -41,7 +41,10 @@ from app.services.scientific_admission import (
 )
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
-from app.services.response_dependencies import current_response_dependencies
+from app.services.response_dependencies import (
+    current_response_dependencies, matching_response_jobs,
+)
+from app.services.prepared_study import _responses, _retained, prepared_cell
 
 JOB_ETAG_KIND = "response_job"
 
@@ -113,6 +116,15 @@ def job_request_hash(
 
 def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
     """Queue one job per selected run and version, or refuse the whole request."""
+    return _admit_jobs(db, context, experiment_id, refresh=False)
+
+
+def admit_refresh(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
+    """Admit only needed dependencies, preserving matching current, live and failed work."""
+    return _admit_jobs(db, context, experiment_id, refresh=True)
+
+
+def _admit_jobs(db, context, experiment_id, *, refresh):
     body = context.request.body
     plan = active_plan(db)
     if plan is None:
@@ -190,8 +202,35 @@ def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -
         if refusal is not None:
             _selection_conflict(f"/spec_version_ids/{index}", refusal)
         ordered_versions.append(version)
+    dependencies = {
+        (run_id, version.id): current_response_dependencies(
+            workspace_id=context.workspace_id, experiment_id=experiment_id,
+            run_id=run_id, response_id=version.response_id, spec_version_id=version.id,
+            spec_digest=version.spec_digest, method=version.method,
+            run_data_revision=runs[run_id].data_revision, catalogue_epoch=epoch,
+            plan_registration_id=plan.registration.id, plan_digest=plan.registration.plan_digest,
+        )
+        for run_id in run_ids for version in ordered_versions
+    }
+    pairs = [(run_id, version) for run_id in run_ids for version in ordered_versions]
+    if refresh:
+        current = _current_pairs(db, context.workspace_id, experiment_id, runs,
+                                 ordered_versions, epoch, plan)
+        matching = matching_response_jobs(
+            db, context.workspace_id, experiment_id,
+            [identity.digest for identity in dependencies.values()],
+        )
+        pairs = [
+            (run_id, version) for run_id, version in pairs
+            if (run_id, version.id) not in current
+            and (
+                (found := matching.get(dependencies[run_id, version.id].digest)) is None
+                or found.state == "succeeded"
+                or (body["retry_failed"] and found.state in {"failed", "cancelled"})
+            )
+        ]
     try:
-        assert_queue_capacity(db, context.workspace_id, len(run_ids) * len(ordered_versions))
+        assert_queue_capacity(db, context.workspace_id, len(pairs))
     except AdmissionRefused as exc:
         raise HTTPException(409, detail=exc.detail) from exc
     batch = ResponseJobBatch(
@@ -201,7 +240,8 @@ def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -
         receipt_id=context.receipt_id,
         run_ids=run_ids,
         spec_version_ids=[version.id for version in ordered_versions],
-        job_count=len(run_ids) * len(ordered_versions),
+        job_count=len(pairs),
+        admission_kind="refresh" if refresh else "recompute",
         expected_record_revision=experiment.record_revision,
         expected_context_revision=experiment.context_revision,
         principal_id=context.actor.id,
@@ -219,19 +259,7 @@ def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -
             run_id=run_id,
             response_id=version.response_id,
             spec_version_id=version.id,
-            **current_response_dependencies(
-                workspace_id=context.workspace_id,
-                experiment_id=experiment_id,
-                run_id=run_id,
-                response_id=version.response_id,
-                spec_version_id=version.id,
-                spec_digest=version.spec_digest,
-                method=version.method,
-                run_data_revision=runs[run_id].data_revision,
-                catalogue_epoch=epoch,
-                plan_registration_id=plan.registration.id,
-                plan_digest=plan.registration.plan_digest,
-            ).job_fields(),
+            **dependencies[run_id, version.id].job_fields(),
             request_hash=job_request_hash(
                 run_id=run_id,
                 spec_version_id=version.id,
@@ -247,8 +275,7 @@ def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -
             state="queued",
             **authority,
         )
-        for run_id in run_ids
-        for version in ordered_versions
+        for run_id, version in pairs
     )
     db.flush()
     current = active_plan(db, lock=True)
@@ -269,6 +296,7 @@ def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -
             "experiment_id": str(experiment_id),
             "receipt_id": str(context.receipt_id),
             "job_count": batch.job_count,
+            "admission_kind": batch.admission_kind,
             "run_count": len(run_ids),
             "version_count": len(ordered_versions),
             "plan_registration_id": str(plan.registration.id),
@@ -289,6 +317,25 @@ def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -
             ),
         ),
     )
+
+
+
+def _current_pairs(db, workspace_id, experiment_id, runs, versions, epoch, plan):
+    response_ids = [version.response_id for version in versions]
+    _, responses, specs = _responses(db, workspace_id, experiment_id, response_ids)
+    retained = _retained(db, workspace_id, experiment_id, list(runs), response_ids)
+    current = set()
+    for run_id, run in runs.items():
+        for response in responses:
+            spec = specs[response.id]
+            found = retained.get((run_id, response.id))
+            cell = prepared_cell(
+                response, spec, spec, run.data_revision, epoch,
+                plan.registration.id, plan.registration.plan_digest, found, None,
+            )
+            if cell.freshness == "current":
+                current.add((run_id, spec.id))
+    return current
 
 
 def visible_job(

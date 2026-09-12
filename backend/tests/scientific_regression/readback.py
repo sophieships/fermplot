@@ -257,7 +257,9 @@ def _cell(cell, publication, context, expected, identities, version, plan_id):
     assert cell["method"] == context["result"]["method"]
     assert cell["implementation_digest"] == context["result"]["implementation_digest"]
     assert cell["resolver_implementation_digest"] == context["resolver_implementation_digest"]
-    assert cell["refresh"] is None
+    assert cell["refresh"]["status"] == "current"
+    assert cell["refresh"]["job_id"] == cell["latest_job"]["id"]
+    assert len(cell["refresh"]["dependency_digest"]) == 64
     assert cell["plan_registration_id"] == str(plan_id)
     assert cell["plan_digest"] == context["plan"]["plan_digest"]
     assert cell["freshness"] == "current"

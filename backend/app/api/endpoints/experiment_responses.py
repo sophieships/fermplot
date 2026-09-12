@@ -37,6 +37,7 @@ from app.schemas.experiment_responses import (
     JobCommandReceiptRead,
     JobCommandResultRead,
     RecomputeRequest,
+    RefreshRequest,
     ResponseBatch,
     ResponseDefinitionRead,
     ResponseJobListResponse,
@@ -64,6 +65,7 @@ from app.services.prepared_study import read_study_matrix
 from app.services.study_summary import read_study_summary
 from app.services.response_jobs import (
     admit_recompute,
+    admit_refresh,
     cancel_job,
     check_recompute_visibility,
     job_etag,
@@ -99,6 +101,18 @@ def _recompute_visibility(
 ) -> None:
     check_recompute_visibility(
         db, active_workspace(actor).id, experiment_id, body.model_dump(mode="json")
+    )
+
+
+
+def _refresh_visibility(
+    experiment_id: UUID,
+    body: RefreshRequest,
+    actor: Principal = Depends(get_authorization_context),
+    db: Session = Depends(get_db),
+) -> None:
+    check_recompute_visibility(
+        db, active_workspace(actor).id, experiment_id, body.model_dump(mode="json"),
     )
 
 
@@ -294,6 +308,41 @@ def post_recompute(
     )
     return _job_receipt(response, outcome)
 
+
+
+@router.post(
+    "/experiments/{experiment_id}/responses/refresh",
+    response_model=JobCommandReceiptRead,
+    operation_id="refresh_experiment_responses",
+    status_code=202,
+    dependencies=[Depends(_refresh_visibility), Depends(require_workspace_scientist)],
+)
+@limiter.limit(DATA_LIMIT)
+def post_refresh(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    body: RefreshRequest,
+    key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+):
+    """Queue only needed selected dependencies, without replacing authority or failed evidence."""
+    values = body.model_dump(mode="json")
+    outcome = run_scoped_command(
+        request, db, actor,
+        CommandRequest(
+            operation="experiment.responses.refresh", idempotency_key=key,
+            path={"experiment_id": str(experiment_id)}, body=values, precondition=if_match,
+        ),
+        handler=lambda context: admit_refresh(db, context, experiment_id),
+        check_visibility=lambda: check_recompute_visibility(
+            db, active_workspace(actor).id, experiment_id, values,
+        ),
+        minimum_role="scientist", capability="responses", errors=planning_command_errors,
+    )
+    return _job_receipt(response, outcome)
 
 def _job_read(job: ResponseJob) -> ResponseJobRead:
     return ResponseJobRead(
@@ -507,3 +556,4 @@ def get_experiment_summary(
         if exc.status_code == 404:
             exc.detail = {"code": "not_found"}
         raise
+

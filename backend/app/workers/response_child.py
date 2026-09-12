@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import assert_live_workspace_authority
 from app.core.capabilities import require_capability_enabled
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
-from app.models.domain import Experiment, ExperimentResponseSpecVersion, ResponseJob
+from app.models.domain import Experiment, ExperimentResponseSpecVersion, ResponseJob, Run
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.command_receipts import is_bounded_wait_error
 from app.services.initiating_authority import restore_initiating_authority
@@ -46,7 +46,7 @@ from app.services.retained_storage import (
     reserve_scientific_storage,
     retained_file_exclusion,
 )
-from app.services.scientific_catalog import CatalogueEpochChanged
+from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 from app.workers.process_identity import process_start_ticks
 from app.workers.response_control import (
@@ -211,6 +211,12 @@ def _resolve_attempt(control: Engine, claimed: ClaimedAttempt):
                 and job.resolver_implementation_digest != RESOLVER_IMPLEMENTATION_DIGEST)
         ):
             raise AttemptRefused("implementation_changed")
+        if job.dependency_digest is not None and (
+            db.scalar(select(Run.data_revision).where(
+                Run.id == job.run_id, Run.workspace_id == job.workspace_id,
+            )) != job.run_data_revision or read_catalog_epoch(db) != job.catalogue_epoch
+        ):
+            raise AttemptRefused("dependencies_changed")
         plan = active_plan(db)
         if plan is None or plan.registration.id != job.plan_registration_id:
             raise AttemptRefused("plan_changed")
