@@ -73,63 +73,69 @@ results. Re-running the same corpus is idempotent; changed bytes under a stable 
 For the complete guarded acceptance, reset/rebuild, persona-review, inventory, orphan-recovery, and
 baseline-rebuild procedure, use [`workspace-demo-runbook.md`](workspace-demo-runbook.md).
 
-## Retrospective alpha studies
+## Designed alpha studies
 
-The alpha demonstration uses 72 existing company-history runs: six per fictional program,
-selected deterministically for site, working-volume and simulation-profile coverage. The subset
-copies the original CSV and truth bytes, verifies their checksums, retains the original run keys,
-and gives the smaller manifest its own corpus identity. It does not simulate new observations.
+The alpha demonstration corpus is the generated `alpha_studies` campaign: about 180 runs
+covering nine designed studies (an E. coli induction DoE in two blocks, a CHO feed-strategy
+DoE, a Pichia methanol-setpoint optimisation, a yeast clone comparison, a Bacillus medium × pH
+factorial with a control and a never-executed blank, an E. coli scale-up ladder, a completed
+24-batch CHO manufacturing campaign, a penicillin golden-batch characterisation and the
+unchanged seven sensor-pathology fixtures), plus eight unassigned history runs per program that
+the reference runs are borrowed from. The definitions live in
+`backend/scripts/synth_data/studies/definitions.py`; `recipes.py` turns each executed unit into
+a `CampaignRun` whose planned factor values reach the simulator through the `RunRecipe`
+planned-condition fields (`production_temperature_c`, `inducer_mm`, `feed_bolus_percent_per_day`,
+`temperature_shift_h`, `methanol_setpoint_g_l`, `ph_setpoint`, `clone`, `medium`, `scale_l`).
+Run names follow a site convention (`ECP101-DOE08-U07`), seeds are fixed per study and unit,
+and inoculations fall on weekdays spread the way each study would really run.
 
-From a configured backend environment, create an operator-owned output directory outside git:
+Generate it into an ignored or operator-owned directory:
 
 ```bash
-python -m scripts.synth_data.select_demo_corpus \
-  --manifest generated-data/company_history_1k/manifest.jsonl \
-  --out /private/operator/company_history_alpha_72
+cd backend
+uv run python -m scripts.synth_data.generate --campaign alpha_studies --out generated-data/alpha_studies
 ```
 
-Load that manifest with the existing `app.db.load_demo_corpus` command, first using `--dry-run`.
-The study adapter then works through authenticated HTTP commands in the existing owning workspace.
-It groups seven unhomed v2 fixtures into two studies and the subset into twelve program studies.
-It preserves run IDs, measurements, existing homes and the `M1 prototype glucose study` definitions. New design units
-are explicitly retrospective synthetic process executions; replication remains unspecified and
-source metadata becomes recorded conditions, not invented planned operating conditions.
+Besides `manifest.jsonl`, the generator writes a `studies.json` sidecar (schema in
+`backend/app/db/corpus/studies.py`, version 1). It carries every study's factors and levels,
+all design units with roles, replicate groups, blocks and notes, the planned values, the
+`recorded` values read back from each run's truth JSON `recorded_conditions` (null for the blank
+and unexecuted units), references, responses by metric code and unit symbol, and the lifecycle
+target. The corpus loader ignores the sidecar; load the manifest with `app.db.load_demo_corpus`
+as usual, first with `--dry-run`.
+
+Then author the studies through the authenticated command API:
 
 ```bash
-python -m app.db.adapt_demo_studies \
-  --base-url https://alpha.fermplot.com \
-  --credentials /private/operator/admin-login.json \
+uv run python -m app.db.adapt_demo_studies \
+  --base-url http://localhost:8100 \
+  --credentials /private/operator/scientist-login.json \
   --workspace development-sandbox \
-  --manifest /private/operator/company_history_alpha_72/manifest.jsonl \
-  --responses /private/operator/alpha-response-definitions.json \
+  --studies generated-data/alpha_studies/studies.json \
   --output /private/operator/study-plan.json
 ```
 
-The credentials file contains `email` and `password`. The response file maps `default` and optional
-company `model_key` values to lists of validated response definitions. These must use actual metric
-and unit IDs covered by the deployment's reviewed, active pilot plan. Specify one observation source
-per response. For CSV synthetic assays, select the original Measurement rows with
-`source_kind: measurements` and omit the assay-method filter. Retained computations withhold the
-duplicate AssayResult projections of those CSV observations; do not count both representations.
-Do not infer a conversion from a label.
+The dry run resolves every `corpus_run_key` to a loaded, completed run (through the run list and
+each run's retained metadata), every `metric_code` to a metric ID and every unit symbol to a unit
+ID, refuses anything the deployment cannot resolve, and writes the exact command bodies to
+`--output`. Review that plan, then repeat with `--apply --journal /private/operator/study-journal.json`.
+Per study the adapter creates the experiment, puts the factors, puts all design units (including
+the blank and unexecuted ones, which bind no run), binds the executed units to their runs,
+puts planned and recorded conditions (recorded provenance names the truth file and run key),
+adds the references, previews each response against a representative run before authoring it,
+recomputes every run × response pair, awaits the batch, and finally moves the study to the
+sidecar's lifecycle state — completing it with the stored conclusion where the sidecar says so.
+Binding runs already makes a planned study active, so `start` is only sent when needed.
 
-Review the emitted plan, then repeat with `--apply --journal /private/operator/study-journal.json`.
-Keep that same journal for every restart: it retains each exact command body, idempotency key,
-original If-Match and receipt before the next command runs. The adapter refuses a different plan,
-principal, deployment, foreign run home, or an existing target study without its journal.
-It saves representative preview evidence before authoring responses, refreshes access before each
-bounded recompute batch, and awaits terminal jobs before logging out. A timeout leaves the session
-unrevoked for the remaining jobs and requires operator inspection. A failed job remains a failure;
-the adapter does not rewrite observations or scientific eligibility rules to fill a cell.
+Journal semantics are unchanged: each command body, idempotency key, original If-Match and
+receipt is retained before the next command runs, an interrupted invocation replays from the
+same journal, and the adapter refuses a different plan, principal or deployment, a run already
+homed in another study, or an existing study of the same name without its journal. The pilot
+catalogue plan is not readable over HTTP; a response whose metric or unit the active plan does
+not admit fails at the preview step with the server's reason, before anything is authored.
 
-Sequential fast previews can hit the preparation concurrency limit while released previews await
-the 10-second admission TTL ([#745](https://github.com/sophieships/fermplot-redesign/issues/745)). If confirmed,
-wait for expiry and resume with the exact same journal; do not alter admission limits or state.
-
-After the new studies, it recomputes the four existing runs in `M1 prototype glucose study` against their three retained response
-definitions so an expanded pilot plan does not leave their cells stale. Run adaptation after the
-final deployment/migrations, then inspect matrix freshness and result reasons. Keep credentials,
-generated files, plans, preview evidence and journals out of commits.
+The older retrospective mode (`--manifest` plus `--responses`) still works for the 72-run
+company-history subset built by `scripts.synth_data.select_demo_corpus`.
 
 ## Production Load
 

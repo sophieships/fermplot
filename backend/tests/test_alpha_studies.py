@@ -1,0 +1,425 @@
+"""Designed alpha studies: definitions, campaign recipes and the studies.json sidecar."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+from app.db.corpus.studies import (
+    StudiesSidecar,
+    StudyDefinition,
+    StudyLifecycle,
+    StudyResponse,
+    condition_text,
+)
+from app.db.seeds.metrics import BIOPROCESS_METRICS
+from scripts.synth_data.campaign_factory import build_campaign, generated_campaign_names
+from scripts.synth_data.generate import _load_campaign
+from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.studies.definitions import (
+    ECOLI_INDUCTION_DOE,
+    QA_FIXTURE_STUDY,
+    STUDIES,
+    sidecar_study,
+)
+from scripts.synth_data.studies.recipes import HISTORY_PROGRAMS, HISTORY_RUNS_PER_PROGRAM
+from scripts.synth_data.studies.sidecar import (
+    RecordedConditionsMissing,
+    build_sidecar,
+    post_generation,
+    write_sidecar,
+)
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+UNIT_ROWS = BACKEND_DIR / "alembic" / "baseline" / "structural_rows.sql"
+EXPECTED_UNITS = {
+    "ecoli-induction-doe": 28,
+    "cho-feed-strategy-doe": 11,
+    "pichia-methanol-setpoint": 12,
+    "yeast-clone-comparison": 21,
+    "bacillus-medium-ph": 8,
+    "ecoli-scale-up-ladder": 8,
+    "cho-manufacturing-campaign": 24,
+    "penicillin-golden-batch": 6,
+    "qa-fixtures": 7,
+}
+
+
+def _seeded_unit_symbols() -> set[str]:
+    pattern = re.compile(
+        r"INSERT INTO public\.units \(id, symbol[^)]*\) VALUES \('[^']*', '([^']*)'"
+    )
+    return set(pattern.findall(UNIT_ROWS.read_text()))
+
+
+def _recipe(run) -> RunRecipe:
+    data = {**RunRecipe().model_dump(), **run.overrides}
+    data.update(name=run.name, seed=run.seed, model_key=run.recipe, pathologies=run.pathologies)
+    return RunRecipe.model_validate(data)
+
+
+def test_definitions_render_a_valid_sidecar_with_the_contract_study_set():
+    sidecar = build_sidecar()
+    assert sidecar.schema_version == 1
+    assert sidecar.corpus_name == "alpha_studies"
+    assert [study.key for study in sidecar.studies] == list(EXPECTED_UNITS)
+    for study in sidecar.studies:
+        assert len(study.units) == EXPECTED_UNITS[study.key], study.key
+        assert sum(response.is_primary for response in study.responses) <= 1
+        assert all(unit.recorded is None for unit in study.units)
+    # Round trip through JSON exactly as the generator writes it.
+    again = StudiesSidecar.model_validate(json.loads(sidecar.model_dump_json()))
+    assert again == sidecar
+
+
+def test_every_planned_value_sits_inside_its_factor_levels():
+    for study in build_sidecar().studies:
+        levels = {factor.name: factor.level_strings() for factor in study.factors}
+        for unit in study.units:
+            assert set(unit.planned) <= set(levels), (study.key, unit.label)
+            for name, value in unit.planned.items():
+                assert condition_text(value) in levels[name], (study.key, unit.label, name)
+
+
+def test_unit_roles_replicates_blanks_and_references_follow_the_contract():
+    studies = {study.key: study for study in build_sidecar().studies}
+    ecoli = studies["ecoli-induction-doe"]
+    assert {unit.block_label for unit in ecoli.units} == {"1", "2"}
+    assert sum(unit.design_role == "center_point" for unit in ecoli.units) == 4
+    assert all(unit.replicate_kind == "biological" for unit in ecoli.units)
+    corners = [u for u in ecoli.units if u.replicate_group in {"T25-I0.1", "T37-I1"}]
+    assert len(corners) == 8
+    bacillus = studies["bacillus-medium-ph"]
+    blank = [unit for unit in bacillus.units if unit.sample_role == "blank"]
+    assert len(blank) == 1 and blank[0].corpus_run_key is None
+    assert sum(unit.sample_role == "control" for unit in bacillus.units) == 1
+    yeast = studies["yeast-clone-comparison"]
+    assert sum(unit.sample_role == "control" for unit in yeast.units) == 3
+    assert studies["pichia-methanol-setpoint"].references[0].corpus_run_key.startswith("history:")
+    assert studies["penicillin-golden-batch"].references[0].corpus_run_key.startswith("history:")
+    campaign = studies["cho-manufacturing-campaign"]
+    assert campaign.lifecycle.status == "completed" and campaign.lifecycle.conclusion
+    assert all(
+        study.lifecycle.status == "active"
+        for key, study in studies.items()
+        if key != "cho-manufacturing-campaign"
+    )
+
+
+def test_response_metrics_and_units_exist_in_the_seeded_catalog():
+    codes = {metric["code"] for metric in BIOPROCESS_METRICS}
+    symbols = _seeded_unit_symbols()
+    assert len(symbols) == 17
+    for study in build_sidecar().studies:
+        for response in study.responses:
+            assert response.metric_code in codes, (study.key, response.label)
+            if response.unit is not None:
+                assert response.unit in symbols, (study.key, response.label)
+        for factor in study.factors:
+            if factor.unit is not None:
+                assert factor.unit in symbols, (study.key, factor.name)
+
+
+def test_alpha_studies_campaign_builds_about_two_hundred_unique_runs():
+    assert "alpha_studies" in generated_campaign_names()
+    campaign = build_campaign("alpha_studies")
+    history = HISTORY_RUNS_PER_PROGRAM * len(HISTORY_PROGRAMS)
+    study_runs = sum(len(sidecar_study(spec).run_keys()) for spec in STUDIES)
+    assert len(campaign.runs) == history + study_runs
+    assert 170 <= len(campaign.runs) <= 230
+    assert len({run.seed for run in campaign.runs}) == len(campaign.runs)
+    assert len({run.name for run in campaign.runs}) == len(campaign.runs)
+    assert len({run.corpus_run_key for run in campaign.runs}) == len(campaign.runs)
+    for run in campaign.runs:
+        recipe = _recipe(run)
+        assert recipe.run_start_day is not None and recipe.run_start_day % 7 < 5, run.name
+    keys = {run.corpus_run_key for run in campaign.runs}
+    assert build_sidecar().all_run_keys() <= keys
+
+
+def test_study_runs_carry_planned_values_and_site_naming():
+    campaign = build_campaign("alpha_studies")
+    by_key = {run.corpus_run_key: run for run in campaign.runs}
+    convention = re.compile(r"^[A-Z]{3}\d{3}-[A-Z]+\d{2}-[A-Z]\d{2}$")
+    for spec in STUDIES:
+        if spec is QA_FIXTURE_STUDY:
+            continue
+        for unit in spec.executed_units():
+            run = by_key[spec.run_key(unit)]
+            assert convention.match(run.name), run.name
+            recipe = _recipe(run)
+            assert recipe.program == spec.program
+            for factor in spec.factors:
+                if factor.recipe_field is not None:
+                    expected = factor.recipe_value(unit.planned[factor.name])
+                    assert getattr(recipe, factor.recipe_field) == expected, (run.name, factor)
+    ecoli = [by_key[ECOLI_INDUCTION_DOE.run_key(u)] for u in ECOLI_INDUCTION_DOE.units]
+    assert [r.overrides["anomaly_profile"] for r in ecoli].count("underperforming") == 1
+    assert (
+        max(r.overrides["run_start_day"] for r in ecoli)
+        - min(r.overrides["run_start_day"] for r in ecoli)
+        <= 28
+    )
+    campaign_runs = [
+        run for run in campaign.runs if run.corpus_run_key.startswith("cho-manufacturing")
+    ]
+    days = sorted(run.overrides["run_start_day"] for run in campaign_runs)
+    assert 330 <= days[-1] - days[0] <= 370
+    profiles = [run.overrides["anomaly_profile"] for run in campaign_runs]
+    assert profiles.count("process_development") == 1 and profiles.count("underperforming") == 1
+    scale = [run for run in campaign.runs if run.corpus_run_key.startswith("ecoli-scale-up")]
+    assert sorted({run.overrides["scale_l"] for run in scale}) == [2.0, 15.0, 250.0, 2000.0]
+    assert {run.overrides["site"] for run in scale if run.overrides["scale_l"] == 2000.0} == {
+        "Durham GMP"
+    }
+
+
+def test_qa_fixtures_are_the_unchanged_quality_rule_suite():
+    original = {run.seed: run for run in _load_campaign("quality_rule_test_suite").runs}
+    qa = [
+        run for run in build_campaign("alpha_studies").runs if run.corpus_run_key.startswith("qa-")
+    ]
+    assert len(qa) == 7
+    for run in qa:
+        source = original[run.seed]
+        assert run.recipe == source.recipe
+        assert run.pathologies == source.pathologies
+        assert run.name == f"run_{source.seed}_{source.name}"
+        assert set(run.overrides) <= {
+            "name",
+            "seed",
+            "program",
+            "site",
+            "scale_l",
+            "anomaly_profile",
+            "run_start_day",
+            "tags",
+        }
+
+
+def _fake_artifact(key: str, truth: dict, path: str = "run.truth.json"):
+    return SimpleNamespace(
+        manifest=SimpleNamespace(corpus_run_key=key),
+        truth=truth,
+        truth_path=Path(path),
+    )
+
+
+def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(tmp_path):
+    campaign = build_campaign("alpha_studies")
+    artifacts = []
+    for run in campaign.runs:
+        recipe = _recipe(run)
+        achieved = {
+            field: (
+                getattr(recipe, field) + 0.2 if field.endswith("_c") else getattr(recipe, field)
+            )
+            for field in (
+                "production_temperature_c",
+                "inducer_mm",
+                "feed_bolus_percent_per_day",
+                "temperature_shift_h",
+                "methanol_setpoint_g_l",
+                "ph_setpoint",
+                "clone",
+                "medium",
+            )
+            if getattr(recipe, field) is not None
+        }
+        truth = {"recipe": run.name, "scale_l": recipe.scale_l, "recorded_conditions": achieved}
+        artifacts.append(_fake_artifact(run.corpus_run_key, truth, f"{run.name}.truth.json"))
+    path = write_sidecar(tmp_path, artifacts, strict=True)
+    sidecar = StudiesSidecar.model_validate(json.loads(path.read_text()))
+    for study in sidecar.studies:
+        for unit in study.units:
+            if unit.corpus_run_key is None:
+                assert unit.recorded is None and unit.recorded_provenance is None
+            else:
+                assert unit.recorded is not None, (study.key, unit.label)
+                assert set(unit.recorded) == set(unit.planned)
+                assert unit.corpus_run_key in unit.recorded_provenance
+                assert ".truth.json" in unit.recorded_provenance
+    ecoli = next(s for s in sidecar.studies if s.key == "ecoli-induction-doe")
+    unit = ecoli.units[1]
+    assert unit.recorded["Induction temperature"] == pytest.approx(
+        unit.planned["Induction temperature"] + 0.2
+    )
+    assert unit.recorded["Block"] == unit.planned["Block"]
+    cho = next(s for s in sidecar.studies if s.key == "cho-feed-strategy-doe")
+    assert (
+        cho.units[0].recorded["Temperature shift day"]
+        == cho.units[0].planned["Temperature shift day"]
+    )
+    assert post_generation("company_history_preview", tmp_path, []) is None
+
+
+def test_sidecar_refuses_or_skips_runs_without_achieved_values():
+    campaign = build_campaign("alpha_studies")
+    artifacts = [
+        _fake_artifact(run.corpus_run_key, {"recipe": run.name, "scale_l": 2.0})
+        for run in campaign.runs
+    ]
+    with pytest.raises(RecordedConditionsMissing):
+        build_sidecar(artifacts, strict=True)
+    lenient = build_sidecar(artifacts)
+    ecoli = next(s for s in lenient.studies if s.key == "ecoli-induction-doe")
+    assert all(unit.recorded is None for unit in ecoli.units)
+
+
+def _study(**overrides) -> dict:
+    base = {
+        "key": "demo",
+        "name": "Demo",
+        "experiment_type": "process_development",
+        "factors": [
+            {"name": "Temp", "kind": "numeric", "unit": "C", "position": 1, "levels": [25, 30]},
+            {
+                "name": "Lot",
+                "kind": "categorical",
+                "dimensionless": True,
+                "position": 2,
+                "levels": ["A", "B"],
+            },
+        ],
+        "units": [
+            {
+                "label": "U01",
+                "position": 1,
+                "corpus_run_key": "demo:U01",
+                "sample_role": "treatment",
+                "planned": {"Temp": 25, "Lot": "A"},
+            },
+        ],
+        "responses": [
+            {
+                "label": "Titer",
+                "position": 1,
+                "metric_code": "product_concentration",
+                "unit": "g/L",
+                "method": "last:v1",
+                "is_primary": True,
+            },
+        ],
+    }
+    base.update(overrides)
+    return base
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            {"units": [_study()["units"][0], {**_study()["units"][0], "position": 2}]},
+            "unit labels must be unique",
+        ),
+        ({"units": [{**_study()["units"][0], "planned": {"Temp": 27}}]}, "declared levels"),
+        (
+            {
+                "factors": [
+                    {"name": "Lot", "kind": "categorical", "dimensionless": True, "position": 1}
+                ]
+            },
+            "needs levels",
+        ),
+        (
+            {
+                "units": [
+                    _study()["units"][0],
+                    {**_study()["units"][0], "label": "U02", "position": 2},
+                ]
+            },
+            "corpus_run_keys must be unique",
+        ),
+        (
+            {
+                "responses": [
+                    _study()["responses"][0],
+                    {**_study()["responses"][0], "label": "B", "position": 2},
+                ]
+            },
+            "at most one primary",
+        ),
+        ({"responses": [{**_study()["responses"][0], "method": "rate:v1"}]}, "method"),
+        ({"responses": [{**_study()["responses"][0], "window": {"kind": "slope"}}]}, "window"),
+        ({"lifecycle": {"status": "completed"}}, "needs a conclusion"),
+        (
+            {"units": [{**_study()["units"][0], "recorded": {"Temp": 25.1}}]},
+            "recorded values and provenance go together",
+        ),
+        (
+            {"references": [{"corpus_run_key": "demo:U01", "label": "Ref", "position": 1}]},
+            "is also a unit",
+        ),
+        ({"units": [{**_study()["units"][0], "sample_role": "blank"}]}, "must not bind a run"),
+        ({"extra": 1}, "extra"),
+    ],
+)
+def test_sidecar_schema_refuses_contract_violations(change, message):
+    with pytest.raises(ValidationError, match=message):
+        StudyDefinition.model_validate(_study(**change))
+
+
+def test_sidecar_schema_limits():
+    many_factors = [
+        {"name": f"F{i}", "kind": "numeric", "dimensionless": True, "position": i, "levels": [1]}
+        for i in range(1, 22)
+    ]
+    with pytest.raises(ValidationError):
+        StudyDefinition.model_validate(_study(factors=many_factors))
+    many_responses = [
+        {**_study()["responses"][0], "label": f"R{i}", "position": i, "is_primary": False}
+        for i in range(1, 14)
+    ]
+    with pytest.raises(ValidationError):
+        StudyDefinition.model_validate(_study(responses=many_responses))
+    StudyLifecycle(status="completed", conclusion="Done.")
+    with pytest.raises(ValidationError, match="completed studies only"):
+        StudyLifecycle(status="active", acknowledge_incomplete_reason="x")
+
+
+def test_response_spec_matches_the_scientific_spec_shape():
+    response = StudyResponse.model_validate(
+        {
+            "label": "Max lactate",
+            "position": 1,
+            "metric_code": "lactate_conc",
+            "unit": "g/L",
+            "method": "max:v1",
+            "window": {"kind": "phase", "phase_type": "production"},
+            "objective": "within_range",
+            "range_high": 2.5,
+        }
+    )
+    spec = response.spec("metric-id", "unit-id")
+    assert spec["selection"]["window"] == {
+        "kind": "phase",
+        "phase": {"policy": "unique_phase_type:v1", "phase_type": "production"},
+    }
+    assert spec["calculation"] == {"method": "max:v1", "parameters": {}}
+    assert spec["output"] == {"unit_id": "unit-id", "dimensionless": False}
+    upsert = response.upsert("metric-id", "unit-id")
+    assert upsert["range_high"] == "2.5" and upsert["range_low"] is None
+    event = StudyResponse.model_validate(
+        {
+            "label": "DO at induction",
+            "position": 2,
+            "metric_code": "do",
+            "unit": "%",
+            "method": "event_value:v1",
+            "window": {
+                "kind": "event",
+                "event_type": "induction",
+                "selection": "nearest",
+                "tolerance_hours": 0.5,
+            },
+        }
+    )
+    assert event.spec("m", "u")["calculation"]["parameters"] == {
+        "selection": "nearest",
+        "tolerance_hours": 0.5,
+    }
