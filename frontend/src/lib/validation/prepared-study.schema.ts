@@ -132,6 +132,7 @@ export const FreshnessSchema = z.enum(['current', 'stale', 'uncomputed', 'unavai
 export const FreshnessReasonSchema = z.enum([
   'spec_changed',
   'method_changed',
+  'resolver_changed',
   'run_changed',
   'catalogue_changed',
   'plan_changed',
@@ -256,6 +257,16 @@ export const PreparedCellSchema = z
     input_manifest_id: UuidSchema.nullable(),
     method: MethodNameSchema.nullable(),
     implementation_digest: DigestSchema.nullable(),
+    resolver_implementation_digest: DigestSchema.nullable().default(null),
+    refresh: z
+      .object({
+        dependency_digest: DigestSchema,
+        status: z.enum(['current', 'needed', 'queued', 'running', 'failed', 'cancelled']),
+        job_id: UuidSchema.nullable(),
+      })
+      .strict()
+      .nullable()
+      .default(null),
     run_data_revision: RevisionSchema.nullable(),
     catalogue_epoch: RevisionSchema.nullable(),
     plan_registration_id: UuidSchema.nullable(),

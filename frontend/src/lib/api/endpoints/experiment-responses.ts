@@ -1,4 +1,12 @@
 import {
+  RefreshRequestSchema,
+  ResponseHistorySchema,
+  ResponseDiffSchema,
+  type RefreshRequest,
+  type ResponseHistory,
+  type ResponseDiff,
+} from '@/lib/validation/response-history.schema';
+import {
   type JobCommandReceipt,
   JobCommandReceiptSchema,
   type RecomputeRequest,
@@ -50,6 +58,55 @@ export const experimentResponsesAPI = {
         ...config,
         headers: { 'Idempotency-Key': key, 'If-Match': etag },
         schema: JobCommandReceiptSchema,
+      }
+    ),
+  refresh: (
+    id: string,
+    body: RefreshRequest,
+    key: string,
+    etag: string,
+    config: RequestConfig = {}
+  ) =>
+    apiClient.post<JobCommandReceipt>(
+      `/experiments/${encodeURIComponent(id)}/responses/refresh`,
+      RefreshRequestSchema.parse(body),
+      {
+        ...config,
+        headers: { 'Idempotency-Key': key, 'If-Match': etag },
+        schema: JobCommandReceiptSchema,
+      }
+    ),
+  history: (
+    id: string,
+    responseId: string,
+    runId: string,
+    offset: number,
+    config: RequestConfig = {}
+  ) =>
+    apiClient.get<ResponseHistory>(
+      `/experiments/${encodeURIComponent(id)}/responses/${encodeURIComponent(responseId)}/history`,
+      {
+        ...config,
+        cache: 'no-store',
+        params: { run_id: runId, limit: 20, offset },
+        schema: ResponseHistorySchema,
+      }
+    ),
+  diff: (
+    id: string,
+    responseId: string,
+    runId: string,
+    from: string,
+    to: string,
+    config: RequestConfig = {}
+  ) =>
+    apiClient.get<ResponseDiff>(
+      `/experiments/${encodeURIComponent(id)}/responses/${encodeURIComponent(responseId)}/diff`,
+      {
+        ...config,
+        cache: 'no-store',
+        params: { run_id: runId, from_execution_id: from, to_execution_id: to },
+        schema: ResponseDiffSchema,
       }
     ),
   jobs: (id: string, params: JobPageParams, config: RequestConfig = {}) =>

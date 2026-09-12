@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
+import type { RefreshRequest } from '@/lib/validation/response-history.schema';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
@@ -106,6 +107,7 @@ const jobFailures: Record<string, string> = {
 };
 
 export type JobCommand =
+  | { kind: 'refresh'; body: RefreshRequest; etag: string }
   | { kind: 'recompute'; body: RecomputeRequest; etag: string }
   | { kind: 'cancel'; jobId: string; etag: string };
 
@@ -159,8 +161,10 @@ export function useResponseJobCommand({
     controller.current = request;
     try {
       const receipt =
-        command.kind === 'recompute'
-          ? await experimentResponsesAPI.recompute(experimentId, command.body, key, command.etag, {
+        command.kind !== 'cancel'
+          ? await (command.kind === 'refresh'
+              ? experimentResponsesAPI.refresh
+              : experimentResponsesAPI.recompute)(experimentId, command.body, key, command.etag, {
               signal: request.signal,
             })
           : await experimentResponsesAPI.cancelJob(command.jobId, key, command.etag, {
@@ -177,7 +181,7 @@ export function useResponseJobCommand({
       await client.invalidateQueries({ queryKey: ['response-job', scopeKey] });
       if (!mounted.current || request.signal.aborted) return false;
       setMessage(
-        command.kind === 'recompute'
+        command.kind !== 'cancel'
           ? `Queued batch ${receipt.result.id}. Values stay unchanged until a job succeeds.`
           : 'Cancellation requested. The job stops at its next checkpoint.'
       );
@@ -195,7 +199,7 @@ export function useResponseJobCommand({
         setPending(null);
         setConflict(true);
         setError(
-          command.kind === 'recompute'
+          command.kind !== 'cancel'
             ? 'This study changed. Reload the results and review the selection before requesting a recompute.'
             : 'This job changed. Reload the job and review its state before cancelling.'
         );
@@ -206,7 +210,7 @@ export function useResponseJobCommand({
         setPending(null);
         setError(
           (detail?.code && jobFailures[detail.code]) ??
-            (command.kind === 'recompute'
+            (command.kind !== 'cancel'
               ? 'Nothing was queued. Review the selection and try again.'
               : 'Nothing was cancelled. Reload the job and try again.')
         );
@@ -235,6 +239,8 @@ export function useResponseJobCommand({
     conflict,
     message,
     pendingRetry: retryable,
+    discardPending: () => setPending(null),
+    retryPending: () => (pending.current ? run(pending.current.command) : Promise.resolve(false)),
     run,
     reset,
   };
