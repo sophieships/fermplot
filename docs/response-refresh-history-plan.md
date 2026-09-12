@@ -82,15 +82,15 @@ changes are new forward-only revisions preserving existing rows.
 
 | Package | Deliverable and acceptance | Status |
 | --- | --- | --- |
-| Foundation | PR #801 regression profile, candidate verification and failure proof | Final local gate passed all 14 lanes at `23487993`; candidate-proof review finding fixed; matching hosted checks pending |
+| Foundation | PR #801 regression profile, candidate verification and failure proof | All 14 local lanes passed at `23487993`; hosted tests/profile passed but backend hit its 30-minute limit during audit; CI corrections in progress |
 | Policy and tracking | Dated contract amendments, accepted defaults and this gate ledger | Accepted direction recorded; GitHub and owner ledger reconciled |
 | Backend identity | Append-only dependency pins, resolver freshness, old-record readability, publication race fences | Implemented; focused checks pass; independent review fixes integrated |
 | Refresh command | Bounded sparse admission, concurrent deduplication, no-op receipts, terminal-failure suppression and explicit resubmission | Implemented; focused checks pass; independent review fixes integrated |
 | History and differences | Scoped bounded immutable history, typed scientific differences, window evidence | Implemented; focused checks pass; independent review fixes integrated |
 | Frontend | Existing results UI gains refresh status, change notice, accessible history/diff and scoped one-time trigger | Implemented; 2,306-test full frontend gate and desktop/mobile/keyboard synthetic browser checks pass |
-| Verification | Focused race/authority/history tests, scientific regression, populated migration tests and browser checks | Focused tests and reviewed corpus candidate complete; final combined gate pending |
-| Integration and shipping | Review findings resolved, full gate on final candidate, draft PR to ready and merge | Slices integrated; final review/gate pending; no production deployment |
-| Release preparation | Candidate-specific synthetic upgrade/restore and resource evidence; list remaining real-pilot inputs | Populated previous-head upgrade rehearsal in progress; operational activation remains separately gated |
+| Verification | Focused race/authority/history tests, scientific regression, populated migration tests and browser checks | Review, populated upgrade and corpus candidate complete; combined gate exposed migration downgrade compatibility and a public-read assertion requiring correction |
+| Integration and shipping | Review findings resolved, full gate on final candidate, draft PR to ready and merge | Slices integrated; final gate corrections in progress; no production deployment |
+| Release preparation | Candidate-specific synthetic upgrade/restore and resource evidence; list remaining real-pilot inputs | Populated previous-head upgrade preserved the retained graph exactly; operational activation remains separately gated |
 
 Implementers use isolated worktrees and distinct short disposable database bases.
 The backend owns the single migration sequence; frontend work follows the agreed API
@@ -133,7 +133,8 @@ alongside validation rather than creating a separate approval system.
 - Independent Astra High review found missing consumed resolver dependencies and an
   unqualified relation in the new pointer-order trigger. The integration includes the
   missing eligibility/catalogue/unit-ratio sources and `public.response_jobs`; source
-  mutation and temporary-table shadow regressions pass. Focused fix review is pending.
+  mutation and temporary-table shadow regressions pass. The original reviewer verified
+  those fixes and historical serialization; no actionable review findings remain.
 - Parent integration review caught new default fields changing old frozen publication
   payload hashes. Backend serialization and frontend parsing now preserve absence of
   only those newly added fields in historical payloads. Existing frozen fixtures remain
@@ -149,8 +150,15 @@ alongside validation rather than creating a separate approval system.
   There were no browser errors or page overflow. This is UI evidence; real admission,
   worker execution, history and publication fences are covered by database tests.
 - Parent frontend historical-payload fix passed 488 affected tests and lint/typecheck;
-  backend historical-payload/unit-ratio fix passed 81 focused unit tests. Final combined
-  validation, populated upgrade evidence and matching hosted checks remain required.
+  backend historical-payload/unit-ratio fix passed 81 focused unit tests.
+- A populated previous-head upgrade preserved jobs, attempts, specs, executions,
+  results, manifests, pointers, sources and retained chunks/blobs exactly. Legacy
+  dependency pins remain null; the next admission receives a larger sequence value.
+- The first combined gate exposed eight historical migration tests blocked by the new
+  revision's unconditional downgrade refusal and an empty-cell assertion missing the
+  two explicit null live-read fields. The corrected edge case passes with its baseline
+  unchanged. Safe-unused downgrade and transitive CI failure handling are being fixed;
+  a new full combined gate and matching hosted checks remain required.
 
 ## Remaining decisions and what they gate
 

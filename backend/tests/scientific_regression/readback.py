@@ -615,6 +615,8 @@ def readback(fixture, case, publications, actual) -> dict:
             assert cell == PreparedCell(
                 response_id=UUID(versions[key]["id"]),
                 freshness="uncomputed",
+                resolver_implementation_digest=None,
+                refresh=None,
             ).model_dump(mode="json")
             reads["responses"][key] = {
                 "admission_refusal": admission_refusals[key],
