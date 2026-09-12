@@ -257,7 +257,8 @@ export const PreparedCellSchema = z
     input_manifest_id: UuidSchema.nullable(),
     method: MethodNameSchema.nullable(),
     implementation_digest: DigestSchema.nullable(),
-    resolver_implementation_digest: DigestSchema.nullable().default(null),
+    // Inserting defaults into a frozen cell changes the payload its retained hash names.
+    resolver_implementation_digest: DigestSchema.nullable().optional(),
     refresh: z
       .object({
         dependency_digest: DigestSchema,
@@ -266,7 +267,7 @@ export const PreparedCellSchema = z
       })
       .strict()
       .nullable()
-      .default(null),
+      .optional(),
     run_data_revision: RevisionSchema.nullable(),
     catalogue_epoch: RevisionSchema.nullable(),
     plan_registration_id: UuidSchema.nullable(),
