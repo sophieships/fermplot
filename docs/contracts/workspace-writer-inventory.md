@@ -673,3 +673,11 @@ resubmission. Publication keeps immutable executions and advances only an editab
 study's current pointer without replacing a newer successful admission. No refresh
 changes a run revision, completion scalar pin or publication pin.
 
+
+`GET /api/experiments/{experiment_id}/responses/{response_id}/history` and `/diff`
+write nothing. The reader resolves the exact study/response/run and both selected
+execution identities in one workspace before payload sizing or disclosure. It reads
+only bounded retained context, outcomes and chunk/source ledger identities, never
+observation chunks or source files. Its consumed canonical/output unit chains, complete
+window proof and input-evidence content identity are frozen evidence; runtime identity
+is separate. Unknown or mixed selected lineage is a generic 404.

@@ -48,6 +48,10 @@ from app.schemas.experiment_responses import (
 )
 from app.schemas.experiments import CommandReceiptRead
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
+from app.schemas.response_history import ResponseHistoryPage, ResponseHistoryDiff
+from app.services.response_history import (
+    check_history_visibility, read_response_history, read_response_diff,
+)
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
@@ -557,3 +561,72 @@ def get_experiment_summary(
             exc.detail = {"code": "not_found"}
         raise
 
+
+def _history_visibility(
+    experiment_id: UUID,
+    response_id: UUID,
+    run_id: UUID,
+    actor: Principal = Depends(get_authorization_context),
+    db: Session = Depends(get_scientific_db),
+) -> None:
+    try:
+        check_history_visibility(db, active_workspace(actor).id, experiment_id, response_id, run_id)
+    except HTTPException as exc:
+        exc.headers = {**(exc.headers or {}), **NO_STORE}
+        raise
+
+
+@router.get(
+    "/experiments/{experiment_id}/responses/{response_id}/history",
+    response_model=ResponseHistoryPage,
+    operation_id="get_experiment_response_history",
+    dependencies=[Depends(_history_visibility), Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_response_history(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    response_id: UUID,
+    run_id: UUID,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Read exact retained outcomes without touching input files or current scientific data."""
+    response.headers.update(NO_STORE)
+    return read_response_history(
+        db, active_workspace(actor).id, experiment_id, response_id, run_id,
+        limit=limit, offset=offset,
+    )
+
+
+@router.get(
+    "/experiments/{experiment_id}/responses/{response_id}/diff",
+    response_model=ResponseHistoryDiff,
+    operation_id="get_experiment_response_diff",
+    dependencies=[Depends(_history_visibility), Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_response_diff(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    response_id: UUID,
+    run_id: UUID,
+    from_execution_id: UUID,
+    to_execution_id: UUID,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Compare two exact scoped executions with scientific fields and runtime metadata separate."""
+    response.headers.update(NO_STORE)
+    try:
+        return read_response_diff(
+            db, active_workspace(actor).id, experiment_id, response_id, run_id,
+            from_execution_id=from_execution_id, to_execution_id=to_execution_id,
+        )
+    except HTTPException as exc:
+        exc.headers = {**(exc.headers or {}), **NO_STORE}
+        raise

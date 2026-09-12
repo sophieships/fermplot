@@ -133,6 +133,8 @@
   "GET /api/experiments/{experiment_id}/matrix": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/summary": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/responses/{response_id}/history": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/responses/{response_id}/diff": "workspace_viewer",
   "PUT /api/experiments/{experiment_id}/responses": "workspace_scientist",
   "POST /api/experiments/{experiment_id}/responses/recompute": "workspace_scientist",
   "POST /api/experiments/{experiment_id}/responses/refresh": "workspace_scientist",

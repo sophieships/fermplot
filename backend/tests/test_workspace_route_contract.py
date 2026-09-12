@@ -56,6 +56,8 @@ HIDDEN_SEMANTICS_BY_SCOPE = {
     "platform_admin": "platform_admin_global",
 }
 BATCH_GUARD_HIDDEN_CODES = {
+    "GET /api/experiments/{experiment_id}/responses/{response_id}/history": "not_found",
+    "GET /api/experiments/{experiment_id}/responses/{response_id}/diff": "not_found",
     "POST /api/runs/compare": "comparison_runs_not_found",
     "POST /api/scientific-queries": "not_found",
     "POST /api/scientific-queries/estimate": "not_found",
