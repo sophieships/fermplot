@@ -13,6 +13,13 @@ def test_frozen_profile_is_present_unique_and_hash_pinned():
     with pytest.raises(ValueError, match="duplicate scientific case"):
         validate_profile(profile.model_copy(update={"cases": profile.cases * 2}))
     case = profile.cases[0]
+    missing = case.artifacts[0].model_copy(update={"path": "missing-scientific-fixture.csv"})
+    with pytest.raises(FileNotFoundError, match="missing-scientific-fixture"):
+        validate_profile(
+            profile.model_copy(
+                update={"cases": (case.model_copy(update={"artifacts": (missing,)}),)}
+            )
+        )
     changed = case.artifacts[0].model_copy(update={"sha256": "0" * 64})
     with pytest.raises(ValueError, match="fixture hash mismatch"):
         validate_profile(
@@ -131,3 +138,76 @@ def test_overlapping_invocations_cannot_mix_results(monkeypatch, tmp_path):
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "../../tracked")
     with pytest.raises(ValueError, match="invalid scientific"):
         report.prepare()
+
+
+def test_failed_sentinel_keeps_actual_inputs_and_failed_metadata(monkeypatch, tmp_path):
+    import json
+    from tests.scientific_regression import report
+    from tests.scientific_regression.profile import FIXTURES
+
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_OUTPUT", str(tmp_path))
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "sentinel-failure")
+    monkeypatch.delenv("SCIENTIFIC_REGRESSION_CANDIDATE", raising=False)
+    directory = report.prepare()
+    case = load_profile().cases[0]
+    actual = json.loads((FIXTURES / f"{case.key}.json").read_text())
+    actual["responses"]["product-max"]["result"]["value"]["hexadecimal"] = float(0).hex()
+    with pytest.raises(AssertionError, match="independent sentinel"):
+        report.compare(case, actual, {"product-max": [{"quality": "good"}]}, {})
+    assert json.loads((directory / f"{case.key}.actual.json").read_text()) == actual
+    assert (directory / f"{case.key}.inputs.json").is_file()
+    metadata = json.loads((directory / f"{case.key}.metadata.json").read_text())
+    assert metadata["status"] == "failed" and metadata["validation_error"]
+    assert "Numeric value" in (directory / f"{case.key}.diff.md").read_text()
+    assert "Independent validation" in (directory / f"{case.key}.diff.md").read_text()
+
+
+def test_candidate_generation_is_separate_and_requires_complete_inventory(monkeypatch, tmp_path):
+    import json
+    from tests.scientific_regression import report
+    from tests.scientific_regression.profile import FIXTURES
+
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_OUTPUT", str(tmp_path / "reports"))
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_CANDIDATE", str(tmp_path / "candidates"))
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "candidate-review")
+    report.prepare()
+    case = load_profile().cases[0]
+    path = FIXTURES / f"{case.key}.json"
+    original = path.read_bytes()
+    actual = json.loads(original)
+    actual["ingestion"]["expected_measurements"] += 1
+    with pytest.raises(AssertionError, match="ingestion.expected_measurements"):
+        report.compare(case, actual, {}, {"runtime_build_probe": "incidental"})
+    assert path.read_bytes() == original
+    assert (
+        json.loads((tmp_path / "candidates/candidate-review" / f"{case.key}.json").read_text())
+        == actual
+    )
+    with pytest.raises(AssertionError, match="case inventory"):
+        report.verify_candidate()
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_CANDIDATE", str(FIXTURES))
+    with pytest.raises(ValueError, match="cannot overwrite tracked"):
+        report.candidate_directory()
+    assert path.read_bytes() == original
+
+
+def test_completion_error_marks_an_already_compared_case_failed(monkeypatch, tmp_path):
+    import json
+    from tests.scientific_regression import report
+    from tests.scientific_regression.profile import FIXTURES
+
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_OUTPUT", str(tmp_path))
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "completion-error")
+    monkeypatch.delenv("SCIENTIFIC_REGRESSION_CANDIDATE", raising=False)
+    directory = report.prepare()
+    case = load_profile().cases[0]
+    actual = json.loads((FIXTURES / f"{case.key}.json").read_text())
+    report.compare(case, actual, {}, {})
+    error = ValueError("candidate destination invalid")
+    report.record_failure(case, "comparison", error, actual, {"complete": []})
+    metadata = json.loads((directory / f"{case.key}.metadata.json").read_text())
+    assert metadata["status"] == "failed" and not metadata["comparison_complete"]
+    assert metadata["error_type"] == "ValueError" and metadata["error"] == str(error)
+    assert "No scientific changes" in (directory / f"{case.key}.diff.md").read_text()
+    assert "Report completion failure" in (directory / f"{case.key}.diff.md").read_text()
+    assert (directory / f"{case.key}.inputs.json").is_file()

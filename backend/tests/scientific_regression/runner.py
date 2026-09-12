@@ -467,11 +467,9 @@ def collect_case(fixture, case):
             (
                 identities.canonical(
                     {
-                        "data_source_id": source.data_source_id,
-                        "uploaded_file_id": source.uploaded_file_id,
-                        "role": source.role,
-                        "sha256": source.sha256,
-                        "byte_length": source.byte_length,
+                        key: source.model_dump(mode="json")[key]
+                        for group in ("science", "identity")
+                        for key in CLASSIFICATION[type(source)][group].split()
                     }
                 )
                 for source in prepared.sources
