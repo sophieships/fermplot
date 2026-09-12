@@ -106,5 +106,30 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Refuse to discard durable refresh admissions and their pinned dependencies."""
-    raise RuntimeError("Response refresh admissions cannot be downgraded without losing evidence")
+    """Remove unused refresh machinery without discarding pinned admissions or legacy evidence."""
+    op.execute("LOCK TABLE public.response_job_batches, public.response_jobs IN ACCESS EXCLUSIVE MODE")
+    retained = op.get_bind().execute(sa.text(
+        "SELECT EXISTS (SELECT 1 FROM public.response_job_batches WHERE admission_kind = 'refresh') "
+        "OR EXISTS (SELECT 1 FROM public.response_jobs WHERE dependency_digest IS NOT NULL)"
+    )).scalar_one()
+    if retained:
+        raise RuntimeError("Cannot downgrade retained response refresh admissions")
+    op.execute("DROP TRIGGER trg_response_results_admission ON public.experiment_response_results")
+    op.execute("DROP FUNCTION public.fermplot_order_response_results()")
+    op.execute("DROP TRIGGER trg_response_jobs_dependencies ON public.response_jobs")
+    op.execute("DROP FUNCTION public.fermplot_guard_response_dependencies()")
+    op.drop_index("idx_response_jobs_dependency", table_name="response_jobs")
+    op.drop_constraint("chk_response_jobs_dependencies", "response_jobs", type_="check")
+    for name in (
+        "dependency_digest", "resolver_implementation_digest", "run_data_revision",
+        "catalogue_epoch", "admission_order",
+    ):
+        op.drop_column("response_jobs", name)
+    op.drop_constraint("chk_response_job_batches_selection", "response_job_batches", type_="check")
+    op.drop_column("response_job_batches", "admission_kind")
+    op.create_check_constraint("chk_response_job_batches_selection", "response_job_batches",
+        "cardinality(run_ids) BETWEEN 1 AND 512 "
+        "AND cardinality(spec_version_ids) BETWEEN 1 AND 12 "
+        "AND job_count = cardinality(run_ids) * cardinality(spec_version_ids) "
+        "AND job_count <= 6144",
+    )

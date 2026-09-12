@@ -177,3 +177,44 @@ def test_refresh_visibility_and_disabled_capability_do_not_enqueue(responses, mo
     assert disabled.status_code == 404 and disabled.json()["detail"]["code"] == "capability_unavailable"
     with Session(engine) as db:
         assert db.query(ResponseJob).count() == db.query(ResponseJobBatch).count() == 0
+
+
+@pytest.mark.parametrize("admission", [None, "refresh", "recompute"])
+def test_refresh_downgrade_preserves_retained_admissions(responses, guarded_database, admission):
+    from sqlalchemy import text
+    from tests.migration_fixtures import _alembic
+    from tests.response_fixtures import _recompute
+
+    client, engine, _, _ = responses
+    experiment_id, run_ids, definition = _setup(responses, runs=1)
+    version = definition["active_spec"]["id"]
+    if admission == "refresh":
+        assert _refresh(client, experiment_id, run_ids, version).status_code == 202
+    elif admission == "recompute":
+        assert _recompute(client, experiment_id, {
+            "run_ids": list(map(str, run_ids)), "spec_version_ids": [version],
+        }).status_code == 202
+    with engine.connect() as connection:
+        versions = connection.execute(text(
+            "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
+        )).scalars().all()
+        jobs = connection.execute(text("SELECT to_jsonb(j) FROM public.response_jobs j ORDER BY id")).scalars().all()
+    downgraded = _alembic(guarded_database, "downgrade", "report_publication_20260906_01")
+    with engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
+        )).scalars().all() == versions
+        if admission is None:
+            assert downgraded.returncode == 0, downgraded.stderr
+            assert connection.execute(text("SELECT to_regclass('public.response_job_admission_order_seq')")).scalar() is None
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "report_publication_20260906_01"
+        else:
+            assert downgraded.returncode != 0
+            assert "Cannot downgrade retained response refresh admissions" in downgraded.stderr
+            assert connection.execute(text("SELECT to_jsonb(j) FROM public.response_jobs j ORDER BY id")).scalars().all() == jobs
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "response_refresh_20260912_01"
+    if admission is None:
+        upgraded = _alembic(guarded_database, "upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        checked = _alembic(guarded_database, "check")
+        assert checked.returncode == 0, checked.stdout + checked.stderr
