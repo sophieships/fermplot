@@ -19,7 +19,8 @@ from app.schemas.scientific_specs import MethodName, ScientificSpecV1, SpecOutpu
 
 SampleRole = Literal["treatment", "control", "blank", "unclassified"]
 FreshnessReason = Literal[
-    "spec_changed", "method_changed", "run_changed", "catalogue_changed", "plan_changed"
+    "spec_changed", "method_changed", "resolver_changed", "run_changed",
+    "catalogue_changed", "plan_changed"
 ]
 
 
@@ -132,6 +133,14 @@ class PreparedEvidence(ClosedStrict):
     resolver_exclusions: dict[ResolverReason, Annotated[int, Field(ge=0)]]
 
 
+class PreparedRefresh(ClosedStrict):
+    """Current dependency identity and matching operational state for one bounded refresh."""
+
+    dependency_digest: Digest
+    status: Literal["current", "needed", "queued", "running", "failed", "cancelled"]
+    job_id: UUID | None
+
+
 class PreparedCell(ClosedStrict):
     """Retained outcome and independent numerical freshness and job state."""
 
@@ -142,6 +151,8 @@ class PreparedCell(ClosedStrict):
     input_manifest_id: UUID | None = None
     method: MethodName | None = None
     implementation_digest: Digest | None = None
+    resolver_implementation_digest: Digest | None = None
+    refresh: PreparedRefresh | None = None
     run_data_revision: Revision | None = None
     catalogue_epoch: Revision | None = None
     plan_registration_id: UUID | None = None

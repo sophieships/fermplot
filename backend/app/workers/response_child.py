@@ -36,6 +36,7 @@ from app.services.command_receipts import is_bounded_wait_error
 from app.services.initiating_authority import restore_initiating_authority
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
 from app.services.retained_execution import (
+    RESOLVER_IMPLEMENTATION_DIGEST,
     begin_retained_publication,
     prepare_retained_scalar,
     publish_retained_scalar,
@@ -103,7 +104,7 @@ def run_attempt(
         sql_deadline_monotonic=started + (claimed.sql_deadline_at - now).total_seconds(),
     )
     try:
-        actor, spec, plan = _resolve_attempt(control, claimed)
+        actor, spec, plan, dependencies = _resolve_attempt(control, claimed)
         guard.check_active()
         reservation_id = reserve_scientific_storage(
             science,
@@ -123,6 +124,12 @@ def run_attempt(
             catalogue_plan=plan,
             storage_root=storage_root,
         )
+        if dependencies is not None and dependencies != (
+            int(prepared.context.run_revision),
+            prepared.context.catalogue_epoch,
+            prepared.context.resolver_implementation_digest,
+        ):
+            raise AttemptRefused("dependencies_changed")
         guard.check_active()
         paths = tuple(storage_root / proof.storage_key for proof in prepared.file_proofs)
         with retained_file_exclusion(storage_root, paths):
@@ -198,7 +205,11 @@ def _resolve_attempt(control: Engine, claimed: ClaimedAttempt):
         actor = restore_initiating_authority(db, workspace_id=job.workspace_id, fields=fields)
         assert_live_workspace_authority(db, actor, "scientist")
         require_capability_enabled("responses")
-        if job.implementation_digest != IMPLEMENTATION_DIGEST:
+        if (
+            job.implementation_digest != IMPLEMENTATION_DIGEST
+            or (job.resolver_implementation_digest is not None
+                and job.resolver_implementation_digest != RESOLVER_IMPLEMENTATION_DIGEST)
+        ):
             raise AttemptRefused("implementation_changed")
         plan = active_plan(db)
         if plan is None or plan.registration.id != job.plan_registration_id:
@@ -214,8 +225,12 @@ def _resolve_attempt(control: Engine, claimed: ClaimedAttempt):
             raise AttemptRefused("spec_version_stale")
         spec = ScientificSpecV1.model_validate_json(json.dumps(version.spec))
         catalogue_plan = registered_plan(plan.registration)
+        dependencies = (
+            (job.run_data_revision, job.catalogue_epoch, job.resolver_implementation_digest)
+            if job.dependency_digest is not None else None
+        )
         db.rollback()
-    return actor, spec, catalogue_plan
+    return actor, spec, catalogue_plan, dependencies
 
 
 def main(run: Callable[..., dict] = run_attempt) -> int:

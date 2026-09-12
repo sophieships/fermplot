@@ -41,6 +41,7 @@ from app.services.scientific_admission import (
 )
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
+from app.services.response_dependencies import current_response_dependencies
 
 JOB_ETAG_KIND = "response_job"
 
@@ -218,6 +219,19 @@ def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -
             run_id=run_id,
             response_id=version.response_id,
             spec_version_id=version.id,
+            **current_response_dependencies(
+                workspace_id=context.workspace_id,
+                experiment_id=experiment_id,
+                run_id=run_id,
+                response_id=version.response_id,
+                spec_version_id=version.id,
+                spec_digest=version.spec_digest,
+                method=version.method,
+                run_data_revision=runs[run_id].data_revision,
+                catalogue_epoch=epoch,
+                plan_registration_id=plan.registration.id,
+                plan_digest=plan.registration.plan_digest,
+            ).job_fields(),
             request_hash=job_request_hash(
                 run_id=run_id,
                 spec_version_id=version.id,

@@ -250,7 +250,7 @@ def _prepared_fixture():
     from app.models.domain import ExperimentResponseResult, ResponseObjective
     from app.schemas.prepared_study import PreparedResponse, PreparedSpec
     from app.schemas.scientific_specs import ScientificSpecV1
-    from app.services.prepared_study import RetainedProjection
+    from app.services.prepared_study import RetainedProjection, RESOLVER_IMPLEMENTATION_DIGEST
     from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 
     response_id, version_id, run_id, plan_id = (uuid4() for _ in range(4))
@@ -291,9 +291,45 @@ def _prepared_fixture():
             "resolver_exclusions": {"observation_withheld": 1},
         },
         manifest_run_id=str(run_id), manifest_revision="7", manifest_epoch="3",
-        manifest_plan="b" * 64,
+        manifest_plan="b" * 64, manifest_resolver=RESOLVER_IMPLEMENTATION_DIGEST,
     )
     return response, spec, stored
+
+
+def test_resolver_change_stales_retained_science_without_changing_its_outcome():
+    from dataclasses import replace
+
+    from app.services.prepared_study import prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    stale = prepared_cell(
+        response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+        stored.pointer.plan_digest, replace(stored, manifest_resolver="0" * 64), None,
+    )
+    assert stale.freshness == "stale"
+    assert stale.freshness_reasons == ["resolver_changed"]
+    assert stale.scalar.value == 13.5
+
+
+def test_response_dependency_identity_covers_every_numerical_generation():
+    from app.services.response_dependencies import current_response_dependencies
+
+    response, spec, stored = _prepared_fixture()
+    dependencies = current_response_dependencies(
+        workspace_id=stored.pointer.workspace_id, experiment_id=stored.pointer.experiment_id,
+        run_id=stored.pointer.run_id, response_id=response.id, spec_version_id=spec.id,
+        spec_digest=spec.spec_digest, method=spec.spec.calculation.method,
+        run_data_revision=7, catalogue_epoch=3,
+        plan_registration_id=stored.pointer.plan_registration_id,
+        plan_digest=stored.pointer.plan_digest,
+    )
+    for field, value in {
+        "run_data_revision": "8", "catalogue_epoch": "4", "spec_version_id": uuid4(),
+        "spec_digest": "0" * 64, "method": "min:v1", "plan_registration_id": uuid4(),
+        "plan_digest": "0" * 64, "evaluator_implementation_digest": "0" * 64,
+        "resolver_implementation_digest": "0" * 64,
+    }.items():
+        assert dependencies.model_copy(update={field: value}).digest != dependencies.digest
 
 
 @pytest.mark.parametrize("job_state,outcome,reason", [

@@ -47,6 +47,7 @@ from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.experiments import visible_experiment
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, REASON_OUTCOME, Outcome
+from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
 
 PREPARED_BYTES = 5 * 1024**2
 HOME_LIMIT = 500
@@ -63,6 +64,7 @@ class RetainedProjection:
     manifest_revision: str | None
     manifest_epoch: str | None
     manifest_plan: str | None
+    manifest_resolver: str | None = None
 
 
 def _refuse(code: str, status: int = 422):
@@ -350,7 +352,8 @@ def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
         _project(
             context,
             "window",
-            ("kind", "instance_id", "start_hours", "end_hours", "event_hours", "reason"),
+            ("kind", "instance_id", "start_hours", "end_hours", "event_hours",
+             "reason", "evidence"),
         ),
         "selected_count",
         context["selected_count"],
@@ -366,6 +369,7 @@ def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
             context["run_revision"].astext.label("manifest_revision"),
             context["catalogue_epoch"].astext.label("manifest_epoch"),
             context["plan"]["plan_digest"].astext.label("manifest_plan"),
+            context["resolver_implementation_digest"].astext.label("manifest_resolver"),
         )
         .outerjoin(
             AnalysisResult,
@@ -401,6 +405,7 @@ def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
             manifest_revision=row.manifest_revision,
             manifest_epoch=row.manifest_epoch,
             manifest_plan=row.manifest_plan,
+            manifest_resolver=row.manifest_resolver,
         )
         for row in _bounded_rows(db, query)
     }
@@ -464,6 +469,7 @@ def prepared_cell(
         input_manifest_id=pointer.input_manifest_id,
         method=pointer.method,
         implementation_digest=pointer.implementation_digest,
+        resolver_implementation_digest=retained.manifest_resolver,
         run_data_revision=str(pointer.run_data_revision),
         catalogue_epoch=str(pointer.catalogue_epoch),
         plan_registration_id=pointer.plan_registration_id,
@@ -478,6 +484,8 @@ def prepared_cell(
         or pointer.implementation_digest != IMPLEMENTATION_DIGEST
     ):
         reasons.append("method_changed")
+    if retained.manifest_resolver != RESOLVER_IMPLEMENTATION_DIGEST:
+        reasons.append("resolver_changed")
     if pointer.run_data_revision != run_revision:
         reasons.append("run_changed")
     if pointer.catalogue_epoch != epoch:

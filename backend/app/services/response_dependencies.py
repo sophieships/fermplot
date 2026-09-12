@@ -1,0 +1,73 @@
+"""Canonical numerical dependency identities for response admission and freshness."""
+
+import hashlib
+from uuid import UUID
+
+from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.retained_inputs import canonical_retained_bytes
+from app.schemas.scientific_specs import MethodName
+from app.services import retained_execution, scientific_methods
+
+
+class ResponseDependencies(ClosedStrict):
+    """All current inputs that can change a response execution's scientific result."""
+
+    workspace_id: UUID
+    experiment_id: UUID
+    run_id: UUID
+    response_id: UUID
+    spec_version_id: UUID
+    spec_digest: Digest
+    method: MethodName
+    run_data_revision: Revision
+    catalogue_epoch: Revision
+    plan_registration_id: UUID
+    plan_digest: Digest
+    evaluator_implementation_digest: Digest
+    resolver_implementation_digest: Digest
+
+    @property
+    def digest(self) -> str:
+        """Return the canonical identity shared by admission and prepared reads."""
+        return hashlib.sha256(canonical_retained_bytes(self)).hexdigest()
+
+    def job_fields(self) -> dict:
+        """Return immutable admission pins stored on a new response job."""
+        return {
+            "run_data_revision": int(self.run_data_revision),
+            "catalogue_epoch": int(self.catalogue_epoch),
+            "resolver_implementation_digest": self.resolver_implementation_digest,
+            "dependency_digest": self.digest,
+        }
+
+
+def current_response_dependencies(
+    *,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    run_id: UUID,
+    response_id: UUID,
+    spec_version_id: UUID,
+    spec_digest: str,
+    method: str,
+    run_data_revision: int,
+    catalogue_epoch: int,
+    plan_registration_id: UUID,
+    plan_digest: str,
+) -> ResponseDependencies:
+    """Pin current numerical generations and both executing implementations."""
+    return ResponseDependencies(
+        workspace_id=workspace_id,
+        experiment_id=experiment_id,
+        run_id=run_id,
+        response_id=response_id,
+        spec_version_id=spec_version_id,
+        spec_digest=spec_digest,
+        method=method,
+        run_data_revision=str(run_data_revision),
+        catalogue_epoch=str(catalogue_epoch),
+        plan_registration_id=plan_registration_id,
+        plan_digest=plan_digest,
+        evaluator_implementation_digest=scientific_methods.IMPLEMENTATION_DIGEST,
+        resolver_implementation_digest=retained_execution.RESOLVER_IMPLEMENTATION_DIGEST,
+    )

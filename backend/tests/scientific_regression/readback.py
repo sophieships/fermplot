@@ -48,6 +48,8 @@ _CELL_FIELDS = {
     "input_manifest_id",
     "method",
     "implementation_digest",
+    "resolver_implementation_digest",
+    "refresh",
     "run_data_revision",
     "catalogue_epoch",
     "plan_registration_id",
@@ -236,8 +238,7 @@ def _expected_evidence(context):
         else {key: acquisition[key] for key in _ACQUISITION_FIELDS},
         "metric_id": context["metric"]["id"],
         "metric_name": context["metric"]["name"],
-        # Prepared reads omit physical window proof; retained and preview still pin it.
-        "window": {**context["window"], "evidence": {}},
+        "window": context["window"],
         "selected_count": context["selected_count"],
         "resolver_exclusions": context["resolver_exclusions"],
     }
@@ -255,6 +256,8 @@ def _cell(cell, publication, context, expected, identities, version, plan_id):
     assert cell["catalogue_epoch"] == str(publication.catalog_epoch)
     assert cell["method"] == context["result"]["method"]
     assert cell["implementation_digest"] == context["result"]["implementation_digest"]
+    assert cell["resolver_implementation_digest"] == context["resolver_implementation_digest"]
+    assert cell["refresh"] is None
     assert cell["plan_registration_id"] == str(plan_id)
     assert cell["plan_digest"] == context["plan"]["plan_digest"]
     assert cell["freshness"] == "current"
