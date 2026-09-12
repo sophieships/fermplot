@@ -61,4 +61,6 @@ def validate_profile(profile: Profile, root: Path = BACKEND) -> Profile:
 
 
 def load_profile() -> Profile:
-    return validate_profile(Profile.model_validate(json.loads((FIXTURES / "profile.json").read_text())))
+    return validate_profile(
+        Profile.model_validate(json.loads((FIXTURES / "profile.json").read_text()))
+    )

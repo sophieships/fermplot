@@ -15,14 +15,20 @@ def test_frozen_profile_is_present_unique_and_hash_pinned():
     case = profile.cases[0]
     changed = case.artifacts[0].model_copy(update={"sha256": "0" * 64})
     with pytest.raises(ValueError, match="fixture hash mismatch"):
-        validate_profile(profile.model_copy(update={"cases": (case.model_copy(update={"artifacts": (changed,)}),)}))
+        validate_profile(
+            profile.model_copy(
+                update={"cases": (case.model_copy(update={"artifacts": (changed,)}),)}
+            )
+        )
 
 
 def test_every_retained_field_has_exactly_one_treatment():
     for model, groups in CLASSIFICATION.items():
         check_classification(model)
         with pytest.raises(ValueError, match="unclassified"):
-            check_classification(model, {**groups, "science": groups["science"] + " future_science"})
+            check_classification(
+                model, {**groups, "science": groups["science"] + " future_science"}
+            )
 
 
 def test_lineage_rejects_missing_and_ambiguous_origins():
@@ -40,4 +46,6 @@ def test_exact_values_preserve_zero_missing_and_outcome():
     canonical = Identities().canonical
     assert canonical(0.0) != canonical(None)
     assert canonical(-0.0) != canonical(0.0)
-    assert canonical({"outcome": "missing", "value": None}) != canonical({"outcome": "incompatible", "value": None})
+    assert canonical({"outcome": "missing", "value": None}) != canonical(
+        {"outcome": "incompatible", "value": None}
+    )

@@ -4,7 +4,11 @@ import hashlib
 import json
 from uuid import UUID
 
-from app.schemas.retained_inputs import RetainedManifestContext, RetainedObservation, RetainedScalarResult
+from app.schemas.retained_inputs import (
+    RetainedManifestContext,
+    RetainedObservation,
+    RetainedScalarResult,
+)
 from tests.scientific_regression.profile import Closed
 
 CLASSIFICATION = {
@@ -26,6 +30,18 @@ CLASSIFICATION = {
 }
 
 
+METRIC_METADATA_FIELDS = {"created_at", "updated_at", "name", "description"}
+METRIC_SCIENCE_FIELDS = set(
+    "id code default_unit_id data_type valid_range_min valid_range_max quality_rules metadata_schema alternative_names molar_mass method basis wavelength assay_type is_timeseries measurement_category is_active is_reviewed analysis_role current_version".split()
+)
+
+
+def metric_science(record):
+    if set(record) != METRIC_METADATA_FIELDS | METRIC_SCIENCE_FIELDS:
+        raise ValueError("unclassified retained metric fields")
+    return {key: value for key, value in record.items() if key in METRIC_SCIENCE_FIELDS}
+
+
 class ComparableRecord(Closed):
     schema_version: int = 1
     case: str
@@ -40,7 +56,9 @@ def check_classification(model, classification=None):
     groups = classification or CLASSIFICATION[model]
     fields = [field for group in groups.values() for field in group.split()]
     if len(fields) != len(set(fields)) or set(fields) != set(model.model_fields):
-        raise ValueError(f"unclassified or repeated {model.__name__} fields: {set(model.model_fields) ^ set(fields)}")
+        raise ValueError(
+            f"unclassified or repeated {model.__name__} fields: {set(model.model_fields) ^ set(fields)}"
+        )
 
 
 class Identities:
@@ -70,6 +88,7 @@ class Identities:
             raise ValueError(f"missing lineage identity: {value}")
         if isinstance(value, float):
             from app.schemas.retained_inputs import RetainedNumber
+
             return RetainedNumber.encode(value).model_dump(mode="json")
         if isinstance(value, dict):
             return {key: self.canonical(item) for key, item in value.items()}
@@ -79,4 +98,6 @@ class Identities:
 
 
 def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
