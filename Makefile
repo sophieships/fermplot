@@ -1,4 +1,4 @@
-.PHONY: help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
+.PHONY: help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-scientific ci-scientific-unit ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -28,6 +28,7 @@ help:
 	@echo "  make canonical-unit-rollout  Preview/apply a reviewed global catalog and historical assay plan"
 	@echo "  make pilot-catalogue       Inspect the catalogue or validate an explicit reviewed pilot plan"
 	@echo "  make scientific-readiness  Inventory historical units or apply one reviewed workspace batch"
+	@echo "  make ci-scientific         Run scientific corpus and independent scalar/unit goldens"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -79,11 +80,7 @@ ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-response-
 BASE_REF ?= origin/main
 ci-changed:
 	@targets="$$(python3 scripts/ci_changed.py --base-ref "$(BASE_REF)" --format targets)"; \
-	if [ -z "$$targets" ]; then \
-		echo "No CI lane owns this documentation-only diff."; \
-	else \
-		python3 scripts/ci_gate.py $(CI_GATE_ARGS) $$targets; \
-	fi
+	python3 scripts/ci_gate.py $(CI_GATE_ARGS) $$targets
 
 test-changed:
 	python3 scripts/test_changed.py --base-ref "$(BASE_REF)"
@@ -204,6 +201,19 @@ ci-integration: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale and not containment and not export_containment"
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
+
+SCIENTIFIC_REGRESSION_OUTPUT ?= $(CURDIR)/.scientific-regression
+export SCIENTIFIC_REGRESSION_OUTPUT
+SCIENTIFIC_PYTEST_ARGS ?=
+
+ci-scientific-unit:
+	$(BACKEND_SYNC)
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n $(CI_UNIT_WORKERS) --dist=worksteal tests/test_calculations.py tests/test_unit_conversion.py tests/test_scientific_regression_contract.py -m "not integration"
+
+ci-scientific: ci-scientific-unit test-db-check
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests/test_scientific_regression.py -m integration $(SCIENTIFIC_PYTEST_ARGS)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
 
 ci-fault-injection: test-db-check
