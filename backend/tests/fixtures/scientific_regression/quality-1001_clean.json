@@ -1237,20 +1237,8 @@
   },
   "catalogue": {
     "seed": {
-      "do": {
-        "code": "do",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": []
-      },
-      "glucose": {
-        "code": "glucose",
+      "temperature": {
+        "code": "temperature",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -1261,8 +1249,8 @@
         "valid_range_max": null,
         "quality_rules": []
       },
-      "temperature": {
-        "code": "temperature",
+      "glucose": {
+        "code": "glucose",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -1283,6 +1271,18 @@
         "basis": null,
         "valid_range_min": null,
         "valid_range_max": null,
+        "quality_rules": []
+      },
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
         "quality_rules": []
       }
     },
@@ -1353,6 +1353,15 @@
         "current_version": 1
       },
       "units": [
+        {
+          "id": "unit:fixture-mg/L",
+          "symbol": "fixture-mg/L",
+          "base_unit_id": "unit:g/L",
+          "factor_numerator": 1,
+          "factor_denominator": 1000,
+          "offset_numerator": 0,
+          "offset_denominator": 1
+        },
         {
           "id": "unit:g/L",
           "symbol": "g/L",
@@ -1431,10 +1440,17 @@
           "canonical_unit_id": "unit:g/L",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:g/L"
+            "unit:g/L",
+            "unit:fixture-mg/L"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-mg/L",
+              "input_value": "1000",
+              "expected_value": "1"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -2066,5 +2082,382 @@
       "prepared_input_count": 193
     }
   },
-  "reads": {}
+  "reads": {
+    "representations": [
+      "matrix",
+      "responses-query",
+      "table-query"
+    ],
+    "responses": {
+      "product-max": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1001_clean",
+          "method": "max:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 13
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.d8b72c5197a25p+1"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "Product Concentration (g/L)",
+              "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
+              "kind": "source_cell",
+              "row_index": 12
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b/parser_column:Product Concentration (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:product_concentration",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 13,
+          "resolver_exclusions": {}
+        }
+      },
+      "quality-min-good": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1001_clean",
+          "method": "min:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 193
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.9bed8c2a454dep+5"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "DO (%)",
+              "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
+              "kind": "source_cell",
+              "row_index": 192
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:%",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:%",
+            "symbol": "%",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b/parser_column:DO (%)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:do",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 193,
+          "resolver_exclusions": {}
+        }
+      },
+      "quality-min-suspect": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1001_clean",
+          "method": "min:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 193
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.9bed8c2a454dep+5"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "DO (%)",
+              "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
+              "kind": "source_cell",
+              "row_index": 192
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:%",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:%",
+            "symbol": "%",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b/parser_column:DO (%)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:do",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 193,
+          "resolver_exclusions": {}
+        }
+      },
+      "quality-mean-good": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1001_clean",
+          "method": "sample_mean:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 193
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.277017c6bd3bcp+6"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:%",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:%",
+            "symbol": "%",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b/parser_column:DO (%)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:do",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 193,
+          "resolver_exclusions": {}
+        }
+      },
+      "quality-mean-suspect": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1001_clean",
+          "method": "sample_mean:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 193
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.277017c6bd3bcp+6"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:%",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:%",
+            "symbol": "%",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b/parser_column:DO (%)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:do",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 193,
+          "resolver_exclusions": {}
+        }
+      }
+    },
+    "preview": {
+      "product-max": {
+        "run_id": "run:quality-1001_clean",
+        "method": "max:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 13
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.d8b72c5197a25p+1"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "column_name": "Product Concentration (g/L)",
+            "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
+            "kind": "source_cell",
+            "row_index": 12
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      }
+    }
+  }
 }

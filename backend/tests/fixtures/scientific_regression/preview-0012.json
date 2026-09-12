@@ -421,8 +421,8 @@
   },
   "catalogue": {
     "seed": {
-      "product_concentration": {
-        "code": "product_concentration",
+      "temperature": {
+        "code": "temperature",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -445,8 +445,8 @@
         "valid_range_max": null,
         "quality_rules": []
       },
-      "temperature": {
-        "code": "temperature",
+      "product_concentration": {
+        "code": "product_concentration",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -538,6 +538,15 @@
       },
       "units": [
         {
+          "id": "unit:fixture-mg/L",
+          "symbol": "fixture-mg/L",
+          "base_unit_id": "unit:g/L",
+          "factor_numerator": 1,
+          "factor_denominator": 1000,
+          "offset_numerator": 0,
+          "offset_denominator": 1
+        },
+        {
           "id": "unit:g/L",
           "symbol": "g/L",
           "base_unit_id": null,
@@ -615,10 +624,17 @@
           "canonical_unit_id": "unit:g/L",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:g/L"
+            "unit:g/L",
+            "unit:fixture-mg/L"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-mg/L",
+              "input_value": "1000",
+              "expected_value": "1"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -699,6 +715,15 @@
       },
       "units": [
         {
+          "id": "unit:fixture-mg/L",
+          "symbol": "fixture-mg/L",
+          "base_unit_id": "unit:g/L",
+          "factor_numerator": 1,
+          "factor_denominator": 1000,
+          "offset_numerator": 0,
+          "offset_denominator": 1
+        },
+        {
           "id": "unit:g/L",
           "symbol": "g/L",
           "base_unit_id": null,
@@ -769,10 +794,17 @@
           "canonical_unit_id": "unit:g/L",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:g/L"
+            "unit:g/L",
+            "unit:fixture-mg/L"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-mg/L",
+              "input_value": "1000",
+              "expected_value": "1"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -852,6 +884,15 @@
         "current_version": 1
       },
       "units": [
+        {
+          "id": "unit:fixture-mg/L",
+          "symbol": "fixture-mg/L",
+          "base_unit_id": "unit:g/L",
+          "factor_numerator": 1,
+          "factor_denominator": 1000,
+          "offset_numerator": 0,
+          "offset_denominator": 1
+        },
         {
           "id": "unit:g/L",
           "symbol": "g/L",
@@ -933,10 +974,17 @@
           "canonical_unit_id": "unit:g/L",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:g/L"
+            "unit:g/L",
+            "unit:fixture-mg/L"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-mg/L",
+              "input_value": "1000",
+              "expected_value": "1"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -959,5 +1007,252 @@
       "prepared_input_count": 50
     }
   },
-  "reads": {}
+  "reads": {
+    "representations": [
+      "matrix",
+      "responses-query",
+      "table-query"
+    ],
+    "responses": {
+      "product-max": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:preview-0012",
+          "method": "max:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 50
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.4226fe718a86dp+4"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "Product Concentration (g/L)",
+              "data_source_id": "source:preview-0012:818de12fbe3f293ac04c6e284d51aa1f7d8baa552f0c5c27e7a31bc979523277",
+              "kind": "source_cell",
+              "row_index": 47
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:preview-0012:818de12fbe3f293ac04c6e284d51aa1f7d8baa552f0c5c27e7a31bc979523277/parser_column:Product Concentration (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:product_concentration",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 50,
+          "resolver_exclusions": {}
+        }
+      },
+      "product-mean": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:preview-0012",
+          "method": "sample_mean:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 50
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.23375495838a6p+3"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:preview-0012:818de12fbe3f293ac04c6e284d51aa1f7d8baa552f0c5c27e7a31bc979523277/parser_column:Product Concentration (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:product_concentration",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 50,
+          "resolver_exclusions": {}
+        }
+      },
+      "product-last": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:preview-0012",
+          "method": "last:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 50
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.3d16c61522a6fp+4"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "Product Concentration (g/L)",
+              "data_source_id": "source:preview-0012:818de12fbe3f293ac04c6e284d51aa1f7d8baa552f0c5c27e7a31bc979523277",
+              "kind": "source_cell",
+              "row_index": 49
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.8800000000000p+7"
+          },
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:preview-0012:818de12fbe3f293ac04c6e284d51aa1f7d8baa552f0c5c27e7a31bc979523277/parser_column:Product Concentration (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:product_concentration",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 50,
+          "resolver_exclusions": {}
+        }
+      }
+    },
+    "preview": {
+      "product-max": {
+        "run_id": "run:preview-0012",
+        "method": "max:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 50
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.4226fe718a86dp+4"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "column_name": "Product Concentration (g/L)",
+            "data_source_id": "source:preview-0012:818de12fbe3f293ac04c6e284d51aa1f7d8baa552f0c5c27e7a31bc979523277",
+            "kind": "source_cell",
+            "row_index": 47
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      }
+    }
+  }
 }

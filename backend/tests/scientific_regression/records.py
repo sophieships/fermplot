@@ -8,10 +8,22 @@ from app.schemas.retained_inputs import (
     RetainedManifestContext,
     RetainedObservation,
     RetainedScalarResult,
+    RetainedPlanIdentity,
+    RetainedSourceReference,
 )
 from tests.scientific_regression.profile import Closed
 
 CLASSIFICATION = {
+    RetainedPlanIdentity: {
+        "science": "schema_version reviewer reviewed_at consumed_approval",
+        "identity": "",
+        "metadata": "plan_digest catalogue_digest",
+    },
+    RetainedSourceReference: {
+        "science": "role sha256 byte_length",
+        "identity": "data_source_id uploaded_file_id",
+        "metadata": "original_storage_key storage_key provenance_chunk_ordinal",
+    },
     RetainedScalarResult: {
         "science": "method outcome accounting value reason origin_ids tie_count time_hours event_time_hours distance_hours evaluator_version",
         "identity": "run_id",

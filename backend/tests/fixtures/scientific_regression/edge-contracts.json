@@ -126,18 +126,6 @@
   },
   "catalogue": {
     "seed": {
-      "do": {
-        "code": "do",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": []
-      },
       "glucose": {
         "code": "glucose",
         "version": 1,
@@ -150,8 +138,8 @@
         "valid_range_max": null,
         "quality_rules": []
       },
-      "temperature": {
-        "code": "temperature",
+      "product_concentration": {
+        "code": "product_concentration",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -162,8 +150,20 @@
         "valid_range_max": null,
         "quality_rules": []
       },
-      "product_concentration": {
-        "code": "product_concentration",
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": []
+      },
+      "temperature": {
+        "code": "temperature",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -387,6 +387,15 @@
           "offset_denominator": null
         },
         {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
+        },
+        {
           "id": "unit:g/L",
           "symbol": "g/L",
           "base_unit_id": null,
@@ -455,10 +464,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -546,6 +562,15 @@
           "factor_denominator": null,
           "offset_numerator": null,
           "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
         }
       ],
       "acquisition": null,
@@ -595,10 +620,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -758,10 +790,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -843,6 +882,15 @@
           "factor_denominator": null,
           "offset_numerator": null,
           "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
         }
       ],
       "acquisition": {
@@ -906,10 +954,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [],
@@ -983,6 +1038,15 @@
           "factor_denominator": null,
           "offset_numerator": null,
           "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
         }
       ],
       "acquisition": {
@@ -1043,10 +1107,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [],
@@ -1120,6 +1191,15 @@
           "factor_denominator": null,
           "offset_numerator": null,
           "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
         }
       ],
       "acquisition": null,
@@ -1169,10 +1249,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -1258,6 +1345,15 @@
           "factor_denominator": null,
           "offset_numerator": null,
           "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
         }
       ],
       "acquisition": {
@@ -1342,10 +1438,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -1437,6 +1540,15 @@
           "factor_denominator": null,
           "offset_numerator": null,
           "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
         }
       ],
       "acquisition": {
@@ -1523,10 +1635,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -1618,6 +1737,15 @@
           "factor_denominator": null,
           "offset_numerator": null,
           "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
         }
       ],
       "acquisition": {
@@ -1685,10 +1813,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -1780,6 +1915,15 @@
           "factor_denominator": null,
           "offset_numerator": null,
           "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
         }
       ],
       "acquisition": {
@@ -1869,10 +2013,17 @@
           "canonical_unit_id": "unit:C",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:C"
+            "unit:C",
+            "unit:fixture-F"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -1888,5 +2039,863 @@
       "prepared_input_count": 3
     }
   },
-  "reads": {}
+  "reads": {
+    "representations": [
+      "matrix",
+      "responses-query",
+      "table-query"
+    ],
+    "responses": {
+      "ambiguous-glucose": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "max:v1",
+          "outcome": "ambiguous",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 0
+          },
+          "value": null,
+          "reason": "acquisition_ambiguous",
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": null,
+          "metric_id": "metric:glucose",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 6,
+          "resolver_exclusions": {
+            "context_unconsumed": 6
+          }
+        }
+      },
+      "binding-missing": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "max:v1",
+          "outcome": "incompatible",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 0
+          },
+          "value": null,
+          "reason": "acquisition_binding_missing",
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": null,
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 3,
+          "resolver_exclusions": {
+            "context_unconsumed": 3
+          }
+        }
+      },
+      "offset-min": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "min:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 3
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.1000000000000p+6"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "Temperature (C)",
+              "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+              "kind": "source_cell",
+              "row_index": 0
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:fixture-F",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:fixture-F",
+            "symbol": "fixture-F",
+            "base_unit_id": "unit:C",
+            "factor_numerator": 5,
+            "factor_denominator": 9,
+            "offset_numerator": -160,
+            "offset_denominator": 9
+          },
+          "acquisition": {
+            "id": "acquisition:source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036/parser_column:Temperature (C)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 3,
+          "resolver_exclusions": {}
+        }
+      },
+      "manual-zero": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "sample_mean:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 1
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:manual:edge-contracts:zero",
+            "source_kind": "assay",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 1,
+          "resolver_exclusions": {}
+        }
+      },
+      "manual-censored": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "sample_mean:v1",
+          "outcome": "missing",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 1,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 0
+          },
+          "value": null,
+          "reason": "no_eligible_observations",
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:manual:edge-contracts:censored",
+            "source_kind": "assay",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 1,
+          "resolver_exclusions": {}
+        }
+      },
+      "manual-projection": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "sample_mean:v1",
+          "outcome": "missing",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 0
+          },
+          "value": null,
+          "reason": "acquisition_none_eligible",
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": null,
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 1,
+          "resolver_exclusions": {
+            "projection_alias": 1
+          }
+        }
+      },
+      "phase-mean": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "sample_mean:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 1,
+            "non_finite": 0,
+            "included": 2
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.6800000000000p+4"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036/parser_column:Temperature (C)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "phase",
+            "instance_id": "phase:edge-contracts:first-hour",
+            "start_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x0.0p+0"
+            },
+            "end_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.0000000000000p+0"
+            },
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 3,
+          "resolver_exclusions": {}
+        }
+      },
+      "event-nearest": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "event_value:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 2,
+            "non_finite": 0,
+            "included": 1
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.9000000000000p+4"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "Temperature (C)",
+              "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+              "kind": "source_cell",
+              "row_index": 1
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0000000000000p+0"
+          },
+          "event_time_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.4000000000000p+0"
+          },
+          "distance_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0000000000000p-2"
+          },
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036/parser_column:Temperature (C)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "event",
+            "instance_id": "event:edge-contracts:quarter-past",
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.4000000000000p+0"
+            },
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 3,
+          "resolver_exclusions": {}
+        }
+      },
+      "event-missing": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "event_value:v1",
+          "outcome": "missing",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 3,
+            "non_finite": 0,
+            "included": 0
+          },
+          "value": null,
+          "reason": "no_candidate_within_tolerance",
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036/parser_column:Temperature (C)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "event",
+            "instance_id": "event:edge-contracts:quarter-past",
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.4000000000000p+0"
+            },
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 3,
+          "resolver_exclusions": {}
+        }
+      },
+      "event-tie": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-contracts",
+          "method": "event_value:v1",
+          "outcome": "ambiguous",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 1,
+            "non_finite": 0,
+            "included": 2
+          },
+          "value": null,
+          "reason": "tied_winning_candidate",
+          "origin_ids": [
+            {
+              "column_name": "Temperature (C)",
+              "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+              "kind": "source_cell",
+              "row_index": 0
+            },
+            {
+              "column_name": "Temperature (C)",
+              "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+              "kind": "source_cell",
+              "row_index": 1
+            }
+          ],
+          "tie_count": 2,
+          "time_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "event_time_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0000000000000p-1"
+          },
+          "distance_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0000000000000p-1"
+          },
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036/parser_column:Temperature (C)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "event",
+            "instance_id": "event:edge-contracts:midpoint",
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.0000000000000p-1"
+            },
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 3,
+          "resolver_exclusions": {}
+        }
+      },
+      "unit-incompatible": {
+        "admission_refusal": {
+          "status": 409,
+          "detail": {
+            "code": "selection_ineligible",
+            "errors": [
+              {
+                "pointer": "/spec_version_ids/0",
+                "code": "output_conversion_not_approved"
+              }
+            ],
+            "error_total": 1
+          }
+        },
+        "freshness": "uncomputed",
+        "scalar": null,
+        "evidence": null
+      }
+    },
+    "preview": {
+      "ambiguous-glucose": {
+        "run_id": "run:edge-contracts",
+        "method": "max:v1",
+        "outcome": "ambiguous",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 0
+        },
+        "value": null,
+        "reason": "acquisition_ambiguous",
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "unit-incompatible": {
+        "run_id": "run:edge-contracts",
+        "method": "max:v1",
+        "outcome": "incompatible",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 0
+        },
+        "value": null,
+        "reason": "output_unit_incompatible",
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "phase-mean": {
+        "run_id": "run:edge-contracts",
+        "method": "sample_mean:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 1,
+          "non_finite": 0,
+          "included": 2
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.6800000000000p+4"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "event-nearest": {
+        "run_id": "run:edge-contracts",
+        "method": "event_value:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 2,
+          "non_finite": 0,
+          "included": 1
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.9000000000000p+4"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "column_name": "Temperature (C)",
+            "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+            "kind": "source_cell",
+            "row_index": 1
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p+0"
+        },
+        "event_time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.4000000000000p+0"
+        },
+        "distance_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p-2"
+        },
+        "evaluator_version": 1
+      },
+      "event-missing": {
+        "run_id": "run:edge-contracts",
+        "method": "event_value:v1",
+        "outcome": "missing",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 3,
+          "non_finite": 0,
+          "included": 0
+        },
+        "value": null,
+        "reason": "no_candidate_within_tolerance",
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      },
+      "event-tie": {
+        "run_id": "run:edge-contracts",
+        "method": "event_value:v1",
+        "outcome": "ambiguous",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 1,
+          "non_finite": 0,
+          "included": 2
+        },
+        "value": null,
+        "reason": "tied_winning_candidate",
+        "origin_ids": [
+          {
+            "column_name": "Temperature (C)",
+            "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+            "kind": "source_cell",
+            "row_index": 0
+          },
+          {
+            "column_name": "Temperature (C)",
+            "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+            "kind": "source_cell",
+            "row_index": 1
+          }
+        ],
+        "tie_count": 2,
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x0.0p+0"
+        },
+        "event_time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p-1"
+        },
+        "distance_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p-1"
+        },
+        "evaluator_version": 1
+      }
+    }
+  }
 }

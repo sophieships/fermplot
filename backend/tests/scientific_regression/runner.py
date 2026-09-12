@@ -63,6 +63,10 @@ from tests.scientific_regression.records import (
 
 FIXED_CLOCK = datetime(2026, 1, 1, tzinfo=timezone.utc)
 APPROVALS = {"product_concentration": "g/L", "temperature": "C", "do": "%", "glucose": "g/L"}
+CONVERSIONS = {
+    "product_concentration": ("fixture-mg/L", "1000", "1"),
+    "temperature": ("fixture-F", "32", "0"),
+}
 
 
 def fixture_setup(engine, root, case, monkeypatch):
@@ -136,9 +140,18 @@ def fixture_setup(engine, root, case, monkeypatch):
                     "metric_id": metrics[code].id,
                     "canonical_unit_id": units[symbol].id,
                     "dimensionless": False,
-                    "source_unit_ids": [units[symbol].id],
+                    "source_unit_ids": [units[symbol].id]
+                    + ([units[CONVERSIONS[code][0]].id] if code in CONVERSIONS else []),
                     "rationale": "Frozen synthetic input fixture only",
-                    "conversions": [],
+                    "conversions": [
+                        {
+                            "source_unit_id": units[CONVERSIONS[code][0]].id,
+                            "input_value": CONVERSIONS[code][1],
+                            "expected_value": CONVERSIONS[code][2],
+                        }
+                    ]
+                    if code in CONVERSIONS
+                    else [],
                 }
                 for code, symbol in APPROVALS.items()
             ],
@@ -428,7 +441,7 @@ def collect_case(fixture, case):
         }
         science["plan"] = {
             key: context["plan"][key]
-            for key in ("schema_version", "reviewer", "reviewed_at", "consumed_approval")
+            for key in CLASSIFICATION[type(prepared.context.plan)]["science"].split()
         }
         science["metric"] = metric_science(science["metric"])
         science["result"].pop("implementation_digest")

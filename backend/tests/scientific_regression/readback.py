@@ -41,13 +41,30 @@ from tests.scientific_regression.records import Identities
 
 
 _CELL_FIELDS = {
-    "response_id", "spec_version_id", "analysis_run_id", "analysis_result_id",
-    "input_manifest_id", "method", "implementation_digest", "run_data_revision",
-    "catalogue_epoch", "plan_registration_id", "plan_digest", "freshness",
-    "freshness_reasons", "unavailable_reason", "scalar", "evidence", "latest_job",
+    "response_id",
+    "spec_version_id",
+    "analysis_run_id",
+    "analysis_result_id",
+    "input_manifest_id",
+    "method",
+    "implementation_digest",
+    "run_data_revision",
+    "catalogue_epoch",
+    "plan_registration_id",
+    "plan_digest",
+    "freshness",
+    "freshness_reasons",
+    "unavailable_reason",
+    "scalar",
+    "evidence",
+    "latest_job",
 }
 _ACQUISITION_FIELDS = (
-    "id", "source_kind", "instrument_label", "channel_label", "technical_replicate_label",
+    "id",
+    "source_kind",
+    "instrument_label",
+    "channel_label",
+    "technical_replicate_label",
 )
 
 
@@ -66,11 +83,13 @@ def _client(fixture):
         patch.setenv("FEATURE_PLANNING_ENABLED", "true")
         patch.setattr(admission, "engine", fixture.engine)
         patch.setattr(limiter, "enabled", False)
-        app.dependency_overrides.update({
-            require_auth: lambda: fixture.actor,
-            get_db: ordinary_db,
-            get_scientific_db: scientific_db,
-        })
+        app.dependency_overrides.update(
+            {
+                require_auth: lambda: fixture.actor,
+                get_db: ordinary_db,
+                get_scientific_db: scientific_db,
+            }
+        )
         try:
             with TestClient(app) as client:
                 yield client
@@ -85,68 +104,115 @@ def _json(response, status=200):
 
 
 def _study(client, name, bindings, specs, refusals):
-    created = _json(client.post(
-        "/api/experiments",
-        json={"name": name, "experiment_type": "optimization"},
-        headers={"Idempotency-Key": str(uuid4())},
-    ), 201)
+    created = _json(
+        client.post(
+            "/api/experiments",
+            json={"name": name, "experiment_type": "optimization"},
+            headers={"Idempotency-Key": str(uuid4())},
+        ),
+        201,
+    )
     experiment_id = UUID(created["result"]["id"])
-    _json(client.post(
-        f"/api/experiments/{experiment_id}/runs",
-        json={"bindings": bindings},
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)},
-    ))
-    _json(_put_responses(client, experiment_id, {"responses": [
-        {"label": key, "position": index, "is_primary": index == 1,
-         "objective": "maximize", "spec": spec.model_dump(mode="json")}
-        for index, (key, spec) in enumerate(specs.items(), 1)
-    ]}))
+    _json(
+        client.post(
+            f"/api/experiments/{experiment_id}/runs",
+            json={"bindings": bindings},
+            headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)},
+        )
+    )
+    _json(
+        _put_responses(
+            client,
+            experiment_id,
+            {
+                "responses": [
+                    {
+                        "label": key,
+                        "position": index,
+                        "is_primary": index == 1,
+                        "objective": "maximize",
+                        "spec": spec.model_dump(mode="json"),
+                    }
+                    for index, (key, spec) in enumerate(specs.items(), 1)
+                ]
+            },
+        )
+    )
     versions = _versions(client, experiment_id)
     assert set(versions) == set(specs)
     admission_refusals = {}
     for key, code in refusals.items():
-        response = _recompute(client, experiment_id, {
-            "run_ids": [binding["run_id"] for binding in bindings],
-            "spec_version_ids": [versions[key]["active_spec"]["id"]],
-        })
+        response = _recompute(
+            client,
+            experiment_id,
+            {
+                "run_ids": [binding["run_id"] for binding in bindings],
+                "spec_version_ids": [versions[key]["active_spec"]["id"]],
+            },
+        )
         refused = _json(response, 409)
-        assert refused == {"detail": {
-            "code": "selection_ineligible", "error_total": 1,
-            "errors": [{"pointer": "/spec_version_ids/0", "code": code}],
-        }}
+        assert refused == {
+            "detail": {
+                "code": "selection_ineligible",
+                "error_total": 1,
+                "errors": [{"pointer": "/spec_version_ids/0", "code": code}],
+            }
+        }
         admission_refusals[key] = {"status": response.status_code, **refused}
-    _json(_recompute(client, experiment_id, {
-        "run_ids": [binding["run_id"] for binding in bindings],
-        "spec_version_ids": [version["active_spec"]["id"]
-                             for key, version in versions.items() if key not in refusals],
-    }), 202)
+    _json(
+        _recompute(
+            client,
+            experiment_id,
+            {
+                "run_ids": [binding["run_id"] for binding in bindings],
+                "spec_version_ids": [
+                    version["active_spec"]["id"]
+                    for key, version in versions.items()
+                    if key not in refusals
+                ],
+            },
+        ),
+        202,
+    )
     return experiment_id, versions, admission_refusals
 
 
 def _link_publications(fixture, experiment_id, versions, runs, plan_id):
     """Attach real retained executions using the existing response fixture pointer pattern."""
     with Session(fixture.engine) as db:
-        jobs = list(db.scalars(select(ResponseJob).where(
-            ResponseJob.experiment_id == experiment_id,
-        )))
+        jobs = list(
+            db.scalars(
+                select(ResponseJob).where(
+                    ResponseJob.experiment_id == experiment_id,
+                )
+            )
+        )
         by_pair = {(job.run_id, job.spec_version_id): job for job in jobs}
         assert len(by_pair) == len(jobs)
         for run_id, publications in runs.items():
             for key, publication in publications.items():
                 version = versions[key]["active_spec"]
                 job = by_pair[run_id, UUID(version["id"])]
-                db.add(ExperimentResponseResult(
-                    workspace_id=job.workspace_id, experiment_id=experiment_id,
-                    response_id=job.response_id, run_id=run_id,
-                    spec_version_id=job.spec_version_id, spec_version=version["version"],
-                    analysis_run_id=publication.execution_id,
-                    analysis_result_id=publication.result_id,
-                    input_manifest_id=publication.manifest_id, job_id=job.id,
-                    method=job.method, implementation_digest=job.implementation_digest,
-                    run_data_revision=publication.run_revision,
-                    catalogue_epoch=publication.catalog_epoch,
-                    plan_registration_id=plan_id, plan_digest=job.plan_digest,
-                ))
+                db.add(
+                    ExperimentResponseResult(
+                        workspace_id=job.workspace_id,
+                        experiment_id=experiment_id,
+                        response_id=job.response_id,
+                        run_id=run_id,
+                        spec_version_id=job.spec_version_id,
+                        spec_version=version["version"],
+                        analysis_run_id=publication.execution_id,
+                        analysis_result_id=publication.result_id,
+                        input_manifest_id=publication.manifest_id,
+                        job_id=job.id,
+                        method=job.method,
+                        implementation_digest=job.implementation_digest,
+                        run_data_revision=publication.run_revision,
+                        catalogue_epoch=publication.catalog_epoch,
+                        plan_registration_id=plan_id,
+                        plan_digest=job.plan_digest,
+                    )
+                )
         db.commit()
 
 
@@ -162,11 +228,12 @@ def _expected_evidence(context):
     acquisition = context["acquisition"]
     return {
         "output": output,
-        "output_unit": next((unit for unit in context["units"]
-                             if unit["id"] == output["unit_id"]), None),
-        "acquisition": None if acquisition is None else {
-            key: acquisition[key] for key in _ACQUISITION_FIELDS
-        },
+        "output_unit": next(
+            (unit for unit in context["units"] if unit["id"] == output["unit_id"]), None
+        ),
+        "acquisition": None
+        if acquisition is None
+        else {key: acquisition[key] for key in _ACQUISITION_FIELDS},
         "metric_id": context["metric"]["id"],
         "metric_name": context["metric"]["name"],
         # Prepared reads omit physical window proof; retained and preview still pin it.
@@ -210,8 +277,11 @@ def _cell(cell, publication, context, expected, identities, version, plan_id):
 
 def _queries(client, experiment_id, run_id, versions, refusals):
     response_ids = [version["id"] for version in versions.values()]
-    selection = {"experiment_id": str(experiment_id), "run_ids": [str(run_id)],
-                 "response_ids": response_ids}
+    selection = {
+        "experiment_id": str(experiment_id),
+        "run_ids": [str(run_id)],
+        "response_ids": response_ids,
+    }
     matrix_response = client.get(
         f"/api/experiments/{experiment_id}/matrix",
         params=[("run_ids", str(run_id)), *[("response_ids", key) for key in response_ids]],
@@ -230,12 +300,18 @@ def _queries(client, experiment_id, run_id, versions, refusals):
     assert len(matrix["rows"]) == len(typed["rows"]) == 1
     assert matrix["rows"][0]["id"] == typed["rows"][0]["id"] == str(run_id)
     assert matrix["rows"][0]["cells"] == typed["rows"][0]["cells"]
-    recompute = None if not refusals else {
-        "operation": "experiment.responses.recompute", "method": "POST",
-        "path": f"/api/experiments/{experiment_id}/responses/recompute",
-        "required_role": "scientist", "run_ids": [str(run_id)],
-        "spec_version_ids": [versions[key]["active_spec"]["id"] for key in refusals],
-    }
+    recompute = (
+        None
+        if not refusals
+        else {
+            "operation": "experiment.responses.recompute",
+            "method": "POST",
+            "path": f"/api/experiments/{experiment_id}/responses/recompute",
+            "required_role": "scientist",
+            "run_ids": [str(run_id)],
+            "spec_version_ids": [versions[key]["active_spec"]["id"] for key in refusals],
+        }
+    )
     assert typed["recompute"] == table["recompute"] == recompute
     cells = {cell["response_id"]: cell for cell in matrix["rows"][0]["cells"]}
     assert len(cells) == len(versions) and set(cells) == set(response_ids)
@@ -248,16 +324,27 @@ def _queries(client, experiment_id, run_id, versions, refusals):
 
 def _durable_counts(fixture):
     with Session(fixture.engine) as db:
-        return tuple(db.scalar(select(func.count()).select_from(model)) for model in (
-            AnalysisRun, AnalysisResult, ScientificInputManifest, ExperimentResponseResult,
-        ))
+        return tuple(
+            db.scalar(select(func.count()).select_from(model))
+            for model in (
+                AnalysisRun,
+                AnalysisResult,
+                ScientificInputManifest,
+                ExperimentResponseResult,
+            )
+        )
 
 
 def _preview(fixture, spec, context, identities):
     before = _durable_counts(fixture)
     preview, _sources = prepare_scalar_preview(
-        fixture.engine, fixture.actor, fixture.run_id, spec, SyntheticAttemptGuard(),
-        catalogue_plan=fixture.plan, storage_root=fixture.root,
+        fixture.engine,
+        fixture.actor,
+        fixture.run_id,
+        spec,
+        SyntheticAttemptGuard(),
+        catalogue_plan=fixture.plan,
+        storage_root=fixture.root,
         deadline_monotonic=monotonic() + 30,
     )
     assert preview.model_dump(mode="json") == {
@@ -267,21 +354,33 @@ def _preview(fixture, spec, context, identities):
     return _scalar(preview.result.model_dump(mode="json"), identities)
 
 
-def _display_invariance(client, fixture, experiment_id, versions, matrix, spec, context, identities):
+def _display_invariance(
+    client, fixture, experiment_id, versions, matrix, spec, context, identities
+):
     counts = []
     for budget in (4, 2000):
-        displayed = _json(client.post("/api/scientific-queries", json={
-            "kind": "series", "series_representation": "acquisition-v1",
-            "run_ids": [str(fixture.run_id)], "metric_ids": [str(spec.input.metric_id)],
-            "point_budget": budget, "quality": list(spec.selection.quality),
-        }))
+        displayed = _json(
+            client.post(
+                "/api/scientific-queries",
+                json={
+                    "kind": "series",
+                    "series_representation": "acquisition-v1",
+                    "run_ids": [str(fixture.run_id)],
+                    "metric_ids": [str(spec.input.metric_id)],
+                    "point_budget": budget,
+                    "quality": list(spec.selection.quality),
+                },
+            )
+        )
         assert displayed["point_budget"] == budget
         assert displayed["discovered_series"] == 1
         assert displayed["original_point_count"] == 7
         assert displayed["retained_point_count"] <= budget
         counts.append(displayed["retained_point_count"])
         assert _queries(client, experiment_id, fixture.run_id, versions, {})[0] == matrix
-        assert _preview(fixture, spec, context, identities) == _scalar(context["result"], identities)
+        assert _preview(fixture, spec, context, identities) == _scalar(
+            context["result"], identities
+        )
     assert counts == [4, 7]
     return {"point_budgets": [4, 2000], "retained_points": counts, "original_points": 7}
 
@@ -289,20 +388,34 @@ def _display_invariance(client, fixture, experiment_id, versions, matrix, spec, 
 def _literal_runs(fixture):
     origin = datetime(2026, 1, 1, tzinfo=timezone.utc)
     with Session(fixture.engine) as db:
-        runs = {key: Run(
-            id=uuid4(), workspace_id=fixture.actor.active_workspace.id,
-            name=f"Summary literal {key}", status="completed",
-            origin_ts_utc=origin, origin_kind="declared",
-        ) for key in ("low", "high", "blank", "uncomputed")}
+        runs = {
+            key: Run(
+                id=uuid4(),
+                workspace_id=fixture.actor.active_workspace.id,
+                name=f"Summary literal {key}",
+                status="completed",
+                origin_ts_utc=origin,
+                origin_kind="declared",
+            )
+            for key in ("low", "high", "blank", "uncomputed")
+        }
         db.add_all(runs.values())
         db.flush()
         for key, value in (("low", 2.0), ("high", 6.0)):
-            db.add(Measurement(
-                id=uuid4(), workspace_id=fixture.actor.active_workspace.id, run_id=runs[key].id,
-                measurement_type_id=fixture.metric_ids["product_concentration"],
-                measurement_type_version=1, unit_id=fixture.unit_ids["g/L"],
-                time_hours=0.0, ts_utc=origin, value_numeric=value, quality="good",
-            ))
+            db.add(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=fixture.actor.active_workspace.id,
+                    run_id=runs[key].id,
+                    measurement_type_id=fixture.metric_ids["product_concentration"],
+                    measurement_type_version=1,
+                    unit_id=fixture.unit_ids["g/L"],
+                    time_hours=0.0,
+                    ts_utc=origin,
+                    value_numeric=value,
+                    quality="good",
+                )
+            )
         db.flush()
         establish_scientific_read_fixture(db, run_ids=[runs[key].id for key in ("low", "high")])
         for key, value in (("low", 2), ("high", 6)):
@@ -311,8 +424,10 @@ def _literal_runs(fixture):
             path.parent.mkdir(exist_ok=True)
             path.write_text(f"Explicit manual scalar fixture: {value} g/L at 0 hours.\n")
             uploaded = UploadedFile(
-                id=uuid4(), workspace_id=fixture.actor.active_workspace.id,
-                filename=path.name, file_path=str(path.relative_to(fixture.root)),
+                id=uuid4(),
+                workspace_id=fixture.actor.active_workspace.id,
+                filename=path.name,
+                file_path=str(path.relative_to(fixture.root)),
                 file_size=path.stat().st_size,
             )
             db.add(uploaded)
@@ -325,17 +440,32 @@ def _literal_runs(fixture):
 
 def _summary(client, fixture, plan_id):
     runs = _literal_runs(fixture)
-    spec = ScientificSpecV1.model_validate({
-        "input": {"metric_id": fixture.metric_ids["product_concentration"],
-                  "source_kind": "measurements"},
-        "calculation": {"method": "max:v1"},
-        "output": {"unit_id": fixture.unit_ids["g/L"]},
-    })
-    experiment_id, versions, _refusals = _study(client, "Independent literal summary", [
-        {"run_id": str(run_id), "unit": {
-            "sample_role": "blank" if key == "blank" else "treatment", "block_label": "A",
-        }} for key, run_id in runs.items()
-    ], {"literal-max": spec}, {})
+    spec = ScientificSpecV1.model_validate(
+        {
+            "input": {
+                "metric_id": fixture.metric_ids["product_concentration"],
+                "source_kind": "measurements",
+            },
+            "calculation": {"method": "max:v1"},
+            "output": {"unit_id": fixture.unit_ids["g/L"]},
+        }
+    )
+    experiment_id, versions, _refusals = _study(
+        client,
+        "Independent literal summary",
+        [
+            {
+                "run_id": str(run_id),
+                "unit": {
+                    "sample_role": "blank" if key == "blank" else "treatment",
+                    "block_label": "A",
+                },
+            }
+            for key, run_id in runs.items()
+        ],
+        {"literal-max": spec},
+        {},
+    )
     publications = {}
     for key, value in (("low", 2.0), ("high", 6.0)):
         literal = SimpleNamespace(**{**vars(fixture), "run_id": runs[key], "spec": spec})
@@ -358,18 +488,32 @@ def _summary(client, fixture, plan_id):
     assert block["block_label"] == "A" and block["candidate_count"] == 4
     assert block["exclusions"] == response["exclusions"]
     assert block["statistics"] == {
-        "run_count": 2, "minimum": 2.0, "median": 4.0, "maximum": 6.0, "mean": 4.0,
+        "run_count": 2,
+        "minimum": 2.0,
+        "median": 4.0,
+        "maximum": 6.0,
+        "mean": 4.0,
     }
     assert block["roles"] == [
         {"sample_role": "treatment", "statistics": block["statistics"]},
-        {"sample_role": "control", "statistics": {
-            "run_count": 0, "minimum": None, "median": None, "maximum": None, "mean": None,
-        }},
+        {
+            "sample_role": "control",
+            "statistics": {
+                "run_count": 0,
+                "minimum": None,
+                "median": None,
+                "maximum": None,
+                "mean": None,
+            },
+        },
     ]
     assert block["range_counts"] is None and response["factor"] is None
-    assert [(member["run_id"], member["value"], member["rank"], member["score"])
-            for member in response["members"]] == [
-        (str(runs["high"]), 6.0, 1, "6.0"), (str(runs["low"]), 2.0, 2, "2.0"),
+    assert [
+        (member["run_id"], member["value"], member["rank"], member["score"])
+        for member in response["members"]
+    ] == [
+        (str(runs["high"]), 6.0, 1, "6.0"),
+        (str(runs["low"]), 2.0, 2, "2.0"),
     ]
     identities = Identities()
     for key, run_id in runs.items():
@@ -383,16 +527,24 @@ def _summary(client, fixture, plan_id):
     assert paged["responses"][0]["members"] == response["members"][:1]
     for key in ("candidate_count", "eligible_count", "exclusions", "blocks"):
         assert paged["responses"][0][key] == response[key]
-    return identities.canonical({
-        "fixture": "manual-literals-not-csv-ingestion", "run_roles": {
-            f"literal:{key}": "blank" if key == "blank" else "treatment" for key in runs
-        },
-        "candidate_count": response["candidate_count"], "eligible_count": response["eligible_count"],
-        "exclusions": response["exclusions"], "blocks": response["blocks"],
-        "members": [{key: member[key] for key in ("run_id", "value", "rank", "score")}
-                    for member in response["members"]],
-        "page_limit": 1, "page_preserves_denominator": True,
-    })
+    return identities.canonical(
+        {
+            "fixture": "manual-literals-not-csv-ingestion",
+            "run_roles": {
+                f"literal:{key}": "blank" if key == "blank" else "treatment" for key in runs
+            },
+            "candidate_count": response["candidate_count"],
+            "eligible_count": response["eligible_count"],
+            "exclusions": response["exclusions"],
+            "blocks": response["blocks"],
+            "members": [
+                {key: member[key] for key in ("run_id", "value", "rank", "score")}
+                for member in response["members"]
+            ],
+            "page_limit": 1,
+            "page_preserves_denominator": True,
+        }
+    )
 
 
 def readback(fixture, case, publications, actual) -> dict:
@@ -407,46 +559,84 @@ def readback(fixture, case, publications, actual) -> dict:
         refusals = {}
     with Session(fixture.engine) as db:
         registration, report = register_pilot_plan(
-            db, plan=fixture.plan, operator="Synthetic regression readback fixture", activate=True,
+            db,
+            plan=fixture.plan,
+            operator="Synthetic regression readback fixture",
+            activate=True,
         )
         assert report["ready"], report
         plan_id = registration.id
-        contexts = {key: db.get(ScientificInputManifest, publication.manifest_id).context
-                    for key, publication in publications.items()}
+        contexts = {
+            key: db.get(ScientificInputManifest, publication.manifest_id).context
+            for key, publication in publications.items()
+        }
         db.commit()
     with _client(fixture) as client:
-        experiment_id, versions, admission_refusals = _study(client, f"Corpus readback {case.key}", [{
-            "run_id": str(fixture.run_id), "unit": {"sample_role": "treatment"},
-        }], specs, refusals)
-        admitted = {key: publication for key, publication in publications.items()
-                    if key not in refusals}
+        experiment_id, versions, admission_refusals = _study(
+            client,
+            f"Corpus readback {case.key}",
+            [
+                {
+                    "run_id": str(fixture.run_id),
+                    "unit": {"sample_role": "treatment"},
+                }
+            ],
+            specs,
+            refusals,
+        )
+        admitted = {
+            key: publication for key, publication in publications.items() if key not in refusals
+        }
         _link_publications(fixture, experiment_id, versions, {fixture.run_id: admitted}, plan_id)
         matrix, cells = _queries(client, experiment_id, fixture.run_id, versions, refusals)
-        reads = {"representations": ["matrix", "responses-query", "table-query"], "responses": {
-            key: _cell(cells[version["id"]], publications[key], contexts[key],
-                       actual["responses"][key], identities, version, plan_id)
-            for key, version in versions.items() if key not in refusals
-        }}
+        reads = {
+            "representations": ["matrix", "responses-query", "table-query"],
+            "responses": {
+                key: _cell(
+                    cells[version["id"]],
+                    publications[key],
+                    contexts[key],
+                    actual["responses"][key],
+                    identities,
+                    version,
+                    plan_id,
+                )
+                for key, version in versions.items()
+                if key not in refusals
+            },
+        }
         for key, code in refusals.items():
             cell = cells[versions[key]["id"]]
             assert cell == PreparedCell(
-                response_id=UUID(versions[key]["id"]), freshness="uncomputed",
+                response_id=UUID(versions[key]["id"]),
+                freshness="uncomputed",
             ).model_dump(mode="json")
             reads["responses"][key] = {
-                "admission_refusal": admission_refusals[key], "freshness": cell["freshness"],
-                "scalar": cell["scalar"], "evidence": cell["evidence"],
+                "admission_refusal": admission_refusals[key],
+                "freshness": cell["freshness"],
+                "scalar": cell["scalar"],
+                "evidence": cell["evidence"],
             }
-        preview_keys = [key for key, spec in specs.items()
-                        if key == case.responses[0].key
-                        or key in refusals
-                        or spec.selection.window.kind in {"phase", "event"}]
+        preview_keys = [
+            key
+            for key, spec in specs.items()
+            if key == case.responses[0].key
+            or key in refusals
+            or spec.selection.window.kind in {"phase", "event"}
+        ]
         reads["preview"] = {
             key: _preview(fixture, specs[key], contexts[key], identities) for key in preview_keys
         }
         if case.key == "preview-0001":
             reads["display_invariance"] = _display_invariance(
-                client, fixture, experiment_id, versions, matrix,
-                specs["product-max"], contexts["product-max"], identities,
+                client,
+                fixture,
+                experiment_id,
+                versions,
+                matrix,
+                specs["product-max"],
+                contexts["product-max"],
+                identities,
             )
             reads["summary"] = _summary(client, fixture, plan_id)
             assert _queries(client, experiment_id, fixture.run_id, versions, {})[0] == matrix

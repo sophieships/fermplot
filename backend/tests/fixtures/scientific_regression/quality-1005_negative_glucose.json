@@ -1006,6 +1006,18 @@
   },
   "catalogue": {
     "seed": {
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
       "product_concentration": {
         "code": "product_concentration",
         "version": 1,
@@ -1040,18 +1052,6 @@
         "basis": null,
         "valid_range_min": "0.000000",
         "valid_range_max": "200.000000",
-        "quality_rules": []
-      },
-      "glucose": {
-        "code": "glucose",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
         "quality_rules": []
       }
     },
@@ -1138,6 +1138,15 @@
       },
       "units": [
         {
+          "id": "unit:fixture-mg/L",
+          "symbol": "fixture-mg/L",
+          "base_unit_id": "unit:g/L",
+          "factor_numerator": 1,
+          "factor_denominator": 1000,
+          "offset_numerator": 0,
+          "offset_denominator": 1
+        },
+        {
           "id": "unit:g/L",
           "symbol": "g/L",
           "base_unit_id": null,
@@ -1215,10 +1224,17 @@
           "canonical_unit_id": "unit:g/L",
           "dimensionless": false,
           "source_unit_ids": [
-            "unit:g/L"
+            "unit:g/L",
+            "unit:fixture-mg/L"
           ],
           "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-mg/L",
+              "input_value": "1000",
+              "expected_value": "1"
+            }
+          ]
         }
       },
       "retained_sources": [
@@ -1886,5 +1902,382 @@
       "prepared_input_count": 13
     }
   },
-  "reads": {}
+  "reads": {
+    "representations": [
+      "matrix",
+      "responses-query",
+      "table-query"
+    ],
+    "responses": {
+      "product-max": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1005_negative_glucose",
+          "method": "max:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 13
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.c7a493c89f40ap+1"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "Product Concentration (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+              "kind": "source_cell",
+              "row_index": 12
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Product Concentration (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:product_concentration",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 13,
+          "resolver_exclusions": {}
+        }
+      },
+      "quality-min-good": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1005_negative_glucose",
+          "method": "min:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 1,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 12
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "-0x1.743e963dc486bp-7"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "Glucose (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+              "kind": "source_cell",
+              "row_index": 8
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:glucose",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 13,
+          "resolver_exclusions": {}
+        }
+      },
+      "quality-min-suspect": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1005_negative_glucose",
+          "method": "min:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 13
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "-0x1.0000000000000p-1"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "column_name": "Glucose (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+              "kind": "source_cell",
+              "row_index": 3
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:glucose",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 13,
+          "resolver_exclusions": {}
+        }
+      },
+      "quality-mean-good": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1005_negative_glucose",
+          "method": "sample_mean:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 1,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 12
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.58b1af3a14cecp+1"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:glucose",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 13,
+          "resolver_exclusions": {}
+        }
+      },
+      "quality-mean-suspect": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:quality-1005_negative_glucose",
+          "method": "sample_mean:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 13
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.39418e0e3a977p+1"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L",
+            "symbol": "g/L",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:glucose",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 13,
+          "resolver_exclusions": {}
+        }
+      }
+    },
+    "preview": {
+      "product-max": {
+        "run_id": "run:quality-1005_negative_glucose",
+        "method": "max:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 13
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.c7a493c89f40ap+1"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "column_name": "Product Concentration (g/L)",
+            "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+            "kind": "source_cell",
+            "row_index": 12
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1
+      }
+    }
+  }
 }
