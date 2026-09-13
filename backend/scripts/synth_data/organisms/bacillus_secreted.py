@@ -125,10 +125,19 @@ KS_ACETATE_G_PER_L = 0.30  # engineering judgement
 MU_OVERFLOW_THRESHOLD_1_PER_H = 0.28
 QS_MAX_G_PER_G_H = 1.96  # engineering judgement: reaches mu_max with the overflow split
 YIELD_OVERFLOW_G_PER_G = 0.30  # biomass yield on overflow carbon. engineering judgement
-ACETATE_YIELD_G_PER_G = 0.18  # acetate share of overflow carbon (rest: CO2, acetoin, diol)
-# B. subtilis has no glyoxylate shunt, so acetate re-uptake is slow and never complete.
-# source: docs/synthetic-corpus-sources.md §5 (Kabisch 2013)
+ACETATE_YIELD_G_PER_G = 0.18  # acetate share of overflow carbon. engineering judgement
+# Overflow also runs to acetoin (and 2,3-butanediol, lumped in with it). Acetoin is more
+# reduced than glucose per C-mol (5.0 against 4.0), so excreting it raises RQ above the ~1.05
+# that acetate alone can reach; the yield is set so batch RQ lands just above 1.1.
+# source: docs/synthetic-corpus-sources.md §5 ("acetate and acetoin spike while glucose is
+# still in excess"); the yield itself is engineering judgement.
+ACETOIN_YIELD_G_PER_G = 0.100
+# B. subtilis has no glyoxylate shunt, so acetate re-uptake is slow and never complete, but
+# acetoin is drawn back down under carbon limitation.
+# source: docs/synthetic-corpus-sources.md §5 (Kabisch 2013; trajectory signature paragraph)
 Q_ACETATE_MAX_G_PER_G_H = 0.011
+Q_ACETOIN_MAX_G_PER_G_H = 0.020  # engineering judgement
+KS_ACETOIN_G_PER_L = 0.40  # engineering judgement
 
 # Elemental nitrogen content from the core's formulas: biomass CH1.8O0.5N0.2 (24.63 g per
 # C-mol) and secreted protein CH1.58O0.31N0.27 (22.34 g per C-mol).
@@ -165,7 +174,8 @@ GLUCOSE_FEED_G_PER_L = 500.0  # 50 % w/w glucose feed
 GLUCOSE_FEED_DENSITY_KG_PER_L = 1.23
 MU_SET_FEED_1_PER_H = 0.13  # exponential feed setpoint. source: §5 (Hiller 2024: 0.1 typical)
 GLUCOSE_CONTROL_G_PER_L = 1.5  # feed throttle band. engineering judgement
-FEED_RAMP_H = 1.2  # pump soft start. engineering judgement
+FEED_RAMP_H = 2.0  # pump soft start; ramping the feed in over ~2 h keeps a starved
+# culture from outrunning the DO cascade at the feed restart. engineering judgement
 # The glucose feed carries a nitrogen supplement (yeast extract / ammonium) well below the
 # C:N ratio of biomass, so the feed phase stays nitrogen limited while secretion still has
 # nitrogen to work with. engineering judgement
@@ -221,7 +231,7 @@ class BacillusFamily:
     product_compound: str = "protein"
     biomass_g_per_unit: float = 1.0
     dead_species: str = "lysate"
-    hidden_species: frozenset[str] = frozenset({"lysate", "protease", "peptides"})
+    hidden_species: frozenset[str] = frozenset({"lysate", "protease", "peptides", "acetoin"})
     species_compounds: dict[str, str] = field(
         default_factory=lambda: {
             "lysate": "biomass",
@@ -267,6 +277,7 @@ class BacillusFamily:
         self._account_for_samples(state)
         glucose = state.species.get("glucose", 0.0)
         acetate = state.species.get("acetate", 0.0)
+        acetoin = state.species.get("acetoin", 0.0)
         nitrogen = self.free_nitrogen_g_per_l(state)
         temp_f = self.temperature_factor(state.temp_c)
         ph_f = _ph_growth_factor(state.ph)
@@ -281,6 +292,7 @@ class BacillusFamily:
         qs_over = max(qs - qs_crit, 0.0)
         mu = max(qs_ox - self.ms, 0.0) * self.yxs + YIELD_OVERFLOW_G_PER_G * qs_over
         acetate_formed = ACETATE_YIELD_G_PER_G * qs_over
+        acetoin_formed = ACETOIN_YIELD_G_PER_G * qs_over
         # Sluggish, glucose-repressed re-uptake; never runs to completion.
         q_acetate = (
             Q_ACETATE_MAX_G_PER_G_H
@@ -290,7 +302,16 @@ class BacillusFamily:
             * ctx.o2_factor
             * nitrogen_f
         )
-        mu += 0.30 * q_acetate
+        # Acetoin has no such block and is re-assimilated faster once glucose is limiting.
+        q_acetoin = (
+            Q_ACETOIN_MAX_G_PER_G_H
+            * acetoin
+            / (KS_ACETOIN_G_PER_L + acetoin)
+            / (1.0 + glucose / 0.3)
+            * ctx.o2_factor
+            * nitrogen_f
+        )
+        mu += 0.30 * q_acetate + 0.38 * q_acetoin
         # Secretion switch: rises as nitrogen falls, fades with time spent under limitation.
         nitrogen_limitation = KS_NITROGEN_PRODUCTION_G_PER_L / (
             KS_NITROGEN_PRODUCTION_G_PER_L + nitrogen
@@ -312,11 +333,14 @@ class BacillusFamily:
         consumption = {"glucose": (qs + glucose_for_protein) * state.x}
         if q_acetate > 0.0:
             consumption["acetate"] = q_acetate * state.x
+        if q_acetoin > 0.0:
+            consumption["acetoin"] = q_acetoin * state.x
         production = {
             "product": q_product * state.x - degradation,
             "protease": q_protease * state.x + self.lysis_release * death * state.x,
             "peptides": degradation,
             "acetate": acetate_formed * state.x,
+            "acetoin": acetoin_formed * state.x,
         }
         proton = PROTON_MMOL_PER_G_BIOMASS * mu * state.x
         proton += (acetate_formed - q_acetate) * state.x / ACETATE_MOLAR_MASS_G_PER_MMOL
@@ -327,7 +351,11 @@ class BacillusFamily:
             production=production,
             proton_mmol_per_l_h=proton,
             custom={"stationary_age_h": nitrogen_limitation},
-            saturation={"glucose": KS_GLUCOSE_G_PER_L, "acetate": KS_ACETATE_G_PER_L},
+            saturation={
+                "glucose": KS_GLUCOSE_G_PER_L,
+                "acetate": KS_ACETATE_G_PER_L,
+                "acetoin": KS_ACETOIN_G_PER_L,
+            },
         )
 
     def feeds(self, state: State, ctx: Context) -> dict[str, float]:
@@ -443,7 +471,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         recipe.scale_l,
         planned,
         kla_max_1_per_h=700.0,  # engineering judgement: high-shear enzyme fermenter
-        airflow_min_vvm=0.6,
+        airflow_min_vvm=0.7,
         airflow_max_vvm=1.8,
         o2_enrichment_max_fraction=0.6,
         do_output_rate_per_h=0.6,
@@ -471,6 +499,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         initial_species={
             "glucose": medium_glucose,
             "acetate": 0.0,
+            "acetoin": 0.0,
             "lysate": 0.0,
             "protease": 0.0,
             "peptides": 0.0,

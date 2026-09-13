@@ -161,11 +161,14 @@ def test_growth_signature_sits_in_the_literature_band(baseline: CleanSimulation)
 
 def test_gas_signatures_stay_in_band(baseline: CleanSimulation):
     signatures = baseline.signatures
-    assert 1.00 <= signatures["rq_mean_batch"] <= 1.10
-    assert 1.00 <= signatures["rq_mean_feed"] <= 1.10
+    # Overflow excretes acetate (degree of reduction 4.0, the same as glucose) and acetoin
+    # (5.0); only the acetoin share lifts RQ above ~1.05.
+    assert 1.10 <= signatures["rq_mean_batch"] <= 1.20
+    assert 0.99 <= signatures["rq_mean_feed"] <= 1.06
     assert 0.98 <= signatures["rq_mean_production"] <= 1.06
+    assert signatures["rq_mean_batch"] > signatures["rq_mean_feed"]
     assert signatures["rq_mean_batch"] > signatures["rq_mean_production"]
-    assert 0.5 <= signatures["max_co2_offgas_percent"] <= 5.5
+    assert 0.5 <= signatures["max_co2_offgas_percent"] <= 5.0
     assert signatures["peak_our_mmol_per_l_h"] > 50.0
     assert signatures["min_do_percent"] > 0.0
 
@@ -174,7 +177,7 @@ def test_dissolved_oxygen_never_rests_on_the_cascade_floor(baseline: CleanSimula
     dt_h = STUDY_RECIPE["dt_h"]
     starved = [row for row in baseline.rows if row["Time (h)"] > 2.0 and row["DO (%)"] < 5.0]
     # A dip at the feed restart is expected; hours spent on the floor are not.
-    assert len(starved) * dt_h < 1.0
+    assert len(starved) * dt_h < 0.5
 
 
 def test_batch_glucose_crashes_rather_than_falling_linearly(baseline: CleanSimulation):
@@ -209,8 +212,20 @@ def test_product_accumulates_after_limitation_then_protease_degrades_it(baseline
 
 def test_acetate_overflows_in_batch_and_leaves_a_shoulder(baseline: CleanSimulation):
     signatures = baseline.signatures
+    # visual_qa requires a peak of at least 2.0 g/L for this family.
     assert 2.0 <= signatures["max_acetate_g_per_L"] <= 5.0
     assert 0.3 <= signatures["final_acetate_g_per_L"] < signatures["max_acetate_g_per_L"]
+
+
+def test_acetoin_is_a_hidden_pool_that_is_drawn_back_down(baseline: CleanSimulation):
+    """Acetoin carries the overflow electrons that lift RQ; it has no column of its own."""
+    assert "acetoin" not in " ".join(baseline.rows[0])
+    byproduct = {row["Time (h)"]: row["Byproduct Carbon (mol)"] for row in baseline.rows}
+    depletion = baseline.signatures["batch_glucose_depletion_h"]
+    limitation = baseline.signatures["nitrogen_limitation_h"]
+    # Unlike acetate, acetoin is re-assimilated once glucose stops repressing it.
+    assert byproduct[round(depletion, 6)] > 0.1
+    assert byproduct[round(limitation, 6)] < byproduct[round(depletion, 6)]
 
 
 @pytest.mark.parametrize(
