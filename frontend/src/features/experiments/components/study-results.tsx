@@ -13,6 +13,8 @@ import { MATRIX_PAGE_SIZE } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDesignFactors } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
+import { useResponseRefresh } from '../hooks/use-response-refresh';
+import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
 import { useResponseJobCommand } from '../hooks/use-response-jobs';
 import {
   emptyMatrixSelection,
@@ -76,6 +78,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   const [factorId, setFactorId] = useState('');
   const [conditionKind, setConditionKind] = useState<ConditionKind>('planned');
   const [denied, setDenied] = useState(false);
+  const [history, setHistory] = useState<ResponseHistoryTarget | null>(null);
 
   const definitions = useResponseDefinitions(experiment.id, 0, false, active);
   const references = useStudyReferences(experiment.id, active);
@@ -91,6 +94,13 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   const command = useResponseJobCommand({ experimentId: experiment.id, onDenied });
 
   const study = matrix.data;
+  const refresh = useResponseRefresh(
+    experiment,
+    study,
+    JSON.stringify(selection),
+    active && canRecompute && !denied && !matrix.error,
+    onDenied
+  );
   const runNames = useMemo(
     () => new Map((study?.rows ?? []).map((row) => [row.id, row.name])),
     [study]
@@ -133,9 +143,65 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
       <div>
         <h2 className="text-base font-medium">Prepared results</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Values here were computed by an explicit request. Opening this view computes nothing.
+          {refresh.editable
+            ? 'This selection refreshes when its scientific inputs change. The last successful result stays visible until a refresh succeeds.'
+            : 'Retained results and their execution history.'}
         </p>
       </div>
+      {refresh.updated.size > 0 && (
+        <p role="status" className="text-success text-sm">
+          Results updated. Open a cell’s history to inspect the exact changes.
+        </p>
+      )}
+      {refresh.refreshing && (
+        <p role="status" className="text-muted-foreground text-sm">
+          Refreshing this selection… Previous results remain visible.
+        </p>
+      )}
+      {(refresh.failed || refresh.command.error) && refresh.editable && (
+        <Alert variant="error">
+          <AlertDescription>
+            <p>
+              {refresh.failed
+                ? 'A refresh failed or was cancelled. The last successful results remain visible.'
+                : refresh.command.error}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              disabled={refresh.command.busy}
+              onClick={() =>
+                void (refresh.command.pendingRetry
+                  ? refresh.command.retryPending()
+                  : refresh.resubmit())
+              }
+            >
+              {refresh.command.pendingRetry
+                ? 'Retry the saved refresh request'
+                : 'Resubmit refresh with current access'}
+            </Button>
+            {refresh.command.conflict && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2 ml-2"
+                onClick={() => void matrix.refetch()}
+              >
+                Reload results
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {history && (
+        <ResponseHistory
+          key={`${history.runId}:${history.responseId}`}
+          experimentId={experiment.id}
+          target={history}
+          onClose={() => setHistory(null)}
+        />
+      )}
       {Boolean(matrix.error || definitions.error || references.error) && (
         <Alert variant="error">
           <AlertDescription>
@@ -189,6 +255,15 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                   selection={selection}
                   selectedRunIds={selectedRunIds}
                   onSort={sortBy}
+                  updatedCells={refresh.updated}
+                  onHistory={(row, response) =>
+                    setHistory({
+                      runId: row.id,
+                      runName: row.name,
+                      responseId: response.id,
+                      responseLabel: response.label,
+                    })
+                  }
                   onSelectRun={
                     canRecompute
                       ? (runId, selected) =>

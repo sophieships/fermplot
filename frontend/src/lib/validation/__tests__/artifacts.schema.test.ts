@@ -31,6 +31,11 @@ describe('shared payload fixtures', () => {
     expect(ArtifactPayloadSchema.safeParse(artifactFixture(name)).success).toBe(false);
   });
 
+  it('preserves frozen response payloads without inserting live refresh fields', () => {
+    const document = artifactFixture('response-table-v1');
+    expect(ArtifactPayloadSchema.parse(document)).toEqual(document);
+  });
+
   it('keeps every series coordinate equal in length and ordered by time', () => {
     const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
     expect(payload.series).toHaveLength(2);

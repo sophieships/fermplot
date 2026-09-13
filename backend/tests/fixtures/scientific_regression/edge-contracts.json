@@ -2470,7 +2470,23 @@
             },
             "event_hours": null,
             "reason": null,
-            "evidence": {}
+            "evidence": {
+              "end_ts_utc": "2026-01-01T01:00:00+00:00",
+              "instance_id": "phase:edge-contracts:first-hour",
+              "end_event_id": null,
+              "start_ts_utc": "2026-01-01T00:00:00+00:00",
+              "end_time_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+0"
+              },
+              "start_event_id": null,
+              "run_origin_kind": "declared",
+              "start_time_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "run_origin_ts_utc": "2026-01-01T00:00:00+00:00"
+            }
           },
           "selected_count": 3,
           "resolver_exclusions": {}
@@ -2552,7 +2568,12 @@
               "hexadecimal": "0x1.4000000000000p+0"
             },
             "reason": null,
-            "evidence": {}
+            "evidence": {
+              "instance_id": "event:edge-contracts:quarter-past",
+              "event_ts_utc": "2026-01-01T01:15:00+00:00",
+              "run_origin_kind": "declared",
+              "run_origin_ts_utc": "2026-01-01T00:00:00+00:00"
+            }
           },
           "selected_count": 3,
           "resolver_exclusions": {}
@@ -2615,7 +2636,12 @@
               "hexadecimal": "0x1.4000000000000p+0"
             },
             "reason": null,
-            "evidence": {}
+            "evidence": {
+              "instance_id": "event:edge-contracts:quarter-past",
+              "event_ts_utc": "2026-01-01T01:15:00+00:00",
+              "run_origin_kind": "declared",
+              "run_origin_ts_utc": "2026-01-01T00:00:00+00:00"
+            }
           },
           "selected_count": 3,
           "resolver_exclusions": {}
@@ -2700,7 +2726,12 @@
               "hexadecimal": "0x1.0000000000000p-1"
             },
             "reason": null,
-            "evidence": {}
+            "evidence": {
+              "instance_id": "event:edge-contracts:midpoint",
+              "event_ts_utc": "2026-01-01T00:30:00+00:00",
+              "run_origin_kind": "declared",
+              "run_origin_ts_utc": "2026-01-01T00:00:00+00:00"
+            }
           },
           "selected_count": 3,
           "resolver_exclusions": {}

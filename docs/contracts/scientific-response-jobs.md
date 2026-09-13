@@ -324,3 +324,33 @@ outranks every other release reason. Output is withheld unless the child's exit 
 absence of its backend are both proven, and the payload is cleared on release whether or
 not it is handed over, so a revoked, expired, replanned or unproven request can never
 receive private scientific output.
+
+## Active analysis refresh and history amendment (2026-09-12)
+
+An editable analysis may request a bounded automatic refresh through a separate
+scientist-authorized command when opened. Reads remain read-only. Refresh preserves
+the existing command, workspace visibility, capability, idempotency and experiment
+precondition rules. The server derives dependencies from the effective specification,
+run revision, catalogue, plan, evaluator and resolver; it deduplicates matching work
+across clients and command keys under the existing workspace admission lock.
+
+Only newly needed pairs consume queue capacity, atomically. Existing explicit
+recompute retains its original selection semantics. A matching valid result or active
+job is reused; a matching failed, cancelled or expired refresh requires deliberate
+resubmission rather than an automatic reopening loop. Resubmission uses current
+requesting authority and never extends or transfers an existing job's credential.
+
+New admission pins and publication checks cover both evaluator and resolver plus the
+consumed data/specification/catalogue/plan. Current pointers advance only for current
+dependencies, editable study state and valid existing publication fences; equal
+dependency results cannot regress to an older admitted success. Use durable admission
+ordering rather than assuming transaction-start timestamps describe admission order.
+Failed refreshes preserve the prior successful pointer. Completed/publication pins and
+all valid immutable historical executions remain unchanged.
+
+Bounded viewer history and comparison reads use the immutable job/execution/result/
+manifest correspondence with same-workspace ownership. Foreign or mixed nested IDs
+return generic 404. Compare scientific evidence, including window proof, separately
+from incidental execution/build identifiers. Historical formats remain readable; no
+legacy admission dependency is reconstructed from today's state. Retention, capacity,
+signed-expiry and live revocation checks remain in force without new delegation.

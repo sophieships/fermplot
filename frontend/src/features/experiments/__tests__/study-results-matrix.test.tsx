@@ -30,6 +30,9 @@ vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
     job: vi.fn(),
     cancelJob: vi.fn(),
     recompute: vi.fn(),
+    refresh: vi.fn(),
+    history: vi.fn(),
+    diff: vi.fn(),
   },
 }));
 vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
@@ -497,4 +500,247 @@ describe('Matrix export', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Downloaded/)).toBeNull();
   });
+});
+
+describe('refreshing the visible selection', () => {
+  const staleStudy = (digest = 'd') =>
+    study({
+      rows: [
+        run({
+          cells: [
+            cell({
+              freshness: 'stale',
+              refresh: { dependency_digest: digest.repeat(64), status: 'needed', job_id: null },
+            }),
+          ],
+        }),
+      ],
+    });
+
+  it('submits a separate refresh once per selected dependency identity', async () => {
+    matrix.mockResolvedValue(staleStudy());
+    vi.mocked(experimentResponsesAPI.refresh).mockResolvedValue({
+      ...recomputeReceipt(),
+      operation: 'experiment.responses.refresh',
+    });
+    const rendered = render();
+    await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1));
+    expect(experimentResponsesAPI.refresh).toHaveBeenCalledWith(
+      ids.experiment,
+      { run_ids: [ids.run], spec_version_ids: [ids.specVersion] },
+      expect.any(String),
+      `"experiment:${ids.experiment}:7"`,
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+    await waitFor(() => expect(matrix).toHaveBeenCalledTimes(2));
+    expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
+    matrix.mockResolvedValue(staleStudy('e'));
+    rendered.rerender(
+      <StudyResults experiment={{ ...experiment, context_revision: '4' }} active />
+    );
+    await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(2));
+    expect(experimentResponsesAPI.recompute).not.toHaveBeenCalled();
+  });
+
+  it('does not traverse a sorted cohort when success moves new runs into the visible page', async () => {
+    matrix.mockResolvedValueOnce(staleStudy()).mockResolvedValue(
+      study({
+        rows: [
+          run({
+            id: ids.secondRun,
+            name: 'Run B',
+            cells: [
+              cell({
+                refresh: { dependency_digest: 'e'.repeat(64), status: 'needed', job_id: null },
+              }),
+            ],
+          }),
+        ],
+      })
+    );
+    vi.mocked(experimentResponsesAPI.refresh).mockResolvedValue({
+      ...recomputeReceipt(),
+      operation: 'experiment.responses.refresh',
+    });
+    render();
+    await screen.findByRole('row', { name: /Run B/ });
+    await waitFor(() => expect(matrix).toHaveBeenCalledTimes(2));
+    expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Peak titer ascending' }));
+    await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(experimentResponsesAPI.refresh).mock.calls[1][1].run_ids).toEqual([
+      ids.secondRun,
+    ]);
+  });
+
+  it.each([
+    'viewer',
+    'completed',
+    'inactive',
+  ] as const)('does not refresh a %s view', async (state) => {
+    matrix.mockResolvedValue(staleStudy());
+    access.recompute = state !== 'viewer';
+    renderWithProviders(
+      <StudyResults
+        experiment={{ ...experiment, status: state === 'completed' ? 'completed' : 'active' }}
+        active={state !== 'inactive'}
+      />
+    );
+    if (state !== 'inactive') await screen.findByRole('row', { name: /Run A/ });
+    expect(experimentResponsesAPI.refresh).not.toHaveBeenCalled();
+  });
+
+  it('keeps the previous value after a failed refresh and explicitly resubmits with current access', async () => {
+    matrix.mockResolvedValue(
+      study({
+        rows: [
+          run({
+            cells: [
+              cell({
+                freshness: 'stale',
+                refresh: {
+                  dependency_digest: 'd'.repeat(64),
+                  status: 'failed',
+                  job_id: ids.job,
+                },
+              }),
+            ],
+          }),
+        ],
+      })
+    );
+    vi.mocked(experimentResponsesAPI.refresh).mockResolvedValue({
+      ...recomputeReceipt(),
+      operation: 'experiment.responses.refresh',
+    });
+    render();
+    const button = await screen.findByRole('button', {
+      name: 'Resubmit refresh with current access',
+    });
+    expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent('13.5 frozen g/L');
+    expect(experimentResponsesAPI.refresh).not.toHaveBeenCalled();
+    await userEvent.click(button);
+    await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(experimentResponsesAPI.refresh).mock.calls[0][1].retry_failed).toBe(true);
+    expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent('13.5 frozen g/L');
+  });
+
+  it('announces an updated execution while preserving a keyboard history affordance', async () => {
+    const rendered = render();
+    await screen.findByRole('row', { name: /Run A/ });
+    matrix.mockResolvedValue(
+      study({ rows: [run({ cells: [cell({ analysis_run_id: ids.secondRun })] })] })
+    );
+    rendered.rerender(
+      <StudyResults experiment={{ ...experiment, context_revision: '4' }} active />
+    );
+    await screen.findByText('Updated result · history retained');
+    expect(
+      screen.getByRole('button', { name: 'History and changes for Run A, Peak titer' })
+    ).toBeEnabled();
+  });
+});
+
+it('opens immutable history, compares exact science separately from metadata, and restores keyboard focus', async () => {
+  const retained = cell();
+  const entry = {
+    job_id: ids.job,
+    spec_version_id: ids.specVersion,
+    analysis_run_id: ids.analysisRun,
+    analysis_result_id: ids.analysisResult,
+    input_manifest_id: ids.manifest,
+    created_at: '2026-09-12T00:00:00Z',
+    is_current: false,
+    science: {
+      spec: study().specs[0].spec,
+      input_evidence: { digest: 'f'.repeat(64), observation_count: 8, provenance_count: 1 },
+      scalar: retained.scalar!,
+      output_unit: retained.evidence!.output_unit,
+      units: [retained.evidence!.output_unit!],
+      metric_id: ids.metric,
+      metric_name: 'Titer',
+      acquisition: null,
+      acquisition_reason: null,
+      eligible_acquisition_count: 1,
+      output_unit_reason: null,
+      window: retained.evidence!.window,
+      selected_count: 8,
+      resolver_exclusions: { observation_withheld: 1 },
+      run_origin_ts_utc: null,
+      run_origin_kind: null,
+    },
+    dependencies: {
+      run_data_revision: '7',
+      catalogue_epoch: '3',
+      plan_registration_id: ids.plan,
+      plan_digest: 'b'.repeat(64),
+      evaluator_implementation_digest: 'c'.repeat(64),
+      resolver_implementation_digest: 'd'.repeat(64),
+    },
+    metadata: { runtime_python: '3.12', runtime_implementation: 'CPython' },
+  };
+  const newer = {
+    ...entry,
+    analysis_run_id: ids.secondRun,
+    is_current: true,
+    science: {
+      ...entry.science,
+      scalar: { ...entry.science.scalar, value: 0 },
+      output_unit: null,
+      spec: { ...entry.science.spec, output: { unit_id: null, dimensionless: true } },
+    },
+  };
+  vi.mocked(experimentResponsesAPI.history).mockResolvedValue({
+    experiment_id: ids.experiment,
+    response_id: ids.response,
+    run_id: ids.run,
+    entries: [newer, entry],
+    total: 2,
+    limit: 20,
+    offset: 0,
+  });
+  vi.mocked(experimentResponsesAPI.diff).mockResolvedValue({
+    experiment_id: ids.experiment,
+    response_id: ids.response,
+    run_id: ids.run,
+    before: entry,
+    after: newer,
+    scientific_changed: true,
+    scientific_changes: [
+      { path: '/science/input_evidence/digest', before: 'f'.repeat(64), after: 'a'.repeat(64) },
+      { path: '/science/scalar/value', before: 13.5, after: 0 },
+      { path: '/science/output_unit', before: entry.science.output_unit, after: null },
+      { path: '/science/resolver_exclusions/observation_withheld', before: 1, after: 2 },
+      { path: '/science/window/evidence/phase/name', before: 'Growth', after: 'Production' },
+      { path: '/science/scalar/origin_ids/0', before: 'origin-4', after: 'origin-5' },
+    ],
+    metadata_changes: [
+      {
+        path: '/dependencies/resolver_implementation_digest',
+        before: 'd'.repeat(64),
+        after: 'e'.repeat(64),
+      },
+    ],
+  });
+  const user = userEvent.setup();
+  render();
+  const trigger = await screen.findByRole('button', {
+    name: 'History and changes for Run A, Peak titer',
+  });
+  trigger.focus();
+  await user.keyboard('{Enter}');
+  const dialog = await screen.findByRole('dialog');
+  expect(
+    await within(dialog).findByText('Scientific result or evidence changed')
+  ).toBeInTheDocument();
+  expect(within(dialog).getByText('/science/scalar/value').closest('li')).toHaveTextContent(
+    'Before13.5After0'
+  );
+  expect(within(dialog).getAllByText(/0 · dimensionless/).length).toBeGreaterThan(0);
+  expect(within(dialog).getByText('Retained input evidence changed')).toBeVisible();
+  expect(within(dialog).getByText('/science/output_unit').closest('li')).toHaveTextContent('null');
+  await user.click(within(dialog).getByText('Execution metadata (1 changes)'));
+  expect(within(dialog).getByText('/dependencies/resolver_implementation_digest')).toBeVisible();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(trigger).toHaveFocus());
 });

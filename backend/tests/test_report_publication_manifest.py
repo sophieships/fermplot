@@ -232,3 +232,15 @@ def test_shared_valid_board_shape_fixtures(name):
     else:
         assert manifest.items[0].materialization_id == manifest.items[1].materialization_id
         assert manifest.items[0].item_key != manifest.items[1].item_key
+
+
+def test_pre_refresh_frozen_response_cells_keep_exact_payload_bytes_and_hashes():
+    document = manifest_document()
+    response = next(entry for entry in document["items"] if entry["kind"] == "response_table:v1")
+    cells = [cell for row in response["payload"]["matrix"]["rows"] for cell in row["cells"]]
+    assert cells and all("refresh" not in cell and "resolver_implementation_digest" not in cell
+                         for cell in cells)
+    parsed = parse_manifest(document)
+    restored = parsed.model_dump(mode="json")
+    assert canonical_bytes(restored["items"][1]["payload"]) == canonical_bytes(response["payload"])
+    assert restored["items"][1]["payload_hash"] == response["payload_hash"]

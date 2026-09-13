@@ -38,7 +38,17 @@ function Badge({ text, title }: { text: string; title?: string }) {
   );
 }
 
-function MatrixCell({ cell }: { cell: PreparedCell }) {
+function MatrixCell({
+  cell,
+  updated,
+  onHistory,
+  historyLabel,
+}: {
+  cell: PreparedCell;
+  updated?: boolean;
+  onHistory?: () => void;
+  historyLabel?: string;
+}) {
   const display = cellDisplay(cell);
   const freshness = freshnessDetail(cell);
   return (
@@ -57,6 +67,21 @@ function MatrixCell({ cell }: { cell: PreparedCell }) {
           />
         )}
       </div>
+      {updated && (
+        <p className="text-success mt-2 text-xs font-medium">Updated result · history retained</p>
+      )}
+      {onHistory && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          aria-label={historyLabel}
+          onClick={onHistory}
+        >
+          History & changes
+        </Button>
+      )}
       {cell.freshness_reasons.length > 0 && (
         <p className="text-muted-foreground mt-1 text-xs break-words">{freshness}</p>
       )}
@@ -259,6 +284,8 @@ export function MatrixTable({
   selectedRunIds = [],
   onSort,
   onSelectRun,
+  onHistory,
+  updatedCells,
 }: {
   study: PreparedStudy;
   selection: MatrixSelection;
@@ -266,6 +293,8 @@ export function MatrixTable({
   selectedRunIds?: readonly string[];
   onSort?: (responseId: string) => void;
   onSelectRun?: (runId: string, selected: boolean) => void;
+  onHistory?: (row: PreparedRun, response: PreparedResponse) => void;
+  updatedCells?: ReadonlySet<string>;
 }) {
   const cells = (row: PreparedRun) =>
     study.responses.map((response) => ({
@@ -319,7 +348,13 @@ export function MatrixTable({
               <RunHeading row={row} />
               {cells(row).map(({ response, cell }) =>
                 cell ? (
-                  <MatrixCell key={response.id} cell={cell} />
+                  <MatrixCell
+                    key={response.id}
+                    cell={cell}
+                    updated={updatedCells?.has(`${row.id}:${response.id}`)}
+                    onHistory={onHistory ? () => onHistory(row, response) : undefined}
+                    historyLabel={`History and changes for ${row.name}, ${response.label}`}
+                  />
                 ) : (
                   <td key={response.id} className="text-muted-foreground px-3 py-3 align-top">
                     No cell returned

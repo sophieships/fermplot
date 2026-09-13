@@ -1,0 +1,113 @@
+"""Bounded immutable response outcomes and exact scientific field differences."""
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field, JsonValue
+
+from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.retained_inputs import (
+    ResolverReason,
+    RetainedScalarResult,
+    RetainedUnit,
+    RetainedWindow,
+)
+from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.series import AcquisitionRead
+from app.services.scientific_methods import ReasonCode
+
+
+class ResponseInputEvidence(ClosedStrict):
+    """Content identity of ordered retained input records, independent of storage paths."""
+
+    digest: Digest
+    observation_count: int = Field(ge=0)
+    provenance_count: int = Field(ge=0)
+
+
+class ResponseHistoryScience(ClosedStrict):
+    """Scientific outcome and consumed evidence, independent of execution bookkeeping."""
+
+    spec: ScientificSpecV1
+    input_evidence: ResponseInputEvidence
+    scalar: RetainedScalarResult
+    output_unit: RetainedUnit | None
+    units: list[RetainedUnit]
+    metric_id: UUID
+    metric_name: str
+    acquisition: AcquisitionRead | None
+    acquisition_reason: ReasonCode | None
+    eligible_acquisition_count: int = Field(ge=0)
+    output_unit_reason: ReasonCode | None
+    window: RetainedWindow
+    selected_count: int = Field(ge=0, le=25_000_000)
+    resolver_exclusions: dict[ResolverReason, int]
+    run_origin_ts_utc: datetime | None
+    run_origin_kind: Literal["declared", "derived"] | None
+
+
+class ResponseHistoryDependencies(ClosedStrict):
+    """Frozen data, catalogue, approval and implementation generations of one execution."""
+
+    run_data_revision: Revision
+    catalogue_epoch: Revision
+    plan_registration_id: UUID
+    plan_digest: Digest
+    evaluator_implementation_digest: Digest
+    resolver_implementation_digest: Digest
+
+
+class ResponseHistoryMetadata(ClosedStrict):
+    """Runtime evidence that cannot alone establish a scientific result change."""
+
+    runtime_python: str
+    runtime_implementation: str
+
+
+class ResponseHistoryEntry(ClosedStrict):
+    """One retained execution with immutable lineage and an independent current marker."""
+
+    job_id: UUID
+    spec_version_id: UUID
+    analysis_run_id: UUID
+    analysis_result_id: UUID
+    input_manifest_id: UUID
+    created_at: datetime
+    is_current: bool
+    science: ResponseHistoryScience
+    dependencies: ResponseHistoryDependencies
+    metadata: ResponseHistoryMetadata
+
+
+class ResponseHistoryPage(ClosedStrict):
+    """A bounded page of complete immutable scalar evidence for one response and run."""
+
+    experiment_id: UUID
+    response_id: UUID
+    run_id: UUID
+    entries: list[ResponseHistoryEntry]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=100)
+    offset: int = Field(ge=0)
+
+
+class ResponseFieldChange(ClosedStrict):
+    """An exact before/after value at one JSON Pointer in the retained evidence."""
+
+    path: str
+    before: JsonValue
+    after: JsonValue
+
+
+class ResponseHistoryDiff(ClosedStrict):
+    """Two complete outcomes and their scientific differences, with metadata separate."""
+
+    experiment_id: UUID
+    response_id: UUID
+    run_id: UUID
+    before: ResponseHistoryEntry
+    after: ResponseHistoryEntry
+    scientific_changed: bool
+    scientific_changes: list[ResponseFieldChange]
+    metadata_changes: list[ResponseFieldChange]

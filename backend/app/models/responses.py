@@ -612,7 +612,8 @@ class ResponseJobBatch(Base):
         receipt_id: Command receipt committed with the batch.
         run_ids: Ordered unique selected run identities.
         spec_version_ids: Ordered unique selected active spec version identities.
-        job_count: Number of jobs, one per run/version pair.
+        job_count: Number of newly admitted jobs.
+        admission_kind: Explicit recompute or dependency-deduplicated refresh.
         expected_record_revision: Experiment record revision the requester named.
         expected_context_revision: Experiment context revision at admission.
         principal_id: Requesting principal.
@@ -629,8 +630,11 @@ class ResponseJobBatch(Base):
         CheckConstraint(
             "cardinality(run_ids) BETWEEN 1 AND 512 "
             "AND cardinality(spec_version_ids) BETWEEN 1 AND 12 "
-            "AND job_count = cardinality(run_ids) * cardinality(spec_version_ids) "
-            "AND job_count <= 6144",
+            "AND admission_kind IN ('recompute', 'refresh') "
+            "AND job_count BETWEEN 0 AND 6144 "
+            "AND job_count <= cardinality(run_ids) * cardinality(spec_version_ids) "
+            "AND (admission_kind = 'refresh' OR "
+            "job_count = cardinality(run_ids) * cardinality(spec_version_ids))",
             name="chk_response_job_batches_selection",
         ),
         CheckConstraint(
@@ -666,6 +670,7 @@ class ResponseJobBatch(Base):
     run_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=False)
     spec_version_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=False)
     job_count = Column(Integer, nullable=False)
+    admission_kind = Column(String(12), nullable=False, server_default=text("'recompute'"))
     expected_record_revision = Column(BigInteger, nullable=False)
     expected_context_revision = Column(BigInteger, nullable=False)
     principal_id = Column(UUID(as_uuid=True), nullable=False)
@@ -694,6 +699,11 @@ class ResponseJob(Base):
         request_hash: SHA-256 of the canonical run/version/plan/method request.
         method: Method name pinned at admission.
         implementation_digest: Evaluator implementation identity pinned at admission.
+        resolver_implementation_digest: Resolver implementation, absent on legacy jobs.
+        run_data_revision: Run revision pinned at admission, absent on legacy jobs.
+        catalogue_epoch: Catalogue generation pinned at admission, absent on legacy jobs.
+        dependency_digest: Complete numerical dependency identity, absent on legacy jobs.
+        admission_order: Durable sequence allocated under the workspace admission lock.
         plan_registration_id: Active pilot plan registration at admission.
         plan_digest: Digest of that plan.
         principal_id: Server-derived initiating identity.
@@ -804,6 +814,19 @@ class ResponseJob(Base):
         Index("idx_response_jobs_workspace_state", "workspace_id", "state", "created_at"),
         Index("idx_response_jobs_experiment_created", "experiment_id", "created_at"),
         Index("idx_response_jobs_batch", "batch_id"),
+        Index("idx_response_jobs_dependency", "workspace_id", "experiment_id",
+              "dependency_digest", "admission_order"),
+        CheckConstraint(
+            "admission_order > 0 AND ((dependency_digest IS NULL "
+            "AND resolver_implementation_digest IS NULL AND run_data_revision IS NULL "
+            "AND catalogue_epoch IS NULL) OR (dependency_digest IS NOT NULL "
+            "AND dependency_digest ~ '^[0-9a-f]{64}$' "
+            "AND resolver_implementation_digest IS NOT NULL "
+            "AND resolver_implementation_digest ~ '^[0-9a-f]{64}$' "
+            "AND run_data_revision IS NOT NULL AND run_data_revision >= 0 "
+            "AND catalogue_epoch IS NOT NULL AND catalogue_epoch >= 0))",
+            name="chk_response_jobs_dependencies",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -816,6 +839,14 @@ class ResponseJob(Base):
     response_id = Column(UUID(as_uuid=True), nullable=False)
     spec_version_id = Column(UUID(as_uuid=True), nullable=False)
     request_hash = Column(String(64), nullable=False)
+    resolver_implementation_digest = Column(String(64), nullable=True)
+    run_data_revision = Column(BigInteger, nullable=True)
+    catalogue_epoch = Column(BigInteger, nullable=True)
+    dependency_digest = Column(String(64), nullable=True)
+    admission_order = Column(
+        BigInteger, nullable=False,
+        server_default=text("nextval('response_job_admission_order_seq'::regclass)"),
+    )
     method = Column(String(30), nullable=False)
     implementation_digest = Column(String(64), nullable=False)
     plan_registration_id = Column(UUID(as_uuid=True), nullable=False)

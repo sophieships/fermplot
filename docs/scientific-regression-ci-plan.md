@@ -331,9 +331,10 @@ timestamped edge group covers successfully resolved phase/event windows.
 
 Public-read parity preserves current API boundaries: wrong-dimensional recompute
 asserts admission refusal and an uncomputed cell; admitted cases compare published
-science. The prepared-study API currently omits window evidence, so tests assert
-its empty projection explicitly while standalone and preview results retain the
-complete evidence. Restoring the API evidence is a separate production follow-up.
+science. The response refresh/history implementation restores the prepared-study
+window evidence. Its reviewed baseline change adds 27 public-read evidence fields
+across two fixtures without changing scalar values or prepared-input expectations;
+standalone and preview results continue to retain complete evidence.
 
 **Justification**
 

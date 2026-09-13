@@ -135,6 +135,12 @@ class RecomputeRequest(BaseModel):
         return self
 
 
+class RefreshRequest(RecomputeRequest):
+    """Bounded dependency refresh with explicit resubmission of terminal failures."""
+
+    retry_failed: bool = False
+
+
 class ResponseJobResultRead(BaseModel):
     """Immutable execution and result references of a succeeded job."""
 

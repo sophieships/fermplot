@@ -35,6 +35,7 @@ from app.schemas.prepared_study import (
     PreparedGroupCount,
     PreparedJob,
     PreparedResponse,
+    PreparedRefresh,
     PreparedRun,
     PreparedSelection,
     PreparedSpec,
@@ -47,6 +48,11 @@ from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.experiments import visible_experiment
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, REASON_OUTCOME, Outcome
+from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
+from app.services.response_dependencies import (
+    current_response_dependencies, matching_response_jobs,
+)
+from app.services.pilot_catalogue_plans import plan_admission_refusal
 
 PREPARED_BYTES = 5 * 1024**2
 HOME_LIMIT = 500
@@ -63,6 +69,7 @@ class RetainedProjection:
     manifest_revision: str | None
     manifest_epoch: str | None
     manifest_plan: str | None
+    manifest_resolver: str | None = None
 
 
 def _refuse(code: str, status: int = 422):
@@ -350,7 +357,8 @@ def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
         _project(
             context,
             "window",
-            ("kind", "instance_id", "start_hours", "end_hours", "event_hours", "reason"),
+            ("kind", "instance_id", "start_hours", "end_hours", "event_hours",
+             "reason", "evidence"),
         ),
         "selected_count",
         context["selected_count"],
@@ -366,6 +374,7 @@ def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
             context["run_revision"].astext.label("manifest_revision"),
             context["catalogue_epoch"].astext.label("manifest_epoch"),
             context["plan"]["plan_digest"].astext.label("manifest_plan"),
+            context["resolver_implementation_digest"].astext.label("manifest_resolver"),
         )
         .outerjoin(
             AnalysisResult,
@@ -401,6 +410,7 @@ def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
             manifest_revision=row.manifest_revision,
             manifest_epoch=row.manifest_epoch,
             manifest_plan=row.manifest_plan,
+            manifest_resolver=row.manifest_resolver,
         )
         for row in _bounded_rows(db, query)
     }
@@ -426,7 +436,7 @@ def _jobs(db, workspace_id, experiment_id, run_ids, response_ids):
             job.response_id.in_(response_ids),
         )
         .distinct(job.run_id, job.response_id)
-        .order_by(job.run_id, job.response_id, job.created_at.desc(), job.id.desc())
+        .order_by(job.run_id, job.response_id, job.admission_order.desc(), job.id.desc())
     )
     return {
         (row.run_id, row.response_id): PreparedJob(
@@ -454,7 +464,8 @@ def prepared_cell(
 ) -> PreparedCell:
     """Classify stored evidence without conflating scientific outcome and job failure."""
     if retained is None:
-        return PreparedCell(response_id=response.id, freshness="uncomputed", latest_job=job)
+        return PreparedCell(response_id=response.id, freshness="uncomputed", latest_job=job,
+                            resolver_implementation_digest=None, refresh=None)
     pointer = retained.pointer
     identities = dict(
         response_id=response.id,
@@ -464,6 +475,8 @@ def prepared_cell(
         input_manifest_id=pointer.input_manifest_id,
         method=pointer.method,
         implementation_digest=pointer.implementation_digest,
+        resolver_implementation_digest=retained.manifest_resolver,
+        refresh=None,
         run_data_revision=str(pointer.run_data_revision),
         catalogue_epoch=str(pointer.catalogue_epoch),
         plan_registration_id=pointer.plan_registration_id,
@@ -478,6 +491,8 @@ def prepared_cell(
         or pointer.implementation_digest != IMPLEMENTATION_DIGEST
     ):
         reasons.append("method_changed")
+    if retained.manifest_resolver != RESOLVER_IMPLEMENTATION_DIGEST:
+        reasons.append("resolver_changed")
     if pointer.run_data_revision != run_revision:
         reasons.append("run_changed")
     if pointer.catalogue_epoch != epoch:
@@ -562,6 +577,35 @@ def order_runs(rows: list[PreparedRun], selection: PreparedSelection) -> list[Pr
     return sorted(rows, key=lambda row: row.id)
 
 
+
+def _refresh_dependencies(
+    workspace_id, experiment, runs, responses, specs, epoch, plan, references,
+):
+    if (experiment.status not in {"planned", "active"} or plan is None
+            or plan.catalogue_epoch != epoch):
+        return {}
+    result = {}
+    for response in responses:
+        spec = specs[response.id]
+        if plan_admission_refusal(
+            plan.plan, metric_id=spec.spec.input.metric_id,
+            output_unit_id=spec.spec.output.unit_id,
+            output_dimensionless=spec.spec.output.dimensionless,
+        ) is not None:
+            continue
+        for run in runs:
+            reference = references.get(run["id"]) if run["membership"] == "reference" else None
+            if run["archived"] or (reference is not None and reference.removed_at is not None):
+                continue
+            result[run["id"], response.id] = current_response_dependencies(
+                workspace_id=workspace_id, experiment_id=experiment.id, run_id=run["id"],
+                response_id=response.id, spec_version_id=spec.id, spec_digest=spec.spec_digest,
+                method=spec.spec.calculation.method, run_data_revision=run["data_revision"],
+                catalogue_epoch=epoch, plan_registration_id=plan.id, plan_digest=plan.plan_digest,
+            )
+    return result
+
+
 def prepare_study(
     db: Session,
     workspace_id: UUID,
@@ -584,7 +628,8 @@ def prepare_study(
         _refuse("matrix_sort_response_not_selected")
     epoch = read_catalog_epoch(db)
     plan = db.execute(
-        select(PilotCatalogueRegistration.id, PilotCatalogueRegistration.plan_digest)
+        select(PilotCatalogueRegistration.id, PilotCatalogueRegistration.plan_digest,
+               PilotCatalogueRegistration.catalogue_epoch, PilotCatalogueRegistration.plan)
         .join(
             ActivePilotCataloguePlan,
             ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
@@ -611,6 +656,11 @@ def prepare_study(
     )
     retained = _retained(db, workspace_id, experiment_id, run_ids, response_ids)
     jobs = _jobs(db, workspace_id, experiment_id, run_ids, response_ids)
+    dependencies = _refresh_dependencies(
+        workspace_id, experiment, run_rows, responses, active_specs, epoch, plan, references,
+    )
+    refresh_jobs = matching_response_jobs(db, workspace_id, experiment_id,
+                                         [identity.digest for identity in dependencies.values()])
     specs = {spec.id: spec for spec in active_specs.values()}
     old_ids = {row.pointer.spec_version_id for row in retained.values()} - specs.keys()
     for version in _bounded_rows(
@@ -647,19 +697,22 @@ def prepare_study(
         for response in responses:
             found = retained.get((row["id"], response.id))
             consumed = specs.get(found.pointer.spec_version_id) if found else None
-            cells.append(
-                prepared_cell(
-                    response,
-                    active_specs[response.id],
-                    consumed,
-                    row["data_revision"],
-                    epoch,
-                    plan_id,
-                    plan_digest,
-                    found,
-                    jobs.get((row["id"], response.id)),
-                )
+            cell = prepared_cell(
+                response, active_specs[response.id], consumed, row["data_revision"], epoch,
+                plan_id, plan_digest, found, jobs.get((row["id"], response.id)),
             )
+            identity = dependencies.get((row["id"], response.id))
+            if identity is not None:
+                matching = refresh_jobs.get(identity.digest)
+                status = "current" if cell.freshness == "current" else (
+                    matching.state if matching is not None and matching.state != "succeeded"
+                    else "needed"
+                )
+                cell = cell.model_copy(update={"refresh": PreparedRefresh(
+                    dependency_digest=identity.digest, status=status,
+                    job_id=matching.id if matching is not None else None,
+                )})
+            cells.append(cell)
         reference = references.get(row["id"]) if row["membership"] == "reference" else None
         prepared = PreparedRun(
             id=row["id"],

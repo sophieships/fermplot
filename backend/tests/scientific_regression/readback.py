@@ -48,6 +48,8 @@ _CELL_FIELDS = {
     "input_manifest_id",
     "method",
     "implementation_digest",
+    "resolver_implementation_digest",
+    "refresh",
     "run_data_revision",
     "catalogue_epoch",
     "plan_registration_id",
@@ -236,8 +238,7 @@ def _expected_evidence(context):
         else {key: acquisition[key] for key in _ACQUISITION_FIELDS},
         "metric_id": context["metric"]["id"],
         "metric_name": context["metric"]["name"],
-        # Prepared reads omit physical window proof; retained and preview still pin it.
-        "window": {**context["window"], "evidence": {}},
+        "window": context["window"],
         "selected_count": context["selected_count"],
         "resolver_exclusions": context["resolver_exclusions"],
     }
@@ -255,6 +256,10 @@ def _cell(cell, publication, context, expected, identities, version, plan_id):
     assert cell["catalogue_epoch"] == str(publication.catalog_epoch)
     assert cell["method"] == context["result"]["method"]
     assert cell["implementation_digest"] == context["result"]["implementation_digest"]
+    assert cell["resolver_implementation_digest"] == context["resolver_implementation_digest"]
+    assert cell["refresh"]["status"] == "current"
+    assert cell["refresh"]["job_id"] == cell["latest_job"]["id"]
+    assert len(cell["refresh"]["dependency_digest"]) == 64
     assert cell["plan_registration_id"] == str(plan_id)
     assert cell["plan_digest"] == context["plan"]["plan_digest"]
     assert cell["freshness"] == "current"
@@ -610,6 +615,8 @@ def readback(fixture, case, publications, actual) -> dict:
             assert cell == PreparedCell(
                 response_id=UUID(versions[key]["id"]),
                 freshness="uncomputed",
+                resolver_implementation_digest=None,
+                refresh=None,
             ).model_dump(mode="json")
             reads["responses"][key] = {
                 "admission_refusal": admission_refusals[key],

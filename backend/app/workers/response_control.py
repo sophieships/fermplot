@@ -23,6 +23,7 @@ from app.core.authorization import assert_command_credential_current
 from app.core.capabilities import require_capability_enabled
 from app.models.domain import (
     AuditAction,
+    Experiment,
     ExperimentReferenceRun,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
@@ -474,6 +475,7 @@ class ResponseAttemptGuard:
         self.attempt: ResponseJobAttempt | None = None
         self.pointer: ExperimentResponseResult | None = None
         self.member = False
+        self.editable = False
         self.plan_registration_id: UUID | None = None
 
     def check_active(self) -> None:
@@ -594,6 +596,10 @@ class ResponseAttemptGuard:
             ).scalar_one_or_none()
             is not None
         )
+        self.editable = db.scalar(select(Experiment.status).where(
+            Experiment.id == job.experiment_id,
+            Experiment.workspace_id == job.workspace_id,
+        )) in {"planned", "active"}
         self.member = run.status != "archived" and (
             run.experiment_id == job.experiment_id or referenced
         )
@@ -635,10 +641,15 @@ def publish_job_outcome(
         raise AttemptRefused("fence_missing")
     version = db.get(ExperimentResponseSpecVersion, job.spec_version_id)
     advanced = False
-    if published.generation_matches and guard.member:
+    if published.generation_matches and guard.member and guard.editable:
         pointer = guard.pointer
+        previous_order = (
+            db.scalar(select(ResponseJob.admission_order).where(ResponseJob.id == pointer.job_id))
+            if pointer is not None else None
+        )
         newer = pointer is None or (
-            version.version >= pointer.spec_version
+            job.admission_order >= previous_order
+            and version.version >= pointer.spec_version
             and published.run_revision >= pointer.run_data_revision
             and published.catalog_epoch >= pointer.catalogue_epoch
         )
