@@ -357,8 +357,11 @@ def test_generated_campaigns_keep_induction_at_or_after_feed_start():
         assert runs
         for run in runs:
             overrides = run.overrides
+            base = bases.get(overrides.get("program"))
+            if base is None:
+                # The alpha QA fixtures keep their TOML recipes and no program.
+                continue
             assert overrides["operation_mode"] == "fed_batch"
-            base = bases[overrides["program"]]
             if base["induction_h"] >= base["feed_start_h"]:
                 assert overrides["induction_h"] >= overrides["feed_start_h"], run.name
 

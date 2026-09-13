@@ -88,7 +88,7 @@ class RunRecipe(BaseModel):
     mu_max_1_per_h: float = 0.72
     ks_g_per_l: float = 0.05
     yxs_g_per_g: float = 0.50
-    maintenance_g_per_g_h: float = 0.025
+    maintenance_g_per_g_h: float = 0.045
     alpha_g_per_g: float = 0.025
     beta_g_per_g_h: float = 0.004
     # Planned factor settings (designed-study inputs). None means the family default.

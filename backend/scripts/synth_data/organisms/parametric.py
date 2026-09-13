@@ -1,12 +1,9 @@
-"""Shared parametric simulators for company-history synthetic processes."""
+"""Shared result container, phase and event builders, and CSV group layout."""
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
-
-import numpy as np
 
 from scripts.synth_data.models import MIN_FEED_PHASE_FRACTION, Event, Phase, RunRecipe
 
@@ -16,30 +13,17 @@ class CleanSimulation:
     """Clean dense process trajectory before sampling and sensor noise."""
 
     rows: list[dict[str, float]]
-    parameters: dict[str, float | str]
+    parameters: dict[str, Any]
     truth_metrics: dict[str, float]
-    balance: dict[str, float | dict[str, float]]
+    balance: dict[str, Any]
     phases: list[Phase]
     events: list[Event]
     series_groups: list[dict[str, Any]]
-
-
-def logistic(time_h: float, midpoint_h: float, width_h: float) -> float:
-    """Return a stable logistic transition between 0 and 1."""
-    exponent = max(-60.0, min(60.0, -(time_h - midpoint_h) / max(width_h, 1e-9)))
-    return 1.0 / (1.0 + math.exp(exponent))
-
-
-def shifted_logistic(time_h: float, midpoint_h: float, width_h: float) -> float:
-    """Return a logistic trend normalized to start at 0 when time is 0."""
-    start = logistic(0.0, midpoint_h, width_h)
-    current = logistic(time_h, midpoint_h, width_h)
-    return bounded((current - start) / max(1.0 - start, 1e-9), 0.0, 1.0)
-
-
-def bell(time_h: float, center_h: float, width_h: float) -> float:
-    """Return a Gaussian-like bell-shaped trend."""
-    return math.exp(-0.5 * ((time_h - center_h) / max(width_h, 1e-9)) ** 2)
+    sample_times_h: list[float] = field(default_factory=list)
+    planned_conditions: dict[str, Any] = field(default_factory=dict)
+    recorded_conditions: dict[str, Any] = field(default_factory=dict)
+    signatures: dict[str, Any] = field(default_factory=dict)
+    assay_plan: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def bounded(value: float, low: float, high: float) -> float:
@@ -49,10 +33,7 @@ def bounded(value: float, low: float, high: float) -> float:
 
 def round_rows(rows: list[dict[str, float]]) -> list[dict[str, float]]:
     """Round generated rows while preserving small concentrations."""
-    rounded: list[dict[str, float]] = []
-    for row in rows:
-        rounded.append({key: round(value, 6) for key, value in row.items()})
-    return rounded
+    return [{key: round(value, 6) for key, value in row.items()} for row in rows]
 
 
 def default_events(recipe: RunRecipe, phase_times: dict[str, float]) -> list[Event]:
@@ -131,7 +112,7 @@ def standard_groups(
     process: list[str],
     assay: list[str],
 ) -> list[dict[str, Any]]:
-    """Return dynamic CSV sampling groups."""
+    """Return the CSV sampling groups (offline and assay share the sample schedule)."""
     return [
         {
             "name": "offline",
@@ -155,17 +136,3 @@ def standard_groups(
             "noise_fraction": 0.015,
         },
     ]
-
-
-def process_noise(recipe: RunRecipe, scale: float = 1.0) -> tuple[float, float, float, float]:
-    """Return deterministic run-level modifiers."""
-    rng = np.random.default_rng(recipe.seed)
-    productivity = float(rng.normal(1.0, 0.08 * scale))
-    growth = float(rng.normal(1.0, 0.06 * scale))
-    oxygen = float(rng.normal(1.0, 0.05 * scale))
-    operator = float(rng.normal(1.0, 0.025 * scale))
-    if recipe.anomaly_profile == "underperforming":
-        productivity *= float(rng.uniform(0.45, 0.72))
-    elif recipe.anomaly_profile == "process_development":
-        productivity *= float(rng.uniform(0.82, 1.12))
-    return productivity, growth, oxygen, operator
