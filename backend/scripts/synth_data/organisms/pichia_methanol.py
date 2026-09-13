@@ -527,7 +527,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         initial_biomass=planned["inoculum_density"],
         initial_custom={"aox": 0.0, "foam": 0.05, "do_lag": 100.0},
         lag_h=BATCH_LAG_H,
-        sampling_profile="microbial",
+        sampling_profile="methanol_induction",
         batch_end_h=feed_start,
     )
     rows = result.rows

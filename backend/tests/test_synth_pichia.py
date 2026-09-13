@@ -128,7 +128,14 @@ def test_signatures_sit_in_their_literature_bands(baseline):
     assert 60.0 <= signatures["peak_our_mmol_per_l_h"] <= 260.0
     assert 0.5 <= signatures["max_co2_offgas_percent"] <= 5.0
     assert 40.0 <= signatures["max_dcw_g_per_L"] <= 120.0
-    assert signatures["sample_count"] >= 20
+    # The "methanol_induction" schedule: 2 h through the batch, then 4 h day / 6 h night.
+    assert 25 <= signatures["sample_count"] <= 40
+
+
+def test_offline_schedule_covers_the_exponential_phase(baseline):
+    low, high = baseline.signatures["exponential_window_h"]
+    inside = [t for t in baseline.sample_times_h if low - 1e-9 <= t <= high + 1e-9]
+    assert len(inside) >= 4, inside
 
 
 def test_product_is_zero_until_methanol_and_glycerol_is_gone_at_harvest(baseline):
