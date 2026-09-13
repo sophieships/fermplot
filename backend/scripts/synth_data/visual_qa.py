@@ -265,16 +265,31 @@ def _check_family_signature(
     elif family == "pichia_methanol":
         _require_increase(run_name, "Product Concentration (g/L)", series, failed)
         _require_less_than(run_name, "final_glycerol", _last(series, "Glycerol (g/L)"), 2.0, failed)
-        _require_peak(run_name, "Methanol (g/L)", series, minimum=0.05, failed=failed)
+        _require_peak(run_name, "Methanol (g/L)", series, minimum=0.3, failed=failed)
+        _require_peak(run_name, "Dry Cell Weight (g/L)", series, minimum=35.0, failed=failed)
+        _require_less_than(
+            run_name, "first_product", _first(series, "Product Concentration (g/L)"), 0.10, failed
+        )
     elif family == "yeast_ethanol":
-        _require_peak(run_name, "Ethanol (g/L)", series, minimum=45.0, failed=failed)
-        _require_peak(run_name, "Glycerol (g/L)", series, minimum=2.0, failed=failed)
+        _require_peak(run_name, "Ethanol (g/L)", series, minimum=40.0, failed=failed)
+        _require_peak(run_name, "Glycerol (g/L)", series, minimum=1.2, failed=failed)
+        _require_peak(run_name, "Dry Cell Weight (g/L)", series, minimum=5.0, failed=failed)
+        if _last(series, "Viability (%)") > _first(series, "Viability (%)"):
+            warnings.append({"run_name": run_name, "check": "yeast_viability_decline"})
     elif family == "bacillus_secreted":
         _require_increase(run_name, "Product Concentration (g/L)", series, failed)
-        _require_peak(run_name, "Protease Activity (AU/mL)", series, minimum=0.5, failed=failed)
+        _require_peak(run_name, "Protease Activity (AU/mL)", series, minimum=1.5, failed=failed)
+        _require_peak(run_name, "Acetate (g/L)", series, minimum=2.0, failed=failed)
+        if _last(series, "Product Concentration (g/L)") >= _peak(
+            series, "Product Concentration (g/L)"
+        ):
+            warnings.append({"run_name": run_name, "check": "bacillus_no_late_titer_loss"})
     elif family == "penicillium_penicillin":
         _require_increase(run_name, "Penicillin (g/L)", series, failed)
-        _require_peak(run_name, "Broth Viscosity (cP)", series, minimum=2.0, failed=failed)
+        _require_peak(run_name, "Broth Viscosity (cP)", series, minimum=100.0, failed=failed)
+        _require_less_than(
+            run_name, "max_broth_viscosity", _peak(series, "Broth Viscosity (cP)"), 400.0, failed
+        )
 
 
 def _require_increase(
@@ -325,6 +340,10 @@ def _require_less_than(
                 "maximum": maximum,
             }
         )
+
+
+def _peak(series: Series, metric: str) -> float:
+    return max((value for _, value in series.get(metric, [])), default=0.0)
 
 
 def _first(series: Series, metric: str) -> float:

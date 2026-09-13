@@ -48,6 +48,9 @@ COMPOUNDS: dict[str, Compound] = {
     "methanol": Compound(32.042, 1, 6.0),
     "lactose": Compound(342.297, 12, 4.0),
     "acetate": Compound(60.052, 2, 4.0),
+    # Acetoin C4H8O2, the second B. subtilis overflow product; more reduced than acetate,
+    # so excreting it raises RQ. source: docs/synthetic-corpus-sources.md §5
+    "acetoin": Compound(88.106, 4, 5.0),
     "ethanol": Compound(46.069, 2, 6.0),
     "lactate": Compound(90.078, 3, 4.0),
     "glutamine": Compound(146.146, 5, 3.6),
@@ -60,8 +63,12 @@ COMPOUNDS: dict[str, Compound] = {
     "penicillin": Compound(334.39, 16, 4.625),
     "penicilloic_acid": Compound(352.4, 16, 4.625),
 }
-BIOMASS_CARBON_FRACTION_G_PER_G = COMPOUNDS["biomass"].carbon_mol_per_g * CARBON_MOLAR_MASS_G_PER_MOL
-PRODUCT_CARBON_FRACTION_G_PER_G = COMPOUNDS["protein"].carbon_mol_per_g * CARBON_MOLAR_MASS_G_PER_MOL
+BIOMASS_CARBON_FRACTION_G_PER_G = (
+    COMPOUNDS["biomass"].carbon_mol_per_g * CARBON_MOLAR_MASS_G_PER_MOL
+)
+PRODUCT_CARBON_FRACTION_G_PER_G = (
+    COMPOUNDS["protein"].carbon_mol_per_g * CARBON_MOLAR_MASS_G_PER_MOL
+)
 
 
 @dataclass(frozen=True)
@@ -257,7 +264,9 @@ def label_modifier(label: str, salt: str, spread: float) -> float:
     """Return a deterministic +-spread modifier for an unknown categorical label."""
     digest = 0
     for char in f"{salt}:{label}":
-        digest = (digest * 131 + ord(char)) % 1_000_003
+        digest = (digest * 131 + ord(char) + 7919) % 1_000_003
+    # Fold so labels one code point apart do not land one part in a million apart.
+    digest = (digest * 2_654_435_761) % 1_000_003
     return 1.0 + spread * (2.0 * (digest / 1_000_003) - 1.0)
 
 
@@ -393,7 +402,9 @@ def run_reactor(
             )
         viscosity_factor = rates.kla_factor
         kla = _kla(config, state, viscosity_factor)
-        gas_supply_mmol = state.airflow_vvm * GAS_MOL_PER_L_PER_H_PER_VVM * state.o2_fraction * 1000.0
+        gas_supply_mmol = (
+            state.airflow_vvm * GAS_MOL_PER_L_PER_H_PER_VVM * state.o2_fraction * 1000.0
+        )
         floor_mmol = cstar_air * config.do_floor_percent / 100.0
         our_cap = min(kla * max(cstar - floor_mmol, 0.0), 0.85 * gas_supply_mmol)
         our_demand = our_mol * 1000.0 * limit
@@ -424,6 +435,10 @@ def run_reactor(
         if config.acid_control and state.ph > config.ph_setpoint + 2.0 * config.ph_deadband:
             state.ph -= min(0.03, state.ph - config.ph_setpoint - config.ph_deadband)
         base_l = base_dose_mmol_l * state.v / 1000.0 / config.base_molarity
+        if idx == steps - 1:
+            # The final row is emitted before any state update, so a dose here would enter
+            # the base ledger without ever reaching the vessel volume.
+            base_l = 0.0
         state.base_l += base_l
         state.base_kg += base_l * config.base_density_kg_per_l
         # --- row at time t ---
@@ -567,7 +582,8 @@ def _gas_rates(rates: Rates, state: State, family: Family, cx: Compound, cp: Com
 
 
 def _kla(config: ReactorConfig, state: State, viscosity_factor: float) -> float:
-    agitation_term = (state.agitation_rpm / config.agitation_max_rpm) ** config.kla_agitation_exponent
+    agitation_ratio = state.agitation_rpm / config.agitation_max_rpm
+    agitation_term = agitation_ratio**config.kla_agitation_exponent
     airflow_term = (state.airflow_vvm / config.airflow_max_vvm) ** config.kla_airflow_exponent
     return max(config.kla_max_1_per_h * agitation_term * airflow_term * viscosity_factor, 0.5)
 
@@ -693,7 +709,8 @@ def fit_exponential_phase(
             ss_tot = float(np.sum((ys - ys.mean()) ** 2))
             r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
             candidate_key = (r2 >= r2_target, len(window) if r2 >= r2_target else 0, r2)
-            best_key = (best["r2"] >= r2_target, best["points"] if best["r2"] >= r2_target else 0, best["r2"])
+            best_ok = best["r2"] >= r2_target
+            best_key = (best_ok, best["points"] if best_ok else 0, best["r2"])
             if candidate_key > best_key:
                 best = {
                     "mu_1_per_h": float(slope),
@@ -799,15 +816,19 @@ def scale_tier(scale_l: float) -> dict[str, Any]:
     lower kLa, use coarser agitation steps and less O2 enrichment.
     """
     if scale_l <= 5.0:
-        return {"kla_max": 450.0, "agitation": (300.0, 1200.0, 20.0), "o2_max": 0.6, "sample_l": 0.008}
-    if scale_l <= 50.0:
-        return {"kla_max": 400.0, "agitation": (200.0, 800.0, 10.0), "o2_max": 0.5, "sample_l": 0.015}
-    if scale_l <= 500.0:
-        return {"kla_max": 320.0, "agitation": (100.0, 400.0, 5.0), "o2_max": 0.45, "sample_l": 0.03}
-    return {"kla_max": 260.0, "agitation": (60.0, 200.0, 2.0), "o2_max": 0.4, "sample_l": 0.05}
+        agitation, kla_max, o2_max, sample_l = (300.0, 1200.0, 20.0), 450.0, 0.6, 0.008
+    elif scale_l <= 50.0:
+        agitation, kla_max, o2_max, sample_l = (200.0, 800.0, 10.0), 400.0, 0.5, 0.015
+    elif scale_l <= 500.0:
+        agitation, kla_max, o2_max, sample_l = (100.0, 400.0, 5.0), 320.0, 0.45, 0.03
+    else:
+        agitation, kla_max, o2_max, sample_l = (60.0, 200.0, 2.0), 260.0, 0.4, 0.05
+    return {"kla_max": kla_max, "agitation": agitation, "o2_max": o2_max, "sample_l": sample_l}
 
 
-def microbial_reactor_config(scale_l: float, planned: dict[str, Any], **overrides: Any) -> ReactorConfig:
+def microbial_reactor_config(
+    scale_l: float, planned: dict[str, Any], **overrides: Any
+) -> ReactorConfig:
     """Return stirred-tank settings for a microbial process at a nominal scale."""
     tier = scale_tier(scale_l)
     settings: dict[str, Any] = {

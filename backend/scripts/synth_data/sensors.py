@@ -39,6 +39,7 @@ class OfflineSpec:
     decimals: int = 2
     every: int = 1
     ceiling: float | None = None
+    max_sd: float | None = None  # absolute cap on the assay sd (diluted high-range samples)
 
 
 ONLINE_SPECS: dict[str, OnlineSpec] = {
@@ -50,7 +51,9 @@ ONLINE_SPECS: dict[str, OnlineSpec] = {
     "Vessel Weight (kg)": OnlineSpec(
         white_fraction=0.0002, quantum=0.001, quantum_relative_to_scale=True
     ),
-    "Vessel Volume (L)": OnlineSpec(white_fraction=0.0002, quantum=0.001, quantum_relative_to_scale=True),
+    "Vessel Volume (L)": OnlineSpec(
+        white_fraction=0.0002, quantum=0.001, quantum_relative_to_scale=True
+    ),
     "Feed Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
     "Glucose Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
     "Glycerol Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
@@ -73,7 +76,7 @@ OFFLINE_SPECS: dict[str, OfflineSpec] = {
     "Product (kg)": OfflineSpec(cv=0.06, decimals=5),
     "Penicillin (g/L)": OfflineSpec(cv=0.06, loq=0.02, decimals=3),
     "Ethanol (g/L)": OfflineSpec(cv=0.04, loq=0.1, decimals=2),
-    "Glucose (g/L)": OfflineSpec(cv=0.04, loq=0.05, decimals=2),
+    "Glucose (g/L)": OfflineSpec(cv=0.04, loq=0.05, decimals=2, max_sd=3.0),
     "Glycerol (g/L)": OfflineSpec(cv=0.04, loq=0.05, decimals=2),
     "Methanol (g/L)": OfflineSpec(cv=0.05, loq=0.05, decimals=2),
     "Acetate (g/L)": OfflineSpec(cv=0.05, loq=0.05, decimals=2),
@@ -87,6 +90,7 @@ OFFLINE_SPECS: dict[str, OfflineSpec] = {
     "Cell Specific Productivity (pg/cell/day)": OfflineSpec(cv=0.06, decimals=1),
     "Cell Diameter (um)": OfflineSpec(cv=0.015, decimals=1, every=2),
     "Protease Activity (AU/mL)": OfflineSpec(cv=0.08, loq=0.02, decimals=3),
+    "Foam Proxy": OfflineSpec(cv=0.08, loq=0.01, decimals=3),
     "Total Nitrogen (g/L)": OfflineSpec(cv=0.05, loq=0.05, decimals=2, every=2),
     "Productivity (g/L/h)": OfflineSpec(cv=0.06, decimals=4),
     "Yield (%)": OfflineSpec(cv=0.06, decimals=1),
@@ -105,8 +109,9 @@ def sample_schedule(
 
     ``microbial``: hourly through the batch phase (capped at 8 h), then every 2 h on the day
     shift and every 4 h overnight. ``cell_culture``: daily at the morning sample with an
-    occasional afternoon sample. ``long_batch``: every 8 h with a day-shift bias. About one
-    run in ten loses one interior sample.
+    occasional afternoon sample. ``long_batch``: every 8 h with a day-shift bias.
+    ``methanol_induction``: every 2 h through the batch phase, then 4 h by day and 6 h
+    overnight. About one run in ten loses one interior sample.
     """
     rng = np.random.default_rng((seed * 7919 + 17) % (2**32))
     times: list[float] = [0.0]
@@ -123,6 +128,18 @@ def sample_schedule(
             jitter = 0.6 if (t % 24.0) < 12.0 else 1.5
             times.append(t + float(rng.normal(0.0, jitter)))
             t += 8.0
+    elif profile == "methanol_induction":
+        # Every 2 h through the batch phase so the exponential is visible, then every 4 h on
+        # the day shift and 6 h overnight across a multi-day induction (Pichia programs).
+        dense_until = min(12.0, math.ceil(batch_end_h or 12.0))
+        t = 1.0
+        while t < dense_until:
+            times.append(t + float(rng.normal(0.0, 0.05)))
+            t += 2.0
+        t = dense_until
+        while t < duration_h - 0.75:
+            times.append(t + float(rng.normal(0.0, 0.1)))
+            t += 4.0 if (t % 24.0) < 12.0 else 6.0
     else:
         dense_until = min(8.0, math.ceil(batch_end_h or 8.0))
         t = 1.0
@@ -210,9 +227,10 @@ def sample_offline(
         if not measured:
             sampled.append(SamplePoint(time_h=round(time_h, 3), value=None))
             continue
-        noisy = clean * (1.0 + float(rng.normal(0.0, spec.cv))) + float(
-            rng.normal(0.0, 0.25 * spec.loq)
-        )
+        sd = spec.cv * abs(clean)
+        if spec.max_sd is not None:
+            sd = min(sd, spec.max_sd)
+        noisy = clean + float(rng.normal(0.0, sd)) + float(rng.normal(0.0, 0.25 * spec.loq))
         if spec.ceiling is not None:
             noisy = min(noisy, spec.ceiling)
         if _cannot_be_negative(metric):
