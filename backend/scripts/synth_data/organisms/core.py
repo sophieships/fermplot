@@ -106,6 +106,10 @@ class ReactorConfig:
     do_kp: float = 0.001
     do_ki_per_h: float = 0.06
     do_output_rate_per_h: float = 0.3
+    # Slower cascade unwinding than ramping (None = symmetric). A real cascade is often
+    # held back on the way down so a short starvation gap does not throw away the
+    # agitation and air it will need again a few minutes later.
+    do_output_down_rate_per_h: float | None = None
     do_probe_tau_h: float = 0.1
     do_deadband_percent: float = 1.5
     ph_deadband: float = 0.02
@@ -527,8 +531,10 @@ def run_reactor(
         if abs(error) < config.do_deadband_percent:
             error = 0.0
         delta = config.do_kp * (error - state.controller_error) + config.do_ki_per_h * error * dt
-        max_delta = config.do_output_rate_per_h * dt
-        delta = max(-max_delta, min(max_delta, delta))
+        max_delta_up = config.do_output_rate_per_h * dt
+        down_rate = config.do_output_down_rate_per_h
+        max_delta_down = (config.do_output_rate_per_h if down_rate is None else down_rate) * dt
+        delta = max(-max_delta_down, min(max_delta_up, delta))
         state.controller_u = max(0.0, min(1.0, state.controller_u + delta))
         state.controller_error = error
         _apply_cascade(config, state)
