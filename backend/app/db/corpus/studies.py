@@ -168,6 +168,15 @@ class StudyResponse(_Closed):
     def _consistent(self) -> StudyResponse:
         if (self.unit is None) != self.dimensionless:
             raise ValueError(f"response {self.label!r}: give a unit or declare it dimensionless")
+        # The responses API requires both bounds for within_range and none otherwise.
+        bounded = self.range_low is not None or self.range_high is not None
+        if self.objective == "within_range":
+            if self.range_low is None or self.range_high is None:
+                raise ValueError(f"response {self.label!r}: within_range needs both bounds")
+            if self.range_low > self.range_high:
+                raise ValueError(f"response {self.label!r}: range_low exceeds range_high")
+        elif bounded:
+            raise ValueError(f"response {self.label!r}: only within_range carries a range")
         if self.objective == "target" and self.target_value is None:
             raise ValueError(f"response {self.label!r}: target objective needs target_value")
         if self.objective == "within_range" and self.range_low is None and self.range_high is None:
@@ -296,8 +305,9 @@ class StudyDefinition(_Closed):
                 raise ValueError(
                     f"study {self.key!r}: reference {reference.corpus_run_key} is also a unit"
                 )
-        if sum(response.is_primary for response in self.responses) > 1:
-            raise ValueError(f"study {self.key!r}: at most one primary response")
+        # The responses API admits a batch only with exactly one primary response.
+        if self.responses and sum(response.is_primary for response in self.responses) != 1:
+            raise ValueError(f"study {self.key!r}: exactly one primary response")
         for unit in self.units:
             for kind, values in (("planned", unit.planned), ("recorded", unit.recorded or {})):
                 for name, value in values.items():

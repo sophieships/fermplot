@@ -151,8 +151,6 @@ def _response(
     )
 
 
-PRODUCTION = {"kind": "phase", "phase_type": "production"}
-
 # Block 2 of the E. coli DoE ran on a second lot of the current medium. The lot carries the
 # block effect: -5.0 % titer at the centre point (F1 handoff f1-ecoli-cho.md; a lower
 # inoculum moved titer only -3.6 %).
@@ -267,6 +265,7 @@ ECOLI_INDUCTION_DOE = StudySpec(
             "g/L",
             "max:v1",
             objective="within_range",
+            range_low=0.0,
             range_high=2.0,
         ),
         _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
@@ -351,15 +350,10 @@ CHO_FEED_DOE = StudySpec(
             objective="maximize",
             is_primary=True,
         ),
-        _response(
-            "Max lactate in production",
-            2,
-            "lactate_conc",
-            "g/L",
-            "max:v1",
-            objective="minimize",
-            window=PRODUCTION,
-        ),
+        # Whole-run window: the lactate peak sits at the temperature shift, and phase windows
+        # resolve only for acquisitions with an absolute time origin, which elapsed-hours
+        # corpus CSVs do not carry.
+        _response("Max lactate", 2, "lactate_conc", "g/L", "max:v1", objective="minimize"),
         _response("Peak VCD", 3, "viable_cell_density", "10^6 cells/mL", "max:v1"),
         _response(
             "Final viability",
@@ -369,6 +363,7 @@ CHO_FEED_DOE = StudySpec(
             "last:v1",
             objective="within_range",
             range_low=70.0,
+            range_high=100.0,
         ),
     ),
 )
@@ -447,6 +442,7 @@ PICHIA_METHANOL = StudySpec(
             "g/L",
             "max:v1",
             objective="within_range",
+            range_low=0.0,
             range_high=4.0,
         ),
         _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
@@ -691,7 +687,16 @@ ECOLI_SCALE_UP = StudySpec(
             is_primary=True,
         ),
         _response("Peak OUR", 2, "our", "mmol/L*hr", "max:v1"),
-        _response("Min DO", 3, "do", "%", "min:v1", objective="within_range", range_low=20.0),
+        _response(
+            "Min DO",
+            3,
+            "do",
+            "%",
+            "min:v1",
+            objective="within_range",
+            range_low=20.0,
+            range_high=100.0,
+        ),
     ),
 )
 SCALE_UP_CONSTANTS = {"production_temperature_c": 30.0, "inducer_mm": 0.5}
@@ -781,6 +786,7 @@ CHO_CAMPAIGN = StudySpec(
             "last:v1",
             objective="within_range",
             range_low=70.0,
+            range_high=100.0,
         ),
         _response("Peak VCD", 3, "viable_cell_density", "10^6 cells/mL", "max:v1"),
     ),
@@ -860,6 +866,7 @@ PENICILLIN_GOLDEN = StudySpec(
             "cP",
             "max:v1",
             objective="within_range",
+            range_low=0.0,
             range_high=400.0,
         ),
     ),
@@ -918,7 +925,7 @@ QA_FIXTURE_STUDY = StudySpec(
     factors=(FactorSpec("Scenario", "categorical", tuple(name for name, _ in QA_FIXTURES)),),
     units=_qa_units(),
     responses=(
-        _response("Last glucose", 1, "glucose", "g/L", "last:v1"),
+        _response("Last glucose", 1, "glucose", "g/L", "last:v1", is_primary=True),
         _response("Max temperature", 2, "temperature", "C", "max:v1"),
         _response("Min DO", 3, "do", "%", "min:v1"),
     ),

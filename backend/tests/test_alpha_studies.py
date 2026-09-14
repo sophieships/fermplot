@@ -70,7 +70,7 @@ def test_definitions_render_a_valid_sidecar_with_the_contract_study_set():
     assert [study.key for study in sidecar.studies] == list(EXPECTED_UNITS)
     for study in sidecar.studies:
         assert len(study.units) == EXPECTED_UNITS[study.key], study.key
-        assert sum(response.is_primary for response in study.responses) <= 1
+        assert sum(response.is_primary for response in study.responses) == 1
         assert all(unit.recorded is None for unit in study.units)
     # Round trip through JSON exactly as the generator writes it.
     again = StudiesSidecar.model_validate(json.loads(sidecar.model_dump_json()))
@@ -342,7 +342,7 @@ def _study(**overrides) -> dict:
                     {**_study()["responses"][0], "label": "B", "position": 2},
                 ]
             },
-            "at most one primary",
+            "exactly one primary",
         ),
         ({"responses": [{**_study()["responses"][0], "method": "rate:v1"}]}, "method"),
         ({"responses": [{**_study()["responses"][0], "window": {"kind": "slope"}}]}, "window"),
@@ -392,6 +392,7 @@ def test_response_spec_matches_the_scientific_spec_shape():
             "method": "max:v1",
             "window": {"kind": "phase", "phase_type": "production"},
             "objective": "within_range",
+            "range_low": 0,
             "range_high": 2.5,
         }
     )
@@ -403,7 +404,7 @@ def test_response_spec_matches_the_scientific_spec_shape():
     assert spec["calculation"] == {"method": "max:v1", "parameters": {}}
     assert spec["output"] == {"unit_id": "unit-id", "dimensionless": False}
     upsert = response.upsert("metric-id", "unit-id")
-    assert upsert["range_high"] == "2.5" and upsert["range_low"] is None
+    assert upsert["range_high"] == "2.5" and upsert["range_low"] == "0"
     event = StudyResponse.model_validate(
         {
             "label": "DO at induction",

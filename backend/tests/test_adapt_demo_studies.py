@@ -212,6 +212,7 @@ def _sidecar() -> StudiesSidecar:
                             "label": "Max acetate",
                             "position": 2,
                             "objective": "within_range",
+                            "range_low": 0,
                             "range_high": 2,
                             "metric_code": "acetate_conc",
                             "unit": "g/L",
@@ -240,6 +241,7 @@ def _sidecar() -> StudiesSidecar:
                             "metric_code": "product_concentration",
                             "unit": "g/L",
                             "method": "last:v1",
+                            "is_primary": True,
                         },
                     ],
                     "lifecycle": {"status": "completed", "conclusion": "All batches passed."},
@@ -252,11 +254,12 @@ def _sidecar() -> StudiesSidecar:
 class FakeStudyApi:
     """Answer the adapter's reads and record every command it sends."""
 
-    def __init__(self, homes=None, existing_names=()):
+    def __init__(self, homes=None, existing_names=(), archived_names=()):
         self.calls = []
         self.pending_jobs = False
         self.homes = homes or {}
         self.existing_names = list(existing_names)
+        self.archived_names = list(archived_names)
         self.status = {}
         self.base_url = "http://fake"
         self.workspace_id = "ws"
@@ -306,7 +309,12 @@ class FakeStudyApi:
         if path == "/api/units":
             return [{"id": v, "symbol": k} for k, v in UNIT_IDS.items()]
         if path == "/api/experiments" or path.startswith("/api/experiments?"):
-            rows = [{"name": name, "id": "old"} for name in self.existing_names]
+            rows = [
+                {"name": name, "id": "old", "status": "planned"} for name in self.existing_names
+            ]
+            rows += [
+                {"name": name, "id": "gone", "status": "archived"} for name in self.archived_names
+            ]
             return {"experiments": rows, "total": len(rows)}
         experiment_id = path.split("/")[3]
         if path.endswith("/factors"):
@@ -357,8 +365,15 @@ def test_study_plan_resolves_catalog_identities_and_keeps_unexecuted_units():
         "kind": "numeric",
         "position": 1,
         "dimensionless": False,
-        "levels": ["25", "30"],
+        "levels": None,
         "unit_id": UNIT_IDS["C"],
+    }
+    assert demo["factors"][1] == {
+        "name": "Block",
+        "kind": "categorical",
+        "position": 2,
+        "dimensionless": False,
+        "levels": ["1"],
     }
     kinds = [(c["unit_label"], c["kind"]) for c in demo["conditions"]]
     assert kinds.count(("U01", "recorded")) == 2 and kinds.count(("U03", "planned")) == 2
@@ -472,6 +487,11 @@ def test_apply_study_plan_refuses_foreign_homes_and_unjournaled_existing_studies
     plan = build_study_plan(sidecar, resolve_corpus_runs(api, sidecar), catalog)
     with pytest.raises(ValueError, match="without this journal"):
         apply_study_plan(api, plan, Journal(tmp_path / "j2.json", {"plan_digest": "d"}))
+    # An archived study with the same name is history and does not block re-authoring.
+    api = FakeStudyApi(archived_names=["Demo DoE"])
+    plan = build_study_plan(sidecar, resolve_corpus_runs(api, sidecar), catalog)
+    results = apply_study_plan(api, plan, Journal(tmp_path / "j3.json", {"plan_digest": "d"}))
+    assert [r["key"] for r in results] == ["demo", "camp"]
 
 
 def test_load_sidecar_validates_the_generated_document(tmp_path):

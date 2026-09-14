@@ -490,12 +490,16 @@ def _study_commands(study: StudyDefinition, runs: dict[str, dict], catalog: dict
     ExperimentCreate.model_validate(metadata)
     factors = []
     for factor in study.factors:
+        # The design API keeps levels on categorical factors only (a numeric factor's levels
+        # live in the planned unit values) and reserves the dimensionless flag for numeric
+        # factors; the sidecar marks categorical factors dimensionless for its own checks.
+        categorical = factor.kind == "categorical"
         body = {
             "name": factor.name,
             "kind": factor.kind,
             "position": factor.position,
-            "dimensionless": factor.dimensionless,
-            "levels": factor.level_strings(),
+            "dimensionless": False if categorical else factor.dimensionless,
+            "levels": factor.level_strings() if categorical else None,
         }
         if factor.unit is not None:
             body["unit_id"] = _catalog_id(catalog["units"], factor.unit, "unit", study.key)
@@ -621,7 +625,10 @@ def _apply_study(
     name = study["metadata"]["name"]
     prefix = f"study:{study['key']}"
     create_step = prefix + ":create"
-    if create_step not in journal.data["steps"] and any(e["name"] == name for e in existing):
+    # An archived study of the same name is history, not a home: only a live one blocks
+    # re-authoring without its journal.
+    live = (e for e in existing if e.get("status") != "archived")
+    if create_step not in journal.data["steps"] and any(e["name"] == name for e in live):
         raise ValueError(f"Study already exists without this journal: {name}")
     receipt = journal.command(api, create_step, "POST", "/api/experiments", study["metadata"])
     experiment_id = receipt["result"]["id"]
@@ -706,6 +713,25 @@ def _apply_study(
     return result
 
 
+def _preview_with_backoff(api: StudyApi, path: str, body: dict, *, budget_s: float = 120.0):
+    """Preview one response, waiting out the server's per-principal preparation limit.
+
+    Previews prepare retained inputs asynchronously and the server admits only a couple per
+    principal at a time (HTTP 429 ``preparation_concurrency_exceeded``); a study with several
+    responses simply has to wait for the earlier ones to settle.
+    """
+    deadline = time.monotonic() + budget_s
+    delay = 1.0
+    while True:
+        try:
+            return api.request("POST", path + "/responses/preview", body=body)
+        except RuntimeError as exc:
+            if "preparation_concurrency_exceeded" not in str(exc) or time.monotonic() >= deadline:
+                raise
+        time.sleep(delay)
+        delay = min(delay * 2, 10.0)
+
+
 def _author_responses(
     api: StudyApi, study: dict, journal: Journal, prefix: str, path: str, experiment_id: str
 ) -> dict:
@@ -714,10 +740,8 @@ def _author_responses(
     representative = study["runs"][0]["id"]
     for response in study["responses"][len(recorded) :]:
         try:
-            preview = api.request(
-                "POST",
-                path + "/responses/preview",
-                body={"run_id": representative, "spec": response["spec"]},
+            preview = _preview_with_backoff(
+                api, path, {"run_id": representative, "spec": response["spec"]}
             )
         except RuntimeError as exc:
             raise RuntimeError(
