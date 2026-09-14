@@ -441,8 +441,10 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     alpha = ALPHA_G_PER_G * clone_qp * medium_qp * float(rng.normal(1.0, 0.05 * spread))
     beta = BETA_G_PER_G_H * clone_qp * medium_qp * float(rng.normal(1.0, 0.05 * spread))
     # One run-level secretion factor drives both the directly secreted protease and the
-    # protease released on lysis, so replicates differ by more than assay noise.
-    protease_lot = float(rng.normal(1.0, 0.10 * spread))
+    # protease released on lysis, so replicates differ by more than assay noise. 5 % here
+    # gives a 6-7 % CV on peak protease over ten seeds (the degradation loop amplifies it
+    # and pushes titer the other way); 10 % gave 13 %, wider than the 5-8 % target.
+    protease_lot = float(rng.normal(1.0, 0.05 * spread))
     beta_protease = BETA_PROTEASE_G_PER_G_H * clone_protease * medium_protease * ph_secretion
     beta_protease *= protease_lot
     lysis_release = LYSIS_PROTEASE_G_PER_G * clone_protease * ph_secretion * protease_lot

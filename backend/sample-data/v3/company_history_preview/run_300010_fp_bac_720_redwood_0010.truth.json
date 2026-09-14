@@ -1,32 +1,32 @@
 {
   "anomaly_profile": "normal",
   "balance": {
-    "base_volume_l": 0.11173,
-    "carbon_biomass_mol": 1.16094,
+    "base_volume_l": 0.11253,
+    "carbon_biomass_mol": 1.17331,
     "carbon_closure_fraction": 0.0,
-    "carbon_co2_mol": 4.5153,
-    "carbon_input_mol": 7.10983,
-    "carbon_product_mol": 0.2217,
+    "carbon_co2_mol": 4.53803,
+    "carbon_input_mol": 7.14923,
+    "carbon_product_mol": 0.21405,
     "carbon_residual_mol": {
-      "acetate": 0.06411,
-      "acetoin": 0.00686,
-      "glucose": 0.09832,
-      "lysate": 0.53201,
-      "peptides": 0.12492,
-      "protease": 0.01073
+      "acetate": 0.06408,
+      "acetoin": 0.00683,
+      "glucose": 0.09792,
+      "lysate": 0.53424,
+      "peptides": 0.13345,
+      "protease": 0.01172
     },
-    "carbon_sampled_mol": 0.37493,
-    "gas_closure_fraction": 0.02568,
+    "carbon_sampled_mol": 0.3756,
+    "gas_closure_fraction": 0.02529,
     "independent_carbon_audit": {
-      "accounted_carbon_mol": 7.109826,
-      "biomass_carbon_mol": 1.160938,
-      "byproduct_carbon_mol": 0.674521,
+      "accounted_carbon_mol": 7.149232,
+      "biomass_carbon_mol": 1.173309,
+      "byproduct_carbon_mol": 0.68623,
       "closure_fraction": 0.0,
-      "input_carbon_mol": 7.109826,
-      "offgas_co2_carbon_mol": 4.515303,
-      "product_carbon_mol": 0.2217,
-      "residual_substrate_carbon_mol": 0.162435,
-      "sampled_carbon_mol": 0.374929
+      "input_carbon_mol": 7.149232,
+      "offgas_co2_carbon_mol": 4.53803,
+      "product_carbon_mol": 0.214053,
+      "residual_substrate_carbon_mol": 0.162004,
+      "sampled_carbon_mol": 0.375605
     },
     "sampled_volume_l": 0.296,
     "volume_closure_l": 0.0
@@ -62,7 +62,7 @@
     "Yxs_g_per_g": 0.446,
     "alpha_g_per_g": 0.02131,
     "beta_g_per_g_per_h": 0.010552,
-    "beta_protease_g_per_g_per_h": 0.00011496,
+    "beta_protease_g_per_g_per_h": 0.00012498,
     "clone_modifiers": [
       1.0,
       1.0
@@ -71,7 +71,7 @@
     "feed_start_h": 11.332,
     "initial_nitrogen_g_per_L": 3.0,
     "kla_max_1_per_h": 700.0,
-    "lysis_protease_g_per_g": 0.008515,
+    "lysis_protease_g_per_g": 0.009258,
     "medium_modifiers": [
       30.0,
       3.0,
@@ -118,11 +118,11 @@
   "recipe": "fp-bac-720_redwood_0010",
   "recorded_conditions": {
     "clone": "parent",
-    "do_setpoint_percent": 30.9,
-    "feed_rate_g_l_h": 1.848,
+    "do_setpoint_percent": 31.0,
+    "feed_rate_g_l_h": 1.859,
     "inoculum_density": 0.0322,
     "medium": "M1",
-    "ph_setpoint": 7.001,
+    "ph_setpoint": 7.002,
     "temperature_c": 36.89
   },
   "sample_times_h": [
@@ -222,23 +222,23 @@
       2.6,
       11.0
     ],
-    "final_acetate_g_per_L": 1.405,
+    "final_acetate_g_per_L": 1.401,
     "lag_h": 1.791,
     "max_acetate_g_per_L": 3.287,
     "max_co2_offgas_percent": 4.05,
-    "max_dcw_g_per_L": 23.879,
-    "max_protease_au_per_ml": 2.6246,
-    "min_do_percent": 11.8,
+    "max_dcw_g_per_L": 23.877,
+    "max_protease_au_per_ml": 2.8576,
+    "min_do_percent": 11.75,
     "mu_max_fit_1_per_h": 0.6045,
     "nitrogen_limitation_h": 20.35,
-    "peak_our_mmol_per_l_h": 152.51,
+    "peak_our_mmol_per_l_h": 152.5,
     "rq_mean_batch": 1.126,
     "rq_mean_feed": 1.012,
     "rq_mean_production": 1.015,
     "sample_count": 38,
-    "titer_loss_after_peak_fraction": 0.1186,
-    "titer_peak_g_per_L": 4.1,
-    "titer_peak_h": 59.95
+    "titer_loss_after_peak_fraction": 0.1366,
+    "titer_peak_g_per_L": 4.032,
+    "titer_peak_h": 58.8
   },
   "site": "Redwood City PD",
   "tags": [
@@ -249,14 +249,14 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "Yxs_observed_g_per_g": 0.1357,
-    "final_product_g_per_L": 3.614,
+    "Yxs_observed_g_per_g": 0.1363,
+    "final_product_g_per_L": 3.481,
     "max_acetate_g_per_L": 3.287,
-    "max_dcw_g_per_L": 23.879,
-    "max_foam_proxy": 0.217,
-    "max_protease_AU_per_mL": 2.6246,
+    "max_dcw_g_per_L": 23.877,
+    "max_foam_proxy": 0.228,
+    "max_protease_AU_per_mL": 2.8576,
     "nitrogen_limitation_h": 20.35,
-    "peak_product_g_per_L": 4.1,
-    "productivity_g_per_L_per_h": 0.043
+    "peak_product_g_per_L": 4.032,
+    "productivity_g_per_L_per_h": 0.0414
   }
 }

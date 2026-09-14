@@ -195,7 +195,10 @@ def _qa_report(entries: list[dict[str, Any]], corpus: dict[str, Series]) -> dict
     for entry in entries:
         run_name = entry["run_name"]
         series = corpus[run_name]
-        _check_non_negative(run_name, series, failed)
+        # A sensor-pathology run carries deliberate impossible values (its truth file lists
+        # them as expected validation flags), so a negative reading there is a warning.
+        pathology = entry.get("anomaly_profile") == "pathology"
+        _check_non_negative(run_name, series, warnings if pathology else failed)
         _check_cumulative_feeds(run_name, series, failed)
         _check_family_signature(entry, series, failed, warnings)
     return {
@@ -248,6 +251,9 @@ def _check_family_signature(
 ) -> None:
     family = entry["model_key"]
     run_name = entry["run_name"]
+    # Underperforming runs are defined as 50-75 % of a normal run's product and peaks, so
+    # the family minimums are derated for them; pathology runs keep normal biology.
+    derate = 0.5 if entry.get("anomaly_profile") == "underperforming" else 1.0
     if family == "ecoli_recombinant":
         _require_less_than(run_name, "Acetate (g/L)", _first(series, "Acetate (g/L)"), 1.0, failed)
         _require_increase(run_name, "Product Concentration (g/L)", series, failed)
@@ -257,7 +263,7 @@ def _check_family_signature(
             run_name,
             "Viable Cell Density (10^6 cells/mL)",
             series,
-            minimum=8.0,
+            minimum=8.0 * derate,
             failed=failed,
         )
         if _last(series, "Viability (%)") > _first(series, "Viability (%)"):
@@ -265,28 +271,36 @@ def _check_family_signature(
     elif family == "pichia_methanol":
         _require_increase(run_name, "Product Concentration (g/L)", series, failed)
         _require_less_than(run_name, "final_glycerol", _last(series, "Glycerol (g/L)"), 2.0, failed)
-        _require_peak(run_name, "Methanol (g/L)", series, minimum=0.3, failed=failed)
-        _require_peak(run_name, "Dry Cell Weight (g/L)", series, minimum=35.0, failed=failed)
+        _require_peak(run_name, "Methanol (g/L)", series, minimum=0.3 * derate, failed=failed)
+        _require_peak(
+            run_name, "Dry Cell Weight (g/L)", series, minimum=35.0 * derate, failed=failed
+        )
         _require_less_than(
             run_name, "first_product", _first(series, "Product Concentration (g/L)"), 0.10, failed
         )
     elif family == "yeast_ethanol":
-        _require_peak(run_name, "Ethanol (g/L)", series, minimum=40.0, failed=failed)
-        _require_peak(run_name, "Glycerol (g/L)", series, minimum=1.2, failed=failed)
-        _require_peak(run_name, "Dry Cell Weight (g/L)", series, minimum=5.0, failed=failed)
+        _require_peak(run_name, "Ethanol (g/L)", series, minimum=40.0 * derate, failed=failed)
+        _require_peak(run_name, "Glycerol (g/L)", series, minimum=1.2 * derate, failed=failed)
+        _require_peak(
+            run_name, "Dry Cell Weight (g/L)", series, minimum=5.0 * derate, failed=failed
+        )
         if _last(series, "Viability (%)") > _first(series, "Viability (%)"):
             warnings.append({"run_name": run_name, "check": "yeast_viability_decline"})
     elif family == "bacillus_secreted":
         _require_increase(run_name, "Product Concentration (g/L)", series, failed)
-        _require_peak(run_name, "Protease Activity (AU/mL)", series, minimum=1.5, failed=failed)
-        _require_peak(run_name, "Acetate (g/L)", series, minimum=2.0, failed=failed)
+        _require_peak(
+            run_name, "Protease Activity (AU/mL)", series, minimum=1.5 * derate, failed=failed
+        )
+        _require_peak(run_name, "Acetate (g/L)", series, minimum=2.0 * derate, failed=failed)
         if _last(series, "Product Concentration (g/L)") >= _peak(
             series, "Product Concentration (g/L)"
         ):
             warnings.append({"run_name": run_name, "check": "bacillus_no_late_titer_loss"})
     elif family == "penicillium_penicillin":
         _require_increase(run_name, "Penicillin (g/L)", series, failed)
-        _require_peak(run_name, "Broth Viscosity (cP)", series, minimum=100.0, failed=failed)
+        _require_peak(
+            run_name, "Broth Viscosity (cP)", series, minimum=100.0 * derate, failed=failed
+        )
         _require_less_than(
             run_name, "max_broth_viscosity", _peak(series, "Broth Viscosity (cP)"), 400.0, failed
         )
