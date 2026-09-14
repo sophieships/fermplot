@@ -189,8 +189,9 @@ def _ecoli_induction_units() -> tuple[UnitSpec, ...]:
             if block == "2" and (temperature, inducer) == (37, 1.0) and replicate == 2:
                 anomaly = "underperforming"
                 note = (
-                    "Antifoam pump lost prime at ~19 h; foam-out and a 40 min DO crash "
-                    "before the operator recovered the vessel. Kept in the analysis as an "
+                    "Simulated underperformance reduces specific productivity "
+                    "and increases cell death. "
+                    "Kept in the analysis as an "
                     "acknowledged outlier rather than re-run."
                 )
             units.append(
@@ -233,7 +234,8 @@ ECOLI_INDUCTION_DOE = StudySpec(
         "1.0 mM) on the 2 L glucose fed-batch platform, run in two blocks two weeks apart "
         "from separate seed-train lots. Corners are duplicated and the centre point is run "
         "in duplicate per block (28 runs). Feed rate, pH 7.0 and DO 30 % are held at the "
-        "platform setpoints; induction at 14 h EFT. U28 foamed out and stays in as an "
+        "platform setpoints; induction planned at 14 h EFT. U28 has reduced productivity "
+        "and increased cell death and stays in as an "
         "acknowledged outlier."
     ),
     factors=(
@@ -637,7 +639,7 @@ def _scale_up_units() -> tuple[UnitSpec, ...]:
                     design_role="factorial",
                     replicate_kind="biological",
                     replicate_group=f"{scale:g}L",
-                    planned={"Working volume": scale},
+                    planned={"Vessel capacity": scale},
                     run_start_day=weekday(start + replicate * 3),
                     site=SCALE_SITES[scale],
                     scale_l=scale,
@@ -667,7 +669,7 @@ ECOLI_SCALE_UP = StudySpec(
     ),
     factors=(
         FactorSpec(
-            "Working volume",
+            "Vessel capacity",
             "numeric",
             (2, 15, 250, 2000),
             unit="L",
@@ -718,15 +720,14 @@ def _campaign_units() -> tuple[UnitSpec, ...]:
         if batch == 17:
             anomaly = "process_development"
             note = (
-                "pH trace drifted low from day 6; investigation traced it to a probe offset "
-                "after the mid-campaign calibration. Lactate stayed higher than the campaign "
-                "median through harvest. Batch released; probe replaced for B18."
+                "Simulated process deviation: the production temperature shift is delayed "
+                "24 hours, with twice the normal parameter variation. No probe fault is modeled."
             )
         elif batch == 21:
             anomaly = "underperforming"
             note = (
-                "Seed-train deviation (N-1 held 18 h over the limit). Lower peak VCD and titer "
-                "below the lower control limit; batch rejected and documented in DEV-0417."
+                "Simulated underperformance: reduced specific productivity and increased "
+                "death sensitivity. No seed-train hold or batch disposition is modeled."
             )
         units.append(
             UnitSpec(
@@ -759,8 +760,9 @@ CHO_CAMPAIGN = StudySpec(
     ),
     description=(
         "Twenty-four 13-day fed-batches inoculated roughly every two weeks over twelve months "
-        "at Durham GMP, four medium lots of six batches each. B17 drifted in pH from day 6 "
-        "(probe offset) and B21 underperformed after a seed-train deviation; both stay in "
+        "at Durham GMP, four assigned medium-lot labels of six batches each. All use medium M1; "
+        "lot labels do not alter the simulation. B17 has a 24-hour delayed temperature shift "
+        "and B21 has reduced productivity and increased death sensitivity; both stay in "
         "the record. Titer at harvest is judged against the 3.0–6.0 g/L release window and "
         "final viability against the 70 % floor."
     ),
@@ -793,10 +795,8 @@ CHO_CAMPAIGN = StudySpec(
     lifecycle=StudyLifecycle(
         status="completed",
         conclusion=(
-            "Twenty-two of twenty-four batches met the titer and viability limits. B17 (pH "
-            "probe offset) released on deviation review; B21 (seed-train hold) rejected. "
-            "Medium lot showed no effect on titer beyond batch-to-batch variation. Campaign "
-            "closed; the lot-release limits stand for the 2027 campaign."
+            "Observed endpoint evaluation is pending corpus generation. Medium-lot labels "
+            "are assigned metadata; this simulation does not estimate a biological lot effect."
         ),
     ),
 )

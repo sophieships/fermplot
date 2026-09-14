@@ -376,6 +376,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         qp_ref *= float(rng.uniform(0.60, 0.78))
         death_factor *= float(rng.uniform(1.35, 1.75))
     feed_start = recipe.feed_start_h + float(rng.normal(0.0, 0.5 * spread))
+    planned_shift_h = planned["temperature_shift_h"]
     if recipe.anomaly_profile == "process_development":
         planned["temperature_shift_h"] = planned["temperature_shift_h"] + 24.0
     family = ChoFamily(
@@ -568,12 +569,26 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             **result.balance,
             "independent_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
         },
-        phases=default_phases(recipe, production_start_h=shift),
-        events=default_events(recipe, {"harvest": recipe.duration_h}),
+        phases=default_phases(recipe, production_start_h=shift, feed_start_h=feed_start),
+        events=default_events(
+            recipe,
+            feed_start_h=feed_start,
+            production_start_h=shift,
+            production_description="Temperature shift to production setpoint",
+        ),
         series_groups=standard_groups(offline, process, assay),
         sample_times_h=result.sample_times_h,
-        planned_conditions=planned,
-        recorded_conditions=recorded,
+        planned_conditions={
+            **planned,
+            "feed_start_h": recipe.feed_start_h,
+            "induction_h": recipe.induction_h,
+            "temperature_shift_h": planned_shift_h,
+        },
+        recorded_conditions={
+            **recorded,
+            "feed_start_h": round(feed_start, 3),
+            "production_start_h": round(shift, 3),
+        },
         signatures=signatures,
         assay_plan={
             "Product Concentration (g/L)": {"from_h": 48.0},

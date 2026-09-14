@@ -616,12 +616,20 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             **result.balance,
             "independent_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
         },
-        phases=default_phases(recipe, production_start_h=recipe.feed_start_h),
-        events=default_events(recipe, {"harvest": recipe.duration_h}),
+        phases=default_phases(recipe, production_start_h=feed_start, feed_start_h=feed_start),
+        events=default_events(recipe, feed_start_h=feed_start, production_start_h=None),
         series_groups=standard_groups(OFFLINE_METRICS, PROCESS_METRICS, ASSAY_METRICS),
         sample_times_h=result.sample_times_h,
-        planned_conditions=planned,
-        recorded_conditions=recorded,
+        planned_conditions={
+            **planned,
+            "feed_start_h": recipe.feed_start_h,
+            "induction_h": recipe.induction_h,
+        },
+        recorded_conditions={
+            **recorded,
+            "feed_start_h": round(feed_start, 3),
+            "production_start_h": round(feed_start, 3),
+        },
         signatures=signatures,
         assay_plan={
             "Productivity (g/L/h)": {"from_h": 2.0},
@@ -661,7 +669,7 @@ def _signatures(
     batch_rq = [v for t, v in rq if 2.0 <= t < min(feed_start, fermentative_end)]
     feed_rq = [v for t, v in rq if feed_start <= t < fermentative_end]
     fermentative_rq = [v for t, v in rq if 2.0 <= t < fermentative_end]
-    production_start = _production_phase_start(recipe)
+    production_start = feed_start
     production_rq = [v for t, v in rq if t >= production_start]
     diauxic_rq = (
         [v for t, v in rq if diauxic_shift_h is not None and t >= diauxic_shift_h]
@@ -723,11 +731,6 @@ def _signatures(
     }
     derived = {"glucose_consumed_g_per_l": glucose_consumed_g / family.initial_volume_l}
     return signatures, derived
-
-
-def _production_phase_start(recipe: RunRecipe) -> float:
-    """Return the start of the emitted production phase (feed start plus the minimum ramp)."""
-    return default_phases(recipe, production_start_h=recipe.feed_start_h)[2].start_time_hours
 
 
 def _first_time(rows: list[dict[str, float]], column: str, threshold: float) -> float | None:

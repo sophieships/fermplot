@@ -202,17 +202,20 @@ def test_qa_fixtures_are_the_unchanged_quality_rule_suite():
         }
 
 
-def _fake_artifact(key: str, truth: dict, path: str = "run.truth.json"):
+def _fake_artifact(key: str, truth: dict, path: str = "run.truth.json", csv_path=None):
     return SimpleNamespace(
         manifest=SimpleNamespace(corpus_run_key=key),
         truth=truth,
         truth_path=Path(path),
+        csv_path=csv_path,
     )
 
 
 def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(tmp_path):
     campaign = build_campaign("alpha_studies")
     artifacts = []
+    csv_path = tmp_path / "observed.csv"
+    csv_path.write_text("Time (h),Product Concentration (g/L),Viability (%)\n0,0,98\n312,4,80\n")
     for run in campaign.runs:
         recipe = _recipe(run)
         achieved = {
@@ -232,7 +235,9 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
             if getattr(recipe, field) is not None
         }
         truth = {"recipe": run.name, "scale_l": recipe.scale_l, "recorded_conditions": achieved}
-        artifacts.append(_fake_artifact(run.corpus_run_key, truth, f"{run.name}.truth.json"))
+        artifacts.append(
+            _fake_artifact(run.corpus_run_key, truth, f"{run.name}.truth.json", csv_path)
+        )
     path = write_sidecar(tmp_path, artifacts, strict=True)
     sidecar = StudiesSidecar.model_validate(json.loads(path.read_text()))
     for study in sidecar.studies:
@@ -255,13 +260,25 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
         cho.units[0].recorded["Temperature shift day"]
         == cho.units[0].planned["Temperature shift day"]
     )
+    campaign_study = next(s for s in sidecar.studies if s.key == "cho-manufacturing-campaign")
+    assert campaign_study.lifecycle.conclusion.startswith("24 of 24 batches")
+    assert "assigned metadata" in campaign_study.units[0].recorded_provenance
+    csv_path.write_text("Product Concentration (g/L),Viability (%)\n2,60\n")
+    rebuilt = build_sidecar(artifacts)
+    conclusion = next(
+        s.lifecycle.conclusion for s in rebuilt.studies if s.key == "cho-manufacturing-campaign"
+    )
+    assert conclusion.startswith("0 of 24 batches")
+    assert "B17" in conclusion and "B21" in conclusion
     assert post_generation("company_history_preview", tmp_path, []) is None
 
 
-def test_sidecar_refuses_or_skips_runs_without_achieved_values():
+def test_sidecar_refuses_or_skips_runs_without_achieved_values(tmp_path):
+    csv_path = tmp_path / "observed.csv"
+    csv_path.write_text("Product Concentration (g/L),Viability (%)\n4,80\n")
     campaign = build_campaign("alpha_studies")
     artifacts = [
-        _fake_artifact(run.corpus_run_key, {"recipe": run.name, "scale_l": 2.0})
+        _fake_artifact(run.corpus_run_key, {"recipe": run.name, "scale_l": 2.0}, csv_path=csv_path)
         for run in campaign.runs
     ]
     with pytest.raises(RecordedConditionsMissing):

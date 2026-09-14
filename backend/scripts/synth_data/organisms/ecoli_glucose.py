@@ -526,6 +526,7 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         feed_start += 0.7
     induction = recipe.induction_h + float(rng.normal(0.0, 0.15 * spread))
     induction = max(induction, feed_start + 0.5)
+    planned_shift_h = planned["temperature_shift_h"]
     planned["temperature_shift_h"] = (
         induction
         if planned["temperature_shift_h"] == recipe.induction_h
@@ -652,8 +653,13 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         "max_co2_offgas_percent": round(max(r["CO2 (%)"] for r in rows), 3),
         "sample_count": len(result.sample_times_h),
     }
-    phases = default_phases(recipe, production_start_h=recipe.induction_h)
-    events = default_events(recipe, {"harvest": recipe.duration_h})
+    phases = default_phases(recipe, production_start_h=induction, feed_start_h=feed_start)
+    events = default_events(
+        recipe,
+        feed_start_h=feed_start,
+        production_start_h=induction,
+        production_description="Production induction",
+    )
     process = [*PROCESS_METRICS]
     assay = [*ASSAY_METRICS]
     if recombinant:
@@ -698,8 +704,18 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         events=events,
         series_groups=standard_groups(OFFLINE_METRICS, process, assay),
         sample_times_h=result.sample_times_h,
-        planned_conditions=planned,
-        recorded_conditions=recorded,
+        planned_conditions={
+            **planned,
+            "feed_start_h": recipe.feed_start_h,
+            "induction_h": recipe.induction_h,
+            "temperature_shift_h": planned_shift_h,
+        },
+        recorded_conditions={
+            **recorded,
+            "feed_start_h": round(feed_start, 3),
+            "production_start_h": round(induction, 3),
+            "induction_h": round(induction, 3),
+        },
         signatures=signatures,
         assay_plan={
             "Product Concentration (g/L)": {"from_h": recipe.induction_h},

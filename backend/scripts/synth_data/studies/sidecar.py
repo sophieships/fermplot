@@ -1,13 +1,16 @@
 """Write ``studies.json`` beside ``manifest.jsonl`` after an ``alpha_studies`` generation.
 
 ``recorded`` values come from each run's truth JSON ``recorded_conditions`` (the achieved
-setpoints the simulator reports). A factor without a recipe binding (a block label, a
-medium lot) records its planned value. Units without a run keep ``recorded: null``.
+setpoints the simulator reports). A factor without a recipe binding records its assigned
+label, with provenance that distinguishes assignment from achieved conditions.
+Units without a run keep ``recorded: null``.
 """
 
 from __future__ import annotations
 
+import csv
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +45,14 @@ def build_sidecar(
         study = sidecar_study(spec)
         if by_key:
             study = _fill_recorded(spec, study, by_key, out_dir=out_dir, strict=strict)
+        if by_key and spec.key == "cho-manufacturing-campaign":
+            study = study.model_copy(
+                update={
+                    "lifecycle": study.lifecycle.model_copy(
+                        update={"conclusion": _campaign_conclusion(study, by_key)}
+                    )
+                }
+            )
         studies.append(study)
     return StudiesSidecar(
         corpus_name=ALPHA_STUDIES_CAMPAIGN,
@@ -104,7 +115,17 @@ def _fill_recorded(
                 update={
                     "recorded": recorded,
                     "recorded_provenance": (
-                        f"Simulator truth {truth_path} recorded_conditions ({unit.corpus_run_key})"
+                        f"Simulator truth {truth_path} recorded_conditions "
+                        f"({unit.corpus_run_key}); "
+                        + "; ".join(
+                            f"{factor.name}: "
+                            + (
+                                "assigned metadata, not an achieved condition"
+                                if factor.recipe_field is None
+                                else "simulated condition"
+                            )
+                            for factor in spec.factors
+                        )
                     ),
                 }
             )
@@ -132,3 +153,44 @@ def _recorded_values(
             )
         recorded[factor.name] = factor.recorded_value(value)
     return recorded
+
+
+def _campaign_conclusion(study: StudyDefinition, by_key: dict[str, Artifact]) -> str:
+    limits = {
+        response.metric_code: (response.range_low, response.range_high)
+        for response in study.responses
+        if response.objective == "within_range"
+    }
+    columns = {
+        "product_concentration": "Product Concentration (g/L)",
+        "viability_percent": "Viability (%)",
+    }
+    failures = []
+    for unit in study.units:
+        artifact = by_key[unit.corpus_run_key]
+        endpoints = {}
+        with artifact.csv_path.open(newline="") as handle:
+            for row in csv.DictReader(handle):
+                for metric, column in columns.items():
+                    if row[column] != "":
+                        value = float(row[column])
+                        if not math.isfinite(value):
+                            raise ValueError(f"nonfinite observed endpoint in {artifact.csv_path}")
+                        endpoints[metric] = value
+        if endpoints.keys() != columns.keys():
+            raise ValueError(f"missing observed endpoints in {artifact.csv_path}")
+        if not all(low <= endpoints[metric] <= high for metric, (low, high) in limits.items()):
+            failures.append(unit.label)
+    total = len(study.units)
+    return (
+        f"{total - len(failures)} of {total} batches met both the titer and viability limits "
+        "using the last nonempty values in the serialized CSV observations. "
+        + (
+            f"Outside one or both limits: {', '.join(failures)}. "
+            if failures
+            else "No batches outside limits. "
+        )
+        + "B17 models a 24-hour delayed temperature shift; B21 models reduced productivity "
+        "and increased death sensitivity. Medium-lot labels are assigned metadata and all "
+        "batches use medium M1; no biological lot effect is estimated."
+    )

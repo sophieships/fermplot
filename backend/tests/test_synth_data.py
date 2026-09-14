@@ -204,8 +204,8 @@ def test_ecoli_recombinant_emits_three_phase_layout():
     phase_types = [phase.phase_type for phase in clean.phases]
     assert phase_types == ["batch", "feed", "production"]
     feed_phase = clean.phases[1]
-    assert feed_phase.start_time_hours == round(recipe.feed_start_h, 3)
-    assert feed_phase.end_time_hours == round(recipe.induction_h, 3)
+    assert feed_phase.start_time_hours == clean.parameters["feed_start_h"]
+    assert feed_phase.end_time_hours == clean.parameters["induction_h"]
     assert any(event.event_type == "induction" for event in clean.events)
 
 
@@ -213,8 +213,11 @@ def test_every_generated_run_has_phases_that_cover_real_time():
     for run in build_campaign("company_history_1k").runs:
         recipe = RunRecipe.model_validate({**RunRecipe().model_dump(), **run.overrides})
         for production_start_h in (recipe.feed_start_h, recipe.induction_h):
-            phases = default_phases(recipe, production_start_h=production_start_h)
-            assert [phase.phase_type for phase in phases] == ["batch", "feed", "production"]
+            phases = default_phases(
+                recipe, production_start_h=production_start_h, feed_start_h=recipe.feed_start_h
+            )
+            assert phases[0].phase_type == "batch"
+            assert phases[-1].phase_type == "production"
             for phase in phases:
                 assert phase.end_time_hours > phase.start_time_hours, (
                     f"{run.name} emitted an empty {phase.phase_type} phase"
@@ -633,3 +636,23 @@ def test_glucose_and_product_resolve_to_single_canonical_metric(requires_postgre
     finally:
         db.rollback()
         db.close()
+
+
+def test_resolved_temperature_shift_drives_cho_events_and_preserves_plan():
+    recipe = RunRecipe(
+        name="cho_delayed",
+        seed=42,
+        model_key="cho_fed_batch",
+        duration_h=312,
+        feed_start_h=48,
+        induction_h=72,
+        anomaly_profile="process_development",
+    )
+    clean = get_simulator("cho_fed_batch")(recipe)
+    event = next(event for event in clean.events if event.event_type == "induction")
+    assert event.time_hours == 168
+    assert "Temperature shift" in event.description
+    assert clean.phases[-1].start_time_hours == event.time_hours
+    assert clean.planned_conditions["temperature_shift_h"] == 144
+    assert clean.recorded_conditions["temperature_shift_h"] == 168
+    assert clean.phases[0].end_time_hours == clean.parameters["feed_start_h"]
