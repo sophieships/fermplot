@@ -87,7 +87,9 @@ a `CampaignRun` whose planned factor values reach the simulator through the `Run
 planned-condition fields (`production_temperature_c`, `inducer_mm`, `feed_bolus_percent_per_day`,
 `temperature_shift_h`, `methanol_setpoint_g_l`, `ph_setpoint`, `clone`, `medium`, `scale_l`).
 Run names follow a site convention (`ECP101-DOE08-U07`), seeds are fixed per study and unit,
-and inoculations fall on weekdays spread the way each study would really run.
+and inoculations fall on weekdays spread the way each study would really run. Block 2 of the
+E. coli DoE runs on a second lot of the current medium (`M1-L2`, about 5 % lower titer), which is
+what the block factor recovers.
 
 Generate it into an ignored or operator-owned directory:
 
@@ -217,12 +219,37 @@ The SVG normalizes time and value within each process family so a bioprocess
 engineer can judge trajectory shape, phase transitions, substrate/byproduct
 behavior, and product accumulation without ethanol or penicillin runs dominating
 the shared scale. The strict report fails on negative physical metrics, decreasing
-cumulative feeds, and missing family-specific signatures.
+cumulative feeds, and missing family-specific signatures (peak ethanol, methanol, protease,
+viscosity, VCD and so on). Family minimums are halved for `underperforming` runs, and a negative
+reading in a `pathology` run is reported as a warning because the truth file declares it as an
+expected validation flag.
 
-## Research Anchors
+## Simulators
 
-The simulators are simple models that reproduce signatures from published bioprocess
-examples: E. coli acetate/overflow behavior,
-CHO lactate switching and ammonia stress, Pichia glycerol-to-methanol induction,
-yeast ethanol/glycerol fed-batch ranges, and IndPenSim-style golden-batch
-deviation analysis.
+Every family runs on one mechanistic reactor core (`backend/scripts/synth_data/organisms/core.py`):
+explicit Euler on masses with an exact dissolved-oxygen sub-step, Monod, Haldane, Ratkowsky and Q10
+kinetics helpers, oxygen uptake from an electron balance and carbon dioxide evolution from a carbon
+balance, a dissolved-oxygen cascade (agitation steps, then airflow, then oxygen enrichment, driven
+by a velocity-form PI controller that can unwind slower than it ramps), a ramped temperature
+controller, a pulsed base pH controller, sample withdrawal, and carbon, volume and gas closures
+that every truth file reports. A second, independent carbon audit is recomputed from the emitted
+CSV columns alone so a reviewer can check closure without trusting the simulator's own ledger.
+
+The six families share that core and differ only in their rate laws, feeds and columns:
+
+| Family (`model_key`) | Mechanism the data shows |
+|---|---|
+| E. coli glucose fed-batch (`ecoli_recombinant`) | Batch glucose sized to exhaust just before feed start; exponential feed cut back at induction; acetate overflow above the respiratory ceiling with a transient post-induction respiratory dip, so only a hard induction at 37 C spills acetate past 2 g/L; soluble fraction falls with temperature (inclusion bodies); kLa ceiling per scale gives the 2,000 L vessel a lower minimum DO. |
+| CHO fed-batch mAb (`cho_fed_batch`) | Lag, growth on glucose, glutamine and amino acids, lactate overflow during growth and consumption after the temperature shift, ammonia from glutamine, osmolality staircase from daily boluses and glucose shots, a lysis pool so viability is a balance, and growth-decoupled product that keeps rising after the VCD peak. |
+| Pichia methanol induction (`pichia_methanol`) | Glycerol batch and fed-batch, methanol setpoint control with AOX induction lag, methanol toxicity above the 3.65 g/L inhibition threshold, product only after induction, methanol-induction sampling schedule. |
+| Yeast aerobic ethanol (`yeast_ethanol`) | Crabtree overflow into ethanol from the first hours, glycerol as redox sink, ethanol tolerance per clone, diauxic ethanol oxidation after glucose depletion. |
+| Bacillus secreted enzyme (`bacillus_secreted`) | Overflow split into acetate and acetoin, nitrogen-limited protease secretion with pH-dependent activity, late titer loss by proteolysis, foam proxy. |
+| Penicillium penicillin (`penicillium_penicillin`) | Bajpai-Reuss style growth and penicillin kinetics, glucose repression, broth viscosity rising with biomass and falling with lysis, long-batch sampling. |
+
+Every parameter taken from the literature carries a `# source:` line naming the row in
+[`synthetic-corpus-sources.md`](synthetic-corpus-sources.md); values no opened source supports are
+marked engineering judgement in both places. Per-family tests (`backend/tests/test_synth_<family>.py`)
+pin the effect sizes the designed studies rely on, the replicate CV band (5-8 %), closure, and the
+anomaly profiles (`underperforming` runs lose 25-50 % of product for a physical reason such as lower
+specific productivity and earlier lysis; `process_development` runs double the parameter spread and
+carry one deliberate deviation; `pathology` runs keep normal biology and add sensor faults).
