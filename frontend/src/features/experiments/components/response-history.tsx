@@ -1,0 +1,363 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import type {
+  ResponseFieldChange,
+  ResponseHistoryEntry,
+} from '@/lib/validation/response-history.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { scalarDisplay } from '../lib/results-display';
+import { designSelectClass } from '../lib/design-utils';
+
+export type ResponseHistoryTarget = {
+  runId: string;
+  runName: string;
+  responseId: string;
+  responseLabel: string;
+};
+
+function executionLabel(entry: ResponseHistoryEntry): string {
+  const display = scalarDisplay(entry.science.scalar, {
+    symbol: entry.science.output_unit?.symbol ?? null,
+    dimensionless: entry.science.spec.output.dimensionless,
+  });
+  return `${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${new Date(entry.created_at).toLocaleString()}${entry.is_current ? ' · Current' : ''}`;
+}
+
+function changeLabel(path: string): string {
+  const labels: Array<[string, string]> = [
+    ['/science/input_evidence/digest', 'Retained input evidence changed'],
+    ['/science/input_evidence/observation_count', 'Retained observations'],
+    ['/science/input_evidence/provenance_count', 'Retained provenance records'],
+    ['/science/scalar/value', 'Value'],
+    ['/science/scalar/outcome', 'Outcome'],
+    ['/science/scalar/reason', 'Outcome reason'],
+    ['/science/scalar/accounting/quality_excluded', 'Quality exclusions'],
+    ['/science/scalar/accounting/missing_value', 'Missing observations'],
+    ['/science/scalar/accounting/untimed', 'Untimed observations'],
+    ['/science/scalar/accounting/outside_window', 'Observations outside the window'],
+    ['/science/scalar/accounting/non_finite', 'Non-finite observations'],
+    ['/science/scalar/accounting/included', 'Included observations'],
+    ['/science/scalar/origin_ids', 'Observation origins'],
+    ['/science/scalar/time_hours', 'Result time (hours)'],
+    ['/science/scalar/event_time_hours', 'Event time (hours)'],
+    ['/science/scalar/distance_hours', 'Distance from event (hours)'],
+    ['/science/scalar/tie_count', 'Tied observations'],
+    ['/science/scalar/implementation_digest', 'Evaluator implementation'],
+    ['/science/output_unit_reason', 'Output unit availability'],
+    ['/science/output_unit', 'Output unit'],
+    ['/science/units', 'Unit conversion evidence'],
+    ['/science/selected_count', 'Selected observations'],
+    ['/science/resolver_exclusions', 'Input exclusions'],
+    ['/science/window/evidence', 'Window evidence'],
+    ['/science/window/start_hours', 'Window start (hours)'],
+    ['/science/window/end_hours', 'Window end (hours)'],
+    ['/science/window/event_hours', 'Window event time (hours)'],
+    ['/science/window', 'Resolved window'],
+    ['/science/run_origin', 'Run time origin'],
+    ['/science/acquisition', 'Acquisition evidence'],
+    ['/science/eligible_acquisition_count', 'Eligible acquisitions'],
+    ['/science/metric', 'Metric identity'],
+    ['/science/spec/output/dimensionless', 'Dimensionless output'],
+    ['/science/spec', 'Response definition'],
+    ['/dependencies/run_data_revision', 'Run data revision'],
+    ['/dependencies/catalogue_epoch', 'Unit catalogue revision'],
+    ['/dependencies/plan', 'Approved plan identity'],
+    ['/dependencies/evaluator_implementation_digest', 'Evaluator implementation'],
+    ['/dependencies/resolver_implementation_digest', 'Input resolver implementation'],
+    ['/metadata/runtime_python', 'Python runtime'],
+    ['/metadata/runtime_implementation', 'Runtime implementation'],
+  ];
+  return labels.find(([prefix]) => path.startsWith(prefix))?.[1] ?? 'Retained evidence';
+}
+
+function Changes({ changes, empty }: { changes: ResponseFieldChange[]; empty: string }) {
+  return changes.length ? (
+    <ul className="space-y-3">
+      {changes.map((change) => (
+        <li key={change.path} className="min-w-0 rounded-md border p-3">
+          <p className="text-sm font-medium">{changeLabel(change.path)}</p>
+          <p className="text-muted-foreground mt-1 mb-2 font-mono text-xs break-all">
+            {change.path}
+          </p>
+          <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
+            {(['before', 'after'] as const).map((side) => (
+              <div key={side} className="min-w-0">
+                <dt className="text-muted-foreground mb-1 text-xs">
+                  {side === 'before' ? 'Before' : 'After'}
+                </dt>
+                <dd>
+                  <pre className="font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {JSON.stringify(change[side], null, 2)}
+                  </pre>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <p className="text-muted-foreground text-sm">{empty}</p>
+  );
+}
+
+export function ResponseHistory({
+  experimentId,
+  target,
+  onClose,
+}: {
+  experimentId: string;
+  target: ResponseHistoryTarget;
+  onClose: () => void;
+}) {
+  const { scopeKey } = useCurrentUser();
+  const trigger = useRef(typeof document === 'undefined' ? null : document.activeElement);
+  const [offset, setOffset] = useState(0);
+  const [pinnedEntries, setPinnedEntries] = useState<ResponseHistoryEntry[]>([]);
+  const [chosen, setChosen] = useState<{ from: string; to: string } | null>(null);
+  const history = useQuery({
+    queryKey: [
+      'experiment',
+      scopeKey,
+      experimentId,
+      'response-history',
+      target.responseId,
+      target.runId,
+      offset,
+    ],
+    queryFn: ({ signal }) =>
+      experimentResponsesAPI.history(experimentId, target.responseId, target.runId, offset, {
+        signal,
+      }),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const entries = history.data?.entries ?? [];
+  const from = chosen?.from ?? entries[1]?.analysis_run_id ?? '';
+  const to = chosen?.to ?? entries[0]?.analysis_run_id ?? '';
+  const choices = [
+    ...new Map(
+      [...pinnedEntries, ...entries].map((entry) => [entry.analysis_run_id, entry])
+    ).values(),
+  ];
+  function page(nextOffset: number) {
+    setPinnedEntries(
+      choices.filter((entry) => entry.analysis_run_id === from || entry.analysis_run_id === to)
+    );
+    setChosen({ from, to });
+    setOffset(nextOffset);
+  }
+  const diff = useQuery({
+    queryKey: [
+      'experiment',
+      scopeKey,
+      experimentId,
+      'response-diff',
+      target.responseId,
+      target.runId,
+      from,
+      to,
+    ],
+    queryFn: ({ signal }) =>
+      experimentResponsesAPI.diff(experimentId, target.responseId, target.runId, from, to, {
+        signal,
+      }),
+    enabled: Boolean(from && to && from !== to && !history.error),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const refused = isAccessRefusal(history.error) || isAccessRefusal(diff.error);
+  const error = history.error ?? diff.error;
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <SheetContent
+        className="data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (trigger.current instanceof HTMLElement) trigger.current.focus();
+        }}
+      >
+        <SheetHeader className="pr-12">
+          <SheetTitle>Response history</SheetTitle>
+          <SheetDescription>
+            {target.runName} · {target.responseLabel}. Immutable successful executions, newest
+            admitted first.
+          </SheetDescription>
+        </SheetHeader>
+        <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-4 pb-6">
+          {error && (
+            <Alert variant="error">
+              <AlertDescription>
+                {refused
+                  ? 'This response history is unavailable.'
+                  : isAPIError(error) && error.status === 413
+                    ? 'This history selection is too large to read. Choose another page or a smaller comparison.'
+                    : 'Could not load this history or comparison.'}
+                {!refused && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => {
+                      void history.refetch();
+                      if (from && to && from !== to) void diff.refetch();
+                    }}
+                  >
+                    Retry
+                  </Button>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+          {!refused && (
+            <>
+              {history.isPending ? (
+                <p role="status" className="text-sm">
+                  Loading history…
+                </p>
+              ) : (
+                history.data && (
+                  <>
+                    <p className="text-muted-foreground text-sm">
+                      {history.data.total} retained executions. Failed refreshes keep the last
+                      successful result.
+                    </p>
+                    {!entries.length && (
+                      <p className="text-sm">No successful execution has been retained.</p>
+                    )}
+                    <ol className="space-y-2">
+                      {entries.map((entry) => (
+                        <li key={entry.analysis_run_id} className="rounded-md border p-3 text-sm">
+                          <p>{executionLabel(entry)}</p>
+                          <p className="text-muted-foreground mt-1 font-mono text-xs break-all">
+                            Execution {entry.analysis_run_id}
+                          </p>
+                          <details className="mt-2">
+                            <summary className="cursor-pointer text-xs">
+                              Retained scientific evidence
+                            </summary>
+                            <pre className="mt-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+                              {JSON.stringify(entry.science, null, 2)}
+                            </pre>
+                          </details>
+                        </li>
+                      ))}
+                    </ol>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={offset === 0 || history.isFetching}
+                        onClick={() => {
+                          page(Math.max(0, offset - 20));
+                        }}
+                      >
+                        Newer executions
+                      </Button>
+                      <span className="text-muted-foreground text-xs">
+                        {entries.length ? offset + 1 : 0}–{offset + entries.length} of{' '}
+                        {history.data.total}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={
+                          offset + entries.length >= history.data.total || history.isFetching
+                        }
+                        onClick={() => {
+                          page(offset + 20);
+                        }}
+                      >
+                        Older executions
+                      </Button>
+                    </div>
+                  </>
+                )
+              )}
+              {choices.length > 1 && (
+                <section aria-label="Compare executions" className="space-y-4 border-t pt-4">
+                  <h3 className="text-sm font-medium">Compare exact results</h3>
+                  <p className="text-muted-foreground text-xs">
+                    Values, units, outcomes, exclusions, windows, origins and retained input
+                    evidence are compared exactly. No significance threshold is applied.
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(['from', 'to'] as const).map((side) => (
+                      <label key={side} className="min-w-0 space-y-1 text-sm">
+                        <span>{side === 'from' ? 'Before execution' : 'After execution'}</span>
+                        <select
+                          className={`${designSelectClass} w-full min-w-0`}
+                          value={side === 'from' ? from : to}
+                          onChange={(event) => setChosen({ from, to, [side]: event.target.value })}
+                        >
+                          {choices.map((entry) => (
+                            <option key={entry.analysis_run_id} value={entry.analysis_run_id}>
+                              {executionLabel(entry)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  {from === to ? (
+                    <p className="text-sm">Choose two different executions.</p>
+                  ) : diff.isPending ? (
+                    <p role="status" className="text-sm">
+                      Comparing retained evidence…
+                    </p>
+                  ) : (
+                    diff.data &&
+                    !diff.error && (
+                      <>
+                        <div role="status" className="rounded-md border p-3 text-sm font-medium">
+                          {diff.data.scientific_changed
+                            ? 'Scientific result or evidence changed'
+                            : 'Scientific result and evidence unchanged'}
+                        </div>
+                        <Changes
+                          changes={diff.data.scientific_changes}
+                          empty="No scientific fields changed."
+                        />
+                        <details className="rounded-md border p-3">
+                          <summary className="cursor-pointer text-sm font-medium">
+                            Execution metadata ({diff.data.metadata_changes.length} changes)
+                          </summary>
+                          <div className="mt-3">
+                            <Changes
+                              changes={diff.data.metadata_changes}
+                              empty="No execution metadata changed."
+                            />
+                          </div>
+                        </details>
+                      </>
+                    )
+                  )}
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}

@@ -21,6 +21,7 @@ export const FRESHNESS_LABELS: Record<Freshness, string> = {
 export const FRESHNESS_REASON_LABELS: Record<FreshnessReason, string> = {
   spec_changed: 'the definition changed',
   method_changed: 'the method implementation changed',
+  resolver_changed: 'the input resolver changed',
   run_changed: 'the run data changed',
   catalogue_changed: 'the unit catalogue changed',
   plan_changed: 'the approved plan changed',

@@ -14,6 +14,12 @@ source is right; `bash scripts/discover.sh` prints the current state.
   `make acceptance`, seed and reset commands, persona switching, quarantine, orphan files.
 - `company-scale-synthetic-data.md` — generating and loading the synthetic company-history
   corpus (12-run preview, 1,000-run full), locally and on the deploy host.
+- [scientific-regression.md](scientific-regression.md) — the fixed scientific profile,
+  failure reports and reviewed baseline updates.
+- [scientific-regression-ci-plan.md](scientific-regression-ci-plan.md) — implementation
+  scope, acceptance criteria and architectural decisions.
+- [response-refresh-history-plan.md](response-refresh-history-plan.md) — accepted
+  refresh/history policy, implementation wave and remaining pilot/release gates.
 - `testing-speed-lessons.md` — what made `make ci` fast and what did not.
 
 ## `contracts/`

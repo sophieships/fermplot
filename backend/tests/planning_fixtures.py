@@ -11,6 +11,7 @@ import pytest
 
 from app.api.endpoints import upload
 from app.core.auth import require_auth
+from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.main import app
@@ -29,6 +30,7 @@ from app.schemas.auth import Principal, WorkspaceAccess
 
 @pytest.fixture
 def planning(guarded_database, monkeypatch):
+    limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -55,6 +57,7 @@ def planning(guarded_database, monkeypatch):
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+        limiter.reset()
 
 
 def _create(client, *, key="planning-create-01", **fields):

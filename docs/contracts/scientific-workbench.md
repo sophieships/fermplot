@@ -166,3 +166,41 @@ expressions, AUC/slope/regression, inferential statistics, DoE generation, contr
 charts, arbitrary instrument dialects/multi-run time-series imports, external datasets,
 hosted HTTP MCP/OAuth and unattended principals need separately accepted contracts and
 scientific/access evidence. They are not implied by the product areas above.
+
+## Active response refresh and history amendment (2026-09-12)
+
+For planning and responses, opening an editable analysis may issue a separate
+authorized refresh command for the bounded selected run/response set when scientific
+dependencies changed. This supersedes D09's manual-only recompute requirement and
+D13's explicit-human-only refresh requirement for that selected workflow. GET reads
+remain free of side effects; a client opening the view sends the command using its
+current authority. Deployment does not enqueue all workspaces, and automatic opening
+does not paginate or recursively refresh an entire corpus.
+
+The server resolves and deduplicates dependency identities including effective
+specification, run data, catalogue, active pilot plan, evaluator and input preparation.
+Repeated/concurrent openings do not create duplicate matching work. A terminal failed,
+cancelled or expired refresh does not automatically resubmit the same dependency set;
+deliberate resubmission uses current authority. Existing signed-expiry, revocation,
+membership, role, capability, command receipt and publication fences remain required.
+
+New successful results advance the live pointer while preserving immutable previous
+executions and evidence. Pending or failed refresh leaves the last successful value
+available with its actual freshness and job status. Completed experiment snapshots,
+publications and narrative pins remain unchanged. A visible change notice and bounded
+history/comparison expose scientific differences in values, units, outcomes, selection,
+windows, quality/exclusions and provenance, even when the scalar is unchanged.
+
+Execution/build identity remains provenance and a refresh dependency; no manual
+per-build behavior-classification attestation is required. Preserve meaningful method
+and schema identifiers, byte-integrity checks and exact released-image recovery.
+Changes in data/settings/software context are identified separately; a difference
+does not by itself establish which changed dependency caused it.
+
+History remains subject to current retained-storage quotas and capacity admission.
+Exhaustion refuses new writes without deleting existing evidence. Cold storage,
+automatic deletion, longer-lived job authority and unattended principals remain
+deferred. Initial pilot scope is planning and responses; other capabilities remain
+disabled pending separate scope and readiness evidence. Development and synthetic
+verification are authorized; real-pilot scientific approval and production activation
+retain their release gates in the [implementation plan](../response-refresh-history-plan.md).

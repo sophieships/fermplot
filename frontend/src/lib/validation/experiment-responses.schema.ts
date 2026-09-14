@@ -305,7 +305,11 @@ export const ResponseJobPageSchema = z
 export const JobCommandReceiptSchema = z
   .object({
     receipt_id: UuidSchema,
-    operation: z.enum(['experiment.responses.recompute', 'response_job.cancel']),
+    operation: z.enum([
+      'experiment.responses.recompute',
+      'experiment.responses.refresh',
+      'response_job.cancel',
+    ]),
     idempotency_key: z.string(),
     status_code: z.number().int(),
     committed_at: DatetimeSchema,

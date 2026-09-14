@@ -54,6 +54,8 @@ class LaneSelection:
             targets.extend(
                 ("ci-integration", "ci-response-containment", "ci-export-containment", "ci-security")
             )
+        else:
+            targets.append("ci-scientific")
         return " ".join(targets)
 
 

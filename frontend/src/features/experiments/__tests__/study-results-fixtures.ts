@@ -105,6 +105,8 @@ export function cell(overrides: Partial<PreparedCell> = {}): PreparedCell {
     input_manifest_id: ids.manifest,
     method: 'max:v1',
     implementation_digest: digest('c'),
+    resolver_implementation_digest: null,
+    refresh: null,
     run_data_revision: '7',
     catalogue_epoch: '3',
     plan_registration_id: ids.plan,

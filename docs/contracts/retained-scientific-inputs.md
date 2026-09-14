@@ -138,3 +138,24 @@ still needs the applicable restore and replay evidence.
 This decision does not change calculation compatibility, result freshness, queued-job
 admission, content-checksum verification or the existing replay comparisons. Those rules
 remain in force until a separate scientific-versioning decision changes them.
+
+## Live refresh and preserved history amendment (2026-09-12)
+
+The accepted active-response refresh policy recomputes with the current admitted
+implementation and compares its scientific output with prior immutable executions.
+Every result retains its original build/dependency provenance and authenticated input
+evidence. New live pointers do not rewrite old manifests, scalar results, completed
+experiment pins or published evidence. Failure or storage refusal preserves the last
+successful result and its truthful historical context.
+
+Scientific differences include values, units/conversions, outcomes, selection,
+exclusions, windows and origins. Implementation metadata is reported separately;
+exact scalar agreement alone is insufficient to establish unchanged evidence.
+Current-view refresh does not relax original-byte integrity checks or exact historical
+recovery through the required retained release image. No manual per-build scientific
+compatibility attestation is required by this policy.
+
+Existing capacity reservations, workspace quotas and immutable storage remain the
+retention mechanism. This decision authorizes no automatic evidence deletion, cold
+storage migration or general historical execution framework. Operational activation
+still requires candidate-specific scientific, migration, capacity and restore evidence.

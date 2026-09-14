@@ -80,7 +80,12 @@ function revisionKey(experiment: Experiment) {
 function awaitsJobs(study: PreparedStudy | undefined): boolean {
   return Boolean(
     study?.rows.some((row) =>
-      row.cells.some((cell) => cell.latest_job !== null && isJobActive(cell.latest_job))
+      row.cells.some(
+        (cell) =>
+          cell.refresh?.status === 'queued' ||
+          cell.refresh?.status === 'running' ||
+          (cell.latest_job !== null && isJobActive(cell.latest_job))
+      )
     )
   );
 }

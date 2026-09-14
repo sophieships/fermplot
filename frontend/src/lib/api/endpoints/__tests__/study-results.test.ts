@@ -35,8 +35,14 @@ describe('prepared study reads', () => {
       .catch(() => undefined);
     expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
       path: `/api/experiments/${id}/matrix`,
-      params: { response_ids: [id, other], reference_run_ids: other, limit: '200',
-        offset: '50', sort_response_id: id, direction: 'desc' },
+      params: {
+        response_ids: [id, other],
+        reference_run_ids: other,
+        limit: '200',
+        offset: '50',
+        sort_response_id: id,
+        direction: 'desc',
+      },
     });
   });
 
@@ -69,8 +75,16 @@ describe('prepared study reads', () => {
     });
     expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
       path: `/api/experiments/${id}/export`,
-      params: { response_ids: id, reference_run_ids: other, limit: '50', offset: '0',
-        sort_response_id: id, direction: 'asc', format: 'csv', representation: 'matrix' },
+      params: {
+        response_ids: id,
+        reference_run_ids: other,
+        limit: '50',
+        offset: '0',
+        sort_response_id: id,
+        direction: 'asc',
+        format: 'csv',
+        representation: 'matrix',
+      },
     });
   });
 
@@ -129,5 +143,44 @@ describe('response job commands', () => {
       path: `/api/experiments/${id}/response-jobs`,
       params: { offset: '50', limit: '50', state: 'running' },
     });
+  });
+});
+
+describe('response refresh and history boundary', () => {
+  it('posts a bounded refresh with current experiment authority and no caller-chosen implementation', async () => {
+    mockFetch.mockResolvedValue(json({}));
+    await experimentResponsesAPI
+      .refresh(
+        id,
+        { run_ids: [other], spec_version_ids: [id], retry_failed: true },
+        'fresh-key',
+        `"experiment:${id}:4"`
+      )
+      .catch(() => undefined);
+    const [url, config] = mockFetch.mock.calls[0];
+    expect(requestUrl(url).path).toBe(`/api/experiments/${id}/responses/refresh`);
+    expect(config.method).toBe('POST');
+    expect(JSON.parse(config.body)).toEqual({
+      run_ids: [other],
+      spec_version_ids: [id],
+      retry_failed: true,
+    });
+    expect(new Headers(config.headers).get('If-Match')).toBe(`"experiment:${id}:4"`);
+    expect(new Headers(config.headers).get('Idempotency-Key')).toBe('fresh-key');
+  });
+
+  it('reads bounded history and an exact execution pair without issuing a write', async () => {
+    mockFetch.mockResolvedValue(json({}));
+    await experimentResponsesAPI.history(id, other, jobId, 20).catch(() => undefined);
+    expect(requestUrl(mockFetch.mock.lastCall![0])).toEqual({
+      path: `/api/experiments/${id}/responses/${other}/history`,
+      params: { run_id: jobId, offset: '20', limit: '20' },
+    });
+    await experimentResponsesAPI.diff(id, other, jobId, id, other).catch(() => undefined);
+    expect(requestUrl(mockFetch.mock.lastCall![0])).toEqual({
+      path: `/api/experiments/${id}/responses/${other}/diff`,
+      params: { run_id: jobId, from_execution_id: id, to_execution_id: other },
+    });
+    expect(mockFetch.mock.calls.every(([, config]) => config.method === 'GET')).toBe(true);
   });
 });

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import model_serializer, Field, model_validator
 
 from app.models.domain import ResponseObjective
 from app.schemas.common import ClosedStrict, Digest, Revision
@@ -19,7 +19,8 @@ from app.schemas.scientific_specs import MethodName, ScientificSpecV1, SpecOutpu
 
 SampleRole = Literal["treatment", "control", "blank", "unclassified"]
 FreshnessReason = Literal[
-    "spec_changed", "method_changed", "run_changed", "catalogue_changed", "plan_changed"
+    "spec_changed", "method_changed", "resolver_changed", "run_changed",
+    "catalogue_changed", "plan_changed"
 ]
 
 
@@ -132,6 +133,14 @@ class PreparedEvidence(ClosedStrict):
     resolver_exclusions: dict[ResolverReason, Annotated[int, Field(ge=0)]]
 
 
+class PreparedRefresh(ClosedStrict):
+    """Current dependency identity and matching operational state for one bounded refresh."""
+
+    dependency_digest: Digest
+    status: Literal["current", "needed", "queued", "running", "failed", "cancelled"]
+    job_id: UUID | None
+
+
 class PreparedCell(ClosedStrict):
     """Retained outcome and independent numerical freshness and job state."""
 
@@ -142,6 +151,8 @@ class PreparedCell(ClosedStrict):
     input_manifest_id: UUID | None = None
     method: MethodName | None = None
     implementation_digest: Digest | None = None
+    resolver_implementation_digest: Digest | None = None
+    refresh: PreparedRefresh | None = None
     run_data_revision: Revision | None = None
     catalogue_epoch: Revision | None = None
     plan_registration_id: UUID | None = None
@@ -152,6 +163,16 @@ class PreparedCell(ClosedStrict):
     scalar: RetainedScalarResult | None = None
     evidence: PreparedEvidence | None = None
     latest_job: PreparedJob | None = None
+
+
+    @model_serializer(mode="wrap")
+    def preserve_retained_field_presence(self, handler):
+        """Keep pre-refresh frozen payload bytes stable while live cells supply both fields."""
+        value = handler(self)
+        for field in ("resolver_implementation_digest", "refresh"):
+            if field not in self.model_fields_set:
+                value.pop(field, None)
+        return value
 
 
 class PreparedRun(ClosedStrict):
