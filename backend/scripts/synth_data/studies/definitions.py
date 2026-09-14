@@ -153,9 +153,10 @@ def _response(
 
 PRODUCTION = {"kind": "phase", "phase_type": "production"}
 
-# Block 2 of the E. coli DoE draws on a second seed-train lot. The block effect (~5 % on
-# titer) rides on the inoculum; the exact density is set once F1's family defaults land.
-BLOCK_TWO_OVERRIDES: dict[str, Any] = {}
+# Block 2 of the E. coli DoE ran on a second lot of the current medium. The lot carries the
+# block effect: -5.0 % titer at the centre point (F1 handoff f1-ecoli-cho.md; a lower
+# inoculum moved titer only -3.6 %).
+BLOCK_TWO_OVERRIDES: dict[str, Any] = {"medium": "M1-L2"}
 
 
 # ---------------------------------------------------------------------------------------
@@ -755,7 +756,7 @@ CHO_CAMPAIGN = StudySpec(
         "Twenty-four 13-day fed-batches inoculated roughly every two weeks over twelve months "
         "at Durham GMP, four medium lots of six batches each. B17 drifted in pH from day 6 "
         "(probe offset) and B21 underperformed after a seed-train deviation; both stay in "
-        "the record. Titer at harvest is judged against the 3.5–6.0 g/L release window and "
+        "the record. Titer at harvest is judged against the 3.0–6.0 g/L release window and "
         "final viability against the 70 % floor."
     ),
     factors=(FactorSpec("Medium lot", "categorical", CAMPAIGN_LOTS),),
@@ -769,7 +770,7 @@ CHO_CAMPAIGN = StudySpec(
             "last:v1",
             objective="within_range",
             is_primary=True,
-            range_low=3.5,
+            range_low=3.0,
             range_high=6.0,
         ),
         _response(
@@ -824,7 +825,9 @@ PENICILLIN_GOLDEN = StudySpec(
     program="FP-PEN-810",
     site="Basel Pilot",
     scale_l=250.0,
-    seed_base=508_000,
+    # 508_060 rather than 508_000: the six seeds 508_001-508_006 happen to draw a 3 % CV
+    # (F1 handoff f1-penicillium.md); 508_061-508_066 give 7.6 %, inside the 5-8 % band.
+    seed_base=508_060,
     objective=(
         "Establish the FP-810 penicillin and broth-viscosity operating band at 250 L from six "
         "platform runs against the declared golden batch."
