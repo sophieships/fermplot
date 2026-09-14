@@ -1,8 +1,35 @@
 {
   "anomaly_profile": "normal",
   "balance": {
+    "base_volume_l": 0.10455,
+    "carbon_biomass_mol": 1.12693,
     "carbon_closure_fraction": 0.0,
-    "gas_closure_fraction": 0.0
+    "carbon_co2_mol": 3.85634,
+    "carbon_input_mol": 6.30064,
+    "carbon_product_mol": 0.23216,
+    "carbon_residual_mol": {
+      "acetate": 0.06134,
+      "acetoin": 0.00417,
+      "glucose": 0.09356,
+      "lysate": 0.5053,
+      "peptides": 0.11111,
+      "protease": 0.01244
+    },
+    "carbon_sampled_mol": 0.29728,
+    "gas_closure_fraction": 0.01447,
+    "independent_carbon_audit": {
+      "accounted_carbon_mol": 6.300643,
+      "biomass_carbon_mol": 1.126933,
+      "byproduct_carbon_mol": 0.633018,
+      "closure_fraction": 0.0,
+      "input_carbon_mol": 6.300643,
+      "offgas_co2_carbon_mol": 3.856338,
+      "product_carbon_mol": 0.232164,
+      "residual_substrate_carbon_mol": 0.154906,
+      "sampled_carbon_mol": 0.297283
+    },
+    "sampled_volume_l": 0.248,
+    "volume_closure_l": 0.0
   },
   "events": [
     {
@@ -31,8 +58,33 @@
   "operation_mode": "fed_batch",
   "organism": "Bacillus subtilis",
   "parameters": {
-    "literature_anchor": "Bacillus fed-batch extracellular protein secretion",
-    "target_titer_g_per_L": 16.079
+    "Ks_g_per_L": 0.08,
+    "Yxs_g_per_g": 0.4555,
+    "alpha_g_per_g": 0.01864,
+    "beta_g_per_g_per_h": 0.011309,
+    "beta_protease_g_per_g_per_h": 0.00014762,
+    "clone_modifiers": [
+      1.0,
+      1.0
+    ],
+    "degradation_per_au_per_h": 0.0055,
+    "feed_start_h": 10.504,
+    "initial_nitrogen_g_per_L": 3.0,
+    "kla_max_1_per_h": 700.0,
+    "lysis_protease_g_per_g": 0.010935,
+    "medium_modifiers": [
+      30.0,
+      3.0,
+      1.0,
+      1.0
+    ],
+    "ms_g_per_g_per_h": 0.04,
+    "mu_max_1_per_h": 0.6432,
+    "ph_modifiers": [
+      1.0,
+      1.0
+    ],
+    "qs_max_g_per_g_per_h": 1.96
   },
   "pathologies": [],
   "phases": [
@@ -52,9 +104,61 @@
       "start_time_hours": 17.46
     }
   ],
+  "planned_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 30.0,
+    "feed_rate_g_l_h": 5.0,
+    "inoculum_density": 0.03,
+    "medium": "M1",
+    "ph_setpoint": 7.0,
+    "temperature_c": 37.0
+  },
   "product": "secreted enzyme FP-710",
   "program": "FP-BAC-710",
   "recipe": "fp-bac-710_redwood_0009",
+  "recorded_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 31.8,
+    "feed_rate_g_l_h": 1.916,
+    "inoculum_density": 0.0311,
+    "medium": "M1",
+    "ph_setpoint": 7.004,
+    "temperature_c": 36.6
+  },
+  "sample_times_h": [
+    0.0,
+    1.0,
+    1.95,
+    3.0,
+    3.95,
+    5.0,
+    6.0,
+    7.0,
+    8.2,
+    9.85,
+    12.1,
+    16.15,
+    20.0,
+    23.95,
+    26.05,
+    27.9,
+    30.0,
+    32.1,
+    34.0,
+    36.05,
+    40.1,
+    44.1,
+    48.05,
+    50.15,
+    52.0,
+    54.05,
+    56.1,
+    58.05,
+    59.85,
+    64.05,
+    67.9,
+    72.0
+  ],
   "scale_l": 2.0,
   "seed": 300009,
   "series_groups": [
@@ -104,6 +208,32 @@
       "time_column": "Time (h).2"
     }
   ],
+  "signatures": {
+    "batch_glucose_depletion_h": 11.75,
+    "doubling_time_h": 1.187,
+    "exponential_phase_r2": 0.99994,
+    "exponential_window_h": [
+      2.6,
+      10.4
+    ],
+    "final_acetate_g_per_L": 1.352,
+    "lag_h": 1.915,
+    "max_acetate_g_per_L": 3.262,
+    "max_co2_offgas_percent": 4.09,
+    "max_dcw_g_per_L": 23.848,
+    "max_protease_au_per_ml": 3.0577,
+    "min_do_percent": 17.35,
+    "mu_max_fit_1_per_h": 0.5841,
+    "nitrogen_limitation_h": 21.9,
+    "peak_our_mmol_per_l_h": 145.35,
+    "rq_mean_batch": 1.127,
+    "rq_mean_feed": 1.026,
+    "rq_mean_production": 1.016,
+    "sample_count": 32,
+    "titer_loss_after_peak_fraction": 0.0594,
+    "titer_peak_g_per_L": 4.046,
+    "titer_peak_h": 57.7
+  },
   "site": "Redwood City PD",
   "tags": [
     "company_history",
@@ -113,9 +243,14 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "final_product_g_per_L": 13.631,
-    "max_dcw_g_per_L": 39.506,
-    "max_foam_proxy": 0.308,
-    "max_protease_AU_per_mL": 1.18
+    "Yxs_observed_g_per_g": 0.1488,
+    "final_product_g_per_L": 3.806,
+    "max_acetate_g_per_L": 3.262,
+    "max_dcw_g_per_L": 23.848,
+    "max_foam_proxy": 0.241,
+    "max_protease_AU_per_mL": 3.0577,
+    "nitrogen_limitation_h": 21.9,
+    "peak_product_g_per_L": 4.046,
+    "productivity_g_per_L_per_h": 0.0529
   }
 }

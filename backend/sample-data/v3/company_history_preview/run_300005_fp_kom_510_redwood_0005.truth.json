@@ -1,8 +1,33 @@
 {
   "anomaly_profile": "normal",
   "balance": {
+    "base_volume_l": 0.07562,
+    "carbon_biomass_mol": 4.55381,
     "carbon_closure_fraction": 0.0,
-    "gas_closure_fraction": 0.0
+    "carbon_co2_mol": 6.24023,
+    "carbon_input_mol": 12.00611,
+    "carbon_product_mol": 0.17553,
+    "carbon_residual_mol": {
+      "glycerol": 0.0,
+      "lysate": 0.41595,
+      "methanol": 0.09244,
+      "peptides": 0.0534
+    },
+    "carbon_sampled_mol": 0.47474,
+    "gas_closure_fraction": 0.01701,
+    "independent_carbon_audit": {
+      "accounted_carbon_mol": 12.006107,
+      "biomass_carbon_mol": 4.553806,
+      "byproduct_carbon_mol": 0.469354,
+      "closure_fraction": 0.0,
+      "input_carbon_mol": 12.006107,
+      "offgas_co2_carbon_mol": 6.240233,
+      "product_carbon_mol": 0.175535,
+      "residual_substrate_carbon_mol": 0.09244,
+      "sampled_carbon_mol": 0.47474
+    },
+    "sampled_volume_l": 0.232,
+    "volume_closure_l": 0.0
   },
   "events": [
     {
@@ -31,9 +56,35 @@
   "operation_mode": "fed_batch",
   "organism": "Komagataella phaffii",
   "parameters": {
-    "final_product_target_g_per_L": 1.628,
-    "literature_anchor": "Pichia glycerol fed-batch and methanol induction",
-    "methanol_start_h": 44.88
+    "Ki_methanol_g_per_L": 18.0,
+    "Ks_glycerol_g_per_L": 0.2,
+    "Ks_methanol_g_per_L": 0.5,
+    "S_crit_methanol_g_per_L": 3.65,
+    "Yxs_glycerol_g_per_g": 0.5906,
+    "Yxs_methanol_g_per_g": 0.4087,
+    "adaptation_tau_h": 1.0,
+    "batch_glycerol_charge_g_per_L": 40.0,
+    "clone_modifiers": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "death_base_1_per_h": 0.000949,
+    "feed_start_h": 11.804,
+    "glycerol_stop_h": 44.8,
+    "kla_max_1_per_h": 450.0,
+    "medium_modifiers": [
+      40.0,
+      1.0
+    ],
+    "methanol_start_h": 45.3,
+    "ms_glycerol_g_per_g_per_h": 0.02,
+    "ms_methanol_g_per_g_per_h": 0.014,
+    "mu_max_glycerol_1_per_h": 0.2519,
+    "mu_max_methanol_1_per_h": 0.0292,
+    "phenotype": "Mut+",
+    "protease_k_L_per_g_per_h": 0.001511,
+    "qp_per_methanol_g_per_g": 0.0209
   },
   "pathologies": [],
   "phases": [
@@ -43,19 +94,75 @@
       "start_time_hours": 0.0
     },
     {
-      "end_time_hours": 44.88,
+      "end_time_hours": 45.3,
       "phase_type": "feed",
       "start_time_hours": 11.856
     },
     {
       "end_time_hours": 120.0,
       "phase_type": "production",
-      "start_time_hours": 44.88
+      "start_time_hours": 45.3
     }
   ],
+  "planned_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 30.0,
+    "feed_rate_g_l_h": 1.3,
+    "inoculum_density": 2.2,
+    "medium": "M1",
+    "methanol_setpoint_g_l": 2.0,
+    "ph_setpoint": 5.0,
+    "production_temperature_c": 25.0,
+    "temperature_c": 30.0,
+    "temperature_shift_h": 45.3
+  },
   "product": "secreted protein FP-510",
   "program": "FP-KOM-510",
   "recipe": "fp-kom-510_redwood_0005",
+  "recorded_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 30.4,
+    "feed_rate_g_l_h": 1.279,
+    "inoculum_density": 2.0966,
+    "medium": "M1",
+    "methanol_setpoint_g_l": 1.958,
+    "ph_setpoint": 5.02,
+    "production_temperature_c": 24.93,
+    "temperature_c": 29.91,
+    "temperature_shift_h": 45.3
+  },
+  "sample_times_h": [
+    0.0,
+    1.05,
+    3.05,
+    5.0,
+    7.05,
+    9.0,
+    11.0,
+    12.05,
+    17.95,
+    24.0,
+    27.95,
+    32.15,
+    36.05,
+    42.2,
+    48.1,
+    52.15,
+    56.05,
+    60.15,
+    66.0,
+    71.95,
+    76.05,
+    79.85,
+    83.95,
+    90.0,
+    95.95,
+    100.15,
+    103.95,
+    108.0,
+    114.0,
+    120.0
+  ],
   "scale_l": 2.0,
   "seed": 300005,
   "series_groups": [
@@ -79,6 +186,8 @@
         "Feed Delivered (kg)",
         "CER (mmol/L*hr)",
         "OUR (mmol/L*hr)",
+        "O2 (%)",
+        "CO2 (%)",
         "Vessel Weight (kg)",
         "pH",
         "Temperature (C)",
@@ -104,6 +213,31 @@
       "time_column": "Time (h).2"
     }
   ],
+  "signatures": {
+    "antifoam_shots": 7,
+    "doubling_time_h": 2.958,
+    "exponential_phase_r2": 0.99983,
+    "exponential_window_h": [
+      1.0,
+      11.5
+    ],
+    "glycerol_depletion_h": 11.5,
+    "lag_h": 1.186,
+    "max_co2_offgas_percent": 2.94,
+    "max_dcw_g_per_L": 74.95,
+    "max_methanol_g_per_L": 1.991,
+    "mean_methanol_g_per_L": 1.958,
+    "methanol_adaptation_h": 2.3,
+    "min_do_percent": 0.4,
+    "mu_max_fit_1_per_h": 0.2343,
+    "peak_our_mmol_per_l_h": 129.48,
+    "product_at_induction_g_per_L": 0.0,
+    "rq_mean_glycerol": 0.695,
+    "rq_mean_glycerol_batch": 0.694,
+    "rq_mean_glycerol_fed_batch": 0.694,
+    "rq_mean_methanol": 0.562,
+    "sample_count": 30
+  },
   "site": "Redwood City PD",
   "tags": [
     "company_history",
@@ -113,9 +247,13 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "final_product_g_per_L": 1.515,
-    "max_dcw_g_per_L": 79.44,
-    "max_foam_proxy": 0.191,
-    "max_methanol_g_per_L": 0.444
+    "degraded_product_g_per_L": 0.797,
+    "final_product_g_per_L": 2.621,
+    "max_dcw_g_per_L": 74.954,
+    "max_foam_proxy": 0.474,
+    "max_methanol_g_per_L": 1.991,
+    "mean_methanol_g_per_L": 1.958,
+    "productivity_g_per_L_per_h": 0.0218,
+    "total_methanol_delivered_kg": 0.2786
   }
 }

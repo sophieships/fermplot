@@ -1,21 +1,32 @@
 {
   "anomaly_profile": "normal",
   "balance": {
-    "carbon_closure_fraction": 6e-05,
-    "gas_closure_fraction": 0.01,
-    "independent_carbon_audit": {
-      "accounted_carbon_mol": 5.264054,
-      "biomass_carbon_mol": 2.252112,
-      "byproduct_carbon_mol": 0.241501,
-      "closure_fraction": 5.7e-05,
-      "input_carbon_mol": 5.263753,
-      "offgas_co2_carbon_mol": 2.543697,
-      "product_carbon_mol": 0.226744,
-      "residual_substrate_carbon_mol": 0.0
+    "base_volume_l": 0.02184,
+    "carbon_biomass_mol": 1.18522,
+    "carbon_closure_fraction": 0.0,
+    "carbon_co2_mol": 1.72577,
+    "carbon_input_mol": 3.25201,
+    "carbon_product_mol": 0.09465,
+    "carbon_residual_mol": {
+      "acetate": 0.0,
+      "glucose": 0.00029,
+      "inclusion_bodies": 0.03309,
+      "lysate": 0.13553
     },
-    "substrate_balance_residual_g": 9e-05,
-    "substrate_consumed_g": 158.049,
-    "substrate_uptake_integral_g": 158.049,
+    "carbon_sampled_mol": 0.07745,
+    "gas_closure_fraction": 0.03659,
+    "independent_carbon_audit": {
+      "accounted_carbon_mol": 3.252009,
+      "biomass_carbon_mol": 1.185217,
+      "byproduct_carbon_mol": 0.168626,
+      "closure_fraction": 0.0,
+      "input_carbon_mol": 3.252009,
+      "offgas_co2_carbon_mol": 1.725768,
+      "product_carbon_mol": 0.094648,
+      "residual_substrate_carbon_mol": 0.000298,
+      "sampled_carbon_mol": 0.077453
+    },
+    "sampled_volume_l": 0.144,
     "volume_closure_l": 0.0
   },
   "events": [
@@ -48,11 +59,27 @@
     "Ks_g_per_L": 0.05,
     "Yxs_g_per_g": 0.5037,
     "alpha_g_per_g": 0.0254,
+    "anomaly_death_factor": 1.0,
+    "anomaly_qp_factor": 1.0,
+    "batch_glucose_g_per_L": 4.79,
     "beta_g_per_g_per_h": 0.0039,
-    "feed_start_h": 5.551,
-    "induction_h": 12.971,
-    "ms_g_per_g_per_h": 0.025,
-    "mu_max_1_per_h": 0.6925
+    "clone_modifiers": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "feed_start_h": 5.583,
+    "induction_h": 12.946,
+    "kla_max_1_per_h": 420.0,
+    "medium_modifiers": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "ms_g_per_g_per_h": 0.045,
+    "mu_max_1_per_h": 0.6925,
+    "mu_set_feed_1_per_h": 0.2,
+    "qs_crit_g_per_g_per_h": 0.75
   },
   "pathologies": [],
   "phases": [
@@ -72,9 +99,54 @@
       "start_time_hours": 12.87
     }
   ],
+  "planned_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 30.0,
+    "feed_rate_g_l_h": 4.5,
+    "inducer_mm": 0.5,
+    "inoculum_density": 0.15,
+    "medium": "M1",
+    "ph_setpoint": 7.0,
+    "production_temperature_c": 30.0,
+    "temperature_c": 37.0,
+    "temperature_shift_h": 12.945719014473402
+  },
   "product": "plasmid DNA FP-202",
   "program": "FP-PLD-202",
   "recipe": "fp-pld-202_redwood_0002",
+  "recorded_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 33.6,
+    "feed_rate_g_l_h": 3.93,
+    "inducer_mm": 0.4781,
+    "inoculum_density": 0.1521,
+    "medium": "M1",
+    "ph_setpoint": 7.012,
+    "production_temperature_c": 30.2,
+    "temperature_c": 37.07,
+    "temperature_shift_h": 12.95
+  },
+  "sample_times_h": [
+    0.0,
+    1.0,
+    2.05,
+    3.05,
+    4.0,
+    4.95,
+    5.95,
+    8.0,
+    10.1,
+    12.1,
+    16.05,
+    19.95,
+    24.05,
+    26.05,
+    27.9,
+    30.05,
+    32.1,
+    34.15,
+    36.0
+  ],
   "scale_l": 2.0,
   "seed": 300002,
   "series_groups": [
@@ -101,7 +173,9 @@
         "Agitation (RPM)",
         "Base Weight (kg)",
         "Vessel Volume (L)",
-        "OUR (mmol/L*hr)"
+        "OUR (mmol/L*hr)",
+        "O2 (%)",
+        "CO2 (%)"
       ],
       "name": "process",
       "noise_fraction": 0.002,
@@ -122,6 +196,28 @@
       "time_column": "Time (h).2"
     }
   ],
+  "signatures": {
+    "acetate_at_induction_g_per_L": 0.009,
+    "batch_glucose_depletion_h": 5.05,
+    "doubling_time_h": 1.117,
+    "exponential_phase_r2": 0.99997,
+    "exponential_window_h": [
+      1.5,
+      5.05
+    ],
+    "lag_h": 0.985,
+    "max_acetate_g_per_L": 0.46,
+    "max_co2_offgas_percent": 1.96,
+    "min_do_percent": 23.76,
+    "mu_max_fit_1_per_h": 0.6208,
+    "peak_our_mmol_per_l_h": 60.43,
+    "rq_max_production": 1.062,
+    "rq_mean_batch": 1.075,
+    "rq_mean_feed_phase": 1.065,
+    "rq_mean_production": 1.04,
+    "sample_count": 19,
+    "soluble_product_fraction": 0.741
+  },
   "site": "Redwood City PD",
   "tags": [
     "company_history",
@@ -131,12 +227,13 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "Yxs_observed_g_per_g": 0.3507,
-    "final_product_g_per_L": 2.298,
-    "max_acetate_g_per_L": 0.975,
-    "max_dcw_g_per_L": 25.039,
-    "mu_max_observed_1_per_h": 0.675,
-    "peak_OUR_mmol_per_L_per_h": 119.553,
-    "productivity_g_per_L_per_h": 0.0638
+    "Yxs_observed_g_per_g": 0.2978,
+    "final_product_g_per_L": 1.677,
+    "max_acetate_g_per_L": 0.46,
+    "max_dcw_g_per_L": 23.146,
+    "mu_max_observed_1_per_h": 0.6291,
+    "peak_OUR_mmol_per_L_per_h": 60.43,
+    "productivity_g_per_L_per_h": 0.0466,
+    "total_product_g_per_L": 2.263
   }
 }

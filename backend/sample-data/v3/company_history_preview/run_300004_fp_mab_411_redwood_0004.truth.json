@@ -1,8 +1,35 @@
 {
   "anomaly_profile": "normal",
   "balance": {
+    "base_volume_l": 0.03239,
+    "carbon_biomass_mol": 0.21775,
     "carbon_closure_fraction": 0.0,
-    "gas_closure_fraction": 0.0
+    "carbon_co2_mol": 1.36409,
+    "carbon_input_mol": 3.55329,
+    "carbon_product_mol": 0.35664,
+    "carbon_residual_mol": {
+      "amino_acids": 0.60267,
+      "dead_cells": 0.08332,
+      "glucose": 0.44923,
+      "glutamine": 0.17962,
+      "lactate": 0.12856,
+      "lysate": 0.12394
+    },
+    "carbon_sampled_mol": 0.04746,
+    "gas_closure_fraction": 0.00453,
+    "independent_carbon_audit": {
+      "accounted_carbon_mol": 3.553285,
+      "biomass_carbon_mol": 0.217754,
+      "byproduct_carbon_mol": 0.123944,
+      "closure_fraction": 0.0,
+      "input_carbon_mol": 3.553285,
+      "offgas_co2_carbon_mol": 1.364094,
+      "product_carbon_mol": 0.35664,
+      "residual_substrate_carbon_mol": 1.443396,
+      "sampled_carbon_mol": 0.047457
+    },
+    "sampled_volume_l": 0.075,
+    "volume_closure_l": 0.0
   },
   "events": [
     {
@@ -31,9 +58,23 @@
   "operation_mode": "fed_batch",
   "organism": "CHO-DG44",
   "parameters": {
-    "final_titer_target_g_per_L": 3.196,
-    "literature_anchor": "CHO fed-batch lactate switch and ammonia stress",
-    "peak_day": 8.63
+    "cell_dry_mass_g_per_1e6_cells_per_mL": 0.35,
+    "clone_modifiers": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "death_sensitivity": 1.0,
+    "feed_start_h": 70.203,
+    "kla_max_1_per_h": 80.0,
+    "medium_modifiers": [
+      6.0,
+      4.0,
+      3.0,
+      1.0
+    ],
+    "mu_max_1_per_h": 0.03999,
+    "qp_ref_pg_per_cell_day": 48.307
   },
   "pathologies": [],
   "phases": [
@@ -43,19 +84,59 @@
       "start_time_hours": 0.0
     },
     {
-      "end_time_hours": 72.72,
+      "end_time_hours": 144.0,
       "phase_type": "feed",
       "start_time_hours": 70.272
     },
     {
       "end_time_hours": 312.0,
       "phase_type": "production",
-      "start_time_hours": 72.72
+      "start_time_hours": 144.0
     }
   ],
+  "planned_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 40.0,
+    "feed_bolus_percent_per_day": 5.0,
+    "inoculum_density": 0.5,
+    "medium": "M1",
+    "ph_setpoint": 7.0,
+    "production_temperature_c": 33.0,
+    "temperature_c": 36.5,
+    "temperature_shift_h": 144.0
+  },
   "product": "bispecific antibody FP-411",
   "program": "FP-MAB-411",
   "recipe": "fp-mab-411_redwood_0004",
+  "recorded_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 44.7,
+    "feed_bolus_percent_per_day": 5.012,
+    "inoculum_density": 0.4487,
+    "medium": "M1",
+    "ph_setpoint": 7.018,
+    "production_temperature_c": 32.83,
+    "temperature_c": 36.31,
+    "temperature_shift_h": 144.0
+  },
+  "sample_times_h": [
+    0.0,
+    23.7,
+    47.9,
+    71.95,
+    95.65,
+    103.1,
+    120.65,
+    144.45,
+    168.15,
+    191.65,
+    216.2,
+    239.6,
+    246.7,
+    264.7,
+    288.25,
+    312.0
+  ],
   "scale_l": 2.0,
   "seed": 300004,
   "series_groups": [
@@ -77,6 +158,8 @@
         "Feed Delivered (kg)",
         "CER (mmol/L*hr)",
         "OUR (mmol/L*hr)",
+        "O2 (%)",
+        "CO2 (%)",
         "Vessel Weight (kg)",
         "pH",
         "Temperature (C)",
@@ -107,6 +190,37 @@
       "time_column": "Time (h).2"
     }
   ],
+  "signatures": {
+    "bolus_count": 11,
+    "doubling_time_h": 26.73,
+    "exponential_phase_r2": 0.99857,
+    "exponential_window_h": [
+      24.0,
+      120.0
+    ],
+    "final_vcd": 6.216,
+    "final_viability_percent": 72.33,
+    "glucose_max_after_feed_start": 5.522,
+    "glucose_min_after_feed_start": 3.179,
+    "ivcd_10e6_cell_day_per_mL": 90.32,
+    "lactate_switch_day": 5.93,
+    "lag_h": 14.91,
+    "max_ammonia_mM": 3.926,
+    "max_co2_offgas_percent": 1.81,
+    "max_lactate_g_per_L": 3.451,
+    "max_osmolality_mOsm_per_kg": 390.8,
+    "mean_qp_pg_per_cell_day": 35.78,
+    "min_do_percent": 35.15,
+    "mu_max_fit_1_per_h": 0.02593,
+    "peak_our_mmol_per_l_h": 7.678,
+    "peak_vcd": 12.304,
+    "peak_vcd_day": 6.26,
+    "rq_mean_growth": 1.025,
+    "rq_mean_production": 1.011,
+    "sample_count": 16,
+    "titer_g_per_L": 3.232,
+    "titer_rise_after_peak_vcd_g_per_L": 2.422
+  },
   "site": "Redwood City PD",
   "tags": [
     "company_history",
@@ -116,10 +230,11 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "final_product_g_per_L": 2.803,
-    "final_viability_percent": 81.378,
-    "max_lactate_g_per_L": 3.433,
-    "max_osmolality_mOsm_per_kg": 381.838,
-    "max_vcd_10e6_cells_per_mL": 16.595
+    "final_product_g_per_L": 3.232,
+    "final_viability_percent": 72.326,
+    "max_ammonia_mM": 3.926,
+    "max_lactate_g_per_L": 3.451,
+    "max_osmolality_mOsm_per_kg": 390.758,
+    "max_vcd_10e6_cells_per_mL": 12.304
   }
 }
