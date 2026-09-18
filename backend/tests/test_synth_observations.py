@@ -1,55 +1,112 @@
-"""Serialized observation identities and conservation checks."""
-
-import csv
-import json
+"""Arithmetic checks for calculations from exported observations."""
 
 import pytest
 
-from scripts.synth_data.models import RunRecipe
-from scripts.synth_data.serialized_audit import audit_serialized_artifact, read_observed_csv
-from scripts.synth_data.simulator import simulate_recipe
+from scripts.synth_data.models import PathologySpec, SamplePoint
+from scripts.synth_data.observations import (
+    DCW, IVCD, PRODUCT, QP, VCD, VOLUME, derive_observations, observation_contract, value_at,
+)
+from scripts.synth_data.pathologies import apply_pathologies
 
 
-@pytest.mark.parametrize("model", ["ecoli_glucose", "bacillus_secreted", "pichia_methanol", "yeast_ethanol", "penicillium_penicillin", "cho_fed_batch"])
-def test_serialized_observation_audit(model, tmp_path):
-    artifact = simulate_recipe(RunRecipe(model_key=model, seed=42), tmp_path)
-    report = audit_serialized_artifact(artifact.csv_path, artifact.truth_path)
-    assert report["passed"], report
-    assert report["unobserved_model_ledgers"]
-    assert report["carbon"]["tolerance_mol"] > 0
-    assert "Byproduct Carbon (mol)" not in artifact.csv_path.read_text().splitlines()[0]
+def points(*values):
+    return [SamplePoint(time_h=index * 24, value=value) for index, value in enumerate(values)]
 
 
-def _mutate(path, metric, multiplier):
-    with path.open(newline="") as handle:
-        rows = list(csv.reader(handle))
-    column = rows[0].index(metric)
-    for row in reversed(rows[1:]):
-        if row[column] and float(row[column]) > 0:
-            row[column] = str(float(row[column]) * multiplier)
-            break
-    with path.open("w", newline="") as handle:
-        csv.writer(handle).writerows(rows)
+def test_mass_productivity_ivcd_and_qp_units():
+    series = {
+        PRODUCT: points(0, 3, 6), VOLUME: points(2, 4, 5), VCD: points(2, 4, 8),
+        "Product (kg)": points(0, 0, 0), "Productivity (g/L/h)": points(0, 0, 0),
+        IVCD: points(0, 0, 0), QP: points(0, 0, 0),
+    }
+    derive_observations(series, observation_contract("cho_fed_batch"))
+    assert [p.value for p in series["Product (kg)"]] == [0, 0.012, 0.03]
+    assert [p.value for p in series["Productivity (g/L/h)"]] == [0, 0.125, 0.125]
+    assert [p.value for p in series[IVCD]] == [0, 3, 9]
+    assert [p.value for p in series[QP]] == pytest.approx([0, 1000, 666.66667])
 
 
-@pytest.mark.parametrize("metric,section", [("Ethanol (g/L)", "relationship_failures"), ("Glucose Delivered (kg)", "carbon"), ("CO2 (%)", "offgas")])
-def test_audit_recomputes_mutated_csv(metric, section, tmp_path):
-    artifact = simulate_recipe(RunRecipe(model_key="yeast_ethanol", seed=42), tmp_path)
-    _mutate(artifact.csv_path, metric, 10)
-    report = audit_serialized_artifact(artifact.csv_path, artifact.truth_path)
-    assert not report["passed"]
-    if section == "relationship_failures":
-        assert report[section]
-    else:
-        assert not report[section]["passed"]
+@pytest.mark.parametrize("model,expected", [
+    ("ecoli_glucose", 10), ("bacillus_secreted", 10), ("pichia_methanol", 10),
+    ("cho_fed_batch", 20), ("penicillium_penicillin", 20),
+    ("yeast_ethanol", 20 / (2 * 46.069 / 180.156)),
+])
+def test_family_yield_uses_declared_observed_inputs(model, expected):
+    contract = observation_contract(model)
+    series = {PRODUCT: points(0, 2), VOLUME: points(2, 3), DCW: points(1, 5 / 3),
+              "Yield (%)": points(0, 0)}
+    count = len(contract["yield_substrates"])
+    for metric in contract["yield_substrates"]:
+        series[metric] = points(10 / count, 10 / (3 * count))
+    for metric in contract["yield_feeds"]:
+        series[metric] = points(0, 0.02 / len(contract["yield_feeds"]))
+    for alias in contract["aliases"].values():
+        series[alias] = points(0, 2)
+    derive_observations(series, contract)
+    assert series["Yield (%)"][0].value is None
+    assert series["Yield (%)"][1].value == pytest.approx(expected, abs=1e-5)
 
 
-def test_qp_and_ivcd_use_observed_cell_density(tmp_path):
-    artifact = simulate_recipe(RunRecipe(model_key="cho_fed_batch", seed=42), tmp_path)
-    truth = json.loads(artifact.truth_path.read_text())
-    series = read_observed_csv(artifact.csv_path, truth["series_groups"])
-    density = series["Viable Cell Density (10^6 cells/mL)"]
-    expected = sum((a.value + b.value) * (b.time_h - a.time_h) / 48 for a, b in zip(density, density[1:]))
-    assert series["IVCD (10^6 cell day/mL)"][-1].value == pytest.approx(expected, abs=1e-5)
-    _mutate(artifact.csv_path, "Viable Cell Density (10^6 cells/mL)", 2)
-    assert audit_serialized_artifact(artifact.csv_path, artifact.truth_path)["relationship_failures"]
+@pytest.mark.parametrize("missing", ["Glucose (g/L)", "Amino Acids (g/L)", VOLUME])
+def test_yield_requires_initial_observations(missing):
+    series = {PRODUCT: points(None, 2), VOLUME: points(2, 3),
+              "Glucose (g/L)": points(5, 1), "Amino Acids (g/L)": points(5, 1),
+              "Glucose Delivered (kg)": points(0, 0.01),
+              "Amino Acids Delivered (kg)": points(0, 0.01), "Yield (%)": points(None, 0)}
+    series[missing][0].value = None
+    derive_observations(series, observation_contract("cho_fed_batch"))
+    assert series["Yield (%)"][1].value is None
+
+
+@pytest.mark.parametrize("missing_index", [0, 1])
+def test_missing_density_keeps_ivcd_and_qp_missing(missing_index):
+    series = {PRODUCT: points(0, 2, 4), VOLUME: points(2, 2, 2), VCD: points(2, 4, 8),
+              IVCD: points(0, 0, 0), QP: points(0, 0, 0)}
+    series[VCD][missing_index].value = None
+    assert value_at(series, VCD, 12) is None
+    derive_observations(series, observation_contract("cho_fed_batch"))
+    assert all(p.value is None for p in series[IVCD][missing_index:])
+    assert all(p.value is None for p in series[QP][missing_index:])
+
+
+@pytest.mark.parametrize("model,named", [
+    ("yeast_ethanol", "Ethanol (g/L)"), ("penicillium_penicillin", "Penicillin (g/L)"),
+])
+def test_pathologies_refresh_alias_and_product_mass(model, named):
+    measured = points(1, 2, 3)
+    series = {named: measured, PRODUCT: measured, VOLUME: points(2, 2, 2),
+              "Product (kg)": points(0, 0, 0)}
+    apply_pathologies(series, [PathologySpec(kind="spike", metric=PRODUCT, start_h=24, magnitude=3),
+                               PathologySpec(kind="dropout", metric=named, start_h=48)])
+    derive_observations(series, observation_contract(model))
+    assert [p.value for p in series[PRODUCT]] == [1, 5, None]
+    assert series[PRODUCT] == series[named]
+    assert [p.value for p in series["Product (kg)"]] == [0.002, 0.01, None]
+
+
+def test_calculations_use_csv_input_precision():
+    series = {PRODUCT: points(1.123456), VOLUME: points(1234.123456),
+              "Product (kg)": points(0)}
+    derive_observations(series, observation_contract("ecoli_glucose"))
+    assert series["Product (kg)"][0].value == round(1.12346 * 1234.12346 / 1000, 5)
+
+
+@pytest.mark.parametrize("missing", ["Glucose (g/L)", "Amino Acids (g/L)",
+                                     "Glucose Delivered (kg)", "Amino Acids Delivered (kg)",
+                                     VOLUME, PRODUCT])
+def test_cho_yield_preserves_required_input_gaps(missing):
+    series = {PRODUCT: points(None, 2), VOLUME: points(2, 3),
+              "Glucose (g/L)": points(5, 1), "Amino Acids (g/L)": points(5, 1),
+              "Glucose Delivered (kg)": points(0, 0.01),
+              "Amino Acids Delivered (kg)": points(0, 0.01), "Yield (%)": points(None, 0)}
+    series[missing][1].value = None
+    derive_observations(series, observation_contract("cho_fed_batch"))
+    assert series["Yield (%)"][1].value is None
+
+
+def test_ivcd_requires_a_sample_at_time_zero():
+    series = {PRODUCT: points(0, 2), VOLUME: points(2, 3), VCD: points(2, 4)[1:],
+              IVCD: points(0, 0), QP: points(None, 0)}
+    derive_observations(series, observation_contract("cho_fed_batch"))
+    assert series[IVCD][0].value is None
+    assert series[QP][1].value is None
