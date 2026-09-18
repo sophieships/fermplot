@@ -99,6 +99,7 @@ class ReactorConfig:
     base_molarity: float
     base_density_kg_per_l: float
     sample_volume_l: float
+    physical_substeps: int = 32
     acid_control: bool = False
     broth_density_kg_per_l: float = 1.02
     temperature_ramp_c_per_h: float = 12.0
@@ -321,7 +322,7 @@ def run_reactor(
         recipe.seed, recipe.duration_h, sampling_profile, batch_end_h=batch_end_h
     )
     # The shared uptake limiter needs this resolution for full-run OUR and titer convergence.
-    substep_h = recipe.dt_h / 32.0
+    substep_h = recipe.dt_h / config.physical_substeps
     # Numerically equal grid/event times must not create almost-zero physical steps.
     boundaries = {
         round(i * substep_h, 10): i * substep_h

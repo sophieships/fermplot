@@ -496,6 +496,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     config = microbial_reactor_config(
         recipe.scale_l,
         planned,
+        physical_substeps=256,
         buffer_capacity_mmol_per_l_ph=20.0,
         base_molarity=14.8,  # 28 % NH4OH. source: docs/synthetic-corpus-sources.md §3
         airflow_min_vvm=0.4,

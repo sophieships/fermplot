@@ -59,6 +59,7 @@ def _capture(monkeypatch, recipe, *, held=False, harvest=None, sample_at_feed=Fa
             inventories=[],
             calls={"rates": 0, "feeds": 0, "boluses": 0},
             recipe=recipe,
+            physical_substeps=config.physical_substeps,
         )
         if sample_at_feed:
             monkeypatch.setattr(
@@ -130,6 +131,13 @@ def _capture(monkeypatch, recipe, *, held=False, harvest=None, sample_at_feed=Fa
     return captured
 
 
+def _mean_our(rows, start, end):
+    return sum(
+        a["OUR (mmol/L*hr)"] * max(0, min(end, b["Time (h)"]) - max(start, a["Time (h)"]))
+        for a, b in zip(rows, rows[1:])
+    ) / (end - start)
+
+
 def _metrics(capture):
     result = capture["result"]
     rows = result.rows
@@ -137,13 +145,7 @@ def _metrics(capture):
     integral = sum(
         a["OUR (mmol/L*hr)"] * (b["Time (h)"] - a["Time (h)"]) for a, b in zip(rows, rows[1:])
     )
-    mean = (
-        sum(
-            a["OUR (mmol/L*hr)"] * max(0, min(23, b["Time (h)"]) - max(21, a["Time (h)"]))
-            for a, b in zip(rows, rows[1:])
-        )
-        / 2
-    )
+    mean = _mean_our(rows, 21, 23)
     titer = (
         result.state.species["ethanol"]
         if capture["recipe"].program == "FP-YEA-610"
@@ -168,7 +170,13 @@ def test_six_family_physical_refinement(monkeypatch, program):
     assert abs(a[2] - b[2]) <= max(0.1, 0.02 * abs(b[2]))
     assert abs(a[3] - b[3]) <= 0.02 * abs(b[3])
     assert abs(a[4] - b[4]) <= max(0.001, 0.01 * abs(b[4]))
+    if program == "FP-KOM-510":
+        start = coarse["inputs"][1]["methanol_start_h"] + 6.0
+        coarse_mean = _mean_our(coarse["result"].rows, start, start + 5.0)
+        fine_mean = _mean_our(fine["result"].rows, start, start + 5.0)
+        assert abs(coarse_mean - fine_mean) <= max(0.1, 0.02 * abs(fine_mean))
     for capture in (coarse, fine):
+        assert capture["physical_substeps"] == (256 if program == "FP-KOM-510" else 32)
         result = capture["result"]
         times = [r["Time (h)"] for r in result.rows]
         assert times[-1] == recipe.duration_h
@@ -178,7 +186,10 @@ def test_six_family_physical_refinement(monkeypatch, program):
             a["CER (mmol/L*hr)"] * a["Vessel Volume (L)"] * (b["Time (h)"] - a["Time (h)"]) / 1000
             for a, b in zip(result.rows, result.rows[1:])
         ) == pytest.approx(result.state.co2_mol)
-        assert max(b - a for a, b in zip(times, times[1:])) <= capture["recipe"].dt_h / 32 + 1e-10
+        assert (
+            max(b - a for a, b in zip(times, times[1:]))
+            <= capture["recipe"].dt_h / capture["physical_substeps"] + 1e-10
+        )
         assert all(t in times for t in capture["boundaries"] if 0 <= t < recipe.duration_h)
         assert capture["samples"] == [t for t in result.sample_times_h if t > 0]
         assert all(n == len(times) - 1 for n in capture["calls"].values())
