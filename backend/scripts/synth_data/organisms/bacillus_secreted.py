@@ -352,11 +352,6 @@ class BacillusFamily:
             production=production,
             proton_mmol_per_l_h=proton,
             custom={"stationary_age_h": nitrogen_limitation},
-            saturation={
-                "glucose": KS_GLUCOSE_G_PER_L,
-                "acetate": KS_ACETATE_G_PER_L,
-                "acetoin": KS_ACETOIN_G_PER_L,
-            },
         )
 
     def feeds(self, state: State, ctx: Context) -> dict[str, float]:

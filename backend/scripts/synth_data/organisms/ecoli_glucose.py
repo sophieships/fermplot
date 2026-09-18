@@ -416,7 +416,6 @@ class EcoliFamily:
             consumption=consumption,
             production=production,
             proton_mmol_per_l_h=proton,
-            saturation={"glucose": self.ks, "acetate": 0.4},
         )
 
     def soluble_fraction(self, temp_c: float, inducer_mm: float) -> float:

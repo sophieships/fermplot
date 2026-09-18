@@ -354,7 +354,6 @@ class PenicilliumFamily:
                 "hydrolysed_g_per_l": hydrolysed,
             },
             kla_factor=kla_factor,
-            saturation={"glucose": self.ks_glucose, "lactose": self.ks_lactose},
         )
 
     def feeds(self, state: State, ctx: Context) -> dict[str, float]:

@@ -369,7 +369,6 @@ class YeastFamily:
                 "glucose_fermentative_g": qs_ferm * state.x * state.v,
                 "ethanol_formed_g": q_ethanol_formed * state.x * state.v,
             },
-            saturation={"glucose": KS_GLUCOSE_G_PER_L, "ethanol": KS_ETHANOL_G_PER_L},
         )
 
     def max_ethanol_yield(self, qs: float, qs_ferm: float, mu: float) -> float:

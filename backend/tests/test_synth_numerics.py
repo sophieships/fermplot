@@ -1,7 +1,6 @@
 """Physical-step refinement and event delivery contracts for the six families."""
 
 from copy import deepcopy
-from decimal import Decimal, localcontext
 from importlib import import_module
 
 import pytest
@@ -59,7 +58,6 @@ def _capture(monkeypatch, recipe, *, held=False, harvest=None, sample_at_feed=Fa
             inventories=[],
             calls={"rates": 0, "feeds": 0, "boluses": 0},
             recipe=recipe,
-            physical_substeps=config.physical_substeps,
         )
         if sample_at_feed:
             monkeypatch.setattr(
@@ -176,7 +174,6 @@ def test_six_family_physical_refinement(monkeypatch, program):
         fine_mean = _mean_our(fine["result"].rows, start, start + 5.0)
         assert abs(coarse_mean - fine_mean) <= max(0.1, 0.02 * abs(fine_mean))
     for capture in (coarse, fine):
-        assert capture["physical_substeps"] == (256 if program == "FP-KOM-510" else 32)
         result = capture["result"]
         times = [r["Time (h)"] for r in result.rows]
         assert times[-1] == recipe.duration_h
@@ -186,10 +183,7 @@ def test_six_family_physical_refinement(monkeypatch, program):
             a["CER (mmol/L*hr)"] * a["Vessel Volume (L)"] * (b["Time (h)"] - a["Time (h)"]) / 1000
             for a, b in zip(result.rows, result.rows[1:])
         ) == pytest.approx(result.state.co2_mol)
-        assert (
-            max(b - a for a, b in zip(times, times[1:]))
-            <= capture["recipe"].dt_h / capture["physical_substeps"] + 1e-10
-        )
+        assert max(b - a for a, b in zip(times, times[1:])) <= capture["recipe"].dt_h / 32 + 1e-10
         assert all(t in times for t in capture["boundaries"] if 0 <= t < recipe.duration_h)
         assert capture["samples"] == [t for t in result.sample_times_h if t > 0]
         assert all(n == len(times) - 1 for n in capture["calls"].values())
@@ -261,40 +255,7 @@ def test_cho_harvest_excludes_new_bolus_but_delivers_prior_one(monkeypatch):
         assert capture["result"].state.temp_c == capture["last_advanced"][0]
 
 
-@pytest.mark.parametrize(
-    ("pool", "available", "net", "ks", "dt"),
-    [
-        (
-            5.551115123125783e-17,
-            5.551115123125783e-17,
-            1.195194351556 * 5.551115123125783e-17 / (0.15 + 5.551115123125783e-17),
-            0.15,
-            0.0125,
-        ),
-        (1.0, 1.0, 1.0, 1.0, 1e-18),
-        (10.0, 10.0, 2.0 * 10.0 / 10.15, 0.15, 0.0125),
-        (0.1, 0.2, 0.3, 0.15, 0.0125),
-        (5e-324, 5e-324, 5e-324, 0.15, 0.0015625),
-        (1.5e-323, 1.5e-323, 5e-324, 0.2, 0.003125),
-        (5e-324, 0.0001, 0.1, 0.15, 0.0015625),
-        (1e-310, 0.0001, 0.1, 0.15, 0.0015625),
-    ],
-)
-def test_implicit_monod_limit_preserves_small_pools_and_intervals(pool, available, net, ks, dt):
-    with localcontext() as ctx:
-        ctx.prec = 800
-        conc, a, raw, k, step = map(Decimal.from_float, (pool, available, net, ks, dt))
-        rate = raw * (k + conc) / conc
-        b = k + step * rate - a
-        endpoint = (-b + (b * b + 4 * k * a).sqrt()) / 2
-        expected = min(1.0, float((a - endpoint) / (step * raw)))
-    multiplier = core._implicit_monod_limit(pool, available, net, ks, dt)
-    assert multiplier == pytest.approx(expected, rel=1e-14, abs=0.0)
-    assert 0.0 < multiplier <= 1.0
-    assert available - dt * (net * multiplier) >= 0.0
-
-
-def test_trace_substrate_does_not_stop_other_substrate_respiration(monkeypatch):
+def _one_interval_inventory(monkeypatch, glucose, glucose_rate, feed_concentration=0.0):
     from types import SimpleNamespace
 
     import numpy as np
@@ -310,36 +271,64 @@ def test_trace_substrate_does_not_stop_other_substrate_respiration(monkeypatch):
         hidden_species=set(),
         species_compounds={"dead_cells": "biomass"},
         rates=lambda state, ctx: core.Rates(
-            consumption={"glucose": 5e-324, "ethanol": 0.1},
-            saturation={"glucose": 0.15},
+            consumption={"glucose": glucose_rate, "ethanol": 0.1},
         ),
-        feeds=lambda state, ctx: {},
+        feeds=lambda state, ctx: (
+            {"glucose_feed": 0.64 / ctx.calibration["feed_pump_factor"]}
+            if feed_concentration
+            else {}
+        ),
         boluses=lambda state, ctx: {},
         temperature_setpoint=lambda time, ctx: config.temperature_c,
         columns=lambda state, rates, ctx: {},
     )
     monkeypatch.setattr(core, "sample_schedule", lambda *args, **kwargs: [0.0, recipe.duration_h])
-    result = core.run_reactor(
+    return core.run_reactor(
         recipe,
         family,
         config,
-        {},
+        {"glucose_feed": core.FeedSolution("glucose_feed", {"glucose": feed_concentration})},
         planned=DEFAULTS,
         rng=np.random.default_rng(1),
-        initial_species={"glucose": 5e-324, "ethanol": 1.0},
+        initial_species={"glucose": glucose, "ethanol": 1.0},
         initial_biomass=0.0,
         initial_custom={},
         lag_h=1.0,
         sampling_profile="test",
         batch_end_h=1.0,
     )
+
+
+def test_inventory_bound_uses_feed_and_preserves_nonnegative_pools(monkeypatch):
+    result = _one_interval_inventory(monkeypatch, 0.00001, 0.04, feed_concentration=0.01)
+    dt = result.rows[1]["Time (h)"]
+    # 0.00001 g initially plus 0.00001 g fed supports 32% of the 0.0000625 g demand.
+    multiplier = (0.00001 + 0.00001) / (0.04 * dt)
+    raw_our = (
+        sum(
+            rate * core.COMPOUNDS[name].carbon_mol_per_g * core.COMPOUNDS[name].degree_of_reduction
+            for name, rate in (("glucose", 0.04), ("ethanol", 0.1))
+        )
+        / 4.0
+        * 1000.0
+    )
+    assert multiplier == pytest.approx(0.32)
+    assert 0.0 <= multiplier <= 1.0
+    assert result.rows[0]["OUR (mmol/L*hr)"] == pytest.approx(raw_our * multiplier)
+    assert result.state.species["glucose"] == pytest.approx(0.0, abs=1e-18)
+    assert result.state.species["ethanol"] == pytest.approx((1.0 - 0.1 * multiplier * dt) / 1.001)
+    assert min(result.state.species.values()) >= 0.0
+    assert result.balance["carbon_closure_fraction"] <= 0.03
+    assert result.balance["volume_closure_l"] <= 1e-4
+
+
+def test_trace_substrate_does_not_stop_other_substrate_respiration(monkeypatch):
+    result = _one_interval_inventory(monkeypatch, 5e-324, 5e-324)
     ethanol = core.COMPOUNDS["ethanol"]
     raw_our = 0.1 * ethanol.carbon_mol_per_g * ethanol.degree_of_reduction / 4.0 * 1000.0
-    expected_ratio = 1.0 / (1.0 + recipe.duration_h)
-    assert result.rows[0]["OUR (mmol/L*hr)"] == pytest.approx(raw_our * expected_ratio)
-    assert result.state.species["ethanol"] == pytest.approx(
-        1.0 - 0.1 * expected_ratio * recipe.duration_h
-    )
+    assert result.rows[0]["OUR (mmol/L*hr)"] == pytest.approx(raw_our)
+    assert result.state.species["ethanol"] == pytest.approx(1.0 - 0.1 * result.rows[1]["Time (h)"])
+    assert min(result.state.species.values()) >= 0.0
 
 
 @pytest.mark.parametrize("dt_h", [0.05, 0.025])

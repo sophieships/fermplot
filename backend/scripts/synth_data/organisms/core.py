@@ -99,7 +99,6 @@ class ReactorConfig:
     base_molarity: float
     base_density_kg_per_l: float
     sample_volume_l: float
-    physical_substeps: int = 32
     acid_control: bool = False
     broth_density_kg_per_l: float = 1.02
     temperature_ramp_c_per_h: float = 12.0
@@ -162,9 +161,6 @@ class Rates:
     proton_mmol_per_l_h: float = 0.0
     custom: dict[str, float] = field(default_factory=dict)
     kla_factor: float = 1.0
-    # The single-species endpoint estimate bounds a shared availability multiplier;
-    # coupled family rates are reevaluated at every accepted physical substep.
-    saturation: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -275,39 +271,6 @@ def label_modifier(label: str, salt: str, spread: float) -> float:
     return 1.0 + spread * (2.0 * (digest / 1_000_003) - 1.0)
 
 
-def _implicit_monod_limit(conc: float, a: float, net: float, ks: float, dt: float) -> float:
-    """Return capped uptake/net for the scalar implicit Monod endpoint equation.
-
-    With A=(conc/a)*(ks+a)/(ks+conc), C=conc/(ks+conc), and d=dt*net/a,
-    L=uptake/net solves d*C*L**2-(A+d)*L+1=0. The smaller root uses hypot
-    for the nonnegative discriminant (A-d)**2+4*d*(A-C), avoiding overflow.
-    """
-    if (a - conc) / dt >= net:
-        return 1.0
-    scaled_pool = (conc / a) * ((ks + a) / (ks + conc))
-    residual = (conc / a) * (ks / (ks + conc))
-    capacity = a / dt
-    if net > capacity:
-        inverse_demand = capacity / net
-        scaled = scaled_pool * inverse_demand
-        return min(
-            1.0,
-            2.0
-            * inverse_demand
-            / (scaled + 1.0 + math.hypot(scaled - 1.0, 2.0 * math.sqrt(residual * inverse_demand))),
-        )
-    demand = (net / a) * dt
-    return min(
-        1.0,
-        2.0
-        / (
-            scaled_pool
-            + demand
-            + math.hypot(scaled_pool - demand, 2.0 * math.sqrt(demand * residual))
-        ),
-    )
-
-
 def run_reactor(
     recipe: RunRecipe,
     family: Family,
@@ -326,6 +289,8 @@ def run_reactor(
 ) -> CoreResult:
     """Integrate event-aligned physical substeps and return the dense trajectory.
 
+    Current-state rates are held over each accepted interval and share the tightest
+    available-mass or oxygen-supply bound.
     At coincident events, boluses precede withdrawal and then physiology.
     Harvest includes its scheduled sample, excludes new feed and bolus additions,
     and reports the last accepted interval rates without advancing physiology.
@@ -342,8 +307,8 @@ def run_reactor(
     sample_times = sample_schedule(
         recipe.seed, recipe.duration_h, sampling_profile, batch_end_h=batch_end_h
     )
-    # The shared uptake limiter needs this resolution for full-run OUR and titer convergence.
-    substep_h = recipe.dt_h / config.physical_substeps
+    # Reevaluating coupled rates at this resolution resolves substrate/DO transients.
+    substep_h = recipe.dt_h / 32.0
     # Numerically equal grid/event times must not create almost-zero physical steps.
     boundaries = {
         round(i * substep_h, 10): i * substep_h
@@ -458,12 +423,6 @@ def run_reactor(
                     for fname in feeds
                 )
                 conc = state.species.get(name, 0.0)
-                ks = rates.saturation.get(name)
-                if ks is not None and conc > 0.0:
-                    # Implicit Monod step: solve S1 + dt*rmax*S1/(Ks+S1) = S0 + inflow.
-                    a = conc + inflow_g / state.v
-                    limit = min(limit, _implicit_monod_limit(conc, a, net, ks, dt))
-                    continue
                 available_g = conc * state.v + inflow_g
                 needed_g = net * state.v * dt
                 if needed_g > available_g:

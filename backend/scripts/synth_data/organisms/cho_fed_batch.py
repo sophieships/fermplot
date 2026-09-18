@@ -246,7 +246,6 @@ class ChoFamily:
             production=production,
             proton_mmol_per_l_h=proton,
             custom={"ammonia_mm": ammonia_rate, "ivcd": state.x / 24.0},
-            saturation={"glucose": 0.3, "glutamine": 0.02, "amino_acids": 0.2, "lactate": 0.5},
         )
 
     def osmolality(self, state: State) -> float:
