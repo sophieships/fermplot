@@ -251,26 +251,83 @@ def test_cho_harvest_excludes_new_bolus_but_delivers_prior_one(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("pool", "r_max", "ks", "dt"),
+    ("pool", "available", "net", "ks", "dt"),
     [
-        (5.551115123125783e-17, 1.195194351556, 0.15, 0.0125),
-        (1.0, 2.0, 1.0, 1e-18),
-        (10.0, 2.0, 0.15, 0.0125),
+        (
+            5.551115123125783e-17,
+            5.551115123125783e-17,
+            1.195194351556 * 5.551115123125783e-17 / (0.15 + 5.551115123125783e-17),
+            0.15,
+            0.0125,
+        ),
+        (1.0, 1.0, 1.0, 1.0, 1e-18),
+        (10.0, 10.0, 2.0 * 10.0 / 10.15, 0.15, 0.0125),
+        (0.1, 0.2, 0.3, 0.15, 0.0125),
+        (5e-324, 5e-324, 5e-324, 0.15, 0.0015625),
+        (1.5e-323, 1.5e-323, 5e-324, 0.2, 0.003125),
     ],
 )
-def test_implicit_monod_flux_preserves_small_pools_and_intervals(pool, r_max, ks, dt):
+def test_implicit_monod_ratio_preserves_small_pools_and_intervals(pool, available, net, ks, dt):
     with localcontext() as ctx:
-        ctx.prec = 100
-        a, rate, k, step = map(Decimal.from_float, (pool, r_max, ks, dt))
+        ctx.prec = 400
+        conc, a, raw, k, step = map(Decimal.from_float, (pool, available, net, ks, dt))
+        rate = raw * (k + conc) / conc
         b = k + step * rate - a
         endpoint = (-b + (b * b + 4 * k * a).sqrt()) / 2
-        expected = float((a - endpoint) / step)
-    effective = core._implicit_monod_uptake(pool, r_max, ks, dt)
-    raw = r_max * pool / (ks + pool)
-    multiplier = min(1.0, effective / raw)
-    assert effective == pytest.approx(expected, rel=1e-14, abs=0.0)
+        expected = float((a - endpoint) / (step * raw))
+    ratio = core._implicit_monod_ratio(pool, available, net, ks, dt)
+    multiplier = min(1.0, ratio)
+    assert ratio == pytest.approx(expected, rel=1e-14, abs=0.0)
     assert 0.0 < multiplier <= 1.0
-    assert pool - dt * effective >= 0.0
+    assert available - dt * (net * multiplier) >= 0.0
+
+
+def test_trace_substrate_does_not_stop_other_substrate_respiration(monkeypatch):
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from scripts.synth_data.organisms.yeast_ethanol import DEFAULTS
+
+    recipe = _recipe("FP-YEA-610").model_copy(update={"dt_h": 0.05, "duration_h": 0.0015625})
+    config = core.microbial_reactor_config(2.0, DEFAULTS, initial_volume_l=1.0)
+    family = SimpleNamespace(
+        product_compound="ethanol",
+        biomass_g_per_unit=1.0,
+        dead_species="dead_cells",
+        hidden_species=set(),
+        species_compounds={"dead_cells": "biomass"},
+        rates=lambda state, ctx: core.Rates(
+            consumption={"glucose": 5e-324, "ethanol": 0.1},
+            saturation={"glucose": 0.15},
+        ),
+        feeds=lambda state, ctx: {},
+        boluses=lambda state, ctx: {},
+        temperature_setpoint=lambda time, ctx: config.temperature_c,
+        columns=lambda state, rates, ctx: {},
+    )
+    monkeypatch.setattr(core, "sample_schedule", lambda *args, **kwargs: [0.0, recipe.duration_h])
+    result = core.run_reactor(
+        recipe,
+        family,
+        config,
+        {},
+        planned=DEFAULTS,
+        rng=np.random.default_rng(1),
+        initial_species={"glucose": 5e-324, "ethanol": 1.0},
+        initial_biomass=0.0,
+        initial_custom={},
+        lag_h=1.0,
+        sampling_profile="test",
+        batch_end_h=1.0,
+    )
+    ethanol = core.COMPOUNDS["ethanol"]
+    raw_our = 0.1 * ethanol.carbon_mol_per_g * ethanol.degree_of_reduction / 4.0 * 1000.0
+    expected_ratio = 1.0 / (1.0 + recipe.duration_h)
+    assert result.rows[0]["OUR (mmol/L*hr)"] == pytest.approx(raw_our * expected_ratio)
+    assert result.state.species["ethanol"] == pytest.approx(
+        1.0 - 0.1 * expected_ratio * recipe.duration_h
+    )
 
 
 @pytest.mark.parametrize("dt_h", [0.05, 0.025])

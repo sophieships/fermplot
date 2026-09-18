@@ -274,12 +274,16 @@ def label_modifier(label: str, salt: str, spread: float) -> float:
     return 1.0 + spread * (2.0 * (digest / 1_000_003) - 1.0)
 
 
-def _implicit_monod_uptake(a: float, r_max: float, ks: float, dt: float) -> float:
+def _implicit_monod_ratio(conc: float, a: float, net: float, ks: float, dt: float) -> float:
+    r_max = (net / conc) * (ks + conc)
     b = ks + dt * r_max - a
     radical = math.sqrt(b * b + 4.0 * ks * a)
-    # Rationalization preserves tiny positive pools; the flux form avoids a - S1 cancellation.
-    s1 = a * (2.0 * ks / (b + radical)) if b >= 0.0 else 0.5 * (-b + radical)
-    return r_max * s1 / (ks + s1)
+    # Keep the endpoint fraction dimensionless so subnormal pools cannot zero other uptake.
+    if b >= 0.0:
+        fraction = 2.0 * ks / (b + radical)
+        return (a / conc) * fraction * ((ks + conc) / (ks + a * fraction))
+    endpoint = 0.5 * (-b + radical)
+    return (endpoint / conc) * ((ks + conc) / (ks + endpoint))
 
 
 def run_reactor(
@@ -435,10 +439,8 @@ def run_reactor(
                 ks = rates.saturation.get(name)
                 if ks is not None and conc > 0.0:
                     # Implicit Monod step: solve S1 + dt*rmax*S1/(Ks+S1) = S0 + inflow.
-                    r_max = net * (ks + conc) / conc
                     a = conc + inflow_g / state.v
-                    effective = _implicit_monod_uptake(a, r_max, ks, dt)
-                    limit = min(limit, max(effective, 0.0) / net)
+                    limit = min(limit, _implicit_monod_ratio(conc, a, net, ks, dt))
                     continue
                 available_g = conc * state.v + inflow_g
                 needed_g = net * state.v * dt
