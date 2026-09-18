@@ -84,6 +84,7 @@ class FeedSolution:
 class ReactorConfig:
     """Vessel, actuator and controller settings for one run."""
 
+    vessel_capacity_l: float
     initial_volume_l: float
     kla_max_1_per_h: float
     agitation_min_rpm: float
@@ -99,6 +100,7 @@ class ReactorConfig:
     base_molarity: float
     base_density_kg_per_l: float
     sample_volume_l: float
+    evaporation_fraction_per_h: float = 0.0001
     acid_control: bool = False
     broth_density_kg_per_l: float = 1.02
     temperature_ramp_c_per_h: float = 12.0
@@ -146,7 +148,8 @@ class State:
     sampled_l: float = 0.0
     sampled_carbon_mol: float = 0.0
     co2_mol: float = 0.0
-    do_disturbance: float = 0.0
+    evaporated_l: float = 0.0
+    maximum_volume_l: float = 0.0
     sample_count: int = 0
 
 
@@ -295,6 +298,12 @@ def run_reactor(
     Harvest includes its scheduled sample, excludes new feed and bolus additions,
     and reports the last accepted interval rates without advancing physiology.
     """
+    if config.vessel_capacity_l != recipe.scale_l:
+        raise ValueError("Vessel capacity must equal recipe scale")
+    if not 0.0 < config.initial_volume_l <= config.vessel_capacity_l:
+        raise ValueError("Initial working volume must be positive and within vessel capacity")
+    if config.evaporation_fraction_per_h < 0.0:
+        raise ValueError("Evaporation rate must be nonnegative")
     calibration = {
         "temperature_offset_c": float(rng.normal(0.0, 0.12)),
         "feed_pump_factor": float(rng.normal(1.0, 0.04)),
@@ -327,8 +336,9 @@ def run_reactor(
         species=dict(initial_species),
         p=0.0,
         v=config.initial_volume_l,
+        maximum_volume_l=config.initial_volume_l,
         do_percent=100.0,
-        temp_c=config.temperature_c + calibration["temperature_offset_c"] - 0.3,
+        temp_c=config.temperature_c - calibration["temperature_offset_c"] - 0.3,
         temp_command_c=config.temperature_c,
         ph=config.ph_setpoint + 0.01,
         agitation_rpm=config.agitation_min_rpm,
@@ -358,6 +368,8 @@ def run_reactor(
             boluses = family.boluses(state, _context(recipe, planned, calibration, dt, 0, 0))
             v_before_bolus = state.v
             v_after_bolus = v_before_bolus + sum(boluses.values())
+            _check_volume(v_after_bolus, config, t)
+            state.maximum_volume_l = max(state.maximum_volume_l, v_after_bolus)
             for name in state.species:
                 state.species[name] *= v_before_bolus / v_after_bolus
             state.x *= v_before_bolus / v_after_bolus
@@ -375,7 +387,6 @@ def run_reactor(
                     )
                     fed_carbon += conc * added_l * compound_of(family, name).carbon_mol_per_g
             state.v = v_after_bolus
-        # --- sample withdrawal at scheduled times (volume leaves, DO probe spikes) ---
         while sample_idx < len(sample_times) and sample_times[sample_idx] <= t + 1e-9:
             if t > 0.0:
                 removed = min(config.sample_volume_l, 0.02 * state.v)
@@ -386,15 +397,13 @@ def run_reactor(
                 state.sampled_carbon_mol += removed * carbon_conc
                 state.sampled_l += removed
                 state.v -= removed
-                state.do_disturbance += 3.5
                 state.sample_count += 1
             sample_idx += 1
         # --- temperature: ramped command, first-order vessel response, run offset ---
         setpoint = family.temperature_setpoint(t, _context(recipe, planned, calibration, dt, 0, 0))
         max_move = config.temperature_ramp_c_per_h * dt
         state.temp_command_c += max(-max_move, min(max_move, setpoint - state.temp_command_c))
-        target = state.temp_command_c + calibration["temperature_offset_c"]
-        target += 0.06 * math.sin(2.0 * math.pi * t / 0.7 + recipe.seed % 7)
+        target = state.temp_command_c - calibration["temperature_offset_c"]
         state.temp_c += (target - state.temp_c) * (1.0 - math.exp(-dt / config.temperature_tau_h))
         cstar_air = o2_saturation_mmol_per_l(state.temp_c, AIR_O2_FRACTION)
         cstar = o2_saturation_mmol_per_l(state.temp_c, state.o2_fraction)
@@ -461,17 +470,18 @@ def run_reactor(
         # --- pH: proton load against buffer capacity, base pulses, optional acid ---
         state.ph -= proton * dt / config.buffer_capacity_mmol_per_l_ph
         base_dose_mmol_l = 0.0
-        if dt > 0.0 and state.ph < config.ph_setpoint - config.ph_deadband:
+        measured_ph = state.ph + calibration["ph_probe_offset"]
+        if dt > 0.0 and measured_ph < config.ph_setpoint - config.ph_deadband:
             base_dose_mmol_l = config.buffer_capacity_mmol_per_l_ph * (
-                config.ph_setpoint + 0.6 * config.ph_deadband - state.ph
+                config.ph_setpoint + 0.6 * config.ph_deadband - measured_ph
             )
             state.ph += base_dose_mmol_l / config.buffer_capacity_mmol_per_l_ph
         if (
             dt > 0.0
             and config.acid_control
-            and state.ph > config.ph_setpoint + 2.0 * config.ph_deadband
+            and measured_ph > config.ph_setpoint + 2.0 * config.ph_deadband
         ):
-            state.ph -= min(0.03, state.ph - config.ph_setpoint - config.ph_deadband)
+            state.ph -= min(0.03, measured_ph - config.ph_setpoint - config.ph_deadband)
         base_l = base_dose_mmol_l * state.v / 1000.0 / config.base_molarity
         state.base_l += base_l
         state.base_kg += base_l * config.base_density_kg_per_l
@@ -482,8 +492,8 @@ def run_reactor(
         )
         row: dict[str, float] = {
             "Time (h)": t,
-            "DO (%)": max(0.0, do_percent + state.do_disturbance),
-            "Temperature (C)": state.temp_c,
+            "DO (%)": do_percent + calibration["do_probe_offset_percent"],
+            "Temperature (C)": state.temp_c + calibration["temperature_offset_c"],
             "pH": state.ph + calibration["ph_probe_offset"],
             "Agitation (RPM)": state.agitation_rpm,
             "Base Weight (kg)": state.base_kg,
@@ -499,6 +509,7 @@ def run_reactor(
             "kLa (1/h)": kla,
             "Byproduct Carbon (mol)": hidden_carbon,
             "Sampled Carbon (mol)": state.sampled_carbon_mol,
+            "Sampled Volume (L)": state.sampled_l,
             "Specific Growth Rate (1/h)": mu,
         }
         row.update(family.columns(state, rates, ctx))
@@ -537,6 +548,12 @@ def run_reactor(
                 masses[name] = masses.get(name, 0.0) + conc * added_l
                 state.delivered_kg[name] = state.delivered_kg.get(name, 0.0) + conc * added_l / 1000
                 fed_carbon += conc * added_l * compound_of(family, name).carbon_mol_per_g
+        _check_volume(v_new, config, t + dt)
+        state.maximum_volume_l = max(state.maximum_volume_l, v_new)
+        evaporated_l = v_old * config.evaporation_fraction_per_h * dt
+        v_new -= evaporated_l
+        _check_volume(v_new, config, t + dt)
+        state.evaporated_l += evaporated_l
         for name, mass in masses.items():
             if mass < -1e-6:
                 raise RuntimeError(
@@ -551,7 +568,6 @@ def run_reactor(
         steady = cstar - our / max(kla, 1e-9)
         do_mmol = steady + (do_mmol - steady) * math.exp(-kla * dt)
         do_mmol = max(do_mmol, floor_mmol * 0.5)
-        state.do_disturbance *= math.exp(-dt / 0.08)
         # --- DO cascade controller (PI, velocity form) acting on next step's actuators ---
         measured = 100.0 * do_mmol / cstar_air + calibration["do_probe_offset_percent"]
         state.do_filtered += (measured - state.do_filtered) * (
@@ -585,6 +601,14 @@ def run_reactor(
         recorded=recorded,
         state=state,
     )
+
+
+def _check_volume(volume_l: float, config: ReactorConfig, time_h: float) -> None:
+    if not 0.0 < volume_l <= config.vessel_capacity_l:
+        raise ValueError(
+            f"Volume {volume_l:.6g} L must be positive and within vessel capacity "
+            f"{config.vessel_capacity_l:.6g} L at {time_h:.6g} h"
+        )
 
 
 def _context(recipe, planned, calibration, dt, lag_factor, o2_factor) -> Context:
@@ -653,10 +677,21 @@ def _balance(rows, state, family, *, input_carbon, config, feeds) -> dict[str, A
     )
     closure = abs(input_carbon - accounted) / max(input_carbon, 1e-9)
     expected_volume = (
-        config.initial_volume_l + sum(state.feed_l.values()) + state.base_l - state.sampled_l
+        config.initial_volume_l
+        + sum(state.feed_l.values())
+        + state.base_l
+        - state.sampled_l
+        - state.evaporated_l
     )
     gas_closure = _gas_closure(rows)
     return {
+        "vessel_capacity_l": config.vessel_capacity_l,
+        "initial_working_volume_l": config.initial_volume_l,
+        "maximum_working_volume_l": state.maximum_volume_l,
+        "evaporated_volume_l": state.evaporated_l,
+        "evaporation_fraction_per_h": config.evaporation_fraction_per_h,
+        "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
+        "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
         "carbon_closure_fraction": round(closure, 5),
         "gas_closure_fraction": round(gas_closure, 5),
         "volume_closure_l": round(abs(expected_volume - state.v), 6),
@@ -868,6 +903,7 @@ def microbial_reactor_config(
     """Return stirred-tank settings for a microbial process at a nominal scale."""
     tier = scale_tier(scale_l)
     settings: dict[str, Any] = {
+        "vessel_capacity_l": scale_l,
         "initial_volume_l": 0.6 * scale_l,
         "kla_max_1_per_h": tier["kla_max"],
         "agitation_min_rpm": tier["agitation"][0],

@@ -349,3 +349,43 @@ controller wobble every healthy pH trace carries, so a flatline fixture must sup
 the mean. A DO **spike** fixture should follow the patent's shape — a sub-20-second excursion at irregular
 intervals, large enough to drive the cascade — rather than Gaussian outliers; a DO **drift** fixture should be a
 slow ramp of order 0.3–1.0 mg/L over days, the fouling bias Samuelsson et al. measured, not a step.
+
+### Implemented vessel and measurement assumptions (2026-09-18)
+
+Recipe scale is vessel capacity. All families start at 60% capacity. CHO nutrient
+percentages use the working volume captured once immediately before the first nutrient
+feed; subsequent nutrient doses do not compound with the expanding broth. The cumulative
+bolus percentage and its empirical osmolality term use this same fixed reference volume.
+Glucose correction independently targets broth concentration, including dilution by both
+nutrient stock and the glucose shot.
+
+Evaporation is an **engineering estimate**, 0.0001 of current working volume per hour
+(about 0.24% per day). It removes solvent only; nonvolatile masses remain in the vessel.
+This is not a humidity or heat-transfer model. The balance reports cumulative evaporated
+volume and the estimate used. Capacity checks and the reported transient maximum include
+instantaneous boluses and continuous feed/base additions before evaporation; simultaneous
+losses cannot conceal overflow.
+
+The controlled DO, pH and temperature probes use `reading = true state + signed offset`.
+Feedback acts on that reading, so a displayed setpoint can coexist with an offset true
+state. Run offsets retain the seeded standard deviations: 0.8 percentage points of air
+saturation, 0.01 pH and 0.12 C respectively. Temperature follows the ramped command with
+first-order vessel response; no periodic command disturbance is added. Sampling removes
+broth and its carbon inventory, including the final harvest sample, without adding an
+artificial DO spike. B17's late pathology remains an observation-only offset.
+
+Online measurement uncertainty separates fixed accuracy, white noise, quantization and
+bounded random-walk drift. The drift walk changes by a normal increment with standard
+deviation `0.08 * sqrt(elapsed hours)` and is clipped to [-1, 1] before multiplying each
+metric's drift budget. It has no whole-run sinusoidal period. These are labeled engineering
+assumptions, not inferred vendor guarantees. DO errors are percentage points of **air
+saturation**; offgas O2/CO2 errors are percentage points of gas volume fraction. The
+Hamilton %-vol specification above is not a direct DO-air-saturation uncertainty budget.
+
+`Sampled Volume (L)` is a precise cumulative withdrawal ledger, exported without sensor
+noise or scale-dependent quantization, with five decimal places available in CSV serialization.
+Its balance provenance explicitly distinguishes the modeled withdrawal record from the
+vessel-volume sensor. Vessel volume retains 0.02% relative white noise, up to 0.1% fixed
+relative accuracy error and scale-dependent resolution (1 L at 2,000 L capacity). A 0.05 L
+withdrawal is therefore visible in the cumulative ledger without claiming it is resolvable
+in the 2,000 L vessel-volume trace.

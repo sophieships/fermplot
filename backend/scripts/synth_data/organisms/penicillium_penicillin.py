@@ -67,6 +67,7 @@ PROCESS_METRICS = [
     "Agitation (RPM)",
     "Base Weight (kg)",
     "Vessel Volume (L)",
+    "Sampled Volume (L)",
 ]
 ASSAY_METRICS = [
     "Glucose (g/L)",

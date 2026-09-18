@@ -116,6 +116,15 @@ BIOPROCESS_METRICS: list[dict] = [
         "valid_range_min": 0,
     },
     {
+        "code": "sampled_volume",
+        "name": "Sampled Volume",
+        "description": "Cumulative liquid volume withdrawn for sampling; withdrawal ledger",
+        "measurement_category": "process_variable",
+        "is_timeseries": True,
+        "alternative_names": ["Sampled Volume", "Sampled Volume (L)"],
+        "valid_range_min": 0,
+    },
+    {
         "code": "vessel_volume",
         "name": "Vessel Volume",
         "description": "Working liquid volume in the vessel",

@@ -148,6 +148,7 @@ class ChoFamily:
     death_sensitivity: float
     feed_start_h: float
     bolus_interval_h: float = 24.0
+    feed_start_volume_l: float | None = None
     next_bolus_h: float = 0.0
     next_glucose_h: float = 0.0
     bolus_count: int = 0
@@ -267,6 +268,7 @@ class ChoFamily:
         if state.time_h + 1e-9 < self.feed_start_h:
             return {}
         if self.next_bolus_h == 0.0:
+            self.feed_start_volume_l = state.v
             self.next_bolus_h = self.feed_start_h
             self.next_glucose_h = self.feed_start_h
         if state.time_h < self.next_bolus_h - 1e-9:
@@ -280,17 +282,19 @@ class ChoFamily:
         percent = ctx.planned["feed_bolus_percent_per_day"] * ctx.calibration["feed_pump_factor"]
         state.custom["bolus_percent_total"] = state.custom.get("bolus_percent_total", 0.0) + percent
         self.bolus_count += 1
-        bolus_l = percent / 100.0 * state.v
+        assert self.feed_start_volume_l is not None
+        bolus_l = percent / 100.0 * self.feed_start_volume_l
         return {FEED.name: bolus_l, GLUCOSE_SHOT.name: self._glucose_shot_l(state, bolus_l)}
 
     def _glucose_shot_l(self, state: State, bolus_l: float) -> float:
         """Return the glucose shot volume that trims glucose back to its setpoint."""
         deficit_g = max(
             0.0,
-            (GLUCOSE_SETPOINT_G_PER_L - state.species.get("glucose", 0.0)) * state.v
+            GLUCOSE_SETPOINT_G_PER_L * (state.v + bolus_l)
+            - state.species.get("glucose", 0.0) * state.v
             - FEED.composition["glucose"] * bolus_l,
         )
-        return deficit_g / GLUCOSE_SHOT.composition["glucose"]
+        return deficit_g / (GLUCOSE_SHOT.composition["glucose"] - GLUCOSE_SETPOINT_G_PER_L)
 
     def temperature_setpoint(self, time_h: float, ctx: Context) -> float:
         """Growth temperature until the shift, then the production temperature."""
@@ -387,7 +391,8 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         feed_start_h=feed_start,
     )
     config = ReactorConfig(
-        initial_volume_l=0.7 * recipe.scale_l,
+        vessel_capacity_l=recipe.scale_l,
+        initial_volume_l=0.6 * recipe.scale_l,
         # kLa well above the ~5 mmol/L/h peak OUR so the DO cascade controls instead of
         # saturating; cell-culture vessels are sparged gently and enrich with O2 on demand.
         # engineering judgement (no opened source in §2 tabulates cell-culture kLa).
@@ -554,6 +559,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "Agitation (RPM)",
         "Base Weight (kg)",
         "Vessel Volume (L)",
+        "Sampled Volume (L)",
     ]
     assay = [
         "Amino Acids (g/L)",

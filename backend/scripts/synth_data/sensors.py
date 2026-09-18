@@ -22,6 +22,8 @@ ONLINE_INTERVAL_H = 0.25
 class OnlineSpec:
     """Noise model for an online sensor column."""
 
+    accuracy_fraction: float = 0.0
+    accuracy_abs: float = 0.0
     white_fraction: float = 0.0
     white_abs: float = 0.0
     drift_fraction: float = 0.0
@@ -49,11 +51,18 @@ ONLINE_SPECS: dict[str, OnlineSpec] = {
     "Agitation (RPM)": OnlineSpec(quantum=1.0),
     "Base Weight (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
     "Vessel Weight (kg)": OnlineSpec(
-        white_fraction=0.0002, quantum=0.001, quantum_relative_to_scale=True
+        accuracy_fraction=0.001,
+        white_fraction=0.0002,
+        quantum=0.001,
+        quantum_relative_to_scale=True
     ),
     "Vessel Volume (L)": OnlineSpec(
-        white_fraction=0.0002, quantum=0.001, quantum_relative_to_scale=True
+        accuracy_fraction=0.001,
+        white_fraction=0.0002,
+        quantum=0.001,
+        quantum_relative_to_scale=True
     ),
+    "Sampled Volume (L)": OnlineSpec(),
     "Feed Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
     "Amino Acids Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
     "Glucose Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
@@ -61,8 +70,8 @@ ONLINE_SPECS: dict[str, OnlineSpec] = {
     "Methanol Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
     "OUR (mmol/L*hr)": OnlineSpec(white_fraction=0.02, drift_fraction=0.01, quantum=0.1),
     "CER (mmol/L*hr)": OnlineSpec(white_fraction=0.02, drift_fraction=0.01, quantum=0.1),
-    "O2 (%)": OnlineSpec(white_abs=0.02, drift_abs=0.03, quantum=0.01),
-    "CO2 (%)": OnlineSpec(white_abs=0.01, drift_fraction=0.01, quantum=0.01),
+    "O2 (%)": OnlineSpec(accuracy_abs=0.02, white_abs=0.02, drift_abs=0.03, quantum=0.01),
+    "CO2 (%)": OnlineSpec(accuracy_abs=0.01, white_abs=0.01, drift_fraction=0.01, quantum=0.01),
     "Foam Proxy": OnlineSpec(white_abs=0.01, quantum=0.001),
     "Broth Viscosity (cP)": OnlineSpec(white_fraction=0.02, quantum=0.01),
 }
@@ -177,9 +186,9 @@ def sample_online(
     """Sample a dense online column on a fixed grid with probe noise."""
     spec = ONLINE_SPECS.get(metric, DEFAULT_ONLINE)
     rng = np.random.default_rng((seed * 104729 + _metric_salt(metric)) % (2**32))
-    duration = rows[-1]["Time (h)"]
-    drift_phase = float(rng.uniform(0.0, 2.0 * math.pi))
-    drift_period = float(rng.uniform(0.6, 1.4)) * max(duration, 1.0)
+    accuracy = float(rng.uniform(-1.0, 1.0))
+    drift = 0.0
+    previous_time = 0.0
     quantum = spec.quantum
     if spec.quantum_relative_to_scale and scale_l > 20.0:
         quantum *= 10.0 ** math.floor(math.log10(scale_l / 2.0))
@@ -192,8 +201,10 @@ def sample_online(
         if time_h + 1e-9 < next_time:
             continue
         value = row[metric]
-        drift = math.sin(2.0 * math.pi * time_h / drift_period + drift_phase)
-        noisy = value
+        elapsed_h = max(time_h - previous_time, 0.0)
+        drift = max(-1.0, min(1.0, drift + float(rng.normal(0.0, 0.08 * math.sqrt(elapsed_h)))))
+        previous_time = time_h
+        noisy = value + accuracy * (spec.accuracy_abs + spec.accuracy_fraction * abs(value))
         noisy += drift * (spec.drift_abs + spec.drift_fraction * abs(value))
         noisy += float(rng.normal(0.0, spec.white_abs + spec.white_fraction * abs(value)))
         if quantum > 0:
@@ -338,4 +349,4 @@ def _cannot_be_negative(metric: str) -> bool:
 def _is_cumulative(metric: str) -> bool:
     """Return True for emitted metrics that should be monotonic after noise."""
     lower = metric.lower()
-    return "delivered" in lower or "base weight" in lower
+    return "delivered" in lower or "base weight" in lower or "sampled volume" in lower
