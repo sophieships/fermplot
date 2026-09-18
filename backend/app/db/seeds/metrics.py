@@ -2,6 +2,25 @@
 
 BIOPROCESS_METRICS: list[dict] = [
     {
+        "code": "amino_acids",
+        "name": "Amino Acids Concentration",
+        "description": "Lumped amino-acid concentration in g/L",
+        "measurement_category": "offline_assay",
+        "is_timeseries": True,
+        "alternative_names": ["Amino Acids", "Amino Acids (g/L)"],
+        "analysis_role": "substrate",
+        "valid_range_min": 0,
+    },
+    {
+        "code": "amino_acids_delivered",
+        "name": "Amino Acids Delivered",
+        "description": "Cumulative amino-acid mass delivered to the vessel",
+        "measurement_category": "process_variable",
+        "is_timeseries": True,
+        "alternative_names": ["Amino Acids Delivered", "Amino Acids Delivered (kg)"],
+        "valid_range_min": 0,
+    },
+    {
         # Sole owner of the resolver terms "ph" and "acidity"; a second entry
         # claiming either would make every pH column resolve ambiguously.
         "code": "ph",

@@ -526,6 +526,8 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "Product Concentration (g/L)",
     ]
     process = [
+        "Glucose Delivered (kg)",
+        "Amino Acids Delivered (kg)",
         "DO (%)",
         "Feed Delivered (kg)",
         "CER (mmol/L*hr)",
@@ -540,6 +542,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "Vessel Volume (L)",
     ]
     assay = [
+        "Amino Acids (g/L)",
         "Glucose (g/L)",
         "Lactate (g/L)",
         "Ammonia (mM)",

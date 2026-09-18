@@ -236,6 +236,12 @@ that every truth file reports. The `clean_trajectory_carbon_audit` recomputes cl
 including internal carbon pools, before sensor noise and assay sampling. It does not
 claim carbon closure for the observed CSV.
 
+CHO exports its simulated amino-acid assay in g/L alongside glucose, plus cumulative
+glucose and amino-acid delivery records in kg. The truth sidecar records these in its
+existing `assay` and `process` series groups respectively; the metric catalog identifies
+them as offline assays and process variables. CHO yield retains its product-mass over
+glucose-plus-amino-acid disappearance formula, using these observed exported inputs.
+
 The six families share that core and differ only in their rate laws, feeds and columns:
 
 | Family (`model_key`) | Mechanism the data shows |
