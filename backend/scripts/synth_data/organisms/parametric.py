@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from scripts.synth_data.models import Event, Phase, RunRecipe
+from scripts.synth_data.models import Event, EventType, Phase, RunRecipe
 
 
 @dataclass(frozen=True)
@@ -42,12 +42,13 @@ def default_events(
     feed_start_h: float,
     production_start_h: float | None,
     production_description: str = "Production induction",
+    production_event_type: EventType = "induction",
 ) -> list[Event]:
     """Build elapsed-time anchors from the resolved reactor transition schedule."""
     events = [Event(event_type="inoculation", time_hours=0.0, description="Inoculation")]
     for event_type, time_h, description in (
         ("feed_start", feed_start_h, "Feed start"),
-        ("induction", production_start_h, production_description),
+        (production_event_type, production_start_h, production_description),
         ("harvest", recipe.duration_h, "Harvest"),
     ):
         if time_h is not None and 0 <= time_h <= recipe.duration_h:

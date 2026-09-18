@@ -577,6 +577,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             recipe,
             feed_start_h=feed_start,
             production_start_h=shift,
+            production_event_type="temperature_shift",
             production_description="Temperature shift to production setpoint",
         ),
         series_groups=standard_groups(offline, process, assay),

@@ -643,6 +643,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             recipe,
             feed_start_h=feed_start,
             production_start_h=induction,
+            production_event_type="production_start",
             production_description="Idiophase feed-program transition",
         ),
         series_groups=standard_groups(OFFLINE_METRICS, PROCESS_METRICS, ASSAY_METRICS),

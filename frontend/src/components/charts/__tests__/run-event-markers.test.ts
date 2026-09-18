@@ -28,6 +28,20 @@ describe('runEventMarkers', () => {
     ]);
   });
 
+  it('labels temperature and production transitions without calling them induction', () => {
+    const transitions = ['temperature_shift', 'production_start', 'induction'].map(
+      (event_type, index) => event({
+        id: `transition-${index}`,
+        event_type,
+        event_ts_utc: '2026-01-01T01:00:00Z',
+      })
+    );
+
+    expect(runEventMarkers(fourUnitRun, transitions).map((marker) => marker.label)).toEqual([
+      'Temperature shift', 'Production start', 'Induction',
+    ]);
+  });
+
   it('keeps the raw code for an event type that humanises to nothing', () => {
     const odd = event({ id: 'e5', event_type: '__', event_ts_utc: '2026-01-01T01:00:00Z' });
 

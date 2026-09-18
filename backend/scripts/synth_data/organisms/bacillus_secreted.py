@@ -638,6 +638,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             recipe,
             feed_start_h=feed_start,
             production_start_h=nitrogen_limitation_h,
+            production_event_type="production_start",
             production_description="Nitrogen limitation production transition",
         ),
         series_groups=standard_groups(OFFLINE_METRICS, PROCESS_METRICS, ASSAY_METRICS),
