@@ -54,8 +54,9 @@ def test_real_quality_decision_drift_reaches_detector(guarded_database, tmp_path
         write_json,
     )
 
-    case = load_profile().cases[0]
-    case = case.model_copy(update={"responses": (case.responses[0],)})
+    case = next(case for case in load_profile().cases if case.key == "quality-1001_clean")
+    response = next(response for response in case.responses if response.key == "product-max")
+    case = case.model_copy(update={"responses": (response,)})
     original = RuleEngine.evaluate
 
     def changed_decision(self, rows, metric, configs):
