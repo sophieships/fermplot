@@ -205,11 +205,27 @@ def test_crabtree_overflow_starts_while_glucose_is_still_high(baseline: CleanSim
     rows = baseline.rows
     onset = next(r for r in rows if r["Ethanol (g/L)"] >= 1.0)
     assert onset["Glucose (g/L)"] > 0.5 * rows[0]["Glucose (g/L)"]
-    # Ethanol never falls while glucose is abundant, and glycerol never falls at all.
-    glucose_phase = [r for r in rows if r["Glucose (g/L)"] > 5.0]
-    for previous, current in zip(glucose_phase, glucose_phase[1:]):
-        assert current["Ethanol (g/L)"] >= previous["Ethanol (g/L)"] - 1e-6
-        assert current["Glycerol (g/L)"] >= previous["Glycerol (g/L)"] - 1e-6
+    for previous, current in zip(rows, rows[1:]):
+        if current["Sampled Carbon (mol)"] != previous["Sampled Carbon (mol)"]:
+            continue
+        columns = ["Glycerol (g/L)"]
+        if min(previous["Glucose (g/L)"], current["Glucose (g/L)"]) > 5.0:
+            columns.append("Ethanol (g/L)")
+        # Feed and base dilute products without consuming them; samples remove inventory.
+        for column in columns:
+            before = previous[column] * previous["Vessel Volume (L)"]
+            after = current[column] * current["Vessel Volume (L)"]
+            # Six-decimal rounding of both factors bounds each product's error.
+            roundoff_g = (
+                0.5e-6
+                * sum(
+                    row[field]
+                    for row in (previous, current)
+                    for field in (column, "Vessel Volume (L)")
+                )
+                + 0.5e-12
+            )
+            assert after >= before - roundoff_g
 
 
 def test_respiratory_quotient_is_high_on_glucose_and_low_on_ethanol(
