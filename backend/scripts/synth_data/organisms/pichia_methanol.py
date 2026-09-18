@@ -500,11 +500,10 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         base_molarity=14.8,  # 28 % NH4OH. source: docs/synthetic-corpus-sources.md §3
         airflow_min_vvm=0.4,
         airflow_max_vvm=1.2,
-        # The DO cascade is heavily filtered and slew limited: a stirred tank at the oxygen
-        # transfer ceiling chatters between agitation and enrichment otherwise.
-        # engineering judgement
-        do_probe_tau_h=0.4,
+        # Preserve transfer capacity through starvation before methanol demand returns.
+        do_probe_tau_h=0.05,
         do_output_rate_per_h=0.3,
+        do_output_down_rate_per_h=0.005,
     )
     family.initial_glycerol_g = glycerol_charge * config.initial_volume_l
     family.initial_biomass_g = planned["inoculum_density"] * config.initial_volume_l

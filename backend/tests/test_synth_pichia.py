@@ -255,3 +255,21 @@ def test_default_recipe_simulates_within_five_seconds():
     started = time.perf_counter()
     run(seed=7)
     assert time.perf_counter() - started < 5.0
+
+
+def test_cascade_keeps_physical_do_above_five_percent(monkeypatch):
+    from scripts.synth_data.organisms import core, pichia_methanol
+
+    original = core.run_reactor
+    physical = []
+
+    def capture(recipe, family, config, feeds, **kwargs):
+        result = original(recipe, family, config, feeds, **kwargs)
+        physical.extend(
+            row["DO (%)"] - result.calibration["do_probe_offset_percent"] for row in result.rows
+        )
+        return result
+
+    monkeypatch.setattr(pichia_methanol, "run_reactor", capture)
+    run(seed=7)
+    assert min(physical) >= 5.0

@@ -389,3 +389,10 @@ vessel-volume sensor. Vessel volume retains 0.02% relative white noise, up to 0.
 relative accuracy error and scale-dependent resolution (1 L at 2,000 L capacity). A 0.05 L
 withdrawal is therefore visible in the cumulative ledger without claiming it is resolvable
 in the 2,000 L vessel-volume trace.
+
+Pichia's DO cascade uses a 0.05 h probe filter and a 0.005/h downward output slew
+limit, retaining transfer capacity through starvation and methanol adaptation. These are
+engineering controller settings. Upward slew remains 0.3/h; minimum agitation and airflow
+are unchanged. On the two worst baseline physical-DO sentinel seeds, the shorter filter
+alone and slower unwind alone each failed the 5% requirement; together they removed time
+below 5%. The numerical/controller event clocks and biological rates are unchanged.
