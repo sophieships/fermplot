@@ -25,6 +25,7 @@ from app.db.corpus.studies import (
     StudyResponse,
     StudyUnit,
 )
+from scripts.synth_data.models import PathologySpec
 
 ConditionValue = float | int | str
 
@@ -74,6 +75,7 @@ class UnitSpec:
     site: str | None = None
     scale_l: float | None = None
     overrides: dict[str, Any] = field(default_factory=dict)
+    pathologies: tuple[PathologySpec, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -717,17 +719,23 @@ def _campaign_units() -> tuple[UnitSpec, ...]:
         batch = index + 1
         note = None
         anomaly: AnomalyProfile = "normal"
+        pathologies: tuple[PathologySpec, ...] = ()
         if batch == 17:
             anomaly = "process_development"
             note = (
-                "Simulated process deviation: the production temperature shift is delayed "
-                "24 hours, with twice the normal parameter variation. No probe fault is modeled."
+                "The temperature shift ran 24 hours late. From 168 h, the recorded pH "
+                "reads 0.065 units high; this measurement fault does not drive the controller."
+            )
+            pathologies = (
+                PathologySpec(
+                    kind="offset", metric="pH", start_h=168.0, duration_h=144.0, magnitude=0.065
+                ),
             )
         elif batch == 21:
             anomaly = "underperforming"
             note = (
-                "Simulated underperformance: reduced specific productivity and increased "
-                "death sensitivity. No seed-train hold or batch disposition is modeled."
+                "B21 produced less product and lost viability faster than the campaign "
+                "baseline. Reduced productivity and greater death sensitivity define this scenario."
             )
         units.append(
             UnitSpec(
@@ -740,6 +748,7 @@ def _campaign_units() -> tuple[UnitSpec, ...]:
                 note=note,
                 run_start_day=weekday(index * 15),
                 anomaly_profile=anomaly,
+                pathologies=pathologies,
             )
         )
     return tuple(units)
@@ -760,10 +769,11 @@ CHO_CAMPAIGN = StudySpec(
     ),
     description=(
         "Twenty-four 13-day fed-batches inoculated roughly every two weeks over twelve months "
-        "at Durham GMP, four assigned medium-lot labels of six batches each. All use medium M1; "
-        "lot labels do not alter the simulation. B17 has a 24-hour delayed temperature shift "
-        "and B21 has reduced productivity and increased death sensitivity; both stay in "
-        "the record. Titer at harvest is judged against the 3.0–6.0 g/L release window and "
+        "at Durham GMP, using four medium lots of six batches each. Lot assignments are "
+        "recorded, while the model uses the same M1 medium properties throughout. B17's "
+        "temperature shift ran a day late and its recorded pH reads high from 168 h. B21 "
+        "has reduced productivity and increased death sensitivity; both stay in the record. "
+        "Titer at harvest is judged against the 3.0–6.0 g/L release window and "
         "final viability against the 70 % floor."
     ),
     factors=(FactorSpec("Medium lot", "categorical", CAMPAIGN_LOTS),),
