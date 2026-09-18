@@ -583,3 +583,51 @@ def test_parse_to_raw_still_skips_unparseable_text(tmp_path):
     assert result["success"] is True
     assert result["metadata"]["skipped_non_numeric"] == 1
     assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
+
+
+@pytest.mark.parametrize("method", ["parse_to_raw", "process_file"])
+@pytest.mark.parametrize("origin_kind", [None, "derived", "declared"])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_relative_projection_requires_a_declared_entirely_relative_source(
+    tmp_path, method, origin_kind, mixed
+):
+    from datetime import UTC, datetime
+
+    origin = datetime(2025, 1, 1, tzinfo=UTC)
+    path = tmp_path / "relative.csv"
+    path.write_text(
+        "Time (h),OD 600,Timestamp,Temperature (C)\n"
+        "0.5,0.10,2025-01-01T01:00:00Z,30\n"
+        if mixed else "Time (h),OD 600\n0.5,0.10\n"
+    )
+    processor = CSVProcessor(
+        db=None, require_db=False, origin_ts_utc=origin if origin_kind else None,
+        origin_kind=origin_kind,
+    )
+    result = getattr(processor, method)(str(path))
+    assert result["success"] is True
+    rows = result["raw_records" if method == "parse_to_raw" else "measurements"]
+    relative = next(row for row in rows if row["time_hours"] == 0.5)
+    projected = origin_kind == "declared" and not mixed
+    assert relative["ts_utc"] == (datetime(2025, 1, 1, 0, 30, tzinfo=UTC) if projected else None)
+    assert relative.get("time_source", "export") == ("projected" if projected else "export")
+    if method == "parse_to_raw":
+        assert relative["coordinate_frame"] == "source_relative"
+        assert result["metadata"]["origin_provenance"] == (None if mixed else "relative_frame")
+
+
+@pytest.mark.parametrize("method", ["parse_to_raw", "process_file"])
+def test_relative_projection_uses_elapsed_utc_across_dst(tmp_path, method):
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    path = tmp_path / "relative-dst.csv"
+    path.write_text("Time (h),OD 600\n2,0.10\n")
+    processor = CSVProcessor(
+        db=None, require_db=False, origin_kind="declared",
+        origin_ts_utc=datetime(2025, 11, 2, 0, 30, tzinfo=ZoneInfo("America/Los_Angeles")),
+    )
+    result = getattr(processor, method)(str(path))
+    assert result["success"] is True
+    rows = result["raw_records" if method == "parse_to_raw" else "measurements"]
+    assert rows[0]["ts_utc"] == datetime(2025, 11, 2, 9, 30, tzinfo=UTC)
