@@ -141,7 +141,7 @@ def test_every_planned_field_changes_the_trajectory(baseline: CleanSimulation):
 
 
 def test_carbon_and_volume_balances_close(baseline: CleanSimulation):
-    audit = baseline.balance["independent_carbon_audit"]
+    audit = baseline.balance["clean_trajectory_carbon_audit"]
     assert audit["closure_fraction"] <= 0.03
     assert baseline.balance["carbon_closure_fraction"] <= 0.03
     assert baseline.balance["volume_closure_l"] < 0.01
@@ -293,7 +293,7 @@ def test_anomaly_profiles_behave_as_the_corpus_contract_requires(baseline: Clean
 
 def test_second_program_runs_and_keeps_its_signatures():
     simulation = simulate_clean(RunRecipe(**PROGRAM_710))
-    assert simulation.balance["independent_carbon_audit"]["closure_fraction"] <= 0.03
+    assert simulation.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
     assert 0.8 <= simulation.signatures["doubling_time_h"] <= 1.5
     assert simulation.signatures["max_protease_au_per_ml"] > 0.5
     assert simulation.rows[-1]["Time (h)"] == pytest.approx(PROGRAM_710["duration_h"])

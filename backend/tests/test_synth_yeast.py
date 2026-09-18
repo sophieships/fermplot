@@ -158,7 +158,7 @@ def test_unknown_categorical_labels_are_accepted(baseline: CleanSimulation) -> N
 
 
 def test_carbon_and_volume_balances_close(baseline: CleanSimulation) -> None:
-    audit = baseline.balance["independent_carbon_audit"]
+    audit = baseline.balance["clean_trajectory_carbon_audit"]
     assert audit["closure_fraction"] <= 0.03
     assert baseline.balance["carbon_closure_fraction"] <= 0.03
     assert baseline.balance["volume_closure_l"] <= 1e-4
@@ -254,7 +254,7 @@ def test_every_clone_produces_a_plausible_run(clone: str) -> None:
     sim = run(clone=clone)
     assert 40.0 <= sim.signatures["peak_ethanol_g_per_L"] <= 85.0
     assert 1.0 <= sim.signatures["glycerol_final_g_per_L"] <= 9.0
-    assert sim.balance["independent_carbon_audit"]["closure_fraction"] <= 0.03
+    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
 
 
 def test_clone_panel_spreads_the_study_responses() -> None:

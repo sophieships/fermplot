@@ -744,7 +744,7 @@ def rq_series(rows: list[dict[str, float]]) -> list[tuple[float, float]]:
     ]
 
 
-def independent_carbon_audit(
+def clean_trajectory_carbon_audit(
     rows: list[dict[str, float]],
     *,
     substrate_columns: dict[str, str],
@@ -754,7 +754,7 @@ def independent_carbon_audit(
     product_column: str,
     product_compound: str,
 ) -> dict[str, float]:
-    """Recompute carbon closure from emitted trajectory columns only.
+    """Recompute carbon closure from clean trajectory columns before observation noise.
 
     ``substrate_columns`` maps a concentration column (g/L) to its compound and covers every
     dissolved carbon species with a column; ``delivered_columns`` maps cumulative delivered

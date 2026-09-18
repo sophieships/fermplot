@@ -115,7 +115,7 @@ def test_fields_that_do_not_apply_are_ignored() -> None:
 
 
 def test_carbon_and_volume_balances_close(baseline: CleanSimulation) -> None:
-    audit = baseline.balance["independent_carbon_audit"]
+    audit = baseline.balance["clean_trajectory_carbon_audit"]
     assert audit["closure_fraction"] <= 0.03
     assert audit["input_carbon_mol"] > 0.0
     assert baseline.balance["carbon_closure_fraction"] <= 0.03
@@ -320,7 +320,7 @@ def test_pathology_profile_keeps_the_normal_trajectory() -> None:
 )
 def test_every_anomaly_profile_stays_physical(profile: str) -> None:
     sim = run(anomaly_profile=profile)
-    assert sim.balance["independent_carbon_audit"]["closure_fraction"] <= 0.03
+    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
     assert min(r["Dry Cell Weight (g/L)"] for r in sim.rows) >= 0.0
     assert sim.rows[-1]["Penicillin (g/L)"] > 1.0
     assert sim.signatures["max_viscosity_cP"] <= 400.0
@@ -353,7 +353,7 @@ def test_program_820_variant_stays_in_band() -> None:
         organism="Penicillium rubens",
     )
     assert 15.0 <= sim.signatures["penicillin_at_harvest_g_per_L"] <= 30.0
-    assert sim.balance["independent_carbon_audit"]["closure_fraction"] <= 0.03
+    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
 
 
 def test_phases_and_events_cover_the_run(baseline: CleanSimulation) -> None:

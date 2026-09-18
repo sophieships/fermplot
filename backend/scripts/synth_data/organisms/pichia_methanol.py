@@ -27,7 +27,7 @@ from scripts.synth_data.organisms.core import (
     State,
     fit_exponential_phase,
     haldane,
-    independent_carbon_audit,
+    clean_trajectory_carbon_audit,
     label_modifier,
     microbial_reactor_config,
     q10_factor,
@@ -535,7 +535,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     )
     rows = result.rows
     final = rows[-1]
-    audit = independent_carbon_audit(
+    audit = clean_trajectory_carbon_audit(
         rows,
         substrate_columns={"Glycerol (g/L)": "glycerol", "Methanol (g/L)": "methanol"},
         delivered_columns={
@@ -658,7 +658,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         truth_metrics=truth_metrics,
         balance={
             **result.balance,
-            "independent_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
+            "clean_trajectory_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
         },
         phases=default_phases(recipe, production_start_h=methanol_start, feed_start_h=feed_start),
         events=default_events(

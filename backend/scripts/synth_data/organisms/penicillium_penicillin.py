@@ -29,7 +29,7 @@ from scripts.synth_data.organisms.core import (
     Rates,
     State,
     fit_exponential_phase,
-    independent_carbon_audit,
+    clean_trajectory_carbon_audit,
     label_modifier,
     microbial_reactor_config,
     monod,
@@ -518,7 +518,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     )
     rows = result.rows
     final = rows[-1]
-    audit = independent_carbon_audit(
+    audit = clean_trajectory_carbon_audit(
         rows,
         substrate_columns={"Glucose (g/L)": "glucose", "Lactose (g/L)": "lactose"},
         delivered_columns={"Glucose Delivered (kg)": "glucose"},
@@ -636,7 +636,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         truth_metrics=truth_metrics,
         balance={
             **result.balance,
-            "independent_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
+            "clean_trajectory_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
         },
         phases=default_phases(recipe, production_start_h=induction, feed_start_h=feed_start),
         events=default_events(

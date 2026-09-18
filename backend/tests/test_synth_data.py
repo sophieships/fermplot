@@ -47,7 +47,7 @@ from scripts.synth_data.models import (
     RunRecipe,
 )
 from scripts.synth_data.organisms.ecoli_glucose import (
-    _independent_carbon_audit,
+    _clean_trajectory_carbon_audit,
     simulate_clean,
 )
 from scripts.synth_data.organisms.parametric import default_phases
@@ -69,7 +69,7 @@ def test_single_recipe_writes_csv_and_truth(tmp_path):
     )
     truth = json.loads(artifact.truth_path.read_text())
     assert truth["balance"]["carbon_closure_fraction"] <= 0.02
-    carbon_audit = truth["balance"]["independent_carbon_audit"]
+    carbon_audit = truth["balance"]["clean_trajectory_carbon_audit"]
     assert carbon_audit["closure_fraction"] <= 0.02
     assert carbon_audit["residual_substrate_carbon_mol"] >= 0
     assert carbon_audit["biomass_carbon_mol"] > 0
@@ -98,7 +98,7 @@ def test_carbon_audit_requires_byproduct_field():
     del rows[-1]["Byproduct Carbon (mol)"]
 
     with pytest.raises(RuntimeError, match="Byproduct Carbon"):
-        _independent_carbon_audit(rows)
+        _clean_trajectory_carbon_audit(rows)
 
 
 def test_generator_is_deterministic(tmp_path):

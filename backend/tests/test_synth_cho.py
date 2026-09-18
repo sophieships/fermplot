@@ -113,7 +113,7 @@ def test_carbon_closes_on_both_the_core_and_the_independent_audit():
     sim = run()
 
     assert sim.balance["carbon_closure_fraction"] <= 0.03
-    assert sim.balance["independent_carbon_audit"]["closure_fraction"] <= 0.03
+    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
     assert sim.balance["volume_closure_l"] <= 1e-4
 
 
@@ -239,6 +239,6 @@ def test_anomaly_profiles_behave_as_the_corpus_contract_says():
 def test_two_thousand_litre_scale_runs_and_closes_its_books():
     sim = run(program=MAB_411)
 
-    assert sim.balance["independent_carbon_audit"]["closure_fraction"] <= 0.03
+    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
     assert sim.signatures["min_do_percent"] > 0.5
     assert sim.rows[0]["Vessel Volume (L)"] == pytest.approx(1400.0, rel=1e-6)
