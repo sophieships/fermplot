@@ -352,7 +352,8 @@ slow ramp of order 0.3–1.0 mg/L over days, the fouling bias Samuelsson et al. 
 
 ### Implemented vessel and measurement assumptions (2026-09-18)
 
-Recipe scale is vessel capacity. All families start at 60% capacity. CHO nutrient
+Recipe scale is vessel capacity. Microbial families start at 60% capacity; CHO starts
+at 50%, leaving room for the 7%/day feed arm through day 14. CHO nutrient
 percentages use the working volume captured once immediately before the first nutrient
 feed; subsequent nutrient doses do not compound with the expanding broth. The cumulative
 bolus percentage and its empirical osmolality term use this same fixed reference volume.

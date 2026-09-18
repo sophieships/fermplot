@@ -392,7 +392,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     )
     config = ReactorConfig(
         vessel_capacity_l=recipe.scale_l,
-        initial_volume_l=0.6 * recipe.scale_l,
+        initial_volume_l=0.5 * recipe.scale_l,
         # kLa well above the ~5 mmol/L/h peak OUR so the DO cascade controls instead of
         # saturating; cell-culture vessels are sparged gently and enrich with O2 on demand.
         # engineering judgement (no opened source in §2 tabulates cell-culture kLa).

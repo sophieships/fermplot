@@ -115,6 +115,7 @@ def test_carbon_closes_on_both_the_core_and_the_independent_audit():
     assert sim.balance["carbon_closure_fraction"] <= 0.03
     assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
     assert sim.balance["volume_closure_l"] <= 1e-4
+    assert sim.balance["initial_working_volume_l"] == 0.5 * sim.balance["vessel_capacity_l"]
 
 
 def test_growth_and_harvest_signatures_sit_in_the_literature_bands():
