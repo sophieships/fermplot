@@ -115,12 +115,11 @@ def _fill_recorded(
                 update={
                     "recorded": recorded,
                     "recorded_provenance": (
-                        f"Simulator truth {truth_path} recorded_conditions "
-                        f"({unit.corpus_run_key}); "
+                        f"{truth_path} ({unit.corpus_run_key}); "
                         + "; ".join(
                             f"{factor.name}: "
                             + (
-                                "assigned metadata, not an achieved condition"
+                                "assigned metadata"
                                 if factor.recipe_field is None
                                 else "simulated condition"
                             )
@@ -168,7 +167,7 @@ def _campaign_conclusion(study: StudyDefinition, by_key: dict[str, Artifact]) ->
     failures = []
     for unit in study.units:
         artifact = by_key[unit.corpus_run_key]
-        endpoints = {}
+        endpoints: dict[str, tuple[float, float, int]] = {}
         with artifact.csv_path.open(newline="") as handle:
             for row in csv.DictReader(handle):
                 for metric, column in columns.items():
@@ -176,21 +175,31 @@ def _campaign_conclusion(study: StudyDefinition, by_key: dict[str, Artifact]) ->
                         value = float(row[column])
                         if not math.isfinite(value):
                             raise ValueError(f"nonfinite observed endpoint in {artifact.csv_path}")
-                        endpoints[metric] = value
+                        time_h = float(row["Time (h)"])
+                        if not math.isfinite(time_h):
+                            raise ValueError(f"nonfinite observed time in {artifact.csv_path}")
+                        previous = endpoints.get(metric)
+                        if previous is None or time_h > previous[0]:
+                            endpoints[metric] = (time_h, value, 1)
+                        elif time_h == previous[0]:
+                            endpoints[metric] = (time_h, value, previous[2] + 1)
         if endpoints.keys() != columns.keys():
             raise ValueError(f"missing observed endpoints in {artifact.csv_path}")
-        if not all(low <= endpoints[metric] <= high for metric, (low, high) in limits.items()):
+        if any(count > 1 for _, _, count in endpoints.values()):
+            raise ValueError(f"ambiguous observed endpoint in {artifact.csv_path}")
+        if not all(low <= endpoints[metric][1] <= high for metric, (low, high) in limits.items()):
             failures.append(unit.label)
     total = len(study.units)
     return (
         f"{total - len(failures)} of {total} batches met both the titer and viability limits "
-        "using the last nonempty values in the serialized CSV observations. "
+        "at their last observed titer and viability measurements. "
         + (
             f"Outside one or both limits: {', '.join(failures)}. "
             if failures
             else "No batches outside limits. "
         )
-        + "B17 models a 24-hour delayed temperature shift; B21 models reduced productivity "
-        "and increased death sensitivity. Medium-lot labels are assigned metadata and all "
-        "batches use medium M1; no biological lot effect is estimated."
+        + "B17's temperature shift ran a day late and its recorded pH reads 0.065 units "
+        "high from 168 h. B21 has reduced productivity and increased death sensitivity. "
+        "The four medium lots are recorded assignments; their biological properties are "
+        "held at the M1 baseline."
     )
