@@ -306,3 +306,32 @@ def test_cho_coincident_bolus_is_in_the_withdrawn_sample(monkeypatch):
     assert capture["samples"] == [capture["feed_start"], result.state.time_h]
     assert result.balance["carbon_closure_fraction"] <= 0.03
     assert result.balance["volume_closure_l"] <= 1e-4
+
+
+def test_pichia_controller_updates_on_resolved_grid(monkeypatch):
+    from scripts.synth_data.organisms import pichia_methanol as pichia
+
+    updates = []
+    original = pichia.PichiaFamily._step_methanol_controller
+
+    def tracked(family, state, ctx):
+        before = family.next_control_h
+        original(family, state, ctx)
+        if family.next_control_h != before:
+            updates.append((state.time_h, before))
+
+    monkeypatch.setattr(pichia.PichiaFamily, "_step_methanol_controller", tracked)
+    recipe = _recipe("FP-KOM-510")
+    for dt in (recipe.dt_h, recipe.dt_h / 2):
+        updates.clear()
+        capture = _capture(monkeypatch, recipe.model_copy(update={"dt_h": dt}))
+        start = capture["inputs"][1]["methanol_start_h"]
+        expected = []
+        clock = start + pichia.METHANOL_HOLD_H
+        while clock < recipe.duration_h:
+            expected.append(clock)
+            clock += pichia.METHANOL_CONTROL_INTERVAL_H
+        assert updates[0] == (start, -1.0)
+        assert updates[1:] == [(clock, clock) for clock in expected]
+        assert all(clock in capture["boundaries"] for clock in expected)
+        assert all(n == len(capture["result"].rows) - 1 for n in capture["calls"].values())

@@ -508,6 +508,11 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     )
     family.initial_glycerol_g = glycerol_charge * config.initial_volume_l
     family.initial_biomass_g = planned["inoculum_density"] * config.initial_volume_l
+    control_times = []
+    control_h = methanol_start + METHANOL_HOLD_H
+    while control_h < recipe.duration_h:
+        control_times.append(control_h)
+        control_h += METHANOL_CONTROL_INTERVAL_H
     result = run_reactor(
         recipe,
         family,
@@ -533,7 +538,10 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         lag_h=BATCH_LAG_H,
         sampling_profile="methanol_induction",
         batch_end_h=feed_start,
-        event_times_h=(feed_start, glycerol_stop, methanol_start, planned["temperature_shift_h"]),
+        event_times_h=(
+            feed_start, glycerol_stop, methanol_start, planned["temperature_shift_h"],
+            *control_times,
+        ),
     )
     rows = result.rows
     final = rows[-1]
