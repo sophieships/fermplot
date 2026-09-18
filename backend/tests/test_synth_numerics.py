@@ -290,6 +290,7 @@ def test_cho_coincident_bolus_is_in_the_withdrawn_sample(monkeypatch):
     concentration = (
         row["Viable Cell Density (10^6 cells/mL)"] * capture["biomass_carbon"]
         + row["Product Concentration (g/L)"] * capture["product_carbon"]
+        + row["Byproduct Carbon (mol)"] / row["Vessel Volume (L)"]
         + sum(row[column] * factors[species] for species, column in (
             ("glucose", "Glucose (g/L)"), ("lactate", "Lactate (g/L)"),
             ("glutamine", "Glutamine (g/L)"), ("amino_acids", "Amino Acids (g/L)"),
