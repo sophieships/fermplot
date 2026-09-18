@@ -254,3 +254,24 @@ def test_yield_inputs_are_exported_with_assay_and_feed_categories():
     catalog = {metric["code"]: metric for metric in get_metrics()}
     assert catalog["amino_acids"]["measurement_category"] == "offline_assay"
     assert catalog["amino_acids_delivered"]["measurement_category"] == "process_variable"
+
+
+def test_cascade_retains_transfer_across_nutrient_bolus(monkeypatch):
+    from scripts.synth_data.organisms import cho_fed_batch, core
+    from scripts.synth_data.studies.definitions import CHO_FEED_DOE
+    from scripts.synth_data.studies.recipes import study_runs
+
+    original = core.run_reactor
+    physical_do = []
+
+    def capture(recipe, family, config, feeds, **kwargs):
+        result = original(recipe, family, config, feeds, **kwargs)
+        physical_do.extend(
+            row["DO (%)"] - result.calibration["do_probe_offset_percent"] for row in result.rows
+        )
+        return result
+
+    monkeypatch.setattr(cho_fed_batch, "run_reactor", capture)
+    recipe = next(run for run in study_runs(CHO_FEED_DOE) if run.seed == 502003)
+    simulate_clean(RunRecipe.model_validate(recipe.overrides))
+    assert min(physical_do) >= 20.0

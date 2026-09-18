@@ -397,3 +397,10 @@ engineering controller settings. Upward slew remains 0.3/h; minimum agitation an
 are unchanged. On the two worst baseline physical-DO sentinel seeds, the shorter filter
 alone and slower unwind alone each failed the 5% requirement; together they removed time
 below 5%. The numerical/controller event clocks and biological rates are unchanged.
+
+CHO's downward DO output slew is 0.003/h, retaining oxygen-transfer capacity during
+nutrient depletion before the next daily bolus. Its upward slew, filter and PI gains
+remain unchanged. This engineering controller setting preserves the physical post-bolus
+OUR increase and DO dip while preventing depletion-induced actuator unwinding from
+causing oxygen starvation. The nutrient-feed DoE remains 3/5/7% of feed-start volume per
+day; controller failure is not hidden by changing nutrient availability.

@@ -416,9 +416,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         temperature_ramp_c_per_h=4.0,
         temperature_tau_h=0.5,
         ph_deadband=0.03,
-        # The DO loop is slow on purpose: at dt 0.25 h the dissolved-oxygen pool equilibrates
-        # inside one step, so a fast cascade bang-bangs the sparge instead of controlling it.
+        # Retain transfer through nutrient depletion before the next daily bolus.
         do_output_rate_per_h=0.08,
+        do_output_down_rate_per_h=0.003,
         do_floor_percent=1.0,
     )
     gln0 = gln0_mm * GLUTAMINE_G_PER_MMOL

@@ -321,10 +321,11 @@ CHO_FEED_DOE = StudySpec(
         "day-14 titer while keeping lactate in check and final viability above 70 %."
     ),
     description=(
-        "3 × 3 factorial in daily bolus feed (3, 5, 7 % of working volume per day) and the "
+        "3 × 3 factorial in daily bolus feed (3, 5, 7 % of feed-start volume per day) and the "
         "temperature-shift day (5, 6, 7) for the FP-310 CHO-K1 fed-batch, with the centre "
-        "point in triplicate (11 runs, 14 days). Feeds start on day 3; glucose is held by "
-        "the bolus alone. All vessels came from one seed train inoculated across two days."
+        "point in triplicate (11 runs, 14 days). Nutrients start on day 3; separate glucose "
+        "shots trim concentration three times daily. All vessels came from one seed train "
+        "inoculated across two days."
     ),
     factors=(
         FactorSpec(
