@@ -44,7 +44,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
   }) => (
     <section
       data-testid="metric-panel"
-      data-metric={chart.metricName.split(' · Acquisition')[0]}
+      data-metric={chart.metricName}
       data-slot-index={chart.slot}
       data-group={groupId}
       data-x-mode={chart.xMode}
@@ -57,10 +57,10 @@ vi.mock('@/components/charts/metric-panel', () => ({
     >
       {footnote}
       <button type="button" onClick={() => onZoomChange?.([2, 8])}>
-        Zoom {chart.metricName.split(' · Acquisition')[0]}
+        Zoom {chart.metricName}
       </button>
       <button type="button" onClick={() => onCursorChange?.(6)}>
-        Hover {chart.metricName.split(' · Acquisition')[0]}
+        Hover {chart.metricName}
       </button>
     </section>
   ),

@@ -224,6 +224,7 @@ export function MetricPanelGrid({
                 groupId={groupId}
                 footnote={panel.footnote}
                 chart={charts[slot]}
+                titleDetail={`Acquisition ${panel.descriptor.acquisition.id}`}
                 onCursorChange={setCursorHours}
                 onZoomChange={onZoomChange}
                 onExportPng={() => onExportPanel(slot)}

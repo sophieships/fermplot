@@ -325,6 +325,7 @@ describe('acquisition panels', () => {
       entry.descriptor = fixtureDescriptor('run-1');
       entry.descriptor.acquisition.id = `123e4567-e89b-42d3-a456-42661417400${index}`;
       entry.acquisition_id = entry.descriptor.acquisition.id;
+      entry.descriptor.acquisition.channel_label = `Probe ${index + 1}`;
       entry.descriptor.acquisition.native_origin = {
         schema_version: 1,
         kind: 'source_relative',
@@ -340,6 +341,18 @@ describe('acquisition panels', () => {
       2000
     );
     expect(panels.map((panel) => panel.code)).toEqual(['probe-a', 'probe-b']);
+    expect(panels.map((panel) => panel.name)).toEqual([
+      'Acidity (pH) · Probe 1',
+      'Acidity (pH) · Probe 2',
+    ]);
+    expect(
+      buildRunMetricPanels(
+        response({ variables: [first] }),
+        ['ph'],
+        { series: [], excluded: [] },
+        2000
+      )[0].name
+    ).toBe('Acidity (pH)');
     expect(panels.map((panel) => panel.chartPoints)).toEqual([
       first.times.map((hour, index) => [hour, first.values[index]]),
       second.times.map((hour, index) => [hour, second.values[index]]),

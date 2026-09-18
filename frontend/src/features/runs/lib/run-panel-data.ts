@@ -71,6 +71,7 @@ export interface AssaySeries {
   key: string;
   descriptor: SeriesDescriptor;
   metricCode: string;
+  metricName: string;
   name: string;
   unit: string | null;
   points: AssaySeriesPoint[];
@@ -149,6 +150,7 @@ export function assaySeriesForSnapshot(
       key: `assay:${key}`,
       descriptor: result.descriptor,
       metricCode: result.metric_code,
+      metricName: metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol),
       name: `${metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol)} · ${acquisitionLabel(result.descriptor)}`,
       unit: result.descriptor.unit_symbol,
       points: [],
@@ -264,7 +266,7 @@ export function buildRunMetricPanels(
         code: variable.series_id,
         descriptor: variable.descriptor,
         observationOrigins: variable.observation_origins,
-        name: `${metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null)} · ${acquisitionLabel(variable.descriptor)}`,
+        name: metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
         unit: variable.descriptor.unit_symbol,
         points: variablePoints(variable),
         qualities: [...variable.qualities],
@@ -300,7 +302,7 @@ export function buildRunMetricPanels(
         code: series.key,
         descriptor: series.descriptor,
         observationOrigins: series.points.map((point) => point.observationOrigin),
-        name: series.name,
+        name: series.metricName,
         unit: series.unit,
         points: [],
         qualities: [],
@@ -311,6 +313,19 @@ export function buildRunMetricPanels(
         toleranceHours: 0,
         footnote: `${series.points.length.toLocaleString()} independent assay observations · no downsampling`,
       });
+    }
+    if (new Set(panels.map((panel) => panel.descriptor.acquisition.id)).size > 1) {
+      for (const panel of panels) {
+        const acquisition = panel.descriptor.acquisition;
+        const label = [
+          acquisition.instrument_label,
+          acquisition.channel_label,
+          acquisition.technical_replicate_label,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        if (label) panel.name = `${panel.name} · ${label}`;
+      }
     }
     return panels;
   });
