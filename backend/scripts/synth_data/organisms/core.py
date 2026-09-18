@@ -514,7 +514,7 @@ def run_reactor(
         }
         row.update(family.columns(state, rates, ctx))
         rows.append(row)
-        temp_trace.append((t, state.temp_c))
+        temp_trace.append((t, row["Temperature (C)"]))
         if dt == 0.0:
             break
         # --- state update on masses so volume changes keep balances exact ---

@@ -93,6 +93,9 @@ def test_reactor_probe_reading_is_true_plus_signed_offset(monkeypatch):
         for row in result.rows:
             assert row[column] - row[physical] == pytest.approx(result.calibration[offset])
     assert result.rows[-1]["Temperature (C)"] == pytest.approx(30.0, abs=0.003)
+    assert result.recorded["temperature_c"] == round(
+        float(np.mean([row["Temperature (C)"] for row in result.rows])), 2
+    )
 
 
 def test_reactor_sample_ledger_includes_harvest_without_do_spike(monkeypatch):
