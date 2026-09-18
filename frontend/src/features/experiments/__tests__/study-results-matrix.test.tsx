@@ -157,8 +157,19 @@ describe('Prepared results matrix', () => {
     expect(row).not.toHaveTextContent('Current');
     expect(row).toHaveTextContent('Treatment · Block A');
     expect(lastParams()).toEqual({ limit: 50, offset: 0 });
-    expect(screen.getByText(/1 planned units with no execution/)).toBeInTheDocument();
-    expect(screen.getByText(/2 study runs, 1 references, 3 in scope/)).toBeInTheDocument();
+    expect(screen.queryByText(/planned units with no execution/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/study runs, .* references, .* in scope/)).not.toBeInTheDocument();
+  });
+
+  it('omits the subtitle for a treatment without a block', async () => {
+    const row = run();
+    matrix.mockResolvedValue(
+      study({ rows: [{ ...row, unit: { ...row.unit!, block_label: null } }] })
+    );
+    render();
+    const heading = await screen.findByRole('rowheader', { name: 'Run A' });
+    expect(heading).not.toHaveTextContent('Treatment');
+    expect(heading).not.toHaveTextContent('No block declared');
   });
 
   it('sends only the chosen response columns and never an empty list', async () => {
@@ -236,7 +247,8 @@ describe('Prepared results matrix', () => {
     render();
     const row = await screen.findByRole('row', { name: /Run A/ });
     expect(row).toHaveTextContent(text);
-    if (freshness !== 'current') expect(within(row).getByTitle(new RegExp(`^${badge}`))).toBeInTheDocument();
+    if (freshness !== 'current')
+      expect(within(row).getByTitle(new RegExp(`^${badge}`))).toBeInTheDocument();
     else expect(within(row).queryByText('Current')).not.toBeInTheDocument();
     if (freshness === 'stale') expect(row).toHaveTextContent('Stale: the run data changed');
   });
