@@ -54,7 +54,9 @@ __all__ = [
 class PathologySpec(BaseModel):
     """Deterministic sensor pathology applied after clean simulation."""
 
-    kind: Literal["spike", "flatline", "warmup", "impossible", "range_excursion", "dropout"]
+    kind: Literal[
+        "spike", "flatline", "warmup", "impossible", "range_excursion", "dropout", "offset"
+    ]
     metric: str
     start_h: float
     duration_h: float = 0.0

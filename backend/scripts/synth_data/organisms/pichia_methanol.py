@@ -471,6 +471,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         feed_start += 2.0  # deliberate deviation: the glycerol feed was started late
     methanol_start = recipe.induction_h + float(rng.normal(0.0, 0.25 * spread))
     glycerol_stop = max(feed_start, methanol_start - GLYCEROL_STARVATION_H)
+    planned_shift_h = planned["temperature_shift_h"]
+    if planned_shift_h is None:
+        planned_shift_h = recipe.induction_h
     if planned["temperature_shift_h"] is None:
         planned["temperature_shift_h"] = round(methanol_start, 3)
     family = PichiaFamily(
@@ -657,12 +660,27 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             **result.balance,
             "clean_trajectory_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
         },
-        phases=default_phases(recipe, production_start_h=methanol_start),
-        events=default_events(recipe, {"harvest": recipe.duration_h}),
+        phases=default_phases(recipe, production_start_h=methanol_start, feed_start_h=feed_start),
+        events=default_events(
+            recipe,
+            feed_start_h=feed_start,
+            production_start_h=methanol_start,
+            production_description="Methanol induction",
+        ),
         series_groups=standard_groups(OFFLINE_METRICS, PROCESS_METRICS, ASSAY_METRICS),
         sample_times_h=result.sample_times_h,
-        planned_conditions=planned,
-        recorded_conditions=recorded,
+        planned_conditions={
+            **planned,
+            "feed_start_h": recipe.feed_start_h,
+            "induction_h": recipe.induction_h,
+            "temperature_shift_h": planned_shift_h,
+        },
+        recorded_conditions={
+            **recorded,
+            "feed_start_h": round(feed_start, 3),
+            "production_start_h": round(methanol_start, 3),
+            "induction_h": round(methanol_start, 3),
+        },
         signatures=signatures,
         assay_plan={
             "Product Concentration (g/L)": {"from_h": recipe.induction_h},

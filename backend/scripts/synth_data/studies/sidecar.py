@@ -1,13 +1,16 @@
 """Write ``studies.json`` beside ``manifest.jsonl`` after an ``alpha_studies`` generation.
 
 ``recorded`` values come from each run's truth JSON ``recorded_conditions`` (the achieved
-setpoints the simulator reports). A factor without a recipe binding (a block label, a
-medium lot) records its planned value. Units without a run keep ``recorded: null``.
+setpoints the simulator reports). A factor without a recipe binding records its assigned
+label, with provenance that distinguishes assignment from achieved conditions.
+Units without a run keep ``recorded: null``.
 """
 
 from __future__ import annotations
 
+import csv
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +45,14 @@ def build_sidecar(
         study = sidecar_study(spec)
         if by_key:
             study = _fill_recorded(spec, study, by_key, out_dir=out_dir, strict=strict)
+        if by_key and spec.key == "cho-manufacturing-campaign":
+            study = study.model_copy(
+                update={
+                    "lifecycle": study.lifecycle.model_copy(
+                        update={"conclusion": _campaign_conclusion(study, by_key)}
+                    )
+                }
+            )
         studies.append(study)
     return StudiesSidecar(
         corpus_name=ALPHA_STUDIES_CAMPAIGN,
@@ -104,7 +115,16 @@ def _fill_recorded(
                 update={
                     "recorded": recorded,
                     "recorded_provenance": (
-                        f"Simulator truth {truth_path} recorded_conditions ({unit.corpus_run_key})"
+                        f"{truth_path} ({unit.corpus_run_key}); "
+                        + "; ".join(
+                            f"{factor.name}: "
+                            + (
+                                "assigned metadata"
+                                if factor.recipe_field is None
+                                else "simulated condition"
+                            )
+                            for factor in spec.factors
+                        )
                     ),
                 }
             )
@@ -132,3 +152,54 @@ def _recorded_values(
             )
         recorded[factor.name] = factor.recorded_value(value)
     return recorded
+
+
+def _campaign_conclusion(study: StudyDefinition, by_key: dict[str, Artifact]) -> str:
+    limits = {
+        response.metric_code: (response.range_low, response.range_high)
+        for response in study.responses
+        if response.objective == "within_range"
+    }
+    columns = {
+        "product_concentration": "Product Concentration (g/L)",
+        "viability_percent": "Viability (%)",
+    }
+    failures = []
+    for unit in study.units:
+        artifact = by_key[unit.corpus_run_key]
+        endpoints: dict[str, tuple[float, float, int]] = {}
+        with artifact.csv_path.open(newline="") as handle:
+            for row in csv.DictReader(handle):
+                for metric, column in columns.items():
+                    if row[column] != "":
+                        value = float(row[column])
+                        if not math.isfinite(value):
+                            raise ValueError(f"nonfinite observed endpoint in {artifact.csv_path}")
+                        time_h = float(row["Time (h)"])
+                        if not math.isfinite(time_h):
+                            raise ValueError(f"nonfinite observed time in {artifact.csv_path}")
+                        previous = endpoints.get(metric)
+                        if previous is None or time_h > previous[0]:
+                            endpoints[metric] = (time_h, value, 1)
+                        elif time_h == previous[0]:
+                            endpoints[metric] = (time_h, value, previous[2] + 1)
+        if endpoints.keys() != columns.keys():
+            raise ValueError(f"missing observed endpoints in {artifact.csv_path}")
+        if any(count > 1 for _, _, count in endpoints.values()):
+            raise ValueError(f"ambiguous observed endpoint in {artifact.csv_path}")
+        if not all(low <= endpoints[metric][1] <= high for metric, (low, high) in limits.items()):
+            failures.append(unit.label)
+    total = len(study.units)
+    return (
+        f"{total - len(failures)} of {total} batches met both the titer and viability limits "
+        "at their last observed titer and viability measurements. "
+        + (
+            f"Outside one or both limits: {', '.join(failures)}. "
+            if failures
+            else "No batches outside limits. "
+        )
+        + "B17's temperature shift ran a day late and its recorded pH reads 0.065 units "
+        "high from 168 h. B21 has reduced productivity and increased death sensitivity. "
+        "The four medium lots are recorded assignments; their biological properties are "
+        "held at the M1 baseline."
+    )

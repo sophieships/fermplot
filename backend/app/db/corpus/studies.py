@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.db.corpus.manifest import EventType
 from app.schemas.scientific_specs import MethodName
 
 STUDIES_SCHEMA_VERSION = 1
@@ -136,7 +137,7 @@ class EventWindow(_Closed):
     """The run's single event of this type, for ``event_value:v1``."""
 
     kind: Literal["event"]
-    event_type: Literal["inoculation", "feed_start", "induction", "harvest"]
+    event_type: EventType
     selection: Literal["exact", "prior", "next", "nearest"] = "nearest"
     tolerance_hours: float = 0.0
 

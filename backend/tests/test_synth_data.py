@@ -204,8 +204,8 @@ def test_ecoli_recombinant_emits_three_phase_layout():
     phase_types = [phase.phase_type for phase in clean.phases]
     assert phase_types == ["batch", "feed", "production"]
     feed_phase = clean.phases[1]
-    assert feed_phase.start_time_hours == round(recipe.feed_start_h, 3)
-    assert feed_phase.end_time_hours == round(recipe.induction_h, 3)
+    assert feed_phase.start_time_hours == clean.parameters["feed_start_h"]
+    assert feed_phase.end_time_hours == clean.parameters["induction_h"]
     assert any(event.event_type == "induction" for event in clean.events)
 
 
@@ -213,8 +213,11 @@ def test_every_generated_run_has_phases_that_cover_real_time():
     for run in build_campaign("company_history_1k").runs:
         recipe = RunRecipe.model_validate({**RunRecipe().model_dump(), **run.overrides})
         for production_start_h in (recipe.feed_start_h, recipe.induction_h):
-            phases = default_phases(recipe, production_start_h=production_start_h)
-            assert [phase.phase_type for phase in phases] == ["batch", "feed", "production"]
+            phases = default_phases(
+                recipe, production_start_h=production_start_h, feed_start_h=recipe.feed_start_h
+            )
+            assert phases[0].phase_type == "batch"
+            assert phases[-1].phase_type == "production"
             for phase in phases:
                 assert phase.end_time_hours > phase.start_time_hours, (
                     f"{run.name} emitted an empty {phase.phase_type} phase"
@@ -240,6 +243,27 @@ def test_read_manifest_rejects_invalid_vocabulary(tmp_path):
 
     with pytest.raises(ValidationError):
         _read_corpus_manifest(bad_manifest)
+
+
+@pytest.mark.parametrize("event_type", ["temperature_shift", "production_start"])
+def test_read_manifest_accepts_production_transition_types(tmp_path, event_type):
+    from app.db.corpus.studies import EventWindow
+    from app.db.corpus.manifest import SyntheticRunManifest
+    from app.db.corpus.fingerprint import (
+        entry_fingerprint, manifest_fingerprint_payload, sha256_json,
+    )
+
+    entry = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")[0]
+    entry["events"][0]["event_type"] = event_type
+    entry["expected_run_count"] = 1
+    validated = SyntheticRunManifest.model_validate(entry)
+    validated.entry_fingerprint = entry_fingerprint(validated)
+    validated.corpus_fingerprint = sha256_json([manifest_fingerprint_payload(validated)])
+    manifest = tmp_path / "manifest.jsonl"
+    manifest.write_text(validated.model_dump_json() + "\n")
+
+    assert _read_corpus_manifest(manifest)[0]["events"][0]["event_type"] == event_type
+    assert EventWindow(kind="event", event_type=event_type).event_type == event_type
 
 
 def test_visual_qa_read_manifest_rejects_invalid_vocabulary(tmp_path):
@@ -633,3 +657,57 @@ def test_glucose_and_product_resolve_to_single_canonical_metric(requires_postgre
     finally:
         db.rollback()
         db.close()
+
+
+def test_resolved_temperature_shift_drives_cho_events_and_preserves_plan():
+    recipe = RunRecipe(
+        name="cho_delayed",
+        seed=42,
+        dt_h=0.25,
+        model_key="cho_fed_batch",
+        duration_h=312,
+        feed_start_h=48,
+        induction_h=72,
+        anomaly_profile="process_development",
+    )
+    clean = get_simulator("cho_fed_batch")(recipe)
+    event = next(event for event in clean.events if event.event_type == "temperature_shift")
+    assert event.time_hours == 168
+    assert "Temperature shift" in event.description
+    assert clean.phases[-1].start_time_hours == event.time_hours
+    assert clean.planned_conditions["temperature_shift_h"] == 144
+    assert clean.recorded_conditions["temperature_shift_h"] == 168
+    assert clean.phases[0].end_time_hours == clean.parameters["feed_start_h"]
+
+
+@pytest.mark.parametrize(
+    "model_key,expected_type",
+    [
+        ("ecoli_recombinant", "induction"),
+        ("pichia_methanol", "induction"),
+        ("bacillus_secreted", "production_start"),
+        ("penicillium_penicillin", "production_start"),
+        ("yeast_ethanol", None),
+    ],
+)
+def test_family_production_events_describe_actual_transitions(model_key, expected_type):
+    recipe = next(program for program in PROGRAMS if program["model_key"] == model_key)
+    clean = get_simulator(model_key)(RunRecipe.model_validate(recipe))
+    transitions = [
+        event for event in clean.events
+        if event.event_type not in {"inoculation", "feed_start", "harvest"}
+    ]
+    assert [event.event_type for event in transitions] == (
+        [expected_type] if expected_type is not None else []
+    )
+    if transitions:
+        assert transitions[0].time_hours == clean.recorded_conditions["production_start_h"]
+        assert clean.phases[-1].start_time_hours == transitions[0].time_hours
+
+
+@pytest.mark.parametrize("production_start_h,expected_start", [(None, 15.0), (10.0, 10.0), (8.0, 8.0)])
+def test_phase_fallback_applies_only_without_a_production_anchor(production_start_h, expected_start):
+    recipe = RunRecipe(duration_h=100, feed_start_h=10)
+    phases = default_phases(recipe, production_start_h=production_start_h, feed_start_h=10)
+    assert phases[-1].start_time_hours == expected_start
+    assert ("feed" in [phase.phase_type for phase in phases]) == (production_start_h is None)

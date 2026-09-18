@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from scripts.synth_data.models import MIN_FEED_PHASE_FRACTION, Event, Phase, RunRecipe
+from scripts.synth_data.models import MIN_FEED_PHASE_FRACTION, Event, EventType, Phase, RunRecipe
 
 
 @dataclass(frozen=True)
@@ -36,75 +36,50 @@ def round_rows(rows: list[dict[str, float]]) -> list[dict[str, float]]:
     return [{key: round(value, 6) for key, value in row.items()} for row in rows]
 
 
-def default_events(recipe: RunRecipe, phase_times: dict[str, float]) -> list[Event]:
-    """Build relative-time event anchors for demo ingestion."""
-    events = [
-        Event(event_type="inoculation", time_hours=0.0, description="Inoculation"),
-        Event(
-            event_type="feed_start",
-            time_hours=round(recipe.feed_start_h, 3),
-            description="Feed start",
-        ),
-    ]
-    if recipe.induction_h > 0:
-        events.append(
-            Event(
-                event_type="induction",
-                time_hours=round(recipe.induction_h, 3),
-                description="Production induction",
+def default_events(
+    recipe: RunRecipe,
+    *,
+    feed_start_h: float,
+    production_start_h: float | None,
+    production_description: str = "Production induction",
+    production_event_type: EventType = "induction",
+) -> list[Event]:
+    """Build elapsed-time anchors from the resolved reactor transition schedule."""
+    events = [Event(event_type="inoculation", time_hours=0.0, description="Inoculation")]
+    for event_type, time_h, description in (
+        ("feed_start", feed_start_h, "Feed start"),
+        (production_event_type, production_start_h, production_description),
+        ("harvest", recipe.duration_h, "Harvest"),
+    ):
+        if time_h is not None and 0 <= time_h <= recipe.duration_h:
+            events.append(
+                Event(event_type=event_type, time_hours=round(time_h, 3), description=description)
             )
-        )
-    if "harvest" in phase_times:
-        events.append(
-            Event(
-                event_type="harvest",
-                time_hours=round(phase_times["harvest"], 3),
-                description="Harvest",
-            )
-        )
-    return events
+    return sorted(events, key=lambda event: event.time_hours)
 
 
-def default_phases(recipe: RunRecipe, production_start_h: float) -> list[Phase]:
-    """Build relative process phases common to synthetic runs.
+def default_phases(
+    recipe: RunRecipe, production_start_h: float | None, *, feed_start_h: float
+) -> list[Phase]:
+    """Build nonempty operational phases from resolved feed and production transitions.
 
-    The feed phase is the interval between feed start and the production transition; models
-    that begin production at feed start would leave it empty, so the transition falls back to
-    induction and then to a minimum feed ramp.
+    Production can coincide with or precede feeding. Omit the empty feed phase rather
+    than inventing a later production transition to force three phases.
     """
     harvest_h = recipe.duration_h
-    feed_start_h = min(recipe.feed_start_h, harvest_h)
-    transition_h = _production_start(recipe, production_start_h, feed_start_h, harvest_h)
+    if production_start_h is None:
+        production_start_h = feed_start_h + MIN_FEED_PHASE_FRACTION * harvest_h
+    transition_h = min(max(production_start_h, 0.0), harvest_h)
+    feed_h = min(max(feed_start_h, 0.0), transition_h)
     return [
-        Phase(
-            phase_type="batch",
-            start_time_hours=0.0,
-            end_time_hours=round(feed_start_h, 3),
-        ),
-        Phase(
-            phase_type="feed",
-            start_time_hours=round(feed_start_h, 3),
-            end_time_hours=round(transition_h, 3),
-        ),
-        Phase(
-            phase_type="production",
-            start_time_hours=round(transition_h, 3),
-            end_time_hours=round(harvest_h, 3),
-        ),
+        Phase(phase_type=kind, start_time_hours=round(start, 3), end_time_hours=round(end, 3))
+        for kind, start, end in (
+            ("batch", 0.0, feed_h),
+            ("feed", feed_h, transition_h),
+            ("production", transition_h, harvest_h),
+        )
+        if round(end, 3) > round(start, 3)
     ]
-
-
-def _production_start(
-    recipe: RunRecipe,
-    requested_h: float,
-    feed_start_h: float,
-    harvest_h: float,
-) -> float:
-    """Return the first production transition that leaves the feed phase real."""
-    for candidate_h in (requested_h, recipe.induction_h):
-        if candidate_h > feed_start_h:
-            return min(candidate_h, harvest_h)
-    return min(feed_start_h + MIN_FEED_PHASE_FRACTION * harvest_h, harvest_h)
 
 
 def standard_groups(

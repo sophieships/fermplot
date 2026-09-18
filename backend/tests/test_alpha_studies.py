@@ -20,8 +20,10 @@ from app.db.corpus.studies import (
 from app.db.seeds.metrics import BIOPROCESS_METRICS
 from scripts.synth_data.campaign_factory import build_campaign, generated_campaign_names
 from scripts.synth_data.generate import _load_campaign
-from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.models import RunRecipe, SamplePoint
+from scripts.synth_data.pathologies import apply_pathologies
 from scripts.synth_data.studies.definitions import (
+    CHO_CAMPAIGN,
     ECOLI_INDUCTION_DOE,
     QA_FIXTURE_STUDY,
     STUDIES,
@@ -33,6 +35,7 @@ from scripts.synth_data.studies.sidecar import (
     build_sidecar,
     post_generation,
     write_sidecar,
+    _campaign_conclusion,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -202,17 +205,20 @@ def test_qa_fixtures_are_the_unchanged_quality_rule_suite():
         }
 
 
-def _fake_artifact(key: str, truth: dict, path: str = "run.truth.json"):
+def _fake_artifact(key: str, truth: dict, path: str = "run.truth.json", csv_path=None):
     return SimpleNamespace(
         manifest=SimpleNamespace(corpus_run_key=key),
         truth=truth,
         truth_path=Path(path),
+        csv_path=csv_path,
     )
 
 
 def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(tmp_path):
     campaign = build_campaign("alpha_studies")
     artifacts = []
+    csv_path = tmp_path / "observed.csv"
+    csv_path.write_text("Time (h),Product Concentration (g/L),Viability (%)\n0,0,98\n312,4,80\n")
     for run in campaign.runs:
         recipe = _recipe(run)
         achieved = {
@@ -232,7 +238,9 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
             if getattr(recipe, field) is not None
         }
         truth = {"recipe": run.name, "scale_l": recipe.scale_l, "recorded_conditions": achieved}
-        artifacts.append(_fake_artifact(run.corpus_run_key, truth, f"{run.name}.truth.json"))
+        artifacts.append(
+            _fake_artifact(run.corpus_run_key, truth, f"{run.name}.truth.json", csv_path)
+        )
     path = write_sidecar(tmp_path, artifacts, strict=True)
     sidecar = StudiesSidecar.model_validate(json.loads(path.read_text()))
     for study in sidecar.studies:
@@ -255,13 +263,25 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
         cho.units[0].recorded["Temperature shift day"]
         == cho.units[0].planned["Temperature shift day"]
     )
+    campaign_study = next(s for s in sidecar.studies if s.key == "cho-manufacturing-campaign")
+    assert campaign_study.lifecycle.conclusion.startswith("24 of 24 batches")
+    assert "assigned metadata" in campaign_study.units[0].recorded_provenance
+    csv_path.write_text("Time (h),Product Concentration (g/L),Viability (%)\n312,2,60\n")
+    rebuilt = build_sidecar(artifacts)
+    conclusion = next(
+        s.lifecycle.conclusion for s in rebuilt.studies if s.key == "cho-manufacturing-campaign"
+    )
+    assert conclusion.startswith("0 of 24 batches")
+    assert "B17" in conclusion and "B21" in conclusion
     assert post_generation("company_history_preview", tmp_path, []) is None
 
 
-def test_sidecar_refuses_or_skips_runs_without_achieved_values():
+def test_sidecar_refuses_or_skips_runs_without_achieved_values(tmp_path):
+    csv_path = tmp_path / "observed.csv"
+    csv_path.write_text("Time (h),Product Concentration (g/L),Viability (%)\n312,4,80\n")
     campaign = build_campaign("alpha_studies")
     artifacts = [
-        _fake_artifact(run.corpus_run_key, {"recipe": run.name, "scale_l": 2.0})
+        _fake_artifact(run.corpus_run_key, {"recipe": run.name, "scale_l": 2.0}, csv_path=csv_path)
         for run in campaign.runs
     ]
     with pytest.raises(RecordedConditionsMissing):
@@ -424,3 +444,40 @@ def test_response_spec_matches_the_scientific_spec_shape():
         "selection": "nearest",
         "tolerance_hours": 0.5,
     }
+
+
+def test_campaign_b17_offset_changes_only_observations_from_168_hours():
+    campaign = build_campaign("alpha_studies")
+    runs = {
+        run.corpus_run_key.rsplit(":", 1)[-1]: run
+        for run in campaign.runs
+        if run.corpus_run_key.startswith("cho-manufacturing-campaign:")
+    }
+    before = [SamplePoint(time_h=t, value=value) for t, value in (
+        (167.75, 7.0), (168.0, 7.0), (200.0, None), (312.0, 7.0), (312.25, 7.0)
+    )]
+    recorded = {"pH": [point.model_copy() for point in before]}
+    recipe = _recipe(runs["B17"])
+    assert len(recipe.pathologies) == 1
+    assert apply_pathologies(recorded, recipe.pathologies) == []
+    assert [point.value for point in recorded["pH"]] == [7.0, 7.065, None, 7.065, 7.0]
+    assert [point.value for point in before] == [7.0, 7.0, None, 7.0, 7.0]
+    assert _recipe(runs["B16"]).pathologies == []
+    assert _recipe(runs["B18"]).pathologies == []
+
+
+@pytest.mark.parametrize("titer,viability", [(3.0, 70.0), (6.0, 100.0)])
+def test_campaign_conclusion_uses_latest_observed_endpoints_and_inclusive_limits(
+    tmp_path, titer, viability
+):
+    study = sidecar_study(CHO_CAMPAIGN)
+    csv_path = tmp_path / "observed.csv"
+    csv_path.write_text(
+        "Time (h),Product Concentration (g/L),Viability (%)\n"
+        f"312,{titer},{viability}\n0,0,98\n313,,\n"
+    )
+    artifacts = {
+        unit.corpus_run_key: _fake_artifact(unit.corpus_run_key, {}, csv_path=csv_path)
+        for unit in study.units
+    }
+    assert _campaign_conclusion(study, artifacts).startswith("24 of 24 batches")
