@@ -219,6 +219,14 @@ def test_campaign_program_lands_inside_its_declared_titer_range():
 
 
 def test_anomaly_profiles_behave_as_the_corpus_contract_says():
+    from scripts.synth_data.studies.definitions import CHO_CAMPAIGN
+
+    campaign_titer = next(
+        response
+        for response in CHO_CAMPAIGN.responses
+        if response.metric_code == "product_concentration"
+    )
+    assert campaign_titer.range_low is not None and campaign_titer.range_high is not None
     for seed in (501, 502, 503):
         normal = run(seed=seed, program=MAB_411).signatures
         under = run(seed=seed, program=MAB_411, anomaly_profile="underperforming").signatures
@@ -227,10 +235,14 @@ def test_anomaly_profiles_behave_as_the_corpus_contract_says():
         assert under["titer_g_per_L"] < 3.5
         assert under["final_viability_percent"] < 70.0
 
-        development = run(
+        development_run = run(
             seed=seed, program=MAB_411, anomaly_profile="process_development"
-        ).signatures
-        assert 3.5 <= development["titer_g_per_L"] <= 6.0
+        )
+        development = development_run.signatures
+        assert campaign_titer.range_low <= development["titer_g_per_L"] <= campaign_titer.range_high
+        assert development_run.recorded_conditions["temperature_shift_h"] == (
+            development_run.planned_conditions["temperature_shift_h"] + 24.0
+        )
         assert development["peak_vcd"] > normal["peak_vcd"]
 
     # Sensor pathologies are applied downstream, so the clean trajectory is the normal one.
