@@ -1,5 +1,8 @@
 'use client';
 
+import { useRef } from 'react';
+import { IconDots } from '@tabler/icons-react';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -49,14 +52,16 @@ function MatrixCell({
   onHistory?: () => void;
   historyLabel?: string;
 }) {
+  const historyTrigger = useRef<HTMLButtonElement>(null);
+  const openHistory = useRef(false);
   const display = cellDisplay(cell);
   const freshness = freshnessDetail(cell);
   return (
-    <td className="max-w-56 px-3 py-3 align-top">
+    <td className="group max-w-56 px-3 py-2 align-top">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono tabular-nums">{display.text}</span>
-        <Badge text={FRESHNESS_LABELS[cell.freshness]} title={freshness} />
-        {cell.latest_job && (
+        {cell.freshness !== 'current' && <Badge text={FRESHNESS_LABELS[cell.freshness]} title={freshness} />}
+        {cell.latest_job && cell.latest_job.state !== 'succeeded' && (
           <Badge
             text={JOB_STATE_LABELS[cell.latest_job.state]}
             title={
@@ -66,22 +71,28 @@ function MatrixCell({
             }
           />
         )}
+        {onHistory && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button ref={historyTrigger} type="button" variant="ghost" size="icon" className="ml-auto size-6" aria-label={historyLabel}>
+                <IconDots className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onCloseAutoFocus={(event) => {
+              if (!openHistory.current) return;
+              event.preventDefault();
+              openHistory.current = false;
+              historyTrigger.current?.focus();
+              onHistory();
+            }}>
+              <DropdownMenuItem onSelect={() => { openHistory.current = true; }}>
+                History & changes
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
-      {updated && (
-        <p className="text-success mt-2 text-xs font-medium">Updated result · history retained</p>
-      )}
-      {onHistory && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="mt-2"
-          aria-label={historyLabel}
-          onClick={onHistory}
-        >
-          History & changes
-        </Button>
-      )}
+      {updated && <span className="sr-only">Updated result · history retained</span>}
       {cell.freshness_reasons.length > 0 && (
         <p className="text-muted-foreground mt-1 text-xs break-words">{freshness}</p>
       )}

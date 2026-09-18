@@ -154,7 +154,7 @@ describe('Prepared results matrix', () => {
     render();
     const row = await screen.findByRole('row', { name: /Run A/ });
     expect(row).toHaveTextContent('13.5 frozen g/L');
-    expect(row).toHaveTextContent('Current');
+    expect(row).not.toHaveTextContent('Current');
     expect(row).toHaveTextContent('Treatment · Block A');
     expect(lastParams()).toEqual({ limit: 50, offset: 0 });
     expect(screen.getByText(/1 planned units with no execution/)).toBeInTheDocument();
@@ -236,7 +236,8 @@ describe('Prepared results matrix', () => {
     render();
     const row = await screen.findByRole('row', { name: /Run A/ });
     expect(row).toHaveTextContent(text);
-    expect(within(row).getByTitle(new RegExp(`^${badge}`))).toBeInTheDocument();
+    if (freshness !== 'current') expect(within(row).getByTitle(new RegExp(`^${badge}`))).toBeInTheDocument();
+    else expect(within(row).queryByText('Current')).not.toBeInTheDocument();
     if (freshness === 'stale') expect(row).toHaveTextContent('Stale: the run data changed');
   });
 
@@ -423,7 +424,7 @@ describe('Prepared results matrix', () => {
         await vi.advanceTimersByTimeAsync(FAST_POLL_MS);
       });
       const finishedRow = screen.getByRole('row', { name: /Run A/ });
-      expect(finishedRow).toHaveTextContent('Succeeded');
+      expect(finishedRow).not.toHaveTextContent('Succeeded');
       expect(finishedRow).toHaveTextContent('13.5 frozen g/L');
       expect(matrix).toHaveBeenCalledTimes(2);
     } finally {
@@ -729,6 +730,7 @@ it('opens immutable history, compares exact science separately from metadata, an
   });
   trigger.focus();
   await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('menuitem', { name: 'History & changes' }));
   const dialog = await screen.findByRole('dialog');
   expect(
     await within(dialog).findByText('Scientific result or evidence changed')
