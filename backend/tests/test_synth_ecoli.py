@@ -102,7 +102,7 @@ def test_carbon_closes_on_both_the_core_and_the_independent_audit():
     sim = run()
 
     assert sim.balance["carbon_closure_fraction"] <= 0.03
-    assert sim.balance["independent_carbon_audit"]["closure_fraction"] <= 0.03
+    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
     assert sim.balance["volume_closure_l"] <= 1e-4
     assert sim.balance["carbon_input_mol"] > 0.0
 
@@ -239,4 +239,4 @@ def test_short_plasmid_program_still_produces_a_sane_run():
     assert sim.signatures["min_do_percent"] >= 10.0
     assert sim.truth_metrics["final_product_g_per_L"] > 0.5
     assert 10.0 <= sim.truth_metrics["max_dcw_g_per_L"] <= 40.0
-    assert sim.balance["independent_carbon_audit"]["closure_fraction"] <= 0.03
+    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03

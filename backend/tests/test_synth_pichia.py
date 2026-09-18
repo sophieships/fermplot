@@ -109,7 +109,7 @@ def test_planned_and_recorded_cover_every_default_key(baseline):
 
 def test_carbon_and_volume_balances_close(baseline):
     assert baseline.balance["carbon_closure_fraction"] <= 0.03
-    assert baseline.balance["independent_carbon_audit"]["closure_fraction"] <= 0.03
+    assert baseline.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
     assert baseline.balance["volume_closure_l"] < 1e-4
 
 

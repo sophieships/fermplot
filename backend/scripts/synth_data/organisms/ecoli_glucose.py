@@ -25,7 +25,7 @@ from scripts.synth_data.organisms.core import (
     Rates,
     State,
     fit_exponential_phase,
-    independent_carbon_audit,
+    clean_trajectory_carbon_audit,
     label_modifier,
     microbial_reactor_config,
     monod,
@@ -593,7 +593,7 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
     family.initial_biomass_g = result.rows[0]["Dry Cell Weight (g/L)"] * config.initial_volume_l
     rows = result.rows
     final = rows[-1]
-    audit = independent_carbon_audit(
+    audit = clean_trajectory_carbon_audit(
         rows,
         substrate_columns={"Glucose (g/L)": "glucose", "Acetate (g/L)": "acetate"},
         delivered_columns={"Glucose Delivered (kg)": "glucose"},
@@ -692,7 +692,7 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         truth_metrics=truth_metrics,
         balance={
             **result.balance,
-            "independent_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
+            "clean_trajectory_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
         },
         phases=phases,
         events=events,
@@ -730,9 +730,9 @@ def _peak_feed_rate_g_l_h(
     return best
 
 
-def _independent_carbon_audit(rows: list[dict[str, float]]) -> dict[str, float]:
+def _clean_trajectory_carbon_audit(rows: list[dict[str, float]]) -> dict[str, float]:
     """Recompute carbon closure from emitted E. coli trajectory columns."""
-    return independent_carbon_audit(
+    return clean_trajectory_carbon_audit(
         rows,
         substrate_columns={"Glucose (g/L)": "glucose", "Acetate (g/L)": "acetate"},
         delivered_columns={"Glucose Delivered (kg)": "glucose"},

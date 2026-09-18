@@ -232,8 +232,9 @@ kinetics helpers, oxygen uptake from an electron balance and carbon dioxide evol
 balance, a dissolved-oxygen cascade (agitation steps, then airflow, then oxygen enrichment, driven
 by a velocity-form PI controller that can unwind slower than it ramps), a ramped temperature
 controller, a pulsed base pH controller, sample withdrawal, and carbon, volume and gas closures
-that every truth file reports. A second, independent carbon audit is recomputed from the emitted
-CSV columns alone so a reviewer can check closure without trusting the simulator's own ledger.
+that every truth file reports. The `clean_trajectory_carbon_audit` recomputes closure from clean trajectory columns,
+including internal carbon pools, before sensor noise and assay sampling. It does not
+claim carbon closure for the observed CSV.
 
 The six families share that core and differ only in their rate laws, feeds and columns:
 
