@@ -98,7 +98,7 @@ def test_trajectory_is_dense_over_the_whole_run(baseline: CleanSimulation) -> No
 
 
 def test_planned_conditions_cover_defaults_and_are_echoed(baseline: CleanSimulation) -> None:
-    assert set(baseline.planned_conditions) == set(DEFAULTS)
+    assert set(baseline.planned_conditions) == set(DEFAULTS) | {"feed_start_h", "induction_h"}
     for key in DEFAULTS:
         assert key in baseline.recorded_conditions, key
     assert baseline.recorded_conditions["clone"] == "parent"
@@ -363,7 +363,7 @@ def test_phases_and_events_cover_the_run(baseline: CleanSimulation) -> None:
         assert earlier.end_time_hours == later.start_time_hours
         assert later.end_time_hours > later.start_time_hours
     types = {event.event_type for event in baseline.events}
-    assert {"inoculation", "feed_start", "induction", "harvest"} <= types
+    assert {"inoculation", "feed_start", "production_start", "harvest"} <= types
     for event in baseline.events:
         assert 0.0 <= event.time_hours <= PROGRAM["duration_h"]
 

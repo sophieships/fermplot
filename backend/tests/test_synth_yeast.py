@@ -110,8 +110,11 @@ def test_every_emitted_value_is_finite_and_physical(baseline: CleanSimulation) -
 def test_planned_conditions_cover_the_contract_fields_and_are_all_recorded(
     baseline: CleanSimulation,
 ) -> None:
-    assert set(baseline.planned_conditions) == set(DEFAULTS)
-    assert set(baseline.recorded_conditions) == set(DEFAULTS)
+    assert set(baseline.planned_conditions) == set(DEFAULTS) | {"feed_start_h", "induction_h"}
+    assert set(baseline.recorded_conditions) == set(DEFAULTS) | {
+        "feed_start_h",
+        "production_start_h",
+    }
     assert baseline.recorded_conditions["clone"] == "parent"
     assert baseline.recorded_conditions["medium"] == "M1"
 
@@ -363,7 +366,7 @@ def test_the_sixty_hour_program_runs_past_its_sugar() -> None:
 
 
 def test_phases_and_events_stay_inside_the_run(baseline: CleanSimulation) -> None:
-    assert [phase.phase_type for phase in baseline.phases] == ["batch", "feed", "production"]
+    assert [phase.phase_type for phase in baseline.phases] == ["batch", "production"]
     for phase in baseline.phases:
         assert 0.0 <= phase.start_time_hours < phase.end_time_hours <= 48.0
     for event in baseline.events:

@@ -113,7 +113,7 @@ def test_every_emitted_column_stays_physical(baseline: CleanSimulation):
 
 
 def test_planned_conditions_cover_the_contract_fields_and_are_echoed(baseline: CleanSimulation):
-    assert set(baseline.planned_conditions) == set(DEFAULTS)
+    assert set(baseline.planned_conditions) == set(DEFAULTS) | {"feed_start_h", "induction_h"}
     for key in DEFAULTS:
         assert key in baseline.recorded_conditions, key
     assert baseline.recorded_conditions["clone"] == "parent"

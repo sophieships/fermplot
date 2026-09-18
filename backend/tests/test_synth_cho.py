@@ -60,7 +60,7 @@ def test_simulation_is_deterministic_for_a_seed():
 def test_recorded_conditions_cover_every_planned_key():
     sim = run()
 
-    assert set(sim.planned_conditions) == set(DEFAULTS)
+    assert set(sim.planned_conditions) == set(DEFAULTS) | {"feed_start_h", "induction_h"}
     missing = set(DEFAULTS) - set(sim.recorded_conditions)
     assert not missing, f"recorded_conditions is missing {sorted(missing)}"
     assert sim.recorded_conditions["feed_bolus_percent_per_day"] == pytest.approx(
