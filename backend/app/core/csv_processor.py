@@ -5,7 +5,7 @@ import logging
 import math
 import re
 from collections import defaultdict
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Optional
 
 import pandas as pd
@@ -99,6 +99,13 @@ def _parse_finite(
     return value
 
 
+def _project_relative_timestamp(origin: datetime, time_hours: float) -> datetime:
+    """Project elapsed hours with PostgreSQL interval-multiplication precision."""
+    # PostgreSQL rounds the interval microseconds after binary64 multiplication;
+    # timedelta(hours=...) rounds differently at some fractional microseconds.
+    return origin.astimezone(UTC) + timedelta(microseconds=round(time_hours * 3_600_000_000))
+
+
 def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
     """Track per-column time bounds while parsing raw records."""
     if summary["time_range"] is None:
@@ -144,6 +151,7 @@ class CSVProcessor:
             df = pd.read_csv(file_path, encoding="utf-8-sig")
 
             time_groups = self._identify_time_groups(df)
+            relative_origin = self._declared_relative_origin(time_groups)
 
             all_measurements = []
             unified_time_points: set[float] = set()
@@ -225,7 +233,11 @@ class CSVProcessor:
                                     "value": var_val,
                                     "unit": unit,
                                     "ts_raw": None,
-                                    "ts_utc": None,
+                                    "ts_utc": (
+                                        _project_relative_timestamp(relative_origin, time_hours)
+                                        if relative_origin is not None
+                                        else None
+                                    ),
                                 }
                             )
                         else:
@@ -266,7 +278,9 @@ class CSVProcessor:
                 elif m["kind"] != "hours":
                     continue
                 del m2["kind"]
-                m2["time_source"] = "export"
+                m2["time_source"] = (
+                    "projected" if relative_origin is not None else "export"
+                )
                 all_measurements.append(m2)
                 unified_time_points.add(m2["time_hours"])
 
@@ -356,6 +370,7 @@ class CSVProcessor:
                 encoding="utf-8-sig",
             )
             time_groups = self._identify_time_groups(df)
+            relative_origin = self._declared_relative_origin(time_groups)
 
             raw_records: list[dict[str, Any]] = []
             timestamp_records: list[dict[str, Any]] = []
@@ -424,7 +439,13 @@ class CSVProcessor:
                                 continue
                             record["time_raw"] = time_text
                             record["time_hours"] = time_hours
-                            record["ts_utc"] = None
+                            record["ts_utc"] = (
+                                _project_relative_timestamp(relative_origin, time_hours)
+                                if relative_origin is not None
+                                else None
+                            )
+                            if relative_origin is not None:
+                                record["time_source"] = "projected"
                             raw_records.append(record)
                             _update_time_range(summary, time_hours)
                         else:
@@ -586,6 +607,17 @@ class CSVProcessor:
                 time_groups[current_time_col]["variables"].append(i)
 
         return time_groups
+
+    def _declared_relative_origin(
+        self, time_groups: dict[int, dict[str, Any]]
+    ) -> datetime | None:
+        """Return the declared anchor only for an entirely relative source."""
+        if (
+            self.origin_kind == "declared"
+            and self._origin_provenance(time_groups) == "relative_frame"
+        ):
+            return self.origin_ts_utc
+        return None
 
     @staticmethod
     def _origin_provenance(time_groups: dict[int, dict[str, Any]]) -> str | None:

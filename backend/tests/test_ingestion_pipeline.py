@@ -520,7 +520,8 @@ class TestStepValidate:
 
 
 class TestNormalizationHelpers:
-    def test_normalize_raw_measurement_preserves_original_value_and_unit(self):
+    @pytest.mark.parametrize("time_source", ["export", "projected"])
+    def test_normalize_raw_measurement_preserves_original_value_and_unit(self, time_source):
         celsius = Unit(
             id=uuid4(),
             symbol="°C",
@@ -565,6 +566,7 @@ class TestNormalizationHelpers:
             value_raw="68",
             value_numeric=68.0,
             unit_raw="°F",
+            raw_metadata={"time_source": time_source},
         )
 
         pipeline = IngestionPipeline(MagicMock())
@@ -576,6 +578,7 @@ class TestNormalizationHelpers:
             UnitResolver([celsius, fahrenheit]),
         )
 
+        assert normalized.time_source == time_source
         assert normalized.original_value == 68.0
         assert normalized.original_unit_id == fahrenheit.id
         assert normalized.measurement_type_version == 3
