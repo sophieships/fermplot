@@ -55,6 +55,7 @@ ONLINE_SPECS: dict[str, OnlineSpec] = {
         white_fraction=0.0002, quantum=0.001, quantum_relative_to_scale=True
     ),
     "Feed Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
+    "Amino Acids Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
     "Glucose Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
     "Glycerol Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
     "Methanol Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),
@@ -76,6 +77,7 @@ OFFLINE_SPECS: dict[str, OfflineSpec] = {
     "Product (kg)": OfflineSpec(cv=0.06, decimals=5),
     "Penicillin (g/L)": OfflineSpec(cv=0.06, loq=0.02, decimals=3),
     "Ethanol (g/L)": OfflineSpec(cv=0.04, loq=0.1, decimals=2),
+    "Amino Acids (g/L)": OfflineSpec(cv=0.05, loq=0.05, decimals=3),
     "Glucose (g/L)": OfflineSpec(cv=0.04, loq=0.05, decimals=2, max_sd=3.0),
     "Glycerol (g/L)": OfflineSpec(cv=0.04, loq=0.05, decimals=2),
     "Methanol (g/L)": OfflineSpec(cv=0.05, loq=0.05, decimals=2),
@@ -302,6 +304,7 @@ def _cannot_be_negative(metric: str) -> bool:
         "product",
         "productivity",
         "yield",
+        "amino acids",
         "glucose",
         "glycerol",
         "methanol",

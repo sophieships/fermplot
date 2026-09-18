@@ -242,3 +242,14 @@ def test_two_thousand_litre_scale_runs_and_closes_its_books():
     assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
     assert sim.signatures["min_do_percent"] > 0.5
     assert sim.rows[0]["Vessel Volume (L)"] == pytest.approx(1400.0, rel=1e-6)
+
+
+def test_yield_inputs_are_exported_with_assay_and_feed_categories():
+    from app.db.seeds.metrics import get_metrics
+
+    groups = {group["name"]: group["metrics"] for group in run().series_groups}
+    assert "Amino Acids (g/L)" in groups["assay"]
+    assert {"Glucose Delivered (kg)", "Amino Acids Delivered (kg)"} <= set(groups["process"])
+    catalog = {metric["code"]: metric for metric in get_metrics()}
+    assert catalog["amino_acids"]["measurement_category"] == "offline_assay"
+    assert catalog["amino_acids_delivered"]["measurement_category"] == "process_variable"
