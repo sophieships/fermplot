@@ -223,9 +223,13 @@ def test_acetoin_is_a_hidden_pool_that_is_drawn_back_down(baseline: CleanSimulat
     byproduct = {row["Time (h)"]: row["Byproduct Carbon (mol)"] for row in baseline.rows}
     depletion = baseline.signatures["batch_glucose_depletion_h"]
     limitation = baseline.signatures["nitrogen_limitation_h"]
+    depletion_time = min(byproduct, key=lambda time: abs(time - depletion))
+    limitation_time = min(byproduct, key=lambda time: abs(time - limitation))
+    assert abs(depletion_time - depletion) <= 0.005
+    assert abs(limitation_time - limitation) <= 0.005
     # Unlike acetate, acetoin is re-assimilated once glucose stops repressing it.
-    assert byproduct[round(depletion, 6)] > 0.1
-    assert byproduct[round(limitation, 6)] < byproduct[round(depletion, 6)]
+    assert byproduct[depletion_time] > 0.1
+    assert byproduct[limitation_time] < byproduct[depletion_time]
 
 
 @pytest.mark.parametrize(
