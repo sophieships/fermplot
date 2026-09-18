@@ -275,16 +275,37 @@ def label_modifier(label: str, salt: str, spread: float) -> float:
     return 1.0 + spread * (2.0 * (digest / 1_000_003) - 1.0)
 
 
-def _implicit_monod_ratio(conc: float, a: float, net: float, ks: float, dt: float) -> float:
-    r_max = (net / conc) * (ks + conc)
-    b = ks + dt * r_max - a
-    radical = math.sqrt(b * b + 4.0 * ks * a)
-    # Keep the endpoint fraction dimensionless so subnormal pools cannot zero other uptake.
-    if b >= 0.0:
-        fraction = 2.0 * ks / (b + radical)
-        return (a / conc) * fraction * ((ks + conc) / (ks + a * fraction))
-    endpoint = 0.5 * (-b + radical)
-    return (endpoint / conc) * ((ks + conc) / (ks + endpoint))
+def _implicit_monod_limit(conc: float, a: float, net: float, ks: float, dt: float) -> float:
+    """Return capped uptake/net for the scalar implicit Monod endpoint equation.
+
+    With A=(conc/a)*(ks+a)/(ks+conc), C=conc/(ks+conc), and d=dt*net/a,
+    L=uptake/net solves d*C*L**2-(A+d)*L+1=0. The smaller root uses hypot
+    for the nonnegative discriminant (A-d)**2+4*d*(A-C), avoiding overflow.
+    """
+    if (a - conc) / dt >= net:
+        return 1.0
+    scaled_pool = (conc / a) * ((ks + a) / (ks + conc))
+    residual = (conc / a) * (ks / (ks + conc))
+    capacity = a / dt
+    if net > capacity:
+        inverse_demand = capacity / net
+        scaled = scaled_pool * inverse_demand
+        return min(
+            1.0,
+            2.0
+            * inverse_demand
+            / (scaled + 1.0 + math.hypot(scaled - 1.0, 2.0 * math.sqrt(residual * inverse_demand))),
+        )
+    demand = (net / a) * dt
+    return min(
+        1.0,
+        2.0
+        / (
+            scaled_pool
+            + demand
+            + math.hypot(scaled_pool - demand, 2.0 * math.sqrt(demand * residual))
+        ),
+    )
 
 
 def run_reactor(
@@ -441,7 +462,7 @@ def run_reactor(
                 if ks is not None and conc > 0.0:
                     # Implicit Monod step: solve S1 + dt*rmax*S1/(Ks+S1) = S0 + inflow.
                     a = conc + inflow_g / state.v
-                    limit = min(limit, _implicit_monod_ratio(conc, a, net, ks, dt))
+                    limit = min(limit, _implicit_monod_limit(conc, a, net, ks, dt))
                     continue
                 available_g = conc * state.v + inflow_g
                 needed_g = net * state.v * dt

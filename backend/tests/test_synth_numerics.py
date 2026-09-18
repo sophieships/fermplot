@@ -276,19 +276,20 @@ def test_cho_harvest_excludes_new_bolus_but_delivers_prior_one(monkeypatch):
         (0.1, 0.2, 0.3, 0.15, 0.0125),
         (5e-324, 5e-324, 5e-324, 0.15, 0.0015625),
         (1.5e-323, 1.5e-323, 5e-324, 0.2, 0.003125),
+        (5e-324, 0.0001, 0.1, 0.15, 0.0015625),
+        (1e-310, 0.0001, 0.1, 0.15, 0.0015625),
     ],
 )
-def test_implicit_monod_ratio_preserves_small_pools_and_intervals(pool, available, net, ks, dt):
+def test_implicit_monod_limit_preserves_small_pools_and_intervals(pool, available, net, ks, dt):
     with localcontext() as ctx:
-        ctx.prec = 400
+        ctx.prec = 800
         conc, a, raw, k, step = map(Decimal.from_float, (pool, available, net, ks, dt))
         rate = raw * (k + conc) / conc
         b = k + step * rate - a
         endpoint = (-b + (b * b + 4 * k * a).sqrt()) / 2
-        expected = float((a - endpoint) / (step * raw))
-    ratio = core._implicit_monod_ratio(pool, available, net, ks, dt)
-    multiplier = min(1.0, ratio)
-    assert ratio == pytest.approx(expected, rel=1e-14, abs=0.0)
+        expected = min(1.0, float((a - endpoint) / (step * raw)))
+    multiplier = core._implicit_monod_limit(pool, available, net, ks, dt)
+    assert multiplier == pytest.approx(expected, rel=1e-14, abs=0.0)
     assert 0.0 < multiplier <= 1.0
     assert available - dt * (net * multiplier) >= 0.0
 
