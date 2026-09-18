@@ -300,6 +300,7 @@ def run_reactor(
 ) -> CoreResult:
     """Integrate event-aligned physical substeps and return the dense trajectory.
 
+    At coincident events, boluses precede withdrawal and then physiology.
     Harvest includes its scheduled sample, excludes new feed and bolus additions,
     and reports the last accepted interval rates without advancing physiology.
     """
@@ -360,20 +361,6 @@ def run_reactor(
     for idx, t in enumerate(timeline):
         dt = timeline[idx + 1] - t if idx + 1 < len(timeline) else 0.0
         state.time_h = t
-        # --- sample withdrawal at scheduled times (volume leaves, DO probe spikes) ---
-        while sample_idx < len(sample_times) and sample_times[sample_idx] <= t + 1e-9:
-            if t > 0.0:
-                removed = min(config.sample_volume_l, 0.02 * state.v)
-                carbon_conc = state.x * family.biomass_g_per_unit * compound_x.carbon_mol_per_g
-                carbon_conc += state.p * compound_p.carbon_mol_per_g
-                for name, conc in state.species.items():
-                    carbon_conc += conc * compound_of(family, name).carbon_mol_per_g
-                state.sampled_carbon_mol += removed * carbon_conc
-                state.sampled_l += removed
-                state.v -= removed
-                state.do_disturbance += 3.5
-                state.sample_count += 1
-            sample_idx += 1
         # Harvest excludes new boluses; earlier boluses enter the vessel before physiology.
         if dt > 0.0:
             boluses = family.boluses(state, _context(recipe, planned, calibration, dt, 0, 0))
@@ -396,6 +383,20 @@ def run_reactor(
                     )
                     fed_carbon += conc * added_l * compound_of(family, name).carbon_mol_per_g
             state.v = v_after_bolus
+        # --- sample withdrawal at scheduled times (volume leaves, DO probe spikes) ---
+        while sample_idx < len(sample_times) and sample_times[sample_idx] <= t + 1e-9:
+            if t > 0.0:
+                removed = min(config.sample_volume_l, 0.02 * state.v)
+                carbon_conc = state.x * family.biomass_g_per_unit * compound_x.carbon_mol_per_g
+                carbon_conc += state.p * compound_p.carbon_mol_per_g
+                for name, conc in state.species.items():
+                    carbon_conc += conc * compound_of(family, name).carbon_mol_per_g
+                state.sampled_carbon_mol += removed * carbon_conc
+                state.sampled_l += removed
+                state.v -= removed
+                state.do_disturbance += 3.5
+                state.sample_count += 1
+            sample_idx += 1
         # --- temperature: ramped command, first-order vessel response, run offset ---
         setpoint = family.temperature_setpoint(t, _context(recipe, planned, calibration, dt, 0, 0))
         max_move = config.temperature_ramp_c_per_h * dt

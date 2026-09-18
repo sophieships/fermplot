@@ -22,7 +22,7 @@ def _recipe(program):
     )
 
 
-def _capture(monkeypatch, recipe, *, held=False, harvest=None):
+def _capture(monkeypatch, recipe, *, held=False, harvest=None, sample_at_feed=False):
     original = core.run_reactor
     cascade = core._apply_cascade
     captured = {}
@@ -60,6 +60,20 @@ def _capture(monkeypatch, recipe, *, held=False, harvest=None):
             calls={"rates": 0, "feeds": 0, "boluses": 0},
             recipe=recipe,
         )
+        if sample_at_feed:
+            monkeypatch.setattr(core, "sample_schedule", lambda *args, **kwargs: [
+                0.0, family.feed_start_h, recipe.duration_h,
+            ])
+        captured["sample_volume_l"] = config.sample_volume_l
+        captured["carbon_factors"] = {
+            name: core.compound_of(family, name).carbon_mol_per_g
+            for name in (*kwargs["initial_species"], family.dead_species)
+        }
+        captured["biomass_carbon"] = (
+            family.biomass_g_per_unit * core.COMPOUNDS["biomass"].carbon_mol_per_g
+        )
+        captured["product_carbon"] = core.COMPOUNDS[family.product_compound].carbon_mol_per_g
+        captured["sample_volumes"] = []
         columns = family.columns
         sample_count = 0
 
@@ -67,6 +81,7 @@ def _capture(monkeypatch, recipe, *, held=False, harvest=None):
             nonlocal sample_count
             if state.sample_count != sample_count:
                 captured["samples"].append(state.time_h)
+                captured["sample_volumes"].append(state.sampled_l)
                 sample_count = state.sample_count
             captured["raw_mu"].append(rates.mu)
             captured["inventories"].append(min(state.x, state.p, *state.species.values()))
@@ -265,3 +280,28 @@ def test_yeast_504001_keeps_respiring_after_glucose_depletion(monkeypatch, dt_h)
     assert late[-1]["Ethanol (g/L)"] < late[0]["Ethanol (g/L)"]
     assert capture["result"].balance["carbon_closure_fraction"] <= 0.03
     assert capture["result"].balance["volume_closure_l"] <= 1e-4
+
+
+def test_cho_coincident_bolus_is_in_the_withdrawn_sample(monkeypatch):
+    capture = _capture(monkeypatch, _recipe("FP-MAB-310"), sample_at_feed=True)
+    result = capture["result"]
+    row = next(r for r in result.rows if r["Time (h)"] == capture["feed_start"])
+    factors = capture["carbon_factors"]
+    concentration = (
+        row["Viable Cell Density (10^6 cells/mL)"] * capture["biomass_carbon"]
+        + row["Product Concentration (g/L)"] * capture["product_carbon"]
+        + sum(row[column] * factors[species] for species, column in (
+            ("glucose", "Glucose (g/L)"), ("lactate", "Lactate (g/L)"),
+            ("glutamine", "Glutamine (g/L)"), ("amino_acids", "Amino Acids (g/L)"),
+            ("dead_cells", "Dead Cells (g/L)"),
+        ))
+    )
+    removed = capture["sample_volumes"][0]
+    assert removed == pytest.approx(min(
+        capture["sample_volume_l"], 0.02 * (row["Vessel Volume (L)"] + removed),
+    ))
+    assert row["Sampled Carbon (mol)"] / removed == pytest.approx(concentration)
+    assert any(t == capture["feed_start"] for t, _ in capture["deliveries"])
+    assert capture["samples"] == [capture["feed_start"], result.state.time_h]
+    assert result.balance["carbon_closure_fraction"] <= 0.03
+    assert result.balance["volume_closure_l"] <= 1e-4
