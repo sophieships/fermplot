@@ -663,6 +663,7 @@ def test_resolved_temperature_shift_drives_cho_events_and_preserves_plan():
     recipe = RunRecipe(
         name="cho_delayed",
         seed=42,
+        dt_h=0.25,
         model_key="cho_fed_batch",
         duration_h=312,
         feed_start_h=48,
