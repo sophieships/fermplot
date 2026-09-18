@@ -61,9 +61,15 @@ def _capture(monkeypatch, recipe, *, held=False, harvest=None, sample_at_feed=Fa
             recipe=recipe,
         )
         if sample_at_feed:
-            monkeypatch.setattr(core, "sample_schedule", lambda *args, **kwargs: [
-                0.0, family.feed_start_h, recipe.duration_h,
-            ])
+            monkeypatch.setattr(
+                core,
+                "sample_schedule",
+                lambda *args, **kwargs: [
+                    0.0,
+                    family.feed_start_h,
+                    recipe.duration_h,
+                ],
+            )
         captured["sample_volume_l"] = config.sample_volume_l
         captured["carbon_factors"] = {
             name: core.compound_of(family, name).carbon_mol_per_g
@@ -246,8 +252,11 @@ def test_cho_harvest_excludes_new_bolus_but_delivers_prior_one(monkeypatch):
 
 @pytest.mark.parametrize(
     ("pool", "r_max", "ks", "dt"),
-    [(5.551115123125783e-17, 1.195194351556, 0.15, 0.0125),
-     (1.0, 2.0, 1.0, 1e-18), (10.0, 2.0, 0.15, 0.0125)],
+    [
+        (5.551115123125783e-17, 1.195194351556, 0.15, 0.0125),
+        (1.0, 2.0, 1.0, 1e-18),
+        (10.0, 2.0, 0.15, 0.0125),
+    ],
 )
 def test_implicit_monod_flux_preserves_small_pools_and_intervals(pool, r_max, ks, dt):
     with localcontext() as ctx:
@@ -268,10 +277,18 @@ def test_implicit_monod_flux_preserves_small_pools_and_intervals(pool, r_max, ks
 def test_yeast_504001_keeps_respiring_after_glucose_depletion(monkeypatch, dt_h):
     from tests.test_synth_yeast import PROGRAM_610
 
-    recipe = RunRecipe(name="late_respiration", seed=504001, **{
-        **PROGRAM_610, "program": "FP-YEA-620", "duration_h": 60.0,
-        "feed_start_h": 10.0, "induction_h": 10.0, "dt_h": dt_h,
-    })
+    recipe = RunRecipe(
+        name="late_respiration",
+        seed=504001,
+        **{
+            **PROGRAM_610,
+            "program": "FP-YEA-620",
+            "duration_h": 60.0,
+            "feed_start_h": 10.0,
+            "induction_h": 10.0,
+            "dt_h": dt_h,
+        },
+    )
     capture = _capture(monkeypatch, recipe)
     rows = capture["result"].rows
     late = [row for row in rows if row["Time (h)"] >= 45.0]
@@ -291,16 +308,24 @@ def test_cho_coincident_bolus_is_in_the_withdrawn_sample(monkeypatch):
         row["Viable Cell Density (10^6 cells/mL)"] * capture["biomass_carbon"]
         + row["Product Concentration (g/L)"] * capture["product_carbon"]
         + row["Byproduct Carbon (mol)"] / row["Vessel Volume (L)"]
-        + sum(row[column] * factors[species] for species, column in (
-            ("glucose", "Glucose (g/L)"), ("lactate", "Lactate (g/L)"),
-            ("glutamine", "Glutamine (g/L)"), ("amino_acids", "Amino Acids (g/L)"),
-            ("dead_cells", "Dead Cells (g/L)"),
-        ))
+        + sum(
+            row[column] * factors[species]
+            for species, column in (
+                ("glucose", "Glucose (g/L)"),
+                ("lactate", "Lactate (g/L)"),
+                ("glutamine", "Glutamine (g/L)"),
+                ("amino_acids", "Amino Acids (g/L)"),
+                ("dead_cells", "Dead Cells (g/L)"),
+            )
+        )
     )
     removed = capture["sample_volumes"][0]
-    assert removed == pytest.approx(min(
-        capture["sample_volume_l"], 0.02 * (row["Vessel Volume (L)"] + removed),
-    ))
+    assert removed == pytest.approx(
+        min(
+            capture["sample_volume_l"],
+            0.02 * (row["Vessel Volume (L)"] + removed),
+        )
+    )
     assert row["Sampled Carbon (mol)"] / removed == pytest.approx(concentration)
     assert any(t == capture["feed_start"] for t, _ in capture["deliveries"])
     assert capture["samples"] == [capture["feed_start"], result.state.time_h]

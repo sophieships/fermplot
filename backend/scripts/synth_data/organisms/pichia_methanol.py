@@ -539,7 +539,10 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         sampling_profile="methanol_induction",
         batch_end_h=feed_start,
         event_times_h=(
-            feed_start, glycerol_stop, methanol_start, planned["temperature_shift_h"],
+            feed_start,
+            glycerol_stop,
+            methanol_start,
+            planned["temperature_shift_h"],
             *control_times,
         ),
     )
