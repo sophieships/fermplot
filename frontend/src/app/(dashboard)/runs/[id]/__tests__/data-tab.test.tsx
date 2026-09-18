@@ -961,9 +961,7 @@ describe('DataTab assay overlay reads', () => {
 
     const view = renderTab();
     view.rerender(
-      <QueryClientProvider
-        client={createTestQueryClient()}
-      >
+      <QueryClientProvider client={createTestQueryClient()}>
         <DataTab
           runName="Test Run"
           catalogFingerprint={'a'.repeat(64)}
@@ -981,12 +979,12 @@ describe('DataTab assay overlay reads', () => {
 });
 
 describe('DataTab grid footnote', () => {
-  it('states the shared axis and what the marks mean', async () => {
+  it('omits coordinate implementation prose', async () => {
     state.search = 'preset=process';
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
-    expect(screen.getByText(/Each acquisition is plotted separately/)).toBeInTheDocument();
+    expect(screen.queryByText(/Each acquisition is plotted separately/)).not.toBeInTheDocument();
   });
 });
 
@@ -1012,7 +1010,9 @@ describe('DataTab phase bands', () => {
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
-    expect(screen.getByText(/Band: production/)).toBeInTheDocument();
+    expect(screen.getByText(/Production band:/)).toBeInTheDocument();
+    expect(screen.queryByText(/Each acquisition is plotted separately/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/independent coordinate group/)).not.toBeInTheDocument();
   });
 
   it('draws no band for a run that declares no production phase', async () => {
@@ -1034,7 +1034,7 @@ describe('DataTab phase bands', () => {
 
     const panels = await screen.findAllByTestId('metric-panel');
     await waitFor(() => expect(panels[0]).toHaveAttribute('data-band', ''));
-    expect(screen.queryByText(/Band: production/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Production band:/)).not.toBeInTheDocument();
   });
 });
 

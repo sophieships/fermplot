@@ -40,6 +40,7 @@ export interface MetricPanelSpec {
 interface MetricPanelGridProps {
   panels: readonly MetricPanelSpec[];
   groupId: string;
+  originLabel?: string;
   xDomain: [number, number];
   xMode: RunTimeAxisMode;
   clockOriginMs: number | null;
@@ -63,6 +64,7 @@ export const PANEL_GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[1
 export function MetricPanelGrid({
   panels,
   groupId,
+  originLabel,
   xDomain,
   xMode,
   clockOriginMs,
@@ -222,7 +224,7 @@ export function MetricPanelGrid({
             >
               <MetricPanel
                 groupId={groupId}
-                footnote={panel.footnote}
+                footnote={originLabel ? `${originLabel} · ${panel.footnote}` : panel.footnote}
                 chart={charts[slot]}
                 titleDetail={`Acquisition ${panel.descriptor.acquisition.id}`}
                 onCursorChange={setCursorHours}
