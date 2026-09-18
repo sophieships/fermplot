@@ -33,15 +33,15 @@ def test_mass_productivity_ivcd_and_qp_units():
 ])
 def test_family_yield_uses_declared_observed_inputs(model, expected):
     contract = observation_contract(model)
-    series = {PRODUCT: points(0, 2), VOLUME: points(2, 3), DCW: points(1, 5 / 3),
+    series = {PRODUCT: points(0, 3), VOLUME: points(2, 2), DCW: points(1, 2.5),
               "Yield (%)": points(0, 0)}
     count = len(contract["yield_substrates"])
     for metric in contract["yield_substrates"]:
-        series[metric] = points(10 / count, 10 / (3 * count))
+        series[metric] = points(10 / count, 5 / count)
     for metric in contract["yield_feeds"]:
         series[metric] = points(0, 0.02 / len(contract["yield_feeds"]))
     for alias in contract["aliases"].values():
-        series[alias] = points(0, 2)
+        series[alias] = points(0, 3)
     derive_observations(series, contract)
     assert series["Yield (%)"][0].value is None
     assert series["Yield (%)"][1].value == pytest.approx(expected, abs=1e-5)
