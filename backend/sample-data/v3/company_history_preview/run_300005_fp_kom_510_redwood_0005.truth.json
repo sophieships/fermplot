@@ -1,32 +1,39 @@
 {
   "anomaly_profile": "normal",
   "balance": {
-    "base_volume_l": 0.07562,
-    "carbon_biomass_mol": 4.55381,
+    "base_volume_l": 0.07667,
+    "carbon_biomass_mol": 4.61057,
     "carbon_closure_fraction": 0.0,
-    "carbon_co2_mol": 6.24023,
-    "carbon_input_mol": 12.00611,
-    "carbon_product_mol": 0.17553,
+    "carbon_co2_mol": 6.33674,
+    "carbon_input_mol": 12.18187,
+    "carbon_product_mol": 0.17596,
     "carbon_residual_mol": {
       "glycerol": 0.0,
-      "lysate": 0.41595,
-      "methanol": 0.09244,
-      "peptides": 0.0534
+      "lysate": 0.43157,
+      "methanol": 0.09207,
+      "peptides": 0.0557
     },
-    "carbon_sampled_mol": 0.47474,
-    "gas_closure_fraction": 0.01701,
-    "independent_carbon_audit": {
-      "accounted_carbon_mol": 12.006107,
-      "biomass_carbon_mol": 4.553806,
-      "byproduct_carbon_mol": 0.469354,
+    "carbon_sampled_mol": 0.47927,
+    "clean_trajectory_carbon_audit": {
+      "accounted_carbon_mol": 12.18187,
+      "biomass_carbon_mol": 4.610567,
+      "byproduct_carbon_mol": 0.487273,
       "closure_fraction": 0.0,
-      "input_carbon_mol": 12.006107,
-      "offgas_co2_carbon_mol": 6.240233,
-      "product_carbon_mol": 0.175535,
-      "residual_substrate_carbon_mol": 0.09244,
-      "sampled_carbon_mol": 0.47474
+      "input_carbon_mol": 12.18187,
+      "offgas_co2_carbon_mol": 6.336736,
+      "product_carbon_mol": 0.175956,
+      "residual_substrate_carbon_mol": 0.092069,
+      "sampled_carbon_mol": 0.479269
     },
+    "evaporated_volume_l": 0.015284394180060898,
+    "evaporation_fraction_per_h": 0.0001,
+    "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
+    "gas_closure_fraction": 0.0387,
+    "initial_working_volume_l": 1.2,
+    "maximum_working_volume_l": 1.4971734510793333,
     "sampled_volume_l": 0.232,
+    "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
   "events": [
@@ -38,12 +45,12 @@
     {
       "description": "Feed start",
       "event_type": "feed_start",
-      "time_hours": 11.856
+      "time_hours": 11.804
     },
     {
-      "description": "Production induction",
+      "description": "Methanol induction",
       "event_type": "induction",
-      "time_hours": 44.88
+      "time_hours": 45.3
     },
     {
       "description": "Harvest",
@@ -89,14 +96,14 @@
   "pathologies": [],
   "phases": [
     {
-      "end_time_hours": 11.856,
+      "end_time_hours": 11.804,
       "phase_type": "batch",
       "start_time_hours": 0.0
     },
     {
       "end_time_hours": 45.3,
       "phase_type": "feed",
-      "start_time_hours": 11.856
+      "start_time_hours": 11.804
     },
     {
       "end_time_hours": 120.0,
@@ -108,27 +115,32 @@
     "clone": "parent",
     "do_setpoint_percent": 30.0,
     "feed_rate_g_l_h": 1.3,
+    "feed_start_h": 11.856,
+    "induction_h": 44.88,
     "inoculum_density": 2.2,
     "medium": "M1",
     "methanol_setpoint_g_l": 2.0,
     "ph_setpoint": 5.0,
     "production_temperature_c": 25.0,
     "temperature_c": 30.0,
-    "temperature_shift_h": 45.3
+    "temperature_shift_h": 44.88
   },
   "product": "secreted protein FP-510",
   "program": "FP-KOM-510",
   "recipe": "fp-kom-510_redwood_0005",
   "recorded_conditions": {
     "clone": "parent",
-    "do_setpoint_percent": 30.4,
+    "do_setpoint_percent": 48.1,
     "feed_rate_g_l_h": 1.279,
+    "feed_start_h": 11.804,
+    "induction_h": 45.3,
     "inoculum_density": 2.0966,
     "medium": "M1",
-    "methanol_setpoint_g_l": 1.958,
-    "ph_setpoint": 5.02,
-    "production_temperature_c": 24.93,
-    "temperature_c": 29.91,
+    "methanol_setpoint_g_l": 1.974,
+    "ph_setpoint": 4.997,
+    "production_start_h": 45.3,
+    "production_temperature_c": 25.03,
+    "temperature_c": 30.0,
     "temperature_shift_h": 45.3
   },
   "sample_times_h": [
@@ -193,7 +205,8 @@
         "Temperature (C)",
         "Agitation (RPM)",
         "Base Weight (kg)",
-        "Vessel Volume (L)"
+        "Vessel Volume (L)",
+        "Sampled Volume (L)"
       ],
       "name": "process",
       "noise_fraction": 0.002,
@@ -214,28 +227,28 @@
     }
   ],
   "signatures": {
-    "antifoam_shots": 7,
-    "doubling_time_h": 2.958,
-    "exponential_phase_r2": 0.99983,
+    "antifoam_shots": 8,
+    "doubling_time_h": 2.891,
+    "exponential_phase_r2": 0.99988,
     "exponential_window_h": [
       1.0,
-      11.5
+      11.1
     ],
-    "glycerol_depletion_h": 11.5,
+    "glycerol_depletion_h": 11.19,
     "lag_h": 1.186,
-    "max_co2_offgas_percent": 2.94,
-    "max_dcw_g_per_L": 74.95,
-    "max_methanol_g_per_L": 1.991,
-    "mean_methanol_g_per_L": 1.958,
-    "methanol_adaptation_h": 2.3,
-    "min_do_percent": 0.4,
-    "mu_max_fit_1_per_h": 0.2343,
-    "peak_our_mmol_per_l_h": 129.48,
+    "max_co2_offgas_percent": 2.91,
+    "max_dcw_g_per_L": 76.26,
+    "max_methanol_g_per_L": 1.989,
+    "mean_methanol_g_per_L": 1.974,
+    "methanol_adaptation_h": 3.02,
+    "min_do_percent": 26.37,
+    "mu_max_fit_1_per_h": 0.2398,
+    "peak_our_mmol_per_l_h": 132.57,
     "product_at_induction_g_per_L": 0.0,
-    "rq_mean_glycerol": 0.695,
-    "rq_mean_glycerol_batch": 0.694,
-    "rq_mean_glycerol_fed_batch": 0.694,
-    "rq_mean_methanol": 0.562,
+    "rq_mean_glycerol": 0.694,
+    "rq_mean_glycerol_batch": 0.693,
+    "rq_mean_glycerol_fed_batch": 0.693,
+    "rq_mean_methanol": 0.561,
     "sample_count": 30
   },
   "site": "Redwood City PD",
@@ -247,13 +260,13 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "degraded_product_g_per_L": 0.797,
-    "final_product_g_per_L": 2.621,
-    "max_dcw_g_per_L": 74.954,
-    "max_foam_proxy": 0.474,
-    "max_methanol_g_per_L": 1.991,
-    "mean_methanol_g_per_L": 1.958,
-    "productivity_g_per_L_per_h": 0.0218,
-    "total_methanol_delivered_kg": 0.2786
+    "degraded_product_g_per_L": 0.836,
+    "final_product_g_per_L": 2.64,
+    "max_dcw_g_per_L": 76.256,
+    "max_foam_proxy": 0.479,
+    "max_methanol_g_per_L": 1.989,
+    "mean_methanol_g_per_L": 1.974,
+    "productivity_g_per_L_per_h": 0.022,
+    "total_methanol_delivered_kg": 0.2844
   }
 }

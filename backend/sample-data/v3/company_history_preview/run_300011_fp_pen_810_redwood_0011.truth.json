@@ -1,32 +1,39 @@
 {
   "anomaly_profile": "normal",
   "balance": {
-    "base_volume_l": 0.04998,
-    "carbon_biomass_mol": 1.16444,
+    "base_volume_l": 0.04986,
+    "carbon_biomass_mol": 1.12607,
     "carbon_closure_fraction": 0.0,
-    "carbon_co2_mol": 8.41306,
-    "carbon_input_mol": 13.02615,
-    "carbon_product_mol": 1.79872,
+    "carbon_co2_mol": 8.32046,
+    "carbon_input_mol": 12.88831,
+    "carbon_product_mol": 1.79089,
     "carbon_residual_mol": {
-      "glucose": 0.00052,
-      "lactose": 0.41546,
-      "lysate": 0.31056,
-      "penicilloic_acid": 0.40038
+      "glucose": 0.00048,
+      "lactose": 0.42113,
+      "lysate": 0.29906,
+      "penicilloic_acid": 0.40345
     },
-    "carbon_sampled_mol": 0.52302,
-    "gas_closure_fraction": 0.01574,
-    "independent_carbon_audit": {
-      "accounted_carbon_mol": 13.026149,
-      "biomass_carbon_mol": 1.16444,
-      "byproduct_carbon_mol": 0.710935,
+    "carbon_sampled_mol": 0.52677,
+    "clean_trajectory_carbon_audit": {
+      "accounted_carbon_mol": 12.888312,
+      "biomass_carbon_mol": 1.126066,
+      "byproduct_carbon_mol": 0.702513,
       "closure_fraction": 0.0,
-      "input_carbon_mol": 13.026149,
-      "offgas_co2_carbon_mol": 8.413064,
-      "product_carbon_mol": 1.798718,
-      "residual_substrate_carbon_mol": 0.415976,
-      "sampled_carbon_mol": 0.523017
+      "input_carbon_mol": 12.888312,
+      "offgas_co2_carbon_mol": 8.320465,
+      "product_carbon_mol": 1.790894,
+      "residual_substrate_carbon_mol": 0.421606,
+      "sampled_carbon_mol": 0.526768
     },
+    "evaporated_volume_l": 0.02737205112615282,
+    "evaporation_fraction_per_h": 0.0001,
+    "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
+    "gas_closure_fraction": 0.02189,
+    "initial_working_volume_l": 1.12,
+    "maximum_working_volume_l": 1.4564899669236062,
     "sampled_volume_l": 0.224,
+    "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
   "events": [
@@ -38,12 +45,12 @@
     {
       "description": "Feed start",
       "event_type": "feed_start",
-      "time_hours": 30.464
+      "time_hours": 29.978
     },
     {
-      "description": "Production induction",
-      "event_type": "induction",
-      "time_hours": 71.28
+      "description": "Idiophase feed-program transition",
+      "event_type": "production_start",
+      "time_hours": 70.27
     },
     {
       "description": "Harvest",
@@ -87,14 +94,14 @@
   "pathologies": [],
   "phases": [
     {
-      "end_time_hours": 30.464,
+      "end_time_hours": 29.978,
       "phase_type": "batch",
       "start_time_hours": 0.0
     },
     {
       "end_time_hours": 70.27,
       "phase_type": "feed",
-      "start_time_hours": 30.464
+      "start_time_hours": 29.978
     },
     {
       "end_time_hours": 220.0,
@@ -106,6 +113,8 @@
     "clone": "parent",
     "do_setpoint_percent": 30.0,
     "feed_rate_g_l_h": 1.3,
+    "feed_start_h": 30.464,
+    "induction_h": 71.28,
     "inoculum_density": 0.55,
     "medium": "M1",
     "ph_setpoint": 6.5,
@@ -116,12 +125,14 @@
   "recipe": "fp-pen-810_redwood_0011",
   "recorded_conditions": {
     "clone": "parent",
-    "do_setpoint_percent": 36.9,
-    "feed_rate_g_l_h": 1.3214,
+    "do_setpoint_percent": 34.8,
+    "feed_rate_g_l_h": 1.322,
+    "feed_start_h": 29.978,
     "inoculum_density": 0.6173,
     "medium": "M1",
-    "ph_setpoint": 6.5,
-    "temperature_c": 25.04
+    "ph_setpoint": 6.496,
+    "production_start_h": 70.27,
+    "temperature_c": 25.0
   },
   "sample_times_h": [
     0.0,
@@ -181,7 +192,8 @@
         "Temperature (C)",
         "Agitation (RPM)",
         "Base Weight (kg)",
-        "Vessel Volume (L)"
+        "Vessel Volume (L)",
+        "Sampled Volume (L)"
       ],
       "name": "process",
       "noise_fraction": 0.002,
@@ -203,27 +215,27 @@
     }
   ],
   "signatures": {
-    "dcw_at_harvest_g_per_L": 19.341,
-    "doubling_time_h": 8.075,
-    "exponential_phase_r2": 0.99964,
+    "dcw_at_harvest_g_per_L": 19.148,
+    "doubling_time_h": 8.035,
+    "exponential_phase_r2": 0.99968,
     "exponential_window_h": [
       3.0,
-      36.0
+      35.0
     ],
-    "glucose_depletion_h": 36.2,
-    "hydrolysis_loss_g_per_L": 6.545,
-    "lactose_final_g_per_L": 7.992,
+    "glucose_depletion_h": 35.93,
+    "hydrolysis_loss_g_per_L": 6.634,
+    "lactose_final_g_per_L": 8.293,
     "lag_h": 2.089,
-    "max_co2_offgas_percent": 2.37,
-    "max_dcw_g_per_L": 21.795,
-    "max_viscosity_cP": 274.95,
-    "min_do_percent": 19.07,
-    "min_do_percent_late": 29.87,
-    "mu_max_fit_1_per_h": 0.0858,
-    "peak_our_mmol_per_l_h": 41.98,
-    "peak_penicillin_g_per_L": 25.351,
-    "penicillin_at_harvest_g_per_L": 25.351,
-    "penicillin_onset_h": 37.2,
+    "max_co2_offgas_percent": 2.42,
+    "max_dcw_g_per_L": 21.766,
+    "max_viscosity_cP": 273.6,
+    "min_do_percent": 16.98,
+    "min_do_percent_late": 27.79,
+    "mu_max_fit_1_per_h": 0.0863,
+    "peak_our_mmol_per_l_h": 41.99,
+    "peak_penicillin_g_per_L": 25.84,
+    "penicillin_at_harvest_g_per_L": 25.84,
+    "penicillin_onset_h": 36.71,
     "rq_mean_batch": 1.051,
     "rq_mean_feed_phase": 1.056,
     "rq_mean_production": 1.057,
@@ -238,14 +250,14 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "final_lactose_g_per_L": 7.992,
-    "final_product_g_per_L": 25.351,
-    "hydrolysis_loss_g_per_L": 6.545,
-    "max_dcw_g_per_L": 21.795,
-    "max_penicillin_g_per_L": 25.351,
-    "max_viscosity_cP": 274.949,
-    "peak_OUR_mmol_per_L_per_h": 41.981,
-    "penicillin_at_harvest_g_per_L": 25.351,
-    "productivity_g_per_L_per_h": 0.1152
+    "final_lactose_g_per_L": 8.293,
+    "final_product_g_per_L": 25.84,
+    "hydrolysis_loss_g_per_L": 6.634,
+    "max_dcw_g_per_L": 21.766,
+    "max_penicillin_g_per_L": 25.84,
+    "max_viscosity_cP": 273.598,
+    "peak_OUR_mmol_per_L_per_h": 41.992,
+    "penicillin_at_harvest_g_per_L": 25.84,
+    "productivity_g_per_L_per_h": 0.1175
   }
 }

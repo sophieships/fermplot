@@ -1,34 +1,41 @@
 {
   "anomaly_profile": "normal",
   "balance": {
-    "base_volume_l": 0.03239,
-    "carbon_biomass_mol": 0.21775,
+    "base_volume_l": 0.02708,
+    "carbon_biomass_mol": 0.23665,
     "carbon_closure_fraction": 0.0,
-    "carbon_co2_mol": 1.36409,
-    "carbon_input_mol": 3.55329,
-    "carbon_product_mol": 0.35664,
+    "carbon_co2_mol": 1.33825,
+    "carbon_input_mol": 2.56026,
+    "carbon_product_mol": 0.27895,
     "carbon_residual_mol": {
-      "amino_acids": 0.60267,
-      "dead_cells": 0.08332,
-      "glucose": 0.44923,
-      "glutamine": 0.17962,
-      "lactate": 0.12856,
-      "lysate": 0.12394
+      "amino_acids": 0.08129,
+      "dead_cells": 0.07559,
+      "glucose": 0.2771,
+      "glutamine": 0.05429,
+      "lactate": 0.06163,
+      "lysate": 0.11105
     },
-    "carbon_sampled_mol": 0.04746,
-    "gas_closure_fraction": 0.00453,
-    "independent_carbon_audit": {
-      "accounted_carbon_mol": 3.553285,
-      "biomass_carbon_mol": 0.217754,
-      "byproduct_carbon_mol": 0.123944,
+    "carbon_sampled_mol": 0.04547,
+    "clean_trajectory_carbon_audit": {
+      "accounted_carbon_mol": 2.560259,
+      "biomass_carbon_mol": 0.236647,
+      "byproduct_carbon_mol": 0.111048,
       "closure_fraction": 0.0,
-      "input_carbon_mol": 3.553285,
-      "offgas_co2_carbon_mol": 1.364094,
-      "product_carbon_mol": 0.35664,
-      "residual_substrate_carbon_mol": 1.443396,
-      "sampled_carbon_mol": 0.047457
+      "input_carbon_mol": 2.560259,
+      "offgas_co2_carbon_mol": 1.338253,
+      "product_carbon_mol": 0.278946,
+      "residual_substrate_carbon_mol": 0.549898,
+      "sampled_carbon_mol": 0.045468
     },
+    "evaporated_volume_l": 0.03802802639088853,
+    "evaporation_fraction_per_h": 0.0001,
+    "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
+    "gas_closure_fraction": 0.01037,
+    "initial_working_volume_l": 1.0,
+    "maximum_working_volume_l": 1.5522590184515668,
     "sampled_volume_l": 0.075,
+    "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
   "events": [
@@ -40,12 +47,12 @@
     {
       "description": "Feed start",
       "event_type": "feed_start",
-      "time_hours": 70.272
+      "time_hours": 70.203
     },
     {
-      "description": "Production induction",
-      "event_type": "induction",
-      "time_hours": 72.72
+      "description": "Temperature shift to production setpoint",
+      "event_type": "temperature_shift",
+      "time_hours": 144.0
     },
     {
       "description": "Harvest",
@@ -79,14 +86,14 @@
   "pathologies": [],
   "phases": [
     {
-      "end_time_hours": 70.272,
+      "end_time_hours": 70.203,
       "phase_type": "batch",
       "start_time_hours": 0.0
     },
     {
       "end_time_hours": 144.0,
       "phase_type": "feed",
-      "start_time_hours": 70.272
+      "start_time_hours": 70.203
     },
     {
       "end_time_hours": 312.0,
@@ -98,6 +105,8 @@
     "clone": "parent",
     "do_setpoint_percent": 40.0,
     "feed_bolus_percent_per_day": 5.0,
+    "feed_start_h": 70.27199999999999,
+    "induction_h": 72.72,
     "inoculum_density": 0.5,
     "medium": "M1",
     "ph_setpoint": 7.0,
@@ -110,13 +119,15 @@
   "recipe": "fp-mab-411_redwood_0004",
   "recorded_conditions": {
     "clone": "parent",
-    "do_setpoint_percent": 44.7,
+    "do_setpoint_percent": 60.2,
     "feed_bolus_percent_per_day": 5.012,
+    "feed_start_h": 70.203,
     "inoculum_density": 0.4487,
     "medium": "M1",
-    "ph_setpoint": 7.018,
-    "production_temperature_c": 32.83,
-    "temperature_c": 36.31,
+    "ph_setpoint": 7.021,
+    "production_start_h": 144.0,
+    "production_temperature_c": 33.02,
+    "temperature_c": 36.5,
     "temperature_shift_h": 144.0
   },
   "sample_times_h": [
@@ -154,6 +165,8 @@
     {
       "interval_h": 0.25,
       "metrics": [
+        "Glucose Delivered (kg)",
+        "Amino Acids Delivered (kg)",
         "DO (%)",
         "Feed Delivered (kg)",
         "CER (mmol/L*hr)",
@@ -165,7 +178,8 @@
         "Temperature (C)",
         "Agitation (RPM)",
         "Base Weight (kg)",
-        "Vessel Volume (L)"
+        "Vessel Volume (L)",
+        "Sampled Volume (L)"
       ],
       "name": "process",
       "noise_fraction": 0.002,
@@ -174,6 +188,7 @@
     {
       "interval_h": 8.0,
       "metrics": [
+        "Amino Acids (g/L)",
         "Glucose (g/L)",
         "Lactate (g/L)",
         "Ammonia (mM)",
@@ -192,34 +207,34 @@
   ],
   "signatures": {
     "bolus_count": 11,
-    "doubling_time_h": 26.73,
-    "exponential_phase_r2": 0.99857,
+    "doubling_time_h": 24.75,
+    "exponential_phase_r2": 0.99845,
     "exponential_window_h": [
       24.0,
       120.0
     ],
-    "final_vcd": 6.216,
-    "final_viability_percent": 72.33,
-    "glucose_max_after_feed_start": 5.522,
-    "glucose_min_after_feed_start": 3.179,
-    "ivcd_10e6_cell_day_per_mL": 90.32,
-    "lactate_switch_day": 5.93,
+    "final_vcd": 10.765,
+    "final_viability_percent": 75.79,
+    "glucose_max_after_feed_start": 5.5,
+    "glucose_min_after_feed_start": 2.73,
+    "ivcd_10e6_cell_day_per_mL": 125.33,
+    "lactate_switch_day": 6.04,
     "lag_h": 14.91,
-    "max_ammonia_mM": 3.926,
-    "max_co2_offgas_percent": 1.81,
-    "max_lactate_g_per_L": 3.451,
-    "max_osmolality_mOsm_per_kg": 390.8,
-    "mean_qp_pg_per_cell_day": 35.78,
-    "min_do_percent": 35.15,
-    "mu_max_fit_1_per_h": 0.02593,
-    "peak_our_mmol_per_l_h": 7.678,
-    "peak_vcd": 12.304,
-    "peak_vcd_day": 6.26,
+    "max_ammonia_mM": 2.558,
+    "max_co2_offgas_percent": 1.83,
+    "max_lactate_g_per_L": 4.061,
+    "max_osmolality_mOsm_per_kg": 387.5,
+    "mean_qp_pg_per_cell_day": 32.14,
+    "min_do_percent": 35.21,
+    "mu_max_fit_1_per_h": 0.028,
+    "peak_our_mmol_per_l_h": 10.007,
+    "peak_vcd": 16.13,
+    "peak_vcd_day": 6.92,
     "rq_mean_growth": 1.025,
-    "rq_mean_production": 1.011,
+    "rq_mean_production": 1.01,
     "sample_count": 16,
-    "titer_g_per_L": 3.232,
-    "titer_rise_after_peak_vcd_g_per_L": 2.422
+    "titer_g_per_L": 4.028,
+    "titer_rise_after_peak_vcd_g_per_L": 2.636
   },
   "site": "Redwood City PD",
   "tags": [
@@ -230,11 +245,11 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "final_product_g_per_L": 3.232,
-    "final_viability_percent": 72.326,
-    "max_ammonia_mM": 3.926,
-    "max_lactate_g_per_L": 3.451,
-    "max_osmolality_mOsm_per_kg": 390.758,
-    "max_vcd_10e6_cells_per_mL": 12.304
+    "final_product_g_per_L": 4.028,
+    "final_viability_percent": 75.792,
+    "max_ammonia_mM": 2.558,
+    "max_lactate_g_per_L": 4.061,
+    "max_osmolality_mOsm_per_kg": 387.49,
+    "max_vcd_10e6_cells_per_mL": 16.13
   }
 }

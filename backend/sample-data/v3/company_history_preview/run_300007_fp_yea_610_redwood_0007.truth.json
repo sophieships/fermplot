@@ -1,32 +1,39 @@
 {
   "anomaly_profile": "normal",
   "balance": {
-    "base_volume_l": 0.03827,
-    "carbon_biomass_mol": 0.33972,
+    "base_volume_l": 0.03831,
+    "carbon_biomass_mol": 0.33941,
     "carbon_closure_fraction": 0.0,
-    "carbon_co2_mol": 2.46022,
-    "carbon_input_mol": 7.28765,
+    "carbon_co2_mol": 2.4683,
+    "carbon_input_mol": 7.28402,
     "carbon_product_mol": 0.0,
     "carbon_residual_mol": {
-      "dead_cells": 0.05567,
-      "ethanol": 3.65101,
+      "dead_cells": 0.05575,
+      "ethanol": 3.63984,
       "glucose": 0.0,
-      "glycerol": 0.1795
+      "glycerol": 0.17934
     },
-    "carbon_sampled_mol": 0.60153,
-    "gas_closure_fraction": 0.04547,
-    "independent_carbon_audit": {
-      "accounted_carbon_mol": 7.287648,
-      "biomass_carbon_mol": 0.339723,
-      "byproduct_carbon_mol": 0.055675,
+    "carbon_sampled_mol": 0.60139,
+    "clean_trajectory_carbon_audit": {
+      "accounted_carbon_mol": 7.284023,
+      "biomass_carbon_mol": 0.339406,
+      "byproduct_carbon_mol": 0.055751,
       "closure_fraction": 0.0,
-      "input_carbon_mol": 7.287648,
-      "offgas_co2_carbon_mol": 2.460222,
-      "product_carbon_mol": 3.651007,
-      "residual_substrate_carbon_mol": 0.179496,
-      "sampled_carbon_mol": 0.601525
+      "input_carbon_mol": 7.284023,
+      "offgas_co2_carbon_mol": 2.468304,
+      "product_carbon_mol": 3.639836,
+      "residual_substrate_carbon_mol": 0.179338,
+      "sampled_carbon_mol": 0.601387
     },
+    "evaporated_volume_l": 0.005915469529621956,
+    "evaporation_fraction_per_h": 0.0001,
+    "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
+    "gas_closure_fraction": 0.04267,
+    "initial_working_volume_l": 1.2,
+    "maximum_working_volume_l": 1.3002773753577856,
     "sampled_volume_l": 0.176,
+    "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
   "events": [
@@ -38,12 +45,7 @@
     {
       "description": "Feed start",
       "event_type": "feed_start",
-      "time_hours": 8.096
-    },
-    {
-      "description": "Production induction",
-      "event_type": "induction",
-      "time_hours": 8.096
+      "time_hours": 8.451
     },
     {
       "description": "Harvest",
@@ -87,25 +89,22 @@
   "pathologies": [],
   "phases": [
     {
-      "end_time_hours": 8.096,
+      "end_time_hours": 8.451,
       "phase_type": "batch",
       "start_time_hours": 0.0
     },
     {
-      "end_time_hours": 10.496,
-      "phase_type": "feed",
-      "start_time_hours": 8.096
-    },
-    {
       "end_time_hours": 48.0,
       "phase_type": "production",
-      "start_time_hours": 10.496
+      "start_time_hours": 8.451
     }
   ],
   "planned_conditions": {
     "clone": "parent",
     "do_setpoint_percent": 20.0,
     "feed_rate_g_l_h": 5.7,
+    "feed_start_h": 8.096,
+    "induction_h": 8.096,
     "inoculum_density": 0.25,
     "medium": "M1",
     "ph_setpoint": 5.0,
@@ -116,12 +115,14 @@
   "recipe": "fp-yea-610_redwood_0007",
   "recorded_conditions": {
     "clone": "parent",
-    "do_setpoint_percent": 39.8,
-    "feed_rate_g_l_h": 5.575,
+    "do_setpoint_percent": 39.0,
+    "feed_rate_g_l_h": 5.576,
+    "feed_start_h": 8.451,
     "inoculum_density": 0.2688,
     "medium": "M1",
-    "ph_setpoint": 4.995,
-    "temperature_c": 32.12
+    "ph_setpoint": 4.997,
+    "production_start_h": 8.451,
+    "temperature_c": 32.0
   },
   "sample_times_h": [
     0.0,
@@ -178,7 +179,8 @@
         "Temperature (C)",
         "Agitation (RPM)",
         "Base Weight (kg)",
-        "Vessel Volume (L)"
+        "Vessel Volume (L)",
+        "Sampled Volume (L)"
       ],
       "name": "process",
       "noise_fraction": 0.002,
@@ -200,36 +202,36 @@
     }
   ],
   "signatures": {
-    "crabtree_onset_h": 2.95,
+    "crabtree_onset_h": 2.88,
     "diauxic_shift_h": null,
-    "doubling_time_h": 1.785,
-    "ethanol_yield_g_per_g": 0.4311,
-    "ethanol_yield_percent_of_theoretical": 84.37,
-    "exponential_phase_r2": 0.9993,
+    "doubling_time_h": 1.77,
+    "ethanol_yield_g_per_g": 0.4312,
+    "ethanol_yield_percent_of_theoretical": 84.38,
+    "exponential_phase_r2": 0.99923,
     "exponential_window_h": [
       1.5,
       6.25
     ],
-    "fermentative_glucose_fraction": 0.9499,
-    "final_ethanol_g_per_L": 68.579,
+    "fermentative_glucose_fraction": 0.95,
+    "final_ethanol_g_per_L": 68.708,
     "final_nitrogen_g_per_L": 0.0,
-    "final_viability_percent": 85.92,
-    "glucose_depletion_h": 44.8,
-    "glycerol_final_g_per_L": 4.493,
+    "final_viability_percent": 85.89,
+    "glucose_depletion_h": 44.0,
+    "glycerol_final_g_per_L": 4.512,
     "lag_h": 1.224,
-    "max_co2_offgas_percent": 3.57,
-    "min_do_percent": 13.22,
-    "mu_max_fit_1_per_h": 0.3883,
-    "peak_ethanol_g_per_L": 68.752,
-    "peak_ethanol_h": 45.75,
-    "peak_our_mmol_per_l_h": 21.92,
+    "max_co2_offgas_percent": 3.6,
+    "min_do_percent": 13.77,
+    "mu_max_fit_1_per_h": 0.3916,
+    "peak_ethanol_g_per_L": 69.011,
+    "peak_ethanol_h": 44.9,
+    "peak_our_mmol_per_l_h": 22.14,
     "residual_glucose_g_per_L": 0.0,
-    "rq_max": 6.735,
-    "rq_mean_batch": 5.176,
+    "rq_max": 6.71,
+    "rq_mean_batch": 5.177,
     "rq_mean_diauxic": null,
-    "rq_mean_feed_phase": 5.923,
-    "rq_mean_fermentative": 5.81,
-    "rq_mean_production": 5.538,
+    "rq_mean_feed_phase": 5.927,
+    "rq_mean_fermentative": 5.811,
+    "rq_mean_production": 5.426,
     "sample_count": 23
   },
   "site": "Redwood City PD",
@@ -241,16 +243,16 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "ethanol_yield_g_per_g": 0.4311,
-    "final_ethanol_g_per_L": 68.579,
-    "final_glycerol_g_per_L": 4.493,
-    "final_product_g_per_L": 68.579,
-    "final_viability_percent": 85.92,
-    "glucose_consumed_g_per_L": 182.021,
-    "max_dcw_g_per_L": 8.406,
-    "peak_OUR_mmol_per_L_per_h": 21.92,
-    "peak_ethanol_g_per_L": 68.752,
-    "productivity_g_per_L_per_h": 1.4287,
+    "ethanol_yield_g_per_g": 0.4312,
+    "final_ethanol_g_per_L": 68.708,
+    "final_glycerol_g_per_L": 4.512,
+    "final_product_g_per_L": 68.708,
+    "final_viability_percent": 85.89,
+    "glucose_consumed_g_per_L": 181.931,
+    "max_dcw_g_per_L": 8.425,
+    "peak_OUR_mmol_per_L_per_h": 22.14,
+    "peak_ethanol_g_per_L": 69.011,
+    "productivity_g_per_L_per_h": 1.4314,
     "residual_glucose_g_per_L": 0.0
   }
 }

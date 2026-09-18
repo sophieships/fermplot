@@ -97,7 +97,7 @@ def test_the_inventory_counts_the_manifest_and_an_empty_ledger(session):
     assert inventory.corpus_name == "company_history_preview"
     assert inventory.entry_count == 12
     assert inventory.selected_count == 12
-    assert inventory.expected_measurement_count == 83078
+    assert inventory.expected_measurement_count == 94899
     assert (inventory.already_completed, inventory.previously_failed) == (0, 0)
     assert inventory.never_attempted == 12
     assert inventory.is_resume is False
@@ -340,7 +340,7 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
         corpus_fingerprint = "b" * 64
         generator_revision = "v3-corpus-2"
         expected = 12
-        expected_measurements = 83078
+        expected_measurements = 94899
         created = 11
         adopted = 0
         skipped = 0
