@@ -30,6 +30,7 @@ from scripts.synth_data.organisms.core import (
     microbial_reactor_config,
     monod,
     ratkowsky_factor,
+    reporting_grid_rows,
     resolve_planned,
     rq_series,
     run_reactor,
@@ -389,6 +390,9 @@ class BacillusFamily:
 
     def columns(self, state: State, rates: Rates, ctx: Context) -> dict[str, float]:
         """Return the Bacillus specific columns."""
+        # Harvest sampling still removes nitrogen even though physiology stops there.
+        if ctx.dt_h == 0.0:
+            self._account_for_samples(state)
         t = state.time_h
         protease_au = AU_PER_ML_PER_G_PER_L * state.species.get("protease", 0.0)
         glucose_consumed_g = (
@@ -511,6 +515,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         lag_h=BATCH_LAG_H,
         sampling_profile="microbial",
         batch_end_h=feed_start,
+        event_times_h=(feed_start,),
     )
     rows = result.rows
     final = rows[-1]
@@ -530,9 +535,8 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     )
     growth_rows = [
         r
-        for r in rows
+        for r in reporting_grid_rows(rows, recipe.dt_h * max(1, round(0.2 / recipe.dt_h)))
         if 2.5 <= r["Time (h)"] <= min(depletion_h, feed_start)
-        and round(r["Time (h)"] / recipe.dt_h) % max(1, round(0.2 / recipe.dt_h)) == 0
     ]
     fit = fit_exponential_phase(
         [r["Time (h)"] for r in growth_rows],

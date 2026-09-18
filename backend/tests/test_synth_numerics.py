@@ -1,0 +1,228 @@
+"""Physical-step refinement and event delivery contracts for the six families."""
+
+from copy import deepcopy
+from importlib import import_module
+
+import pytest
+
+from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms import core
+from scripts.synth_data.organisms.registry import get_simulator
+from scripts.synth_data.studies.recipes import history_runs
+
+PROGRAMS = ("FP-ECP-101", "FP-MAB-310", "FP-KOM-510", "FP-YEA-610", "FP-BAC-720", "FP-PEN-810")
+
+
+def _recipe(program):
+    return next(
+        RunRecipe.model_validate(h.overrides)
+        for h in history_runs()
+        if h.overrides["program"] == program
+    )
+
+
+def _capture(monkeypatch, recipe, *, held=False, harvest=None):
+    original = core.run_reactor
+    cascade = core._apply_cascade
+    captured = {}
+    held_values = []
+
+    class Captured(Exception):
+        pass
+
+    def apply_cascade(config, state):
+        if held and state.time_h >= 21:
+            if not held_values:
+                held_values.extend(
+                    (state.agitation_rpm, state.airflow_vvm, state.o2_fraction, state.controller_u)
+                )
+            state.agitation_rpm, state.airflow_vvm, state.o2_fraction, state.controller_u = (
+                held_values
+            )
+        else:
+            cascade(config, state)
+        captured["last_advanced"] = (state.temp_c, state.ph, state.controller_u)
+
+    def run(recipe, family, config, feeds, **kwargs):
+        if harvest is not None:
+            recipe = recipe.model_copy(update={"duration_h": harvest(family)})
+        captured.update(
+            inputs=deepcopy(
+                (kwargs["planned"], {k: v for k, v in vars(family).items() if k != "recipe"})
+            ),
+            boundaries=kwargs["event_times_h"],
+            feed_densities={name: feed.density_kg_per_l for name, feed in feeds.items()},
+            deliveries=[],
+            samples=[],
+            raw_mu=[],
+            inventories=[],
+            calls={"rates": 0, "feeds": 0, "boluses": 0},
+            recipe=recipe,
+        )
+        columns = family.columns
+        sample_count = 0
+
+        def observe(state, rates, ctx):
+            nonlocal sample_count
+            if state.sample_count != sample_count:
+                captured["samples"].append(state.time_h)
+                sample_count = state.sample_count
+            captured["raw_mu"].append(rates.mu)
+            captured["inventories"].append(min(state.x, state.p, *state.species.values()))
+            return dict(columns(state, rates, ctx), physical_do=state.do_percent)
+
+        monkeypatch.setattr(family, "columns", observe)
+        for name in ("rates", "feeds", "boluses"):
+            callback = getattr(family, name)
+
+            def counted(state, ctx, callback=callback, name=name):
+                captured["calls"][name] += 1
+                value = callback(state, ctx)
+                if name == "boluses" and value:
+                    captured["deliveries"].append((state.time_h, dict(value)))
+                return value
+
+            monkeypatch.setattr(family, name, counted)
+        captured["result"] = original(recipe, family, config, feeds, **kwargs)
+        captured["bolus_count"] = getattr(family, "bolus_count", 0)
+        captured["accounted_sample_l"] = getattr(family, "_last_sampled_l", None)
+        captured["feed_start"] = family.feed_start_h
+        captured["bolus_interval"] = getattr(family, "bolus_interval_h", None)
+        raise Captured
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(core, "_apply_cascade", apply_cascade)
+        for module in (
+            "ecoli_glucose",
+            "cho_fed_batch",
+            "pichia_methanol",
+            "yeast_ethanol",
+            "bacillus_secreted",
+            "penicillium_penicillin",
+        ):
+            scoped.setattr(
+                import_module(f"scripts.synth_data.organisms.{module}"), "run_reactor", run
+            )
+        with pytest.raises(Captured):
+            get_simulator(recipe.model_key)(recipe)
+    return captured
+
+
+def _metrics(capture):
+    result = capture["result"]
+    rows = result.rows
+    band = [r["physical_do"] for r in rows if 21 <= r["Time (h)"] <= 23]
+    integral = sum(
+        a["OUR (mmol/L*hr)"] * (b["Time (h)"] - a["Time (h)"]) for a, b in zip(rows, rows[1:])
+    )
+    mean = (
+        sum(
+            a["OUR (mmol/L*hr)"] * max(0, min(23, b["Time (h)"]) - max(21, a["Time (h)"]))
+            for a, b in zip(rows, rows[1:])
+        )
+        / 2
+    )
+    titer = (
+        result.state.species["ethanol"]
+        if capture["recipe"].program == "FP-YEA-610"
+        else result.state.p
+    )
+    return min(r["physical_do"] for r in rows), max(band) - min(band), mean, integral, titer
+
+
+@pytest.mark.parametrize("program", PROGRAMS)
+def test_six_family_physical_refinement(monkeypatch, program):
+    recipe = _recipe(program)
+    coarse = _capture(monkeypatch, recipe)
+    fine = _capture(monkeypatch, recipe.model_copy(update={"dt_h": recipe.dt_h / 2}))
+    assert coarse["inputs"] == fine["inputs"]
+    assert coarse["boundaries"] == fine["boundaries"]
+    assert coarse["result"].calibration == fine["result"].calibration
+    assert coarse["samples"] == fine["samples"]
+    assert [t for t, _ in coarse["deliveries"]] == [t for t, _ in fine["deliveries"]]
+    a, b = _metrics(coarse), _metrics(fine)
+    assert abs(a[0] - b[0]) <= 0.75
+    assert abs(a[1] - b[1]) <= 1.0
+    assert abs(a[2] - b[2]) <= max(0.1, 0.02 * abs(b[2]))
+    assert abs(a[3] - b[3]) <= 0.02 * abs(b[3])
+    assert abs(a[4] - b[4]) <= max(0.001, 0.01 * abs(b[4]))
+    for capture in (coarse, fine):
+        result = capture["result"]
+        times = [r["Time (h)"] for r in result.rows]
+        assert times[-1] == recipe.duration_h
+        for column in ("OUR (mmol/L*hr)", "CER (mmol/L*hr)", "Specific Growth Rate (1/h)"):
+            assert result.rows[-1][column] == result.rows[-2][column]
+        assert sum(
+            a["CER (mmol/L*hr)"] * a["Vessel Volume (L)"] * (b["Time (h)"] - a["Time (h)"]) / 1000
+            for a, b in zip(result.rows, result.rows[1:])
+        ) == pytest.approx(result.state.co2_mol)
+        assert max(b - a for a, b in zip(times, times[1:])) <= capture["recipe"].dt_h / 4 + 1e-10
+        assert all(t in times for t in capture["boundaries"] if 0 <= t < recipe.duration_h)
+        assert capture["samples"] == [t for t in result.sample_times_h if t > 0]
+        assert all(n == len(times) - 1 for n in capture["calls"].values())
+        assert min(capture["inventories"]) >= 0
+        assert all(
+            0 <= row["Specific Growth Rate (1/h)"] <= raw + 1e-12
+            for row, raw in zip(result.rows, capture["raw_mu"])
+        )
+        assert result.balance["carbon_closure_fraction"] <= 0.03
+        assert result.balance["volume_closure_l"] <= 1e-4
+        assert (result.state.temp_c, result.state.ph, result.state.controller_u) == capture[
+            "last_advanced"
+        ]
+        assert (
+            len(core.reporting_grid_rows(result.rows, capture["recipe"].dt_h))
+            == round(recipe.duration_h / capture["recipe"].dt_h) + 1
+        )
+        if program == "FP-BAC-720":
+            assert capture["accounted_sample_l"] == result.state.sampled_l
+        if program == "FP-MAB-310":
+            nutrient_times = [t for t, volumes in capture["deliveries"] if "bolus_feed" in volumes]
+            assert nutrient_times == [
+                capture["feed_start"] + i * capture["bolus_interval"]
+                for i in range(capture["bolus_count"])
+            ]
+            cumulative_kg = 0.0
+            for time_h, volumes in capture["deliveries"]:
+                cumulative_kg += sum(
+                    volume * capture["feed_densities"][name] for name, volume in volumes.items()
+                )
+                row = next(r for r in result.rows if r["Time (h)"] == time_h)
+                assert row["Feed Delivered (kg)"] == pytest.approx(cumulative_kg)
+            for name, volume in result.state.feed_l.items():
+                assert volume == pytest.approx(
+                    sum(v.get(name, 0) for _, v in capture["deliveries"])
+                )
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_ecoli_600001_has_no_substrate_limit_cycle(monkeypatch, held):
+    recipe = _recipe("FP-ECP-101")
+    assert recipe.seed == 600001
+    coarse = _metrics(_capture(monkeypatch, recipe, held=held))
+    fine = _metrics(
+        _capture(monkeypatch, recipe.model_copy(update={"dt_h": recipe.dt_h / 2}), held=held)
+    )
+    assert coarse[1] <= 2.0
+    assert fine[1] <= 2.0
+    assert abs(coarse[1] - fine[1]) <= 1.0
+
+
+def test_cho_harvest_excludes_new_bolus_but_delivers_prior_one(monkeypatch):
+    recipe = _recipe("FP-MAB-310")
+    at_boundary = _capture(
+        monkeypatch, recipe, harvest=lambda family: family.feed_start_h + family.bolus_interval_h
+    )
+    just_after = _capture(
+        monkeypatch,
+        recipe,
+        harvest=lambda family: family.feed_start_h + family.bolus_interval_h + 0.001,
+    )
+    assert at_boundary["bolus_count"] == 1
+    assert just_after["bolus_count"] == 2
+    for capture in (at_boundary, just_after):
+        assert all(t < capture["result"].state.time_h for t, _ in capture["deliveries"])
+        assert capture["result"].state.feed_l["bolus_feed"] == pytest.approx(
+            sum(v.get("bolus_feed", 0) for _, v in capture["deliveries"])
+        )
+        assert capture["result"].state.temp_c == capture["last_advanced"][0]

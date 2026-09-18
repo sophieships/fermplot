@@ -32,6 +32,7 @@ from scripts.synth_data.organisms.core import (
     microbial_reactor_config,
     q10_factor,
     ratkowsky_factor,
+    reporting_grid_rows,
     resolve_planned,
     rq_series,
     run_reactor,
@@ -532,6 +533,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         lag_h=BATCH_LAG_H,
         sampling_profile="methanol_induction",
         batch_end_h=feed_start,
+        event_times_h=(feed_start, glycerol_stop, methanol_start, planned["temperature_shift_h"]),
     )
     rows = result.rows
     final = rows[-1]
@@ -551,7 +553,11 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         (r["Time (h)"] for r in rows if r["Glycerol (g/L)"] < 0.5 and r["Time (h)"] > 1.0),
         recipe.duration_h,
     )
-    batch_rows = [r for r in rows if 1.0 <= r["Time (h)"] <= min(depletion, feed_start)]
+    batch_rows = [
+        r
+        for r in reporting_grid_rows(rows, recipe.dt_h)
+        if 1.0 <= r["Time (h)"] <= min(depletion, feed_start)
+    ]
     fit = fit_exponential_phase(
         [r["Time (h)"] for r in batch_rows],
         [r["Dry Cell Weight (g/L)"] for r in batch_rows],

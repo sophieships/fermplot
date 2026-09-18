@@ -93,7 +93,8 @@ def test_trajectory_is_dense_over_the_whole_run(baseline: CleanSimulation) -> No
     times = [row["Time (h)"] for row in baseline.rows]
     assert times[0] == 0.0
     assert times[-1] == pytest.approx(PROGRAM["duration_h"])
-    assert len(times) == int(round(PROGRAM["duration_h"] / PROGRAM["dt_h"])) + 1
+    assert len(times) >= int(round(PROGRAM["duration_h"] / (PROGRAM["dt_h"] / 4))) + 1
+    assert max(b - a for a, b in zip(times, times[1:])) <= PROGRAM["dt_h"] / 4 + 1e-9
 
 
 def test_planned_conditions_cover_defaults_and_are_echoed(baseline: CleanSimulation) -> None:

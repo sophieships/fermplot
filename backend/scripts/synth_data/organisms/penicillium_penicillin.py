@@ -35,6 +35,7 @@ from scripts.synth_data.organisms.core import (
     monod,
     q10_factor,
     ratkowsky_factor,
+    reporting_grid_rows,
     resolve_planned,
     rq_series,
     run_reactor,
@@ -515,6 +516,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         lag_h=BATCH_LAG_H,
         sampling_profile="long_batch",
         batch_end_h=feed_start,
+        event_times_h=(feed_start, induction),
     )
     rows = result.rows
     final = rows[-1]
@@ -537,8 +539,8 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     fit_end = min(depletion, max(feed_start, 0.25 * recipe.duration_h))
     growth_rows = [
         r
-        for r in rows
-        if BATCH_LAG_H <= r["Time (h)"] <= fit_end and round(r["Time (h)"] % 1.0, 6) < 1e-6
+        for r in reporting_grid_rows(reporting_grid_rows(rows, recipe.dt_h), 1.0)
+        if BATCH_LAG_H <= r["Time (h)"] <= fit_end
     ]
     fit = fit_exponential_phase(
         [r["Time (h)"] for r in growth_rows],

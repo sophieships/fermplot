@@ -27,6 +27,7 @@ from scripts.synth_data.organisms.core import (
     fit_exponential_phase,
     clean_trajectory_carbon_audit,
     label_modifier,
+    reporting_grid_rows,
     resolve_planned,
     rq_series,
     run_reactor,
@@ -418,6 +419,16 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     )
     gln0 = gln0_mm * GLUTAMINE_G_PER_MMOL
     family.initial_carbon_g = (glc0 + aa0) * config.initial_volume_l
+    bolus_boundaries = []
+    nutrient_h = feed_start
+    while nutrient_h < recipe.duration_h:
+        bolus_boundaries.append(nutrient_h)
+        glucose_h = nutrient_h + GLUCOSE_TRIM_INTERVAL_H
+        next_nutrient_h = nutrient_h + family.bolus_interval_h
+        while glucose_h < min(next_nutrient_h, recipe.duration_h):
+            bolus_boundaries.append(glucose_h)
+            glucose_h += GLUCOSE_TRIM_INTERVAL_H
+        nutrient_h = next_nutrient_h
     result = run_reactor(
         recipe,
         family,
@@ -431,6 +442,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         lag_h=LAG_H,
         sampling_profile="cell_culture",
         batch_end_h=feed_start,
+        event_times_h=tuple(bolus_boundaries) + (planned["temperature_shift_h"],),
     )
     rows = result.rows
     final = rows[-1]
@@ -456,7 +468,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     vcd = [r["Viable Cell Density (10^6 cells/mL)"] for r in rows]
     peak_idx = int(np.argmax(vcd))
     growth_end_h = min(rows[peak_idx]["Time (h)"], 120.0)
-    growth_rows = [r for r in rows if 24.0 <= r["Time (h)"] <= growth_end_h]
+    growth_rows = [
+        r for r in reporting_grid_rows(rows, recipe.dt_h) if 24.0 <= r["Time (h)"] <= growth_end_h
+    ]
     fit = fit_exponential_phase(
         [r["Time (h)"] for r in growth_rows],
         [r["Viable Cell Density (10^6 cells/mL)"] for r in growth_rows],

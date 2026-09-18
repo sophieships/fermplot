@@ -32,6 +32,7 @@ from scripts.synth_data.organisms.core import (
     microbial_reactor_config,
     monod,
     ratkowsky_factor,
+    reporting_grid_rows,
     resolve_planned,
     rq_series,
     run_reactor,
@@ -388,7 +389,7 @@ class YeastFamily:
 
     def feeds(self, state: State, ctx: Context) -> dict[str, float]:
         """Constant concentrated-glucose feed at the planned g/L/h over the feed window."""
-        if state.time_h < self.feed_start_h or state.time_h > self.feed_end_h:
+        if state.time_h < self.feed_start_h or state.time_h >= self.feed_end_h:
             return {}
         if state.delivered_kg.get("glucose", 0.0) * 1000.0 >= self.feed_total_max_g:
             return {}
@@ -528,6 +529,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         lag_h=BATCH_LAG_H,
         sampling_profile="microbial",
         batch_end_h=feed_start,
+        event_times_h=(feed_start, feed_end),
     )
     rows = result.rows
     final = rows[-1]
@@ -663,7 +665,7 @@ def _signatures(
     diauxic_shift_h = None
     if depletion is not None and ethanol[-1] < 0.985 * ethanol[peak_idx]:
         diauxic_shift_h = round(depletion + DIAUXIC_DEREPRESSION_H, 2)
-    fit = _fit_growth(rows, depletion)
+    fit = _fit_growth(reporting_grid_rows(rows, recipe.dt_h), depletion)
     rq = rq_series(rows)
     fermentative_end = depletion if depletion is not None else recipe.duration_h
     batch_rq = [v for t, v in rq if 2.0 <= t < min(feed_start, fermentative_end)]
@@ -753,10 +755,11 @@ def _fit_growth(rows: list[dict[str, float]], depletion: float | None) -> dict[s
         (t for t, mu in mu_series if mu < 0.80 * peak_mu and t > 3.0),
         depletion if depletion is not None else rows[-1]["Time (h)"],
     )
-    stride = max(1, int(round(0.25 / max(rows[1]["Time (h)"] - rows[0]["Time (h)"], 1e-6))))
-    window = [r for r in rows[::stride] if 1.5 <= r["Time (h)"] <= end_h]
+    interval_h = max(rows[1]["Time (h)"] - rows[0]["Time (h)"], 1e-6)
+    fit_rows = reporting_grid_rows(rows, interval_h * max(1, round(0.25 / interval_h)))
+    window = [r for r in fit_rows if 1.5 <= r["Time (h)"] <= end_h]
     if len(window) < 5:
-        window = [r for r in rows[::stride] if 1.5 <= r["Time (h)"] <= max(end_h, 6.0)]
+        window = [r for r in fit_rows if 1.5 <= r["Time (h)"] <= max(end_h, 6.0)]
     return fit_exponential_phase(
         [r["Time (h)"] for r in window],
         [r["Dry Cell Weight (g/L)"] for r in window],

@@ -87,7 +87,11 @@ def test_emits_every_pre_port_column_with_the_same_headers(baseline: CleanSimula
 def test_dense_trajectory_covers_the_whole_run(baseline: CleanSimulation) -> None:
     assert baseline.rows[0]["Time (h)"] == 0.0
     assert baseline.rows[-1]["Time (h)"] == pytest.approx(48.0)
-    assert len(baseline.rows) == int(round(48.0 / 0.05)) + 1
+    assert len(baseline.rows) >= int(round(48.0 / (0.05 / 4))) + 1
+    assert (
+        max(b["Time (h)"] - a["Time (h)"] for a, b in zip(baseline.rows, baseline.rows[1:]))
+        <= 0.05 / 4 + 1e-9
+    )
 
 
 def test_every_emitted_value_is_finite_and_physical(baseline: CleanSimulation) -> None:

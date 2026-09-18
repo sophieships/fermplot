@@ -161,8 +161,8 @@ class Rates:
     proton_mmol_per_l_h: float = 0.0
     custom: dict[str, float] = field(default_factory=dict)
     kla_factor: float = 1.0
-    # Ks (g/L) for species whose uptake follows Monod saturation; the core then solves the
-    # step implicitly so a feed-limited residual settles instead of chattering.
+    # The single-species endpoint estimate bounds a shared availability multiplier;
+    # coupled family rates are reevaluated at every accepted physical substep.
     saturation: dict[str, float] = field(default_factory=dict)
 
 
@@ -288,10 +288,13 @@ def run_reactor(
     lag_h: float,
     sampling_profile: str,
     batch_end_h: float,
+    event_times_h: tuple[float, ...] = (),
 ) -> CoreResult:
-    """Integrate one run and return the dense trajectory with balances."""
-    dt = recipe.dt_h
-    steps = int(round(recipe.duration_h / dt)) + 1
+    """Integrate event-aligned physical substeps and return the dense trajectory.
+
+    Harvest includes its scheduled sample, excludes new feed and bolus additions,
+    and reports the last accepted interval rates without advancing physiology.
+    """
     calibration = {
         "temperature_offset_c": float(rng.normal(0.0, 0.12)),
         "feed_pump_factor": float(rng.normal(1.0, 0.04)),
@@ -304,6 +307,18 @@ def run_reactor(
     sample_times = sample_schedule(
         recipe.seed, recipe.duration_h, sampling_profile, batch_end_h=batch_end_h
     )
+    substep_h = recipe.dt_h / 4.0
+    # Numerically equal grid/event times must not create almost-zero physical steps.
+    boundaries = {
+        round(i * substep_h, 10): i * substep_h
+        for i in range(math.ceil(recipe.duration_h / substep_h))
+    }
+    boundaries.update(
+        {round(t, 10): t for t in (*sample_times, *event_times_h) if 0.0 <= t < recipe.duration_h}
+    )
+    boundaries[0.0] = 0.0
+    boundaries[round(recipe.duration_h, 10)] = recipe.duration_h
+    timeline = sorted(boundaries.values())
     lag_h = max(0.05, lag_h * calibration["lag_factor"])
     state = State(
         time_h=0.0,
@@ -334,8 +349,8 @@ def run_reactor(
     rows: list[dict[str, float]] = []
     sample_idx = 0
     temp_trace: list[tuple[float, float]] = []
-    for idx in range(steps):
-        t = round(idx * dt, 6)
+    for idx, t in enumerate(timeline):
+        dt = timeline[idx + 1] - t if idx + 1 < len(timeline) else 0.0
         state.time_h = t
         # --- sample withdrawal at scheduled times (volume leaves, DO probe spikes) ---
         while sample_idx < len(sample_times) and sample_times[sample_idx] <= t + 1e-9:
@@ -351,6 +366,28 @@ def run_reactor(
                 state.do_disturbance += 3.5
                 state.sample_count += 1
             sample_idx += 1
+        # Harvest excludes new boluses; earlier boluses enter the vessel before physiology.
+        if dt > 0.0:
+            boluses = family.boluses(state, _context(recipe, planned, calibration, dt, 0, 0))
+            v_before_bolus = state.v
+            v_after_bolus = v_before_bolus + sum(boluses.values())
+            for name in state.species:
+                state.species[name] *= v_before_bolus / v_after_bolus
+            state.x *= v_before_bolus / v_after_bolus
+            state.p *= v_before_bolus / v_after_bolus
+            for fname, added_l in boluses.items():
+                solution = feeds[fname]
+                state.feed_l[fname] += added_l
+                state.feed_kg[fname] += added_l * solution.density_kg_per_l
+                for name, conc in solution.composition.items():
+                    state.species[name] = (
+                        state.species.get(name, 0.0) + conc * added_l / v_after_bolus
+                    )
+                    state.delivered_kg[name] = (
+                        state.delivered_kg.get(name, 0.0) + conc * added_l / 1000
+                    )
+                    fed_carbon += conc * added_l * compound_of(family, name).carbon_mol_per_g
+            state.v = v_after_bolus
         # --- temperature: ramped command, first-order vessel response, run offset ---
         setpoint = family.temperature_setpoint(t, _context(recipe, planned, calibration, dt, 0, 0))
         max_move = config.temperature_ramp_c_per_h * dt
@@ -365,61 +402,63 @@ def run_reactor(
         lag_factor = 1.0 - math.exp(-((t / lag_h) ** 2))
         o2_factor = do_percent / (0.8 + do_percent)
         ctx = _context(recipe, planned, calibration, dt, lag_factor, o2_factor)
-        rates = family.rates(state, ctx)
+        if dt > 0.0:
+            rates = family.rates(state, ctx)
         # --- feeds (pump calibration applies to every continuous feed) ---
         feed_rates = {
             name: rate * calibration["feed_pump_factor"]
-            for name, rate in family.feeds(state, ctx).items()
+            for name, rate in (family.feeds(state, ctx) if dt > 0.0 else {}).items()
         }
-        boluses = family.boluses(state, ctx)
         # --- substrate availability limits every rate proportionally ---
-        limit = 1.0
-        for name, cons in rates.consumption.items():
-            net = cons - rates.production.get(name, 0.0)
-            if net <= 0.0:
-                continue
-            inflow_g = sum(
-                feed_rates.get(fname, 0.0) * feeds[fname].composition.get(name, 0.0) * dt
-                for fname in feeds
+        # The harvest row retains the last accepted rates without another physiology call.
+        if dt > 0.0:
+            limit = 1.0
+            for name, cons in rates.consumption.items():
+                net = cons - rates.production.get(name, 0.0)
+                if net <= 0.0:
+                    continue
+                inflow_g = sum(
+                    feed_rates.get(fname, 0.0) * feeds[fname].composition.get(name, 0.0) * dt
+                    for fname in feeds
+                )
+                conc = state.species.get(name, 0.0)
+                ks = rates.saturation.get(name)
+                if ks is not None and conc > 0.0:
+                    # Implicit Monod step: solve S1 + dt*rmax*S1/(Ks+S1) = S0 + inflow.
+                    r_max = net * (ks + conc) / conc
+                    a = conc + inflow_g / state.v
+                    b = ks + dt * r_max - a
+                    s1 = 0.5 * (-b + math.sqrt(b * b + 4.0 * ks * a))
+                    effective = (a - s1) / dt
+                    limit = min(limit, max(effective, 0.0) / net)
+                    continue
+                available_g = conc * state.v + inflow_g
+                needed_g = net * state.v * dt
+                if needed_g > available_g:
+                    limit = min(limit, max(available_g, 0.0) / needed_g)
+            # --- carbon and electron balances give CER and the OUR demand ---
+            cer_mol, our_mol = _gas_rates(rates, state, family, compound_x, compound_p)
+            if cer_mol < -1e-9 or our_mol < -1e-9:
+                raise RuntimeError(
+                    f"{type(family).__name__}: carbon or electron balance went negative at "
+                    f"{t:.2f} h (CER {cer_mol:.3e}, OUR {our_mol:.3e} mol/L/h)"
+                )
+            viscosity_factor = rates.kla_factor
+            kla = _kla(config, state, viscosity_factor)
+            gas_supply_mmol = (
+                state.airflow_vvm * GAS_MOL_PER_L_PER_H_PER_VVM * state.o2_fraction * 1000.0
             )
-            conc = state.species.get(name, 0.0)
-            ks = rates.saturation.get(name)
-            if ks is not None and conc > 0.0:
-                # Implicit Monod step: solve S1 + dt*rmax*S1/(Ks+S1) = S0 + inflow.
-                r_max = net * (ks + conc) / conc
-                a = conc + inflow_g / state.v
-                b = ks + dt * r_max - a
-                s1 = 0.5 * (-b + math.sqrt(b * b + 4.0 * ks * a))
-                effective = (a - s1) / dt
-                limit = min(limit, max(effective, 0.0) / net)
-                continue
-            available_g = conc * state.v + inflow_g
-            needed_g = net * state.v * dt
-            if needed_g > available_g:
-                limit = min(limit, max(available_g, 0.0) / needed_g)
-        # --- carbon and electron balances give CER and the OUR demand ---
-        cer_mol, our_mol = _gas_rates(rates, state, family, compound_x, compound_p)
-        if cer_mol < -1e-9 or our_mol < -1e-9:
-            raise RuntimeError(
-                f"{type(family).__name__}: carbon or electron balance went negative at "
-                f"{t:.2f} h (CER {cer_mol:.3e}, OUR {our_mol:.3e} mol/L/h)"
-            )
-        viscosity_factor = rates.kla_factor
-        kla = _kla(config, state, viscosity_factor)
-        gas_supply_mmol = (
-            state.airflow_vvm * GAS_MOL_PER_L_PER_H_PER_VVM * state.o2_fraction * 1000.0
-        )
-        floor_mmol = cstar_air * config.do_floor_percent / 100.0
-        our_cap = min(kla * max(cstar - floor_mmol, 0.0), 0.85 * gas_supply_mmol)
-        our_demand = our_mol * 1000.0 * limit
-        if our_demand > our_cap and our_demand > 0.0:
-            limit *= our_cap / our_demand
-        mu = rates.mu * limit
-        consumption = {k: v * limit for k, v in rates.consumption.items()}
-        production = {k: v * limit for k, v in rates.production.items()}
-        cer = cer_mol * 1000.0 * limit
-        our = our_mol * 1000.0 * limit
-        proton = rates.proton_mmol_per_l_h * limit
+            floor_mmol = cstar_air * config.do_floor_percent / 100.0
+            our_cap = min(kla * max(cstar - floor_mmol, 0.0), 0.85 * gas_supply_mmol)
+            our_demand = our_mol * 1000.0 * limit
+            if our_demand > our_cap and our_demand > 0.0:
+                limit *= our_cap / our_demand
+            mu = rates.mu * limit
+            consumption = {k: v * limit for k, v in rates.consumption.items()}
+            production = {k: v * limit for k, v in rates.production.items()}
+            cer = cer_mol * 1000.0 * limit
+            our = our_mol * 1000.0 * limit
+            proton = rates.proton_mmol_per_l_h * limit
         # --- off-gas from an inert balance ---
         n_in = state.airflow_vvm * GAS_MOL_PER_L_PER_H_PER_VVM
         inert = n_in * (1.0 - state.o2_fraction - AIR_CO2_FRACTION)
@@ -431,18 +470,18 @@ def run_reactor(
         # --- pH: proton load against buffer capacity, base pulses, optional acid ---
         state.ph -= proton * dt / config.buffer_capacity_mmol_per_l_ph
         base_dose_mmol_l = 0.0
-        if state.ph < config.ph_setpoint - config.ph_deadband:
+        if dt > 0.0 and state.ph < config.ph_setpoint - config.ph_deadband:
             base_dose_mmol_l = config.buffer_capacity_mmol_per_l_ph * (
                 config.ph_setpoint + 0.6 * config.ph_deadband - state.ph
             )
             state.ph += base_dose_mmol_l / config.buffer_capacity_mmol_per_l_ph
-        if config.acid_control and state.ph > config.ph_setpoint + 2.0 * config.ph_deadband:
+        if (
+            dt > 0.0
+            and config.acid_control
+            and state.ph > config.ph_setpoint + 2.0 * config.ph_deadband
+        ):
             state.ph -= min(0.03, state.ph - config.ph_setpoint - config.ph_deadband)
         base_l = base_dose_mmol_l * state.v / 1000.0 / config.base_molarity
-        if idx == steps - 1:
-            # The final row is emitted before any state update, so a dose here would enter
-            # the base ledger without ever reaching the vessel volume.
-            base_l = 0.0
         state.base_l += base_l
         state.base_kg += base_l * config.base_density_kg_per_l
         # --- row at time t ---
@@ -474,7 +513,7 @@ def run_reactor(
         row.update(family.columns(state, rates, ctx))
         rows.append(row)
         temp_trace.append((t, state.temp_c))
-        if idx == steps - 1:
+        if dt == 0.0:
             break
         # --- state update on masses so volume changes keep balances exact ---
         v_old = state.v
@@ -497,7 +536,7 @@ def run_reactor(
             state.custom[name] = state.custom.get(name, 0.0) + rate * dt
         v_new = v_old + base_l
         for fname, solution in feeds.items():
-            added_l = feed_rates.get(fname, 0.0) * dt + boluses.get(fname, 0.0)
+            added_l = feed_rates.get(fname, 0.0) * dt
             if added_l <= 0.0:
                 continue
             v_new += added_l
@@ -856,3 +895,17 @@ def microbial_reactor_config(
     }
     settings.update(overrides)
     return ReactorConfig(**settings)
+
+
+def reporting_grid_rows(rows: list[dict[str, float]], interval_h: float) -> list[dict[str, float]]:
+    """Select existing rows at physical reporting-grid multiples for growth fitting."""
+    return [
+        row
+        for row in rows
+        if math.isclose(
+            row["Time (h)"],
+            round(row["Time (h)"] / interval_h) * interval_h,
+            rel_tol=0.0,
+            abs_tol=1e-9,
+        )
+    ]

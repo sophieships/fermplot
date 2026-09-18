@@ -31,6 +31,7 @@ from scripts.synth_data.organisms.core import (
     monod,
     q10_factor,
     ratkowsky_factor,
+    reporting_grid_rows,
     resolve_planned,
     rq_series,
     scale_tier,
@@ -590,6 +591,7 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         lag_h=BATCH_LAG_H,
         sampling_profile="microbial",
         batch_end_h=feed_start,
+        event_times_h=(feed_start, induction, planned["temperature_shift_h"]),
     )
     family.initial_biomass_g = result.rows[0]["Dry Cell Weight (g/L)"] * config.initial_volume_l
     rows = result.rows
@@ -607,7 +609,11 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         (r["Time (h)"] for r in rows if r["Glucose (g/L)"] < 0.5 and r["Time (h)"] > 1.0),
         recipe.duration_h,
     )
-    growth_rows = [r for r in rows if 1.5 <= r["Time (h)"] <= min(depletion, feed_start)]
+    growth_rows = [
+        r
+        for r in reporting_grid_rows(rows, recipe.dt_h)
+        if 1.5 <= r["Time (h)"] <= min(depletion, feed_start)
+    ]
     fit = fit_exponential_phase(
         [r["Time (h)"] for r in growth_rows],
         [r["Dry Cell Weight (g/L)"] for r in growth_rows],
