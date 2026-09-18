@@ -1,6 +1,7 @@
 """Physical-step refinement and event delivery contracts for the six families."""
 
 from copy import deepcopy
+from decimal import Decimal, localcontext
 from importlib import import_module
 
 import pytest
@@ -226,3 +227,41 @@ def test_cho_harvest_excludes_new_bolus_but_delivers_prior_one(monkeypatch):
             sum(v.get("bolus_feed", 0) for _, v in capture["deliveries"])
         )
         assert capture["result"].state.temp_c == capture["last_advanced"][0]
+
+
+@pytest.mark.parametrize(
+    ("pool", "r_max", "ks", "dt"),
+    [(5.551115123125783e-17, 1.195194351556, 0.15, 0.0125),
+     (1.0, 2.0, 1.0, 1e-18), (10.0, 2.0, 0.15, 0.0125)],
+)
+def test_implicit_monod_flux_preserves_small_pools_and_intervals(pool, r_max, ks, dt):
+    with localcontext() as ctx:
+        ctx.prec = 100
+        a, rate, k, step = map(Decimal.from_float, (pool, r_max, ks, dt))
+        b = k + step * rate - a
+        endpoint = (-b + (b * b + 4 * k * a).sqrt()) / 2
+        expected = float((a - endpoint) / step)
+    effective = core._implicit_monod_uptake(pool, r_max, ks, dt)
+    raw = r_max * pool / (ks + pool)
+    multiplier = min(1.0, effective / raw)
+    assert effective == pytest.approx(expected, rel=1e-14, abs=0.0)
+    assert 0.0 < multiplier <= 1.0
+    assert pool - dt * effective >= 0.0
+
+
+@pytest.mark.parametrize("dt_h", [0.05, 0.025])
+def test_yeast_504001_keeps_respiring_after_glucose_depletion(monkeypatch, dt_h):
+    from tests.test_synth_yeast import PROGRAM_610
+
+    recipe = RunRecipe(name="late_respiration", seed=504001, **{
+        **PROGRAM_610, "program": "FP-YEA-620", "duration_h": 60.0,
+        "feed_start_h": 10.0, "induction_h": 10.0, "dt_h": dt_h,
+    })
+    capture = _capture(monkeypatch, recipe)
+    rows = capture["result"].rows
+    late = [row for row in rows if row["Time (h)"] >= 45.0]
+    assert max(row["Glucose (g/L)"] for row in late) < 1e-10
+    assert min(row["OUR (mmol/L*hr)"] for row in late) > 0.0
+    assert late[-1]["Ethanol (g/L)"] < late[0]["Ethanol (g/L)"]
+    assert capture["result"].balance["carbon_closure_fraction"] <= 0.03
+    assert capture["result"].balance["volume_closure_l"] <= 1e-4

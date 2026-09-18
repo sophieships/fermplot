@@ -274,6 +274,14 @@ def label_modifier(label: str, salt: str, spread: float) -> float:
     return 1.0 + spread * (2.0 * (digest / 1_000_003) - 1.0)
 
 
+def _implicit_monod_uptake(a: float, r_max: float, ks: float, dt: float) -> float:
+    b = ks + dt * r_max - a
+    radical = math.sqrt(b * b + 4.0 * ks * a)
+    # Rationalization preserves tiny positive pools; the flux form avoids a - S1 cancellation.
+    s1 = a * (2.0 * ks / (b + radical)) if b >= 0.0 else 0.5 * (-b + radical)
+    return r_max * s1 / (ks + s1)
+
+
 def run_reactor(
     recipe: RunRecipe,
     family: Family,
@@ -427,9 +435,7 @@ def run_reactor(
                     # Implicit Monod step: solve S1 + dt*rmax*S1/(Ks+S1) = S0 + inflow.
                     r_max = net * (ks + conc) / conc
                     a = conc + inflow_g / state.v
-                    b = ks + dt * r_max - a
-                    s1 = 0.5 * (-b + math.sqrt(b * b + 4.0 * ks * a))
-                    effective = (a - s1) / dt
+                    effective = _implicit_monod_uptake(a, r_max, ks, dt)
                     limit = min(limit, max(effective, 0.0) / net)
                     continue
                 available_g = conc * state.v + inflow_g
