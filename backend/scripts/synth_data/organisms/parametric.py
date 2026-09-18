@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from scripts.synth_data.models import Event, EventType, Phase, RunRecipe
+from scripts.synth_data.models import MIN_FEED_PHASE_FRACTION, Event, EventType, Phase, RunRecipe
 
 
 @dataclass(frozen=True)
@@ -59,7 +59,7 @@ def default_events(
 
 
 def default_phases(
-    recipe: RunRecipe, production_start_h: float, *, feed_start_h: float
+    recipe: RunRecipe, production_start_h: float | None, *, feed_start_h: float
 ) -> list[Phase]:
     """Build nonempty operational phases from resolved feed and production transitions.
 
@@ -67,6 +67,8 @@ def default_phases(
     than inventing a later production transition to force three phases.
     """
     harvest_h = recipe.duration_h
+    if production_start_h is None:
+        production_start_h = feed_start_h + MIN_FEED_PHASE_FRACTION * harvest_h
     transition_h = min(max(production_start_h, 0.0), harvest_h)
     feed_h = min(max(feed_start_h, 0.0), transition_h)
     return [

@@ -702,3 +702,11 @@ def test_family_production_events_describe_actual_transitions(model_key, expecte
     if transitions:
         assert transitions[0].time_hours == clean.recorded_conditions["production_start_h"]
         assert clean.phases[-1].start_time_hours == transitions[0].time_hours
+
+
+@pytest.mark.parametrize("production_start_h,expected_start", [(None, 15.0), (10.0, 10.0), (8.0, 8.0)])
+def test_phase_fallback_applies_only_without_a_production_anchor(production_start_h, expected_start):
+    recipe = RunRecipe(duration_h=100, feed_start_h=10)
+    phases = default_phases(recipe, production_start_h=production_start_h, feed_start_h=10)
+    assert phases[-1].start_time_hours == expected_start
+    assert ("feed" in [phase.phase_type for phase in phases]) == (production_start_h is None)
