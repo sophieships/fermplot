@@ -178,7 +178,7 @@ def test_six_family_physical_refinement(monkeypatch, program):
             a["CER (mmol/L*hr)"] * a["Vessel Volume (L)"] * (b["Time (h)"] - a["Time (h)"]) / 1000
             for a, b in zip(result.rows, result.rows[1:])
         ) == pytest.approx(result.state.co2_mol)
-        assert max(b - a for a, b in zip(times, times[1:])) <= capture["recipe"].dt_h / 4 + 1e-10
+        assert max(b - a for a, b in zip(times, times[1:])) <= capture["recipe"].dt_h / 32 + 1e-10
         assert all(t in times for t in capture["boundaries"] if 0 <= t < recipe.duration_h)
         assert capture["samples"] == [t for t in result.sample_times_h if t > 0]
         assert all(n == len(times) - 1 for n in capture["calls"].values())

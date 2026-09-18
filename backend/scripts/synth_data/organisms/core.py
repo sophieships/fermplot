@@ -316,7 +316,8 @@ def run_reactor(
     sample_times = sample_schedule(
         recipe.seed, recipe.duration_h, sampling_profile, batch_end_h=batch_end_h
     )
-    substep_h = recipe.dt_h / 4.0
+    # The shared uptake limiter needs this resolution for full-run OUR and titer convergence.
+    substep_h = recipe.dt_h / 32.0
     # Numerically equal grid/event times must not create almost-zero physical steps.
     boundaries = {
         round(i * substep_h, 10): i * substep_h
