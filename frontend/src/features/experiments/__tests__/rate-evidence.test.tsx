@@ -1,0 +1,114 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import {
+  RetainedScalarResultSchema,
+  PreparedEvidenceSchema,
+  PreparedCellSchema,
+} from '@/lib/validation/prepared-study.schema';
+import { RateEvidence } from '../components/rate-evidence';
+import { previewRefusal } from '../lib/preview-display';
+import { cell, ids } from './study-results-fixtures';
+
+const legacy = cell();
+const rate = {
+  approval: {
+    fit: 'log_linear' as const,
+    input_basis: { unit_id: ids.unit, dimensionless: false },
+    output_unit_id: ids.secondResponse,
+    rationale: 'Reviewed ratio-scale basis.',
+  },
+  relation: { output_unit_id: ids.secondResponse, numerator_unit_id: null },
+};
+const scalar = RetainedScalarResultSchema.parse({
+  ...legacy.scalar,
+  method: 'rate:v1',
+  accounting: { ...legacy.scalar!.accounting, included: 3, nonpositive: 2 },
+  fit: {
+    n: 3,
+    r_squared: 4 / 7,
+    r_squared_reason: null,
+    actual_start_hours: 0,
+    actual_end_hours: 3,
+  },
+});
+
+describe('retained rate evidence', () => {
+  it('preserves closed rate evidence and historical absence through shared prepared readers', () => {
+    expect(PreparedCellSchema.parse(legacy)).toEqual(legacy);
+    expect(RetainedScalarResultSchema.parse(legacy.scalar)).not.toHaveProperty('fit');
+    expect(RetainedScalarResultSchema.parse(legacy.scalar).accounting).not.toHaveProperty(
+      'nonpositive'
+    );
+    expect(PreparedEvidenceSchema.parse(legacy.evidence)).not.toHaveProperty('rate');
+    const current = {
+      ...legacy,
+      method: 'rate:v1',
+      scalar,
+      evidence: { ...legacy.evidence, rate, resolver_exclusions: { log_unit_incompatible: 4 } },
+    };
+    expect(PreparedCellSchema.parse(current)).toEqual(current);
+    expect(
+      RetainedScalarResultSchema.safeParse({ ...scalar, fit: { ...scalar.fit, n: 2 } }).success
+    ).toBe(false);
+    expect(
+      RetainedScalarResultSchema.safeParse({ ...scalar, fit: { ...scalar.fit, r_squared: 2 } })
+        .success
+    ).toBe(false);
+    expect(
+      RetainedScalarResultSchema.safeParse({ ...scalar, fit: { ...scalar.fit, extra: 1 } }).success
+    ).toBe(false);
+    expect(
+      PreparedEvidenceSchema.safeParse({
+        ...current.evidence,
+        rate: { ...rate, guessed_symbol: '/h' },
+      }).success
+    ).toBe(false);
+    expect(
+      RetainedScalarResultSchema.safeParse({
+        ...scalar,
+        reason: 'insufficient_rate_observations',
+        outcome: 'missing',
+        value: null,
+      }).success
+    ).toBe(true);
+    expect(
+      RetainedScalarResultSchema.safeParse({
+        ...scalar,
+        reason: 'degenerate_rate_time',
+        outcome: 'incompatible',
+        value: null,
+      }).success
+    ).toBe(true);
+  });
+
+  it('shows recorded n, R², actual native bounds and distinguishes undefined from unrecorded', () => {
+    const view = render(<RateEvidence scalar={scalar} rate={rate} units={[]} />);
+    expect(screen.getByText('0.5714285714285714')).toBeVisible();
+    expect(screen.getByText('0 h to 3 h (native time)')).toBeVisible();
+    expect(screen.getByText('Natural-log linear')).toBeVisible();
+    view.rerender(
+      <RateEvidence
+        scalar={{
+          ...scalar,
+          fit: { ...scalar.fit!, r_squared: null, r_squared_reason: 'constant_response' },
+        }}
+        rate={rate}
+        units={[]}
+      />
+    );
+    expect(screen.getByText('Undefined — constant response')).toBeVisible();
+    view.rerender(<RateEvidence scalar={{ ...scalar, fit: undefined }} units={[]} />);
+    expect(screen.getAllByText('Not recorded')).toHaveLength(5);
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
+  it('explains rate admission refusals', () => {
+    expect(previewRefusal(409, { code: 'rate_not_approved' })).toMatchObject({
+      reload: true,
+      text: expect.stringContaining('input basis'),
+    });
+    expect(previewRefusal(409, { code: 'rate_unit_incompatible' }).text).toContain(
+      'reviewed relationship'
+    );
+  });
+});

@@ -1,6 +1,7 @@
 import {
   type EventSelection,
   type MethodName,
+  type RateChoice,
   type ResponseBatch,
   ResponseBatchSchema,
   ResponseDecimalSchema,
@@ -18,6 +19,7 @@ export type MetricChoice = {
   display_name: string;
   default_unit_id?: string | null;
   is_active?: boolean;
+  rate_choices?: RateChoice[];
 };
 
 export const RESPONSE_CAPACITY = 12;
@@ -29,6 +31,7 @@ export const METHOD_LABELS: Record<MethodName, string> = {
   'sample_mean:v1': 'Mean of observations',
   'last:v1': 'Last observation',
   'event_value:v1': 'Value at an event',
+  'rate:v1': 'Rate',
 };
 export const OBJECTIVE_LABELS: Record<ResponseObjective, string> = {
   descriptive: 'Descriptive',
@@ -71,6 +74,8 @@ export type SpecDraft = {
   eventSelection: EventSelection;
   toleranceHours: string;
   outputChoice: string;
+  rateFit: 'linear' | 'log_linear';
+  inputBasisChoice: string;
 };
 
 export type ResponseDraft = {
@@ -97,6 +102,13 @@ export function specDraft(spec?: ScientificSpecV1): SpecDraft {
   const parameters =
     spec?.calculation.method === 'event_value:v1' ? spec.calculation.parameters : undefined;
   return {
+    rateFit: spec?.calculation.method === 'rate:v1' ? spec.calculation.parameters.fit : 'linear',
+    inputBasisChoice:
+      spec?.calculation.method === 'rate:v1'
+        ? spec.calculation.parameters.input_basis.dimensionless
+          ? 'dimensionless'
+          : (spec.calculation.parameters.input_basis.unit_id ?? '')
+        : '',
     method: spec?.calculation.method ?? 'max:v1',
     sourceKind: spec?.input.source_kind ?? 'measurements',
     metricId: spec?.input.metric_id ?? '',
@@ -237,6 +249,18 @@ export function buildSpec(
       method: 'event_value:v1',
       parameters: { selection: draft.eventSelection, tolerance_hours: tolerance },
     };
+  } else if (method === 'rate:v1') {
+    if (!draft.inputBasisChoice) errors.push('Choose a reviewed rate input basis.');
+    calculation = {
+      method,
+      parameters: {
+        fit: draft.rateFit,
+        input_basis:
+          draft.inputBasisChoice === 'dimensionless'
+            ? { unit_id: null, dimensionless: true }
+            : { unit_id: draft.inputBasisChoice, dimensionless: false },
+      },
+    };
   } else {
     calculation = { method, parameters: {} };
   }
@@ -280,6 +304,28 @@ export function buildSpec(
   if (!parsed.success)
     return { ok: false, errors: parsed.error.issues.map((issue) => issue.message) };
   return { ok: true, spec: parsed.data };
+}
+
+export function rateChoiceMatches(draft: SpecDraft, choice: RateChoice): boolean {
+  return (
+    choice.approval.fit === draft.rateFit &&
+    (choice.approval.input_basis.dimensionless
+      ? 'dimensionless'
+      : choice.approval.input_basis.unit_id) === draft.inputBasisChoice &&
+    choice.approval.output_unit_id === draft.outputChoice
+  );
+}
+
+export function rateAuthoringError(
+  draft: SpecDraft,
+  metrics: readonly MetricChoice[]
+): string | null {
+  if (draft.method !== 'rate:v1') return null;
+  return metrics
+    .find((metric) => metric.id === draft.metricId)
+    ?.rate_choices?.some((choice) => rateChoiceMatches(draft, choice))
+    ? null
+    : 'This rate fit, input basis and output unit need a current reviewed approval. Reload the catalogue or choose an available rate.';
 }
 
 function sortedJson(value: unknown): string {
@@ -345,7 +391,8 @@ export function moveDraft(
  */
 export function prepareResponses(
   drafts: ResponseDraft[],
-  untouchedActive: readonly ResponseDefinition[]
+  untouchedActive: readonly ResponseDefinition[],
+  metrics: readonly MetricChoice[] = []
 ): PreparedBatch<ResponseBatch> {
   const rows: Record<string, unknown>[] = [];
   const labels: string[] = [];
@@ -387,6 +434,10 @@ export function prepareResponses(
     }
     const built = buildSpec(draft.spec);
     if (!built.ok) errors.push(...built.errors.map((message) => `${label}: ${message}`));
+    if (built.ok && (!draft.original || !sameSpec(built.spec, draft.original.active_spec.spec))) {
+      const approvalError = rateAuthoringError(draft.spec, metrics);
+      if (approvalError) errors.push(`${label}: ${approvalError}`);
+    }
     const values: Record<string, unknown> = {
       label: draft.label.trim(),
       position,

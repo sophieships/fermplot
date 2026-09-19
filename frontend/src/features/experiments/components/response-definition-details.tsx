@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { ResponseDefinition } from '@/lib/validation/experiment-responses.schema';
 import { EVENT_SELECTION_LABELS, SOURCE_LABELS, specDraft } from '../lib/response-drafts';
 import { ResponseSavedBindings } from './response-bindings-editor';
@@ -8,13 +9,16 @@ import { ResponseSavedBindings } from './response-bindings-editor';
 export function ResponseDefinitionDetails({
   experimentId,
   response,
+  units,
 }: {
   experimentId: string;
   response: ResponseDefinition;
+  units: readonly DesignCatalogUnit[];
 }) {
   const [open, setOpen] = useState(false);
   const spec = response.active_spec.spec;
   const draft = specDraft(spec);
+  const rate = spec.calculation.method === 'rate:v1' ? spec.calculation.parameters : null;
   return (
     <details className="mt-2 text-xs" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer">Definition details</summary>
@@ -33,6 +37,24 @@ export function ResponseDefinitionDetails({
             )}
             <dt className="text-muted-foreground">Method</dt>
             <dd className="font-mono">{spec.calculation.method}</dd>
+            {rate && (
+              <>
+                <dt className="text-muted-foreground">Rate fit</dt>
+                <dd>{rate.fit === 'linear' ? 'Linear' : 'Natural-log linear'}</dd>
+                <dt className="text-muted-foreground">Input basis</dt>
+                <dd>
+                  {rate.input_basis.dimensionless
+                    ? 'Dimensionless'
+                    : (units.find((unit) => unit.id === rate.input_basis.unit_id)?.symbol ??
+                      rate.input_basis.unit_id)}
+                </dd>
+                <dt className="text-muted-foreground">Output unit</dt>
+                <dd>
+                  {units.find((unit) => unit.id === spec.output.unit_id)?.symbol ??
+                    spec.output.unit_id}
+                </dd>
+              </>
+            )}
             <dt className="text-muted-foreground">Acquisition</dt>
             <dd>
               {draft.acquisitionPolicy === 'unique'

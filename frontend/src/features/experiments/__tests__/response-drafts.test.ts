@@ -215,8 +215,9 @@ describe('response drafts', () => {
         ],
       },
     });
-    expect(new Set(Object.keys((prepared as { body: { responses: object[] } }).body.responses[0])))
-      .toEqual(new Set(['id', 'spec']));
+    expect(
+      new Set(Object.keys((prepared as { body: { responses: object[] } }).body.responses[0]))
+    ).toEqual(new Set(['id', 'spec']));
   });
 
   it('keeps exactly one primary and renumbers a reorder as one batch', () => {
@@ -301,5 +302,84 @@ describe('response drafts', () => {
       ok: false,
       errors: ['At most 12 responses can be active.'],
     });
+  });
+});
+
+describe('reviewed rate specifications', () => {
+  const rateSpec: ScientificSpecV1 = spec({
+    calculation: {
+      method: 'rate:v1',
+      parameters: { fit: 'linear', input_basis: { unit_id: unit, dimensionless: false } },
+    },
+    output: { unit_id: instance, dimensionless: false },
+  });
+  const choice = {
+    approval: {
+      ...rateSpec.calculation.parameters,
+      fit: 'linear' as const,
+      input_basis: { unit_id: unit, dimensionless: false },
+      output_unit_id: instance,
+      rationale: 'Reviewed numerator per native hour.',
+    },
+    relation: { output_unit_id: instance, numerator_unit_id: unit },
+  };
+
+  it('round trips rate basis and result independently and keeps legacy specs unchanged', () => {
+    expect(buildSpec(specDraft(rateSpec))).toEqual({ ok: true, spec: rateSpec });
+    expect(buildSpec(specDraft(spec()))).toEqual({ ok: true, spec: spec() });
+    expect(
+      ScientificSpecV1Schema.safeParse({
+        ...rateSpec,
+        output: { unit_id: null, dimensionless: true },
+      }).success
+    ).toBe(false);
+    expect(
+      ScientificSpecV1Schema.safeParse({
+        ...rateSpec,
+        calculation: { method: 'rate:v1', parameters: { fit: 'linear' } },
+      }).success
+    ).toBe(false);
+    expect(
+      ScientificSpecV1Schema.safeParse({
+        ...rateSpec,
+        calculation: { method: 'rate:v1', parameters: { ...choice.approval, unexpected: true } },
+      }).success
+    ).toBe(false);
+    const event = { kind: 'event', event: { policy: 'unique_event_type:v1', event_type: 'Feed' } };
+    expect(
+      ScientificSpecV1Schema.safeParse({
+        ...rateSpec,
+        selection: { ...rateSpec.selection, window: event },
+      }).success
+    ).toBe(false);
+  });
+
+  it('requires the exact active tuple for new rate specs but permits unchanged saved definitions', () => {
+    const row = responseDraft();
+    row.label = 'Titer rate';
+    row.isPrimary = true;
+    row.spec = specDraft(rateSpec);
+    expect(prepareResponses([row], []).ok).toBe(false);
+    const metrics = [{ id: metric, code: 'titer', display_name: 'Titer', rate_choices: [choice] }];
+    expect(prepareResponses([row], [], metrics).ok).toBe(true);
+    expect(
+      prepareResponses([{ ...row, spec: { ...row.spec, rateFit: 'log_linear' } }], [], metrics).ok
+    ).toBe(false);
+    const saved = definition();
+    saved.active_spec = {
+      ...saved.active_spec,
+      spec: rateSpec,
+      method: 'rate:v1',
+      output_unit_id: instance,
+    };
+    const edit = responseDraft(saved);
+    edit.label = 'Renamed rate';
+    const prepared = prepareResponses([edit], []);
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) expect(prepared.body?.responses[0]).not.toHaveProperty('spec');
+    edit.spec.startHours = '1';
+    edit.spec.endHours = '3';
+    edit.spec.windowKind = 'interval';
+    expect(prepareResponses([edit], []).ok).toBe(false);
   });
 });

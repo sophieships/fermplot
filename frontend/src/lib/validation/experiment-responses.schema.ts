@@ -14,6 +14,7 @@ export const MethodNameSchema = z.enum([
   'sample_mean:v1',
   'last:v1',
   'event_value:v1',
+  'rate:v1',
 ]);
 export const SourceKindSchema = z.enum(['measurements', 'assay_results']);
 export const EventSelectionSchema = z.enum(['exact', 'prior', 'next', 'nearest']);
@@ -115,7 +116,45 @@ export const EventValueParametersSchema = z
     { message: 'Exact matching has tolerance 0; other selections need a positive tolerance.' }
   );
 
+export const SpecOutputSchema = z
+  .object({ unit_id: UuidSchema.nullable(), dimensionless: z.boolean() })
+  .strict()
+  .refine((output) => (output.unit_id === null) === output.dimensionless, {
+    message: 'Choose an output unit or explicitly declare the value dimensionless.',
+    path: ['unit_id'],
+  });
+
+export const RateFitSchema = z.enum(['linear', 'log_linear']);
+export const RateParametersSchema = z
+  .object({
+    fit: RateFitSchema,
+    input_basis: SpecOutputSchema,
+  })
+  .strict();
+export const RateApprovalSchema = z
+  .object({
+    fit: RateFitSchema,
+    input_basis: SpecOutputSchema,
+    output_unit_id: UuidSchema,
+    rationale: z.string().trim().min(1),
+  })
+  .strict();
+export const RateUnitPinSchema = z
+  .object({
+    output_unit_id: UuidSchema,
+    numerator_unit_id: UuidSchema.nullable(),
+  })
+  .strict();
+export const RetainedRateContextSchema = z
+  .object({
+    relation: RateUnitPinSchema,
+    approval: RateApprovalSchema,
+  })
+  .strict();
+export type RateChoice = z.infer<typeof RetainedRateContextSchema>;
+
 export const CalculationSchema = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('rate:v1'), parameters: RateParametersSchema }).strict(),
   z
     .object({
       method: z.enum(['min:v1', 'max:v1', 'sample_mean:v1', 'last:v1']),
@@ -126,14 +165,6 @@ export const CalculationSchema = z.discriminatedUnion('method', [
     .object({ method: z.literal('event_value:v1'), parameters: EventValueParametersSchema })
     .strict(),
 ]);
-
-export const SpecOutputSchema = z
-  .object({ unit_id: UuidSchema.nullable(), dimensionless: z.boolean() })
-  .strict()
-  .refine((output) => (output.unit_id === null) === output.dimensionless, {
-    message: 'Choose an output unit or explicitly declare the value dimensionless.',
-    path: ['unit_id'],
-  });
 
 export const ScientificSpecV1Schema = z
   .object({
@@ -148,7 +179,11 @@ export const ScientificSpecV1Schema = z
     (spec) =>
       (spec.calculation.method === 'event_value:v1') === (spec.selection.window.kind === 'event'),
     { message: 'Value at event pairs only with an event window.', path: ['selection', 'window'] }
-  );
+  )
+  .refine((spec) => spec.calculation.method !== 'rate:v1' || !spec.output.dimensionless, {
+    message: 'Rates require an actual catalogue output unit.',
+    path: ['output'],
+  });
 
 export const ResponseObjectiveSchema = z.enum([
   'descriptive',

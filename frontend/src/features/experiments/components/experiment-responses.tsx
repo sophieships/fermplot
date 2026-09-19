@@ -124,7 +124,11 @@ function ResponseTable({
                 <span className="text-muted-foreground ml-2 text-xs">
                   Version {row.active_spec.version}
                 </span>
-                <ResponseDefinitionDetails experimentId={experimentId} response={row} />
+                <ResponseDefinitionDetails
+                  experimentId={experimentId}
+                  response={row}
+                  units={units}
+                />
               </td>
               <td className="px-3 py-3">{row.retired_at ? 'Retired' : 'Active'}</td>
               {onEdit && (
@@ -219,7 +223,7 @@ function ResponsesPanel({
     const untouched = activeRows.filter(
       (row) => !drafts.some((draft) => draft.original?.id === row.id)
     );
-    const prepared = prepareResponses(drafts, untouched);
+    const prepared = prepareResponses(drafts, untouched, metricChoices);
     if (!prepared.ok) {
       command.localErrors(prepared.errors);
       return;

@@ -139,3 +139,42 @@ describe('response input metadata contract', () => {
     ).toBe(false);
   });
 });
+
+describe('reviewed rate metadata', () => {
+  it('preserves absent choices and validates every supplied choice as closed', () => {
+    const metric = {
+      id,
+      code: 'x',
+      display_name: 'X',
+      measurement_category: null,
+      default_unit_id: null,
+      method: null,
+      basis: null,
+      wavelength: null,
+      assay_type: null,
+      is_timeseries: true,
+      is_active: true,
+      is_reviewed: true,
+      updated_at: '2026-09-19T00:00:00Z',
+    };
+    const legacy = { metrics: [metric], catalogue_epoch: '1' };
+    expect(SelectedMetricsReadSchema.parse(legacy)).toEqual(legacy);
+    const choice = {
+      approval: {
+        fit: 'log_linear',
+        input_basis: { unit_id: null, dimensionless: true },
+        output_unit_id: id,
+        rationale: 'Reviewed.',
+      },
+      relation: { output_unit_id: id, numerator_unit_id: null },
+    };
+    const current = { ...legacy, metrics: [{ ...metric, rate_choices: [choice] }] };
+    expect(SelectedMetricsReadSchema.parse(current)).toEqual(current);
+    expect(
+      SelectedMetricsReadSchema.safeParse({
+        ...legacy,
+        metrics: [{ ...metric, rate_choices: [{ ...choice, guessed: true }] }],
+      }).success
+    ).toBe(false);
+  });
+});

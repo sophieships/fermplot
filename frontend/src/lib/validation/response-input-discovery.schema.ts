@@ -1,3 +1,4 @@
+import { RetainedRateContextSchema } from './experiment-responses.schema';
 import { z } from 'zod';
 import { DatetimeSchema, UuidSchema } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
@@ -85,6 +86,7 @@ export const ResponsePhasePageSchema = z
   .strict();
 export const SelectedMetricSchema = z
   .object({
+    rate_choices: z.array(RetainedRateContextSchema).optional(),
     id: UuidSchema,
     code: z.string(),
     display_name: z.string(),

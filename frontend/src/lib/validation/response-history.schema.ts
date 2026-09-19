@@ -1,3 +1,4 @@
+import { RetainedRateContextSchema } from './experiment-responses.schema';
 import { z } from 'zod';
 import { DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { RecomputeRequestSchema, ScientificSpecV1Schema } from './experiment-responses.schema';
@@ -35,6 +36,7 @@ export const ResponseHistoryEntrySchema = z
     science: z
       .object({
         spec: ScientificSpecV1Schema,
+        rate: RetainedRateContextSchema.optional(),
         input_evidence: z
           .object({ digest: DigestSchema, observation_count: Count, provenance_count: Count })
           .strict(),

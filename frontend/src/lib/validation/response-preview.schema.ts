@@ -1,3 +1,4 @@
+import { RetainedRateContextSchema, RateApprovalSchema } from './experiment-responses.schema';
 import { z } from 'zod';
 import { DatetimeSchema, UuidSchema } from './common.schema';
 import { ScientificSpecV1Schema } from './experiment-responses.schema';
@@ -40,6 +41,7 @@ export const PilotMetricApprovalSchema = z
     source_unit_ids: z.array(UuidSchema),
     rationale: z.string(),
     conversions: z.array(ConversionExpectationSchema),
+    rate_approvals: z.array(RateApprovalSchema).optional(),
   })
   .strict();
 
@@ -66,6 +68,7 @@ export const ScalarSnapshotContextSchema = z
     catalogue_epoch: Count,
     plan: RetainedPlanIdentitySchema,
     spec: ScientificSpecV1Schema,
+    rate: RetainedRateContextSchema.optional(),
     metric: z.record(JsonValueSchema),
     units: z.array(RetainedUnitSchema),
     acquisition: AcquisitionReadSchema.nullable(),
@@ -80,7 +83,29 @@ export const ScalarSnapshotContextSchema = z
     runtime_implementation: z.string(),
     resolver_implementation_digest: DigestSchema,
   })
-  .strict();
+  .strict()
+  .refine((context) => {
+    if (context.spec.calculation.method !== 'rate:v1') return context.rate === undefined;
+    if (!context.rate) return false;
+    const { approval, relation } = context.rate;
+    const parameters = context.spec.calculation.parameters;
+    const sameApproval = (candidate: typeof approval) =>
+      candidate.fit === approval.fit &&
+      candidate.input_basis.unit_id === approval.input_basis.unit_id &&
+      candidate.input_basis.dimensionless === approval.input_basis.dimensionless &&
+      candidate.output_unit_id === approval.output_unit_id &&
+      candidate.rationale === approval.rationale;
+    return (
+      approval.fit === parameters.fit &&
+      approval.input_basis.unit_id === parameters.input_basis.unit_id &&
+      approval.input_basis.dimensionless === parameters.input_basis.dimensionless &&
+      approval.output_unit_id === context.spec.output.unit_id &&
+      relation.output_unit_id === approval.output_unit_id &&
+      relation.numerator_unit_id ===
+        (approval.fit === 'linear' ? parameters.input_basis.unit_id : null) &&
+      Boolean(context.plan.consumed_approval.rate_approvals?.some(sameApproval))
+    );
+  }, 'Frozen rate facts must match the specification and consumed approval.');
 
 export const ScalarSourceEvidenceSchema = z
   .object({

@@ -1,5 +1,8 @@
 'use client';
 
+import { RateEvidence } from './rate-evidence';
+import { previewWindowSummary } from '../lib/preview-display';
+
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -49,6 +52,9 @@ function changeLabel(path: string): string {
     ['/science/scalar/accounting/untimed', 'Untimed observations'],
     ['/science/scalar/accounting/outside_window', 'Observations outside the window'],
     ['/science/scalar/accounting/non_finite', 'Non-finite observations'],
+    ['/science/scalar/fit', 'Rate fit evidence'],
+    ['/science/rate', 'Reviewed rate relationship and input basis'],
+    ['/science/scalar/accounting/nonpositive', 'Nonpositive exclusions'],
     ['/science/scalar/accounting/included', 'Included observations'],
     ['/science/scalar/origin_ids', 'Observation origins'],
     ['/science/scalar/time_hours', 'Result time (hours)'],
@@ -256,6 +262,25 @@ export function ResponseHistory({
                             <summary className="cursor-pointer text-xs">
                               Retained scientific evidence
                             </summary>
+                            <div className="mt-2">
+                              <RateEvidence
+                                scalar={entry.science.scalar}
+                                rate={entry.science.rate}
+                                units={entry.science.units}
+                              />
+                              {entry.science.scalar.method === 'rate:v1' && (
+                                <p className="mt-2 text-sm">
+                                  Resolved window: {previewWindowSummary(entry.science.window)}
+                                </p>
+                              )}
+                              {entry.science.resolver_exclusions.log_unit_incompatible !==
+                                undefined && (
+                                <p className="mt-2 text-sm">
+                                  Excluded — unit incompatible with natural log:{' '}
+                                  {entry.science.resolver_exclusions.log_unit_incompatible}
+                                </p>
+                              )}
+                            </div>
                             <pre className="mt-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
                               {JSON.stringify(entry.science, null, 2)}
                             </pre>

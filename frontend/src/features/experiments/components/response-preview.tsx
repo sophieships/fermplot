@@ -14,8 +14,10 @@ import {
   previewWindowSummary,
   sourceSummary,
 } from '../lib/preview-display';
-import { buildSpec, sameSpec, type SpecDraft } from '../lib/response-drafts';
+import { buildSpec, sameSpec, rateAuthoringError, type SpecDraft } from '../lib/response-drafts';
 import { acquisitionLabel, REASON_LABELS, scalarDisplay } from '../lib/results-display';
+import { useSelectedResponseMetrics } from '../hooks/use-response-metrics';
+import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';
 
 function PreviewFacts({ preview }: { preview: ResponsePreview }) {
@@ -35,17 +37,34 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
         )}
       </p>
       <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-        {(Object.keys(ACCOUNTING_LABELS) as Array<keyof typeof ACCOUNTING_LABELS>).map((bucket) => (
-          <div key={bucket} className="flex justify-between gap-3">
-            <dt>{ACCOUNTING_LABELS[bucket]}</dt>
-            <dd className="font-mono tabular-nums">{accounting[bucket]}</dd>
-          </div>
-        ))}
+        {(Object.keys(ACCOUNTING_LABELS) as Array<keyof typeof ACCOUNTING_LABELS>)
+          .filter((bucket) => accounting[bucket] !== undefined)
+          .map((bucket) => (
+            <div key={bucket} className="flex justify-between gap-3">
+              <dt>{ACCOUNTING_LABELS[bucket]}</dt>
+              <dd className="font-mono tabular-nums">{accounting[bucket]}</dd>
+            </div>
+          ))}
         <div className="flex justify-between gap-3">
           <dt>Observations selected</dt>
           <dd className="font-mono tabular-nums">{snapshot.selected_count}</dd>
         </div>
       </dl>
+      <RateEvidence scalar={snapshot.result} rate={snapshot.rate} units={snapshot.units} />
+      {Object.entries(snapshot.resolver_exclusions).length > 0 && (
+        <dl className="text-sm">
+          {Object.entries(snapshot.resolver_exclusions).map(([reason, count]) => (
+            <div key={reason} className="flex justify-between gap-3">
+              <dt>
+                {reason === 'log_unit_incompatible'
+                  ? 'Excluded — unit incompatible with natural log'
+                  : reason.replaceAll('_', ' ')}
+              </dt>
+              <dd>{count}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <dl className="space-y-1 text-sm">
         <dt className="text-muted-foreground text-xs">Window used</dt>
         <dd>
@@ -100,6 +119,10 @@ export function ResponsePreviewControl({
   preview: ResponsePreviewState;
   onReload: () => void;
 }) {
+  const metrics = useSelectedResponseMetrics(
+    spec.method === 'rate:v1' && spec.metricId ? [spec.metricId] : []
+  );
+  const rateError = rateAuthoringError(spec, metrics.data);
   const [runId, setRunId] = useState('');
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
@@ -202,6 +225,11 @@ export function ResponsePreviewControl({
           setRunId('');
         }}
       />
+      {rateError && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {rateError}
+        </p>
+      )}
       {!built.ok && (
         <ul role="alert" className="list-disc space-y-1 pl-5 text-sm">
           {built.errors.map((message) => (
@@ -213,9 +241,9 @@ export function ResponsePreviewControl({
         <Button
           type="button"
           size="sm"
-          disabled={disabled || !run || !built.ok || preview.busy}
+          disabled={disabled || !run || !built.ok || Boolean(rateError) || preview.busy}
           onClick={() => {
-            if (!run || !built.ok) return;
+            if (!run || !built.ok || rateError) return;
             void preview.start({ key: draftKey, runId: run.id, spec: built.spec });
           }}
         >

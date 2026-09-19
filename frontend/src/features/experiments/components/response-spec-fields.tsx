@@ -19,6 +19,7 @@ import {
   SOURCE_LABELS,
   type SpecDraft,
   type WindowKind,
+  rateChoiceMatches,
 } from '../lib/response-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
 import { ResponseMetricPicker } from './response-metric-picker';
@@ -60,6 +61,30 @@ export function ResponseSpecFields({
   const compatibleUnits = defaultUnitType
     ? units.filter((unit) => unit.unit_type === defaultUnitType)
     : units;
+  const rateChoices =
+    selectedMetric.data.find((row) => row.id === draft.metricId)?.rate_choices ?? [];
+  const isRate = draft.method === 'rate:v1';
+  const approvedRate = rateChoices.some((choice) => rateChoiceMatches(draft, choice));
+  const basisKey = (choice: (typeof rateChoices)[number]) =>
+    choice.approval.input_basis.dimensionless
+      ? 'dimensionless'
+      : choice.approval.input_basis.unit_id!;
+  const basisChoices = [
+    ...new Set(rateChoices.filter((choice) => choice.approval.fit === draft.rateFit).map(basisKey)),
+  ];
+  const outputIds = new Set(
+    rateChoices
+      .filter(
+        (choice) =>
+          choice.approval.fit === draft.rateFit && basisKey(choice) === draft.inputBasisChoice
+      )
+      .map((choice) => choice.approval.output_unit_id)
+  );
+  const outputUnits = isRate ? units.filter((unit) => outputIds.has(unit.id)) : compatibleUnits;
+  const unitLabel = (unitId: string) =>
+    unitId === 'dimensionless'
+      ? 'Dimensionless'
+      : (units.find((unit) => unit.id === unitId)?.symbol ?? `Unit ${unitId}`);
   const isEvent = draft.method === 'event_value:v1';
   return (
     <div className="space-y-4">
@@ -76,6 +101,13 @@ export function ResponseSpecFields({
               onChange({
                 ...draft,
                 method,
+                rateFit:
+                  method === 'rate:v1'
+                    ? (rateChoices[0]?.approval.fit ?? draft.rateFit)
+                    : draft.rateFit,
+                inputBasisChoice: '',
+                outputChoice:
+                  method === 'rate:v1' || draft.method === 'rate:v1' ? '' : draft.outputChoice,
                 windowKind:
                   method === 'event_value:v1'
                     ? 'event'
@@ -85,11 +117,13 @@ export function ResponseSpecFields({
               });
             }}
           >
-            {MethodNameSchema.options.map((method) => (
-              <option key={method} value={method}>
-                {METHOD_LABELS[method]}
-              </option>
-            ))}
+            {MethodNameSchema.options
+              .filter((method) => method !== 'rate:v1' || rateChoices.length > 0 || isRate)
+              .map((method) => (
+                <option key={method} value={method}>
+                  {METHOD_LABELS[method]}
+                </option>
+              ))}
           </select>
           <p className="text-muted-foreground mt-1 font-mono text-xs">{draft.method}</p>
         </div>
@@ -120,7 +154,13 @@ export function ResponseSpecFields({
           id={`${id}-metric`}
           value={draft.metricId}
           disabled={disabled}
-          onChange={(value) => set('metricId', value)}
+          onChange={(value) =>
+            onChange({
+              ...draft,
+              metricId: value,
+              ...(isRate ? { inputBasisChoice: '', outputChoice: '' } : {}),
+            })
+          }
         />
         {draft.sourceKind === 'assay_results' && (
           <div>
@@ -136,33 +176,102 @@ export function ResponseSpecFields({
             </p>
           </div>
         )}
+        {isRate && (
+          <>
+            <div>
+              <Label htmlFor={`${id}-rate-fit`}>Rate fit</Label>
+              <select
+                id={`${id}-rate-fit`}
+                className={designSelectClass}
+                value={draft.rateFit}
+                disabled={disabled || !rateChoices.length}
+                onChange={(event) =>
+                  onChange({
+                    ...draft,
+                    rateFit: event.target.value === 'log_linear' ? 'log_linear' : 'linear',
+                    inputBasisChoice: '',
+                    outputChoice: '',
+                  })
+                }
+              >
+                {(['linear', 'log_linear'] as const)
+                  .filter(
+                    (fit) =>
+                      fit === draft.rateFit ||
+                      rateChoices.some((choice) => choice.approval.fit === fit)
+                  )
+                  .map((fit) => (
+                    <option key={fit} value={fit}>
+                      {fit === 'linear' ? 'Linear' : 'Natural-log linear'}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <Label htmlFor={`${id}-rate-basis`}>Input basis</Label>
+              <select
+                id={`${id}-rate-basis`}
+                className={designSelectClass}
+                value={draft.inputBasisChoice}
+                disabled={disabled || !basisChoices.length}
+                onChange={(event) =>
+                  onChange({ ...draft, inputBasisChoice: event.target.value, outputChoice: '' })
+                }
+              >
+                <option value="">Choose a reviewed basis</option>
+                {draft.inputBasisChoice && !basisChoices.includes(draft.inputBasisChoice) && (
+                  <option value={draft.inputBasisChoice}>
+                    {unitLabel(draft.inputBasisChoice)} — approval unavailable
+                  </option>
+                )}
+                {basisChoices.map((basis) => (
+                  <option key={basis} value={basis}>
+                    {unitLabel(basis)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {!approvedRate && (
+              <p
+                role="status"
+                className="text-muted-foreground text-sm sm:col-span-2 lg:col-span-3"
+              >
+                {selectedMetric.loading
+                  ? 'Loading reviewed rate choices…'
+                  : rateChoices.length
+                    ? 'Choose a reviewed fit, input basis and output unit.'
+                    : 'No current reviewed rate choices are available. Saved rates remain inspectable; reload the catalogue before editing a rate.'}
+              </p>
+            )}
+          </>
+        )}
         <div>
           <Label htmlFor={`${id}-output`}>Output unit</Label>
           <select
             id={`${id}-output`}
             className={designSelectClass}
             value={draft.outputChoice}
-            disabled={disabled}
+            disabled={disabled || (isRate && !outputUnits.length)}
             onChange={(event) => set('outputChoice', event.target.value)}
           >
             <option value="">Choose a unit</option>
-            <option value="dimensionless">Dimensionless</option>
+            {!isRate && <option value="dimensionless">Dimensionless</option>}
             {draft.outputChoice &&
               draft.outputChoice !== 'dimensionless' &&
-              !compatibleUnits.some((unit) => unit.id === draft.outputChoice) && (
+              !outputUnits.some((unit) => unit.id === draft.outputChoice) && (
                 <option value={draft.outputChoice}>
                   {units.find((unit) => unit.id === draft.outputChoice)?.symbol ??
                     'Saved unit unavailable'}{' '}
                   · {draft.outputChoice}
                 </option>
               )}
-            {compatibleUnits.map((unit) => (
+            {outputUnits.map((unit) => (
               <option key={unit.id} value={unit.id}>
                 {unit.symbol} — {unit.name}
               </option>
             ))}
           </select>
-          {defaultUnitType && (
+          {!isRate && defaultUnitType && (
             <p className="text-muted-foreground mt-1 text-xs">
               Units of the metric&apos;s dimension ({defaultUnitType}).
             </p>
