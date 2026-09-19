@@ -481,3 +481,15 @@ def test_campaign_conclusion_uses_latest_observed_endpoints_and_inclusive_limits
         for unit in study.units
     }
     assert _campaign_conclusion(study, artifacts).startswith("24 of 24 batches")
+
+
+@pytest.mark.parametrize("method", ["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"])
+def test_each_supported_sidecar_method_emits_a_valid_scientific_spec(method):
+    from uuid import uuid4
+    from app.schemas.scientific_specs import ScientificSpecV1
+    payload = {**_study()["responses"][0], "method": method, "window": {"kind": "all"}}
+    if method == "event_value:v1":
+        payload["window"] = {"kind": "event", "event_type": "induction",
+                             "selection": "exact", "tolerance_hours": 0}
+    response = StudyResponse.model_validate(payload)
+    assert ScientificSpecV1.model_validate(response.spec(str(uuid4()), str(uuid4()))).calculation.method == method

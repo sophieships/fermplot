@@ -11,7 +11,6 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.db.corpus.manifest import EventType
-from app.schemas.scientific_specs import MethodName
 
 STUDIES_SCHEMA_VERSION = 1
 SIDECAR_FILENAME = "studies.json"
@@ -162,7 +161,8 @@ class StudyResponse(_Closed):
     dimensionless: bool = False
     source_kind: Literal["measurements", "assay_results"] = "measurements"
     window: ResponseWindow = Field(default_factory=AllWindow)
-    method: MethodName
+    # The frozen sidecar cannot express a rate input basis or fit parameters.
+    method: Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"]
     quality: list[Literal["good", "suspect"]] = Field(default_factory=lambda: ["good"])
 
     @model_validator(mode="after")
