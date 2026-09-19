@@ -14,7 +14,7 @@ from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal
 from app.schemas.experiment_export import ExperimentExportManifest, ExperimentMatrixExport
-from app.schemas.prepared_study import PreparedSelection
+from app.schemas.prepared_study import matrix_query_controls, PreparedSelection
 from app.services.experiment_export import (
     design_csv, export_experiment, export_response_matrix, matrix_csv,
 )
@@ -45,6 +45,11 @@ def get_export(
     offset: int = Query(0, ge=0),
     include_retired: bool = Query(False),
     completion_snapshot_id: UUID | None = Query(None),
+    factor_version_ids: str | None = Query(None, max_length=65536),
+    condition_kind: Literal["planned", "recorded"] | None = Query(None),
+    sort: str | None = Query(None, max_length=512),
+    group_by: Literal["treatment"] | None = Query(None),
+    value_filter: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ):
@@ -58,6 +63,9 @@ def get_export(
                     run_ids=run_ids, reference_run_ids=reference_run_ids or [],
                     response_ids=response_ids, limit=limit, offset=offset,
                     sort_response_id=sort_response_id, direction=direction,
+                    **matrix_query_controls(factor_version_ids=factor_version_ids,
+                                            condition_kind=condition_kind, sort=sort,
+                                            group_by=group_by, value_filter=value_filter),
                 )
             except ValidationError as exc:
                 raise HTTPException(422, detail={"code": "invalid_export_selection"}) from exc
@@ -67,7 +75,9 @@ def get_export(
             serialize_csv = matrix_csv
         else:
             if (run_ids is not None or reference_run_ids is not None or response_ids is not None
-                    or sort_response_id is not None or direction != "asc"):
+                    or sort_response_id is not None or direction != "asc"
+                    or factor_version_ids is not None or condition_kind is not None
+                    or sort is not None or group_by is not None or value_filter is not None):
                 raise HTTPException(422, detail={"code": "invalid_export_selection"})
             manifest = export_experiment(
                 db, active_workspace(actor).id, experiment_id,

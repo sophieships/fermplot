@@ -888,3 +888,303 @@ def test_consumed_resolver_source_changes_invalidate_dependencies_and_freshness(
         stored.pointer.plan_digest, stored, None,
     )
     assert cell.freshness == "stale" and cell.freshness_reasons == ["resolver_changed"]
+
+
+def _table_study(count=60, **controls):
+    from uuid import UUID
+    from app.schemas.prepared_study import (
+        PreparedCondition, PreparedRun, PreparedSelection, PreparedStudy, PreparedTotals,
+        PreparedUnit,
+    )
+    from app.services.prepared_study import prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    cell = prepared_cell(response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                         "b" * 64, stored, None)
+    conditions = [PreparedCondition(
+        id=UUID(int=1000 + index), factor_id=UUID(int=100), factor_version_id=UUID(int=101),
+        factor_name="Temperature", kind="planned", value_numeric=str(index % 3),
+        value_categorical=None, unit_id=None, dimensionless=True, provenance=None, reason=None,
+    ) for index in range(count)]
+    rows = [PreparedRun(
+        id=UUID(int=index + 1), name=f"Run {index + 1:03d}", data_revision="7", archived=False,
+        membership="home", reference_label=None, reference_removed_at=None,
+        unit=PreparedUnit(id=UUID(int=2000 + index), label=None, position=index,
+                          sample_role="treatment", design_role="factorial", block_label="A",
+                          replicate_group=None, replicate_kind="biological", placement=None,
+                          conditions=[condition]),
+        cells=[cell.model_copy(update={"scalar": cell.scalar.model_copy(update={"value": float(index)})})],
+    ) for index, condition in enumerate(conditions)]
+    return PreparedStudy(
+        experiment_id=uuid4(), experiment_name="Table", record_revision="1", context_revision="1",
+        catalogue_epoch="3", active_plan_id=None, active_plan_digest=None,
+        selection=PreparedSelection(**controls), resolved_run_ids=[row.id for row in rows],
+        cohort_complete=True, over_capacity=False,
+        totals=PreparedTotals(home_runs=count, references=0, runs=count, active_responses=1,
+                              unexecuted_units=2, groups=[]),
+        responses=[response], specs=[spec], rows=rows,
+    )
+
+
+def test_table_controls_preserve_historical_bytes_and_validate_native_queries():
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedSelection, PreparedStudy, matrix_query_controls
+    from app.schemas.scientific_queries import TableQuery
+    from app.mcp.schemas import TableQuery as McpTableQuery
+    from app.services.scientific_queries import _prepared_selection
+
+    original = _table_study(2).model_dump_json()
+    assert PreparedStudy.model_validate_json(original).model_dump_json() == original
+    assert '"filtered_runs"' not in original
+    query = {"kind": "table", "experiment_id": str(uuid4()), "condition_kind": "planned",
+             "factor_version_ids": [str(UUID(int=101))],
+             "sort": {"kind": "factor", "factor_version_id": str(UUID(int=101)), "direction": "desc"}}
+    for model in (TableQuery, McpTableQuery):
+        parsed = model.model_validate(query)
+        assert parsed.sort.factor_version_id == UUID(int=101)
+        assert _prepared_selection(parsed).sort == parsed.sort
+        old = model(kind="table", experiment_id=uuid4()).model_dump_json()
+        assert '"sort":' not in old
+        assert model.model_validate_json(old).model_dump_json() == old
+    parsed = matrix_query_controls(factor_version_ids="[]", condition_kind="recorded",
+                                   sort=None, group_by=None, value_filter=None)
+    assert PreparedSelection(**parsed).factor_version_ids == []
+    for payload in (
+        {"factor_version_ids": [UUID(int=101)]},
+        {"group_by": "treatment"},
+        {"sort": {"kind": "run_name", "direction": "asc"}, "direction": "desc"},
+        {"sort": {"kind": "run_name", "direction": "asc"}, "sort_response_id": uuid4()},
+        {"value_filter": {"kind": "response", "response_id": uuid4(), "operator": "eq", "value": "NaN"}},
+        {"value_filter": {"kind": "response", "response_id": uuid4(), "operator": "eq", "value": 1}},
+    ):
+        with pytest.raises(ValidationError):
+            PreparedSelection(**payload)
+
+
+@pytest.mark.parametrize("kind", ["factor", "run_name", "sample_role", "block"])
+def test_table_typed_sort_exact_values_nulls_and_uuid_ties(kind):
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.prepared_study import order_runs
+
+    study = _table_study(4)
+    values = ["100000000000000000000000000001", "2", "2", None]
+    rows = []
+    for row, value in zip(study.rows, values):
+        condition = row.unit.conditions[0].model_copy(update={"value_numeric": value})
+        unit = row.unit.model_copy(update={"conditions": [condition] if value else [],
+                                          "block_label": value}) if value else None
+        if kind == "run_name":
+            value = ["z", "A", "A", "a"][len(rows)]
+        rows.append(row.model_copy(update={"unit": unit, "name": value or "missing"}))
+    selector = {"kind": kind, "direction": "desc"}
+    if kind == "factor":
+        selector["factor_version_id"] = UUID(int=101)
+    selection = PreparedSelection(condition_kind="planned", sort=selector)
+    ids = [row.id.int for row in order_runs(list(reversed(rows)), selection)]
+    assert ids == {"factor": [1, 2, 3, 4], "run_name": [1, 4, 2, 3],
+                   "sample_role": [1, 2, 3, 4], "block": [2, 3, 1, 4]}[kind]
+
+
+def test_table_filter_and_group_complete_cohort_before_page_with_continuation():
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.prepared_study import page_matrix, project_matrix
+
+    study = _table_study()
+    response_id = study.responses[0].id
+    selection = PreparedSelection(
+        condition_kind="planned", group_by="treatment", limit=10, offset=10,
+        sort={"kind": "response", "response_id": response_id, "direction": "desc"},
+        value_filter={"kind": "response", "response_id": response_id, "operator": "gte", "value": "30"},
+    )
+    original = study.model_copy(update={"selection": selection})
+    complete = project_matrix(original)
+    page = page_matrix(complete)
+    assert page.totals.runs == 60 and page.totals.unexecuted_units == 2
+    assert page.filtered_runs == 30 and len(page.resolved_run_ids) == 30
+    assert [row.id.int for row in complete.rows[:10]] == list(range(60, 30, -3))
+    assert [row.id.int for row in page.rows] == list(range(59, 29, -3))
+    assert page.treatment_groups[0].total_runs == 10
+    partial = page_matrix(complete.model_copy(update={
+        "selection": selection.model_copy(update={"offset": 8, "limit": 5}),
+    }))
+    first, second = partial.treatment_groups
+    assert (first.first_member_index, first.visible_runs, first.continued_before, first.continued_after) == (8, 2, True, False)
+    assert (second.first_member_index, second.visible_runs, second.continued_before, second.continued_after) == (0, 3, False, True)
+    assert first.id == complete.treatment_groups[0].id
+    assert second.id == complete.treatment_groups[1].id
+
+
+@pytest.mark.parametrize("difference", ["hidden_factor", "block_label", "replicate_group", "version", "missing", "unplanned"])
+def test_table_group_identity_uses_all_authored_context_and_missing_stays_individual(difference):
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.prepared_study import project_matrix
+
+    study = _table_study(3)
+    base = study.rows[0]
+    condition = base.unit.conditions[0].model_copy(update={"value_numeric": "100000000000000000000000000001"})
+    unit = base.unit.model_copy(update={"conditions": [condition]})
+    rows = [row.model_copy(update={"unit": unit}) for row in study.rows]
+    changed = unit
+    if difference == "hidden_factor":
+        hidden = condition.model_copy(update={"factor_id": UUID(int=200), "factor_version_id": UUID(int=201), "value_numeric": "1"})
+        rows = [row.model_copy(update={"unit": unit.model_copy(update={"conditions": [condition, hidden]})}) for row in rows]
+        changed = unit.model_copy(update={"conditions": [condition, hidden.model_copy(update={"value_numeric": "2"})]})
+    elif difference in {"block_label", "replicate_group"}:
+        changed = unit.model_copy(update={difference: "other"})
+    elif difference == "version":
+        changed = unit.model_copy(update={"conditions": [condition.model_copy(update={"factor_version_id": UUID(int=102)})]})
+    elif difference == "missing":
+        changed = unit.model_copy(update={"conditions": []})
+    else:
+        changed = None
+    rows[2] = rows[2].model_copy(update={"unit": changed})
+    result = project_matrix(study.model_copy(update={"rows": rows, "selection": PreparedSelection(
+        condition_kind="planned", factor_version_ids=[UUID(int=101)], group_by="treatment",
+    )}))
+    assert [group.total_runs for group in result.treatment_groups] == [2, 1]
+    if difference in {"missing", "unplanned"}:
+        rows[1] = rows[1].model_copy(update={"unit": changed})
+        result = project_matrix(study.model_copy(update={"rows": rows, "selection": result.selection}))
+        assert [group.total_runs for group in result.treatment_groups] == [1, 1, 1]
+
+
+def test_table_numeric_identity_is_context_independent_and_predicates_keep_source_semantics():
+    from decimal import localcontext
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.prepared_study import _decimal_identity, project_matrix
+
+    with localcontext() as context:
+        context.prec = 3
+        assert _decimal_identity("100000000000000000000000000001") != _decimal_identity("100000000000000000000000000002")
+        assert _decimal_identity("1.00") == _decimal_identity("1")
+        assert _decimal_identity("-0.00") == _decimal_identity("0")
+    study = _table_study(3)
+    version = UUID(int=101)
+    rows = study.rows
+    recorded = rows[0].unit.conditions[0].model_copy(update={"kind": "recorded", "value_numeric": "2"})
+    rows[0] = rows[0].model_copy(update={"unit": rows[0].unit.model_copy(update={"conditions": [recorded]})})
+    selection = PreparedSelection(condition_kind="recorded", value_filter={
+        "kind": "factor", "factor_version_id": version, "operator": "eq", "value": "2.00",
+    })
+    result = project_matrix(study.model_copy(update={"selection": selection}))
+    assert result.resolved_run_ids == [rows[0].id]
+    assert result.totals.runs == 3 and result.filtered_runs == 1
+    rows[0] = rows[0].model_copy(update={"membership": "reference", "unit": None})
+    rows[1] = rows[1].model_copy(update={"cells": [rows[1].cells[0].model_copy(update={"freshness": "stale"})]})
+    result = project_matrix(study.model_copy(update={"selection": PreparedSelection(value_filter={
+        "kind": "response", "response_id": study.responses[0].id, "operator": "gte", "value": "0",
+    })}))
+    assert result.resolved_run_ids == [rows[0].id, rows[2].id]
+
+
+def test_table_filter_cannot_hide_original_payload_or_capacity(monkeypatch):
+    from fastapi import HTTPException
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services import prepared_study
+
+    study = _table_study(3)
+    study = study.model_copy(update={"selection": PreparedSelection(value_filter={
+        "kind": "response", "response_id": study.responses[0].id, "operator": "gt", "value": "1000",
+    })})
+    with pytest.raises(HTTPException) as over:
+        prepared_study.project_matrix(study.model_copy(update={"over_capacity": True, "cohort_complete": False}))
+    assert over.value.status_code == 409
+    monkeypatch.setattr(prepared_study, "PREPARED_BYTES", len(study.model_dump_json().encode()) - 1)
+    assert sum(len(row.model_dump_json().encode()) for row in study.rows) < prepared_study.PREPARED_BYTES
+    with pytest.raises(HTTPException) as large:
+        prepared_study.project_matrix(study)
+    assert large.value.status_code == 413
+
+
+def test_table_frozen_projection_exports_original_counts_and_selection_without_mutation():
+    import csv
+    import io
+    from app.schemas.experiment_export import ExperimentMatrixExport, ExperimentExportSource
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.experiment_export import select_frozen_matrix, matrix_csv
+
+    frozen = _table_study()
+    original = frozen.model_dump_json()
+    selection = PreparedSelection(condition_kind="planned", group_by="treatment", limit=5,
+                                  value_filter={"kind": "response", "response_id": frozen.responses[0].id,
+                                                "operator": "gte", "value": "55"})
+    result = select_frozen_matrix(frozen, selection)
+    assert result.totals.runs == 60 and result.filtered_runs == 5
+    assert len(result.resolved_run_ids) == 5 and len(result.factor_columns) == 1
+    assert frozen.model_dump_json() == original
+    manifest = ExperimentMatrixExport(
+        source=ExperimentExportSource(kind="current", experiment_id=frozen.experiment_id,
+                                      record_revision="1", context_revision="1", completion_snapshot_id=None),
+        matrix=result, completion=None,
+    )
+    metadata = next(csv.DictReader(io.StringIO(matrix_csv(manifest).decode())))
+    assert json.loads(metadata["totals"])["runs"] == 60
+    assert metadata["filtered_runs"] == "5"
+    assert json.loads(metadata["selection"])["group_by"] == "treatment"
+
+def test_table_retained_artifact_spec_and_presentation_keep_original_hash_inputs():
+    from app.schemas.artifacts import ResponseTableSpec
+    from app.services.artifact_canonical import canonical_bytes
+    from app.services.artifact_kinds import _presentation
+
+    query = {"experiment_id": str(uuid4()), "response_ids": None, "run_ids": None,
+             "reference_run_ids": [], "limit": 50, "offset": 0, "kind": "table",
+             "sort_response_id": None, "direction": "asc"}
+    original = {"kind": "response_table:v1", "schema_version": 1, "title": "Results", "query": query}
+    parsed = ResponseTableSpec.model_validate(original)
+    assert canonical_bytes(parsed.model_dump(mode="json")) == canonical_bytes(original)
+    assert _presentation(parsed) == {"title": "Results", "limit": 50, "offset": 0,
+                                     "sort_response_id": None, "direction": "asc"}
+    new = ResponseTableSpec.model_validate({**original, "query": {
+        **query, "sort": {"kind": "run_name", "direction": "desc"},
+    }})
+    assert _presentation(new)["sort"] == {"kind": "run_name", "direction": "desc"}
+
+
+def test_table_artifact_pins_original_candidates_even_when_filter_matches_no_rows(monkeypatch):
+    from sqlalchemy import select
+    from app.models.domain import Run
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services import artifact_kinds
+
+    study = _table_study(3)
+    candidates = [(row.id, int(row.data_revision)) for row in study.rows]
+    study = study.model_copy(update={"rows": [], "resolved_run_ids": [], "selection": PreparedSelection(
+        value_filter={"kind": "response", "response_id": study.responses[0].id,
+                      "operator": "gt", "value": "1000"},
+    )})
+    workspace = uuid4()
+
+    def cohort(db, workspace_id, experiment_id, selection):
+        assert workspace_id == workspace and experiment_id == study.experiment_id
+        assert selection.value_filter is not None
+        return select(Run), {}
+
+    def execute(query):
+        assert query._limit_clause.value == 512
+        return SimpleNamespace(all=lambda: candidates)
+
+    monkeypatch.setattr(artifact_kinds, "_cohort", cohort)
+    edges = artifact_kinds._prepared_edges(SimpleNamespace(execute=execute), workspace,
+                                           study, response_ids=None)
+    assert {edge["run_id"] for edge in edges if "run_id" in edge} == {identity for identity, _ in candidates}
+
+
+@pytest.mark.parametrize("control", [
+    {"condition_kind": "planned"}, {"factor_version_ids": [], "condition_kind": "planned"},
+    {"group_by": "treatment", "condition_kind": "planned"},
+    {"sort": {"kind": "run_name", "direction": "asc"}},
+    {"value_filter": {"kind": "response", "response_id": uuid4(), "operator": "eq", "value": "1"}},
+])
+def test_table_controls_are_refused_by_kpi_summary_specs(control):
+    from app.schemas.artifacts import KpiSpec
+
+    query = {"kind": "table", "experiment_id": uuid4()}
+    values = {"kind": "kpi:v1", "title": "Summary", "query": query,
+              "response_id": uuid4(), "statistic": "candidate_count"}
+    assert KpiSpec(**values)
+    with pytest.raises(ValidationError, match="KPI summaries do not accept matrix controls"):
+        KpiSpec(**{**values, "query": {**query, **control}})

@@ -15,6 +15,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.schemas.common import Closed
+from app.schemas.prepared_study import MatrixControls
 
 MeasurementQuality = Literal["good", "suspect", "bad"]
 SeriesRepresentation = Literal["acquisition-v1"]
@@ -91,7 +92,7 @@ class ResponsesQuery(PreparedQuery):
     kind: Literal["responses"]
 
 
-class TableQuery(PreparedQuery):
+class TableQuery(PreparedQuery, MatrixControls):
     """One approved matrix page with its planned context columns."""
 
     kind: Literal["table"]

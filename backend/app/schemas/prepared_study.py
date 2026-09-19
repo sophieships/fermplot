@@ -1,13 +1,14 @@
 """Closed detached study context and retained response projections."""
 
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import model_serializer, Field, model_validator
+from pydantic import model_serializer, Field, TypeAdapter, field_validator, model_validator
 
 from app.models.domain import ResponseObjective
-from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.common import Closed, ClosedStrict, Digest, Revision
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
 from app.schemas.retained_inputs import (
     ResolverReason,
@@ -24,7 +25,134 @@ FreshnessReason = Literal[
 ]
 
 
-class PreparedSelection(ClosedStrict):
+class MatrixContextSort(Closed):
+    """Order runs by one declared textual context column."""
+
+    kind: Literal["run_name", "sample_role", "block"]
+    direction: Literal["asc", "desc"]
+
+
+class MatrixFactorSort(Closed):
+    """Order one immutable factor column in the selected condition source."""
+
+    kind: Literal["factor"]
+    factor_version_id: UUID
+    direction: Literal["asc", "desc"]
+
+
+class MatrixResponseSort(Closed):
+    """Order one selected response's current finite values."""
+
+    kind: Literal["response"]
+    response_id: UUID
+    direction: Literal["asc", "desc"]
+
+
+MatrixSort = Annotated[
+    MatrixContextSort | MatrixFactorSort | MatrixResponseSort, Field(discriminator="kind")
+]
+
+
+class MatrixNumericPredicate(Closed):
+    """Compare one numeric column with a bounded finite decimal threshold."""
+
+    operator: Literal["lt", "lte", "eq", "gte", "gt"]
+    value: str = Field(
+        min_length=1, max_length=128, strict=True,
+        pattern=r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+    )
+
+    @field_validator("value")
+    @classmethod
+    def finite_decimal(cls, value: str) -> str:
+        """Reject non-finite or unsupported decimal exponents."""
+        try:
+            finite = Decimal(value).is_finite()
+        except InvalidOperation as exc:
+            raise ValueError("Threshold must be a finite decimal") from exc
+        if not finite:
+            raise ValueError("Threshold must be a finite decimal")
+        return value
+
+
+class MatrixFactorPredicate(MatrixNumericPredicate):
+    """Filter one immutable numeric factor column."""
+
+    kind: Literal["factor"]
+    factor_version_id: UUID
+
+
+class MatrixResponsePredicate(MatrixNumericPredicate):
+    """Filter one selected response's current finite values."""
+
+    kind: Literal["response"]
+    response_id: UUID
+
+
+MatrixValueFilter = Annotated[
+    MatrixFactorPredicate | MatrixResponsePredicate, Field(discriminator="kind")
+]
+MATRIX_CONTROL_FIELDS = (
+    "factor_version_ids", "condition_kind", "sort", "group_by", "value_filter",
+)
+
+
+class MatrixControls(Closed):
+    """Typed table controls whose absence stays absent in immutable older payloads."""
+
+    factor_version_ids: list[UUID] | None = None
+    condition_kind: ConditionKindInput | None = None
+    sort: MatrixSort | None = None
+    group_by: Literal["treatment"] | None = None
+    value_filter: MatrixValueFilter | None = None
+
+    @model_validator(mode="after")
+    def valid_matrix_controls(self):
+        """Require a factor source and reject competing or duplicate selectors."""
+        if self.factor_version_ids is not None:
+            if len(self.factor_version_ids) != len(set(self.factor_version_ids)):
+                raise ValueError("Factor version identities must be unique")
+        uses_factor = (
+            self.factor_version_ids is not None or self.group_by is not None
+            or isinstance(self.sort, MatrixFactorSort)
+            or isinstance(self.value_filter, MatrixFactorPredicate)
+        )
+        if uses_factor and self.condition_kind is None:
+            raise ValueError("Factor controls require an explicit condition kind")
+        if self.sort is not None and (
+            getattr(self, "sort_response_id", None) is not None
+            or getattr(self, "direction", "asc") != "asc"
+        ):
+            raise ValueError("Typed and historical sorting cannot be combined")
+        return self
+
+    @model_serializer(mode="wrap")
+    def preserve_matrix_control_presence(self, handler):
+        """Preserve historical selection and artifact query serialization."""
+        value = handler(self)
+        for field in MATRIX_CONTROL_FIELDS:
+            if field not in self.model_fields_set:
+                value.pop(field, None)
+        return value
+
+
+def matrix_query_controls(
+    *, factor_version_ids: str | None, condition_kind: ConditionKindInput | None,
+    sort: str | None, group_by: Literal["treatment"] | None, value_filter: str | None,
+) -> dict:
+    """Decode bounded JSON GET controls into the same types used by native queries."""
+    return {
+        "factor_version_ids": (TypeAdapter(list[UUID]).validate_json(factor_version_ids)
+                               if factor_version_ids is not None else None),
+        "condition_kind": condition_kind,
+        "sort": TypeAdapter(MatrixSort).validate_json(sort) if sort is not None else None,
+        "group_by": group_by,
+        "value_filter": (TypeAdapter(MatrixValueFilter).validate_json(value_filter)
+                         if value_filter is not None else None),
+    }
+
+
+class PreparedSelection(MatrixControls, ClosedStrict):
     """Resolve a complete cohort before paging, with explicit reference opt-in."""
 
     run_ids: list[UUID] | None = Field(None, min_length=1, max_length=512)
@@ -210,6 +338,29 @@ class PreparedTotals(ClosedStrict):
     groups: list[PreparedGroupCount]
 
 
+class PreparedFactorColumn(ClosedStrict):
+    """Describe one consumed immutable factor version without current catalogue lookup."""
+
+    factor_id: UUID
+    factor_version_id: UUID
+    factor_name: str
+    kind: Literal["numeric", "categorical"]
+    unit_id: UUID | None
+    dimensionless: bool
+
+
+class PreparedTreatmentGroup(ClosedStrict):
+    """Identify a treatment and its visible ordered member slice across pages."""
+
+    id: Digest
+    run_ids: list[UUID]
+    total_runs: int = Field(ge=1)
+    first_member_index: int = Field(ge=0)
+    visible_runs: int = Field(ge=1)
+    continued_before: bool
+    continued_after: bool
+
+
 class PreparedStudy(ClosedStrict):
     """Detached coherent response cohort reusable by summary, completion and exports."""
 
@@ -229,3 +380,16 @@ class PreparedStudy(ClosedStrict):
     responses: list[PreparedResponse]
     specs: list[PreparedSpec]
     rows: list[PreparedRun]
+
+    factor_columns: list[PreparedFactorColumn] = Field(default_factory=list)
+    filtered_runs: int | None = Field(None, ge=0)
+    treatment_groups: list[PreparedTreatmentGroup] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def preserve_matrix_projection_presence(self, handler):
+        """Keep immutable prepared payloads unchanged when new fields were absent."""
+        value = handler(self)
+        for field in ("factor_columns", "filtered_runs", "treatment_groups"):
+            if field not in self.model_fields_set:
+                value.pop(field, None)
+        return value
