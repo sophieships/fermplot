@@ -171,14 +171,9 @@ function logSafePanelSeries(plotted: readonly MetricPanelSeriesInput[]): LogSafe
     const line = logSafeSeries(entry.points);
     const assayPoints = (entry.assayPoints ?? []).filter((point) => isLogDrawable(point.value));
     const flaggedPoints = entry.flaggedPoints.filter((point) => isLogDrawable(point.value));
-    omitted +=
-      line.omitted +
-      ((entry.assayPoints ?? []).length - assayPoints.length) +
-      (entry.flaggedPoints.length - flaggedPoints.length);
-    drawn +=
-      line.points.filter(([, value]) => value !== null).length +
-      assayPoints.length +
-      flaggedPoints.length;
+    // Flagged markers annotate readings already in the curve; counting them duplicates data.
+    omitted += line.omitted + ((entry.assayPoints ?? []).length - assayPoints.length);
+    drawn += line.points.filter(([, value]) => value !== null).length + assayPoints.length;
     return { ...entry, points: line.points, assayPoints, flaggedPoints };
   });
   return { series, omitted, drawn };

@@ -785,15 +785,15 @@ describe('buildMetricPanelOption — a logarithmic y axis (#803)', () => {
     expect(option.yAxis).toMatchObject({ max: 10 });
   });
 
-  it('counts what a log axis leaves out, across curve, assay and flagged points', () => {
+  it('counts curve and assay readings without counting flagged annotations again', () => {
     expect(
       metricPanelLogOmissions(
         input({
           points: mixed,
           assayPoints: [{ hours: 0, value: 0, quality: 'good' }],
-          flaggedPoints: [{ hours: 12, value: 3, quality: 'suspect' }],
+          flaggedPoints: [{ hours: 12, value: 0, quality: 'suspect' }],
         })
       )
-    ).toEqual({ omitted: 3, drawn: 3 });
+    ).toEqual({ omitted: 3, drawn: 2 });
   });
 });
