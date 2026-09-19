@@ -8,12 +8,15 @@ import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import ScientificReadUnavailable
+from app.models.domain import RunEvent
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services import run_export
 from app.services.run_export import (
@@ -245,6 +248,41 @@ def test_timeseries_keeps_every_measurement_at_full_resolution():
     lines = archive.read("timeseries.csv").decode().splitlines()
     assert len(lines) == len(rows) + 1
     assert lines[0] == ",".join(TIMESERIES_HEADER)
+
+
+def _run_event_session(run_id, event_ids):
+    engine = create_engine("sqlite://")
+    db = Session(engine)
+    db.execute(
+        text(
+            "CREATE TABLE run_events (id CHAR(32), run_id CHAR(32), event_type VARCHAR(50), "
+            "event_ts_utc TIMESTAMP, event_ts_raw VARCHAR(100), time_source VARCHAR(20), "
+            "timezone VARCHAR(64), description TEXT, metadata TEXT, created_at TIMESTAMP, "
+            "created_by VARCHAR(255))"
+        )
+    )
+    db.execute(
+        text("INSERT INTO run_events (id, run_id, event_type) VALUES (:id, :run_id, 'feed')"),
+        [{"id": event_id.hex, "run_id": run_id.hex} for event_id in event_ids],
+    )
+    return engine, db
+
+
+def test_keyset_pages_carry_every_row_once_in_identity_order(monkeypatch):
+    monkeypatch.setattr(run_export, "ROW_BATCH", 2)
+    run = _run()
+    event_ids = [UUID(int=index) for index in (5, 1, 4, 2, 3)]
+    engine, db = _run_event_session(run.id, event_ids)
+
+    try:
+        with db:
+            entities = [row[0] for row in run_export._event_rows(db, run)]
+            tuples = run_export._keyset_rows(db.query(RunEvent, RunEvent.event_type), RunEvent.id)
+
+            assert entities == sorted(event_ids)
+            assert [row[0].id for row in tuples] == sorted(event_ids)
+    finally:
+        engine.dispose()
 
 
 def test_timeseries_neutralises_formula_cells_without_touching_numbers():
