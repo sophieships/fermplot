@@ -12,8 +12,14 @@ import type {
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
-import type { MetricPanelAssayPoint } from './metric-panel-option';
-import { baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
+import type { MetricPanelAssayPoint, YAxisScale } from './metric-panel-option';
+import {
+  baseLogAxis,
+  baseValueAxis,
+  CHART_ANIMATION,
+  logSafeScatter,
+  logSafeSeries,
+} from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
@@ -24,6 +30,7 @@ import {
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
   isFlaggedScatterSeries,
+  type RunChartSeries,
   runVariableSeriesName,
   type RunAssayOverlay,
 } from './run-time-series-options';
@@ -85,11 +92,15 @@ function entryValue(entry: RunTooltipEntry): number | null {
   return typeof raw === 'number' ? raw : null;
 }
 
+/** Raw values a log axis left out, by series name and then by elapsed hour. */
+export type RunOmittedBySeriesName = ReadonlyMap<string, ReadonlyMap<number, number>>;
+
 /** Axis tooltip: the elapsed time, then one row per series with its unit. */
 export function formatRunTooltip(
   params: RunTooltipEntry | RunTooltipEntry[],
   unitBySeriesName: ReadonlyMap<string, string | null>,
-  assaysBySeriesName: ReadonlyMap<string, readonly MetricPanelAssayPoint[]> = new Map()
+  assaysBySeriesName: ReadonlyMap<string, readonly MetricPanelAssayPoint[]> = new Map(),
+  omittedBySeriesName: RunOmittedBySeriesName = new Map()
 ): string {
   const entries = Array.isArray(params) ? params : [params];
   const axisValue = entries[0]?.axisValue;
@@ -110,7 +121,17 @@ export function formatRunTooltip(
       reported && (reported.value !== value || reported.unit !== unit)
         ? ` (reported ${formatMeasurement(reported.value, reported.unit)})`
         : '';
-    return `${marker}${escapeHtml(name)}: ${escapeHtml(formatMeasurement(value, unit))}${escapeHtml(provenance)}`;
+    // A null the log axis made: the reading exists, so printing the no-value dash would
+    // report a gap the record does not have.
+    const omitted =
+      value === null && Array.isArray(entry.value)
+        ? omittedBySeriesName.get(name)?.get(Number(entry.value[0]))
+        : undefined;
+    const text =
+      omitted === undefined
+        ? formatMeasurement(value, unit)
+        : `${formatMeasurement(omitted, unit)} · not drawn on log axis`;
+    return `${marker}${escapeHtml(name)}: ${escapeHtml(text)}${escapeHtml(provenance)}`;
   });
   return [header, ...rows].join('<br/>');
 }
@@ -123,13 +144,52 @@ export interface RunTimeSeriesOptionInput {
   events?: readonly RunEventSummary[];
   /** False for the export: drops both the slider and the band reserved for it. */
   drawsZoomSlider?: boolean;
+  /** Keyed by the layout axis `id`; an axis this omits is linear (#803). */
+  axisScales?: ReadonlyMap<AxisId, YAxisScale>;
+}
+
+interface LogAdjustedSeries {
+  series: RunChartSeries[];
+  omitted: Map<string, Map<number, number>>;
+  drawnByAxisIndex: number[];
+}
+
+/**
+ * Nonpositive points removed from every series on a log axis, and what was removed.
+ * New arrays throughout: the series data is the stored reading.
+ */
+function applyLogScales(
+  series: readonly RunChartSeries[],
+  scaleByAxisIndex: readonly YAxisScale[]
+): LogAdjustedSeries {
+  const omitted = new Map<string, Map<number, number>>();
+  const drawnByAxisIndex = scaleByAxisIndex.map(() => 0);
+  const adjusted = series.map((entry) => {
+    const axisIndex = entry.yAxisIndex;
+    if (scaleByAxisIndex[axisIndex] !== 'log') return entry;
+    if (entry.type === 'line') {
+      const safe = logSafeSeries(entry.data);
+      const dropped = omitted.get(entry.name) ?? new Map<number, number>();
+      entry.data.forEach(([hours, value], index) => {
+        if (value !== null && safe.points[index][1] === null) dropped.set(hours, value);
+      });
+      if (dropped.size > 0) omitted.set(entry.name, dropped);
+      drawnByAxisIndex[axisIndex] += safe.points.filter(([, value]) => value !== null).length;
+      return { ...entry, data: safe.points };
+    }
+    // Every scatter this module builds holds `[hours, value]` pairs.
+    const safe = logSafeScatter(entry.data as [number, number][]);
+    drawnByAxisIndex[axisIndex] += safe.points.length;
+    return { ...entry, data: safe.points };
+  });
+  return { series: adjusted, omitted, drawnByAxisIndex };
 }
 
 /** Build the ECharts option for a run's time series. Pure: it never reads the DOM. */
 export function buildRunTimeSeriesOption(
   data: RunDataResponse,
   layout: PlotLayout,
-  { theme, width, overlay, events, drawsZoomSlider = true }: RunTimeSeriesOptionInput
+  { theme, width, overlay, events, drawsZoomSlider = true, axisScales }: RunTimeSeriesOptionInput
 ): RunTimeSeriesOption {
   const axisColor = theme.axis;
   const gridColor = theme.grid;
@@ -170,8 +230,29 @@ export function buildRunTimeSeriesOption(
 
   const multiAxis = visible.axes.length > 1;
 
+  const scaleByAxisIndex: YAxisScale[] = visible.axes.map(
+    (axis) => axisScales?.get(axis.id) ?? 'linear'
+  );
+
+  const variableSeries = buildRunTimeSeriesSeries(data, theme, visible, overlay);
+  // Not in `variableSeries`: the legend is built from that list, and a hollow marker set is
+  // an annotation on a curve, not a curve the reader toggles.
+  const flaggedSeries = buildRunFlaggedScatterSeries(data, theme, visible);
+  const drawn = applyLogScales([...variableSeries, ...flaggedSeries], scaleByAxisIndex);
+  const legendNames = variableSeries
+    .filter((entry) => !isFlaggedScatterSeries(entry))
+    .map((entry) => entry.name);
+  // Own series: a markLine on `series[0]` vanishes when the legend hides that series.
+  // Appended last so the rules draw over the curves.
+  const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events), theme);
+  const series = [...drawn.series, ...(eventSeries ? [eventSeries] : [])];
+
   const yAxis = visible.axes.map((axis, index) => ({
-    ...baseValueAxis(),
+    ...(scaleByAxisIndex[index] === 'log' ? baseLogAxis() : baseValueAxis()),
+    // ECharts computes log(0) for an axis with nothing drawable, which renders NaN ticks.
+    ...(scaleByAxisIndex[index] === 'log' && drawn.drawnByAxisIndex[index] === 0
+      ? { min: 1, max: 10 }
+      : {}),
     name: axisTitle(axis, displayNames),
     nameLocation: 'middle' as const,
     nameGap: Y_AXIS_NAME_GAP,
@@ -187,15 +268,6 @@ export function buildRunTimeSeriesOption(
     nameTextStyle: { color: axisColor },
   }));
 
-  const variableSeries = buildRunTimeSeriesSeries(data, theme, visible, overlay);
-  // Not in `variableSeries`: the legend is built from that list, and a hollow marker set is
-  // an annotation on a curve, not a curve the reader toggles.
-  const flaggedSeries = buildRunFlaggedScatterSeries(data, theme, visible);
-  // Own series: a markLine on `series[0]` vanishes when the legend hides that series.
-  // Appended last so the rules draw over the curves.
-  const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events), theme);
-  const series = [...variableSeries, ...flaggedSeries, ...(eventSeries ? [eventSeries] : [])];
-
   return {
     animation: CHART_ANIMATION,
     backgroundColor: 'transparent',
@@ -205,7 +277,8 @@ export function buildRunTimeSeriesOption(
         formatRunTooltip(
           params as RunTooltipEntry | RunTooltipEntry[],
           unitBySeriesName,
-          assaysBySeriesName
+          assaysBySeriesName,
+          drawn.omitted
         ),
       textStyle: { color: theme.foreground },
       backgroundColor: theme.card,
@@ -220,9 +293,7 @@ export function buildRunTimeSeriesOption(
       textStyle: { color: theme.foreground },
       // Explicit so the event annotation series gets no legend entry; `selected` is untouched.
       // The overlay's flagged assay markers are annotations too, and are filtered out here.
-      data: variableSeries
-        .filter((entry) => !isFlaggedScatterSeries(entry))
-        .map((entry) => entry.name),
+      data: legendNames,
     },
     // No saveAsImage: the data tab's Export menu replaces it (#466).
     toolbox: {

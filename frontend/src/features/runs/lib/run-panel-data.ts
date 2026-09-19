@@ -295,6 +295,7 @@ export function buildRunMetricPanels(
       const offline = variable.descriptor.acquisition.source_kind === 'assay';
       return {
         code: variable.series_id,
+        metricCode: code,
         descriptor: variable.descriptor,
         observationOrigins: variable.observation_origins,
         name: metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
@@ -331,6 +332,7 @@ export function buildRunMetricPanels(
     for (const series of assays.series.filter((entry) => entry.metricCode === code)) {
       panels.push({
         code: series.key,
+        metricCode: code,
         descriptor: series.descriptor,
         observationOrigins: series.points.map((point) => point.observationOrigin),
         name: series.metricName,

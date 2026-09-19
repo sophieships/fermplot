@@ -19,6 +19,8 @@ import '../run-time-series-chart';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { NO_VALUE } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
+import type { AxisId } from '@/lib/validation/plot-layout.schema';
+import type { YAxisScale } from '../metric-panel-option';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { axisLayout } from '../run-time-series-layout';
@@ -68,11 +70,16 @@ afterEach(() => {
 
 function optionFor(
   data: (typeof syntheticRuns)[number],
-  overrides: { theme?: ChartTheme; width?: number | null } = {}
+  overrides: {
+    theme?: ChartTheme;
+    width?: number | null;
+    axisScales?: ReadonlyMap<AxisId, YAxisScale>;
+  } = {}
 ): RunTimeSeriesOption {
   return buildRunTimeSeriesOption(data, defaultAxisAssignment(data.variables), {
     theme: overrides.theme ?? TEST_CHART_THEME,
     width: overrides.width ?? null,
+    axisScales: overrides.axisScales,
   });
 }
 
@@ -791,5 +798,64 @@ describe('buildRunTimeSeriesOption event markers render', () => {
     );
 
     expect(tickLabels(withEvents)).toEqual(tickLabels(without));
+  });
+});
+
+describe('buildRunTimeSeriesOption — a logarithmic axis (#803)', () => {
+  const PH_SERIES = 'pH (pH) · Acquisition · 123e4567';
+  const LOG_AXIS_2 = new Map<AxisId, YAxisScale>([[2, 'log']]);
+
+  function twoAxisRun(phValues: (number | null)[]): RunDataResponse {
+    return {
+      ...fourUnitRun,
+      variables: [
+        fourUnitRun.variables[0],
+        { ...fourUnitRun.variables[1], values: phValues },
+      ],
+    };
+  }
+
+  const mixedRun = twoAxisRun([7, 0, -1, 6.8]);
+
+  it('logs only the axis it was asked for, and leaves the other a value axis', () => {
+    const axes = yAxes(optionFor(mixedRun, { axisScales: LOG_AXIS_2 }));
+
+    expect(axes[0]).toMatchObject({ type: 'value', scale: true });
+    expect(axes[1]).toMatchObject({ type: 'log', logBase: 10 });
+  });
+
+  it('takes the nonpositive points off the log axis and nothing off the other', () => {
+    const series = lineSeries(optionFor(mixedRun, { axisScales: LOG_AXIS_2 }));
+    const linear = series.find((entry) => entry.name.startsWith('Dissolved Oxygen'));
+    const logged = series.find((entry) => entry.name.startsWith('pH'));
+
+    expect(linear?.data).toEqual([
+      [0, 98],
+      [1, 71],
+      [2, 42],
+      [3, 30],
+    ]);
+    expect(logged?.data).toEqual([
+      [0, 7],
+      [1, null],
+      [2, null],
+      [3, 6.8],
+    ]);
+  });
+
+  it('names the omitted reading in the tooltip instead of the no-value dash', () => {
+    const option = optionFor(mixedRun, { axisScales: LOG_AXIS_2 });
+    const { formatter } = option.tooltip as { formatter: (params: unknown) => string };
+
+    const html = formatter([{ axisValue: 1, seriesName: PH_SERIES, value: [1, null] }]);
+    expect(html).toContain('0 pH · not drawn on log axis');
+    expect(html).not.toContain(`${PH_SERIES}: ${NO_VALUE}`);
+  });
+
+  it('renders an all-nonpositive log axis on a safe extent, with no console error', () => {
+    const option = optionFor(twoAxisRun([0, -1, -2, 0]), { axisScales: LOG_AXIS_2 });
+
+    expect(yAxes(option)[1]).toMatchObject({ type: 'log', min: 1, max: 10 });
+    renderExpectingNoMissingModules(option);
   });
 });

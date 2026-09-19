@@ -4,7 +4,8 @@ import {
   fixtureOrigin,
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
@@ -44,7 +45,12 @@ function variable(name: string, unit: string | null): RunDataVariable {
 
 const slotColor = (slot: number) => `rgb(${slot}, 0, 0)`;
 
-function renderOverlay(variables: RunDataVariable[]) {
+interface OverlayOptions {
+  logMetrics?: ReadonlySet<string>;
+  onMetricScaleChange?: (codes: readonly string[], scale: 'linear' | 'log') => void;
+}
+
+function renderOverlay(variables: RunDataVariable[], options: OverlayOptions = {}) {
   const data: RunDataResponse = {
     ...fixtureRunReadFields,
     run_id: 'run-1',
@@ -72,6 +78,8 @@ function renderOverlay(variables: RunDataVariable[]) {
       assayResults={[]}
       samples={[]}
       slotColor={slotColor}
+      logMetrics={options.logMetrics}
+      onMetricScaleChange={options.onMetricScaleChange}
     />
   );
 }
@@ -125,5 +133,77 @@ describe('RunOverlayChart colour order', () => {
     expect(swatches).toHaveLength(2);
     expect(swatches[0]).toHaveStyle({ backgroundColor: 'rgb(0, 0, 0)' });
     expect(swatches[1]).toHaveStyle({ backgroundColor: 'rgb(1, 0, 0)' });
+  });
+});
+
+describe('RunOverlayChart y axis scale (#803)', () => {
+  const NO_UNIT_AXIS = 'OD_600, DRY_CELL_WEIGHT y axis scale';
+  const TITER_AXIS = 'TITER y axis scale';
+
+  function threeMetrics(options: OverlayOptions = {}) {
+    return renderOverlay(
+      [variable('od_600', null), variable('titer', 'g/L'), variable('dry_cell_weight', null)],
+      options
+    );
+  }
+
+  it('offers one scale control per drawn axis', async () => {
+    threeMetrics({ onMetricScaleChange: vi.fn() });
+    await chart();
+
+    expect(screen.getByRole('group', { name: NO_UNIT_AXIS })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: TITER_AXIS })).toBeInTheDocument();
+  });
+
+  it('reads as Log only when every metric on the axis is logarithmic', async () => {
+    threeMetrics({
+      logMetrics: new Set(['od_600', 'dry_cell_weight']),
+      onMetricScaleChange: vi.fn(),
+    });
+    await chart();
+
+    const shared = within(screen.getByRole('group', { name: NO_UNIT_AXIS }));
+    const titer = within(screen.getByRole('group', { name: TITER_AXIS }));
+    expect(shared.getByRole('radio', { name: 'Log' })).toHaveAttribute('aria-checked', 'true');
+    expect(titer.getByRole('radio', { name: 'Linear' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('writes every metric on the axis it names, and no other', async () => {
+    const onMetricScaleChange = vi.fn();
+    threeMetrics({ onMetricScaleChange });
+    await chart();
+
+    await userEvent
+      .setup()
+      .click(
+        within(screen.getByRole('group', { name: NO_UNIT_AXIS })).getByRole('radio', {
+          name: 'Log',
+        })
+      );
+
+    expect(onMetricScaleChange).toHaveBeenCalledTimes(1);
+    expect(onMetricScaleChange).toHaveBeenCalledWith(['od_600', 'dry_cell_weight'], 'log');
+  });
+
+  it('stays linear while the axis disagrees, and says why', async () => {
+    threeMetrics({ logMetrics: new Set(['od_600']), onMetricScaleChange: vi.fn() });
+    await chart();
+
+    const shared = screen.getByRole('group', { name: NO_UNIT_AXIS });
+    expect(within(shared).getByRole('radio', { name: 'Linear' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+    expect(shared).toHaveAttribute(
+      'title',
+      'Log applies to every metric on this axis: OD_600, DRY_CELL_WEIGHT'
+    );
+  });
+
+  it('has no scale control when the page passes no handler', async () => {
+    threeMetrics();
+    await chart();
+
+    expect(screen.queryByRole('group', { name: NO_UNIT_AXIS })).not.toBeInTheDocument();
   });
 });

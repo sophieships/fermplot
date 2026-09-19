@@ -12,9 +12,13 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
-import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
+import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
-import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
+import {
+  buildMetricPanelOption,
+  type MetricPanelInput,
+  type YAxisScale,
+} from './metric-panel-option';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import type { RunAssayOverlay } from './run-time-series-options';
 
@@ -50,6 +54,7 @@ export interface ExportRunChartInput {
   runName: string;
   overlay?: RunAssayOverlay;
   events?: readonly RunEventSummary[];
+  axisScales?: ReadonlyMap<AxisId, YAxisScale>;
 }
 
 function slug(runName: string): string {
@@ -88,6 +93,7 @@ export function exportRunChart({
   runName,
   overlay,
   events,
+  axisScales,
 }: ExportRunChartInput): void {
   const theme = lightChartTheme();
   const container = document.createElement('div');
@@ -105,6 +111,7 @@ export function exportRunChart({
         overlay,
         events,
         drawsZoomSlider: false,
+        axisScales,
       }),
       // `renderToSVGString` and `getDataURL` read the instant setOption returns; an
       // animating chart is captured mid-transition.

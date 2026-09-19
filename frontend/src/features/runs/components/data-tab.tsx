@@ -239,6 +239,7 @@ export function DataTab({
             xMode: panelOrigin === null ? 'relative' : plot.xMode,
             clockOriginMs: panelOrigin,
             slot,
+            yScale: plot.logMetrics.has(panel.metricCode) ? 'log' : 'linear',
           },
         });
       } catch (err) {
@@ -251,7 +252,18 @@ export function DataTab({
         );
       }
     },
-    [panels, groups, visibleWindow, data, runId, runName, markers, band, plot.xMode]
+    [
+      panels,
+      groups,
+      visibleWindow,
+      data,
+      runId,
+      runName,
+      markers,
+      band,
+      plot.xMode,
+      plot.logMetrics,
+    ]
   );
 
   if (loading) return <DataTabSkeleton />;
@@ -404,6 +416,8 @@ export function DataTab({
             events={events}
             slotColor={slotColor}
             onZoomChange={setVisibleWindow}
+            logMetrics={plot.logMetrics}
+            onMetricScaleChange={plot.setMetricScale}
           />
         ) : (
           <div className="space-y-4">
@@ -426,6 +440,8 @@ export function DataTab({
                       onExportPanel={(slot) => void exportPanel(panels.indexOf(group.panels[slot]))}
                       onViewAsTable={(slot) => setTableSlot(panels.indexOf(group.panels[slot]))}
                       onZoomChange={groups.length === 1 ? setVisibleWindow : undefined}
+                      logMetrics={plot.logMetrics}
+                      onMetricScaleChange={plot.setMetricScale}
                     />
                   </section>
                 )

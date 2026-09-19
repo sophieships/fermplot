@@ -13,8 +13,8 @@ import {
 } from '@/features/runs/lib/metric-presets';
 
 // `first:`/`last:` are re-stated because `ToggleGroupItem` squares its inner corners.
-const SEGMENTED_CLASS = 'h-[30px] gap-0.5 rounded-md border bg-card p-0.5';
-const SEGMENTED_ITEM_CLASS = [
+export const SEGMENTED_CLASS = 'h-[30px] gap-0.5 rounded-md border bg-card p-0.5';
+export const SEGMENTED_ITEM_CLASS = [
   'h-6 min-w-0 flex-none rounded-[4px] px-2 text-xs font-medium',
   'first:rounded-l-[4px] last:rounded-r-[4px]',
   'text-muted-foreground hover:text-foreground',

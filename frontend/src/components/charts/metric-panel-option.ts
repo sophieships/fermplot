@@ -8,11 +8,14 @@ import type {
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import {
+  baseLogAxis,
   baseSeries,
   baseValueAxis,
   CHART_ANIMATION,
   type ChartGapSpan,
   GAP_SPAN_ALPHA,
+  isLogDrawable,
+  logSafeSeries,
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';
@@ -54,6 +57,9 @@ const ASSAY_GOOD_RADIUS_PX = 2.6;
 
 /** X axis label mode; the domain is elapsed hours either way. */
 export type RunTimeAxisMode = 'relative' | 'clock';
+
+/** Y axis scale, per metric. Absent is linear (#803). */
+export type YAxisScale = 'linear' | 'log';
 
 export interface MetricPanelAssayPoint {
   hours: number;
@@ -117,12 +123,20 @@ export interface MetricPanelInput {
   clock?: ClockZone;
   /** Ignored when `series` is given. */
   slot?: number;
+  /** Defaults to linear; on `log` the axis is base 10 and nonpositive points are omitted. */
+  yScale?: YAxisScale;
   theme: ChartTheme;
 }
 
+/** The fields the curve list is read from, so a caller without a theme can read them too. */
+export type MetricPanelSeriesSource = Pick<
+  MetricPanelInput,
+  'metricName' | 'points' | 'gapSpans' | 'assayPoints' | 'flaggedPoints' | 'series' | 'slot'
+>;
+
 /** The curves a panel draws: its `series` list, or the single-curve shorthand. */
 export function metricPanelSeriesInputs(
-  input: MetricPanelInput
+  input: MetricPanelSeriesSource
 ): readonly MetricPanelSeriesInput[] {
   if (input.series) return input.series;
   return [
@@ -136,6 +150,47 @@ export function metricPanelSeriesInputs(
       flaggedPoints: input.flaggedPoints,
     },
   ];
+}
+
+/** What a log axis would leave out of this panel, and what it would still draw. */
+export interface MetricPanelLogOmissions {
+  omitted: number;
+  drawn: number;
+}
+
+interface LogSafePanel extends MetricPanelLogOmissions {
+  series: MetricPanelSeriesInput[];
+}
+
+// New arrays throughout: the caller's points are the stored readings, and a log axis is a
+// display choice that must never reach them.
+function logSafePanelSeries(plotted: readonly MetricPanelSeriesInput[]): LogSafePanel {
+  let omitted = 0;
+  let drawn = 0;
+  const series = plotted.map((entry) => {
+    const line = logSafeSeries(entry.points);
+    const assayPoints = (entry.assayPoints ?? []).filter((point) => isLogDrawable(point.value));
+    const flaggedPoints = entry.flaggedPoints.filter((point) => isLogDrawable(point.value));
+    omitted +=
+      line.omitted +
+      ((entry.assayPoints ?? []).length - assayPoints.length) +
+      (entry.flaggedPoints.length - flaggedPoints.length);
+    drawn +=
+      line.points.filter(([, value]) => value !== null).length +
+      assayPoints.length +
+      flaggedPoints.length;
+    return { ...entry, points: line.points, assayPoints, flaggedPoints };
+  });
+  return { series, omitted, drawn };
+}
+
+/**
+ * The counts the panel states beside a log axis. Read off the same points the option draws,
+ * whatever `yScale` says, so the component never rebuilds the option to count them.
+ */
+export function metricPanelLogOmissions(input: MetricPanelSeriesSource): MetricPanelLogOmissions {
+  const { omitted, drawn } = logSafePanelSeries(metricPanelSeriesInputs(input));
+  return { omitted, drawn };
 }
 
 export function panelSlotColor(slot: number, theme: ChartTheme): string {
@@ -320,10 +375,34 @@ function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSerie
   };
 }
 
+function linearExtent(yDomain: [number, number] | null | undefined): {
+  min?: number;
+  max?: number;
+} {
+  return yDomain ? { min: yDomain[0], max: yDomain[1] } : {};
+}
+
+// ECharts computes log(0) for a nonpositive bound and for an axis with nothing drawable,
+// which renders NaN ticks and an empty grid; the bound is dropped rather than clamped
+// because a clamped bound is a number the data does not have.
+function logAxisExtent(
+  yDomain: [number, number] | null | undefined,
+  drawn: number
+): { min?: number; max?: number } {
+  if (drawn === 0) return { min: 1, max: 10 };
+  if (!yDomain) return {};
+  return {
+    ...(yDomain[0] > 0 ? { min: yDomain[0] } : {}),
+    ...(yDomain[1] > 0 ? { max: yDomain[1] } : {}),
+  };
+}
+
 /** The option for one panel. Linking panels (`echarts.connect`) is the caller's job. */
 export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOption {
   const { theme } = input;
-  const plotted = metricPanelSeriesInputs(input);
+  const log = input.yScale === 'log';
+  const safe = log ? logSafePanelSeries(metricPanelSeriesInputs(input)) : null;
+  const plotted = safe ? safe.series : metricPanelSeriesInputs(input);
   const annotation = panelAnnotationSeries(input);
 
   const labelStyle = {
@@ -398,8 +477,8 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       },
     },
     yAxis: {
-      ...baseValueAxis(),
-      ...(input.yDomain ? { min: input.yDomain[0], max: input.yDomain[1] } : {}),
+      ...(log ? baseLogAxis() : baseValueAxis()),
+      ...(log ? logAxisExtent(input.yDomain, safe?.drawn ?? 0) : linearExtent(input.yDomain)),
       splitNumber: 3,
       splitLine: { lineStyle: { color: theme.grid } },
       axisTick: { show: false },

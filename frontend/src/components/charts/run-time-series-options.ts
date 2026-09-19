@@ -1,9 +1,9 @@
 import { acquisitionLabel } from '@/lib/series-identity';
-import { baseSeries, gapAwareSeries, GAP_SPAN_ALPHA } from '@/lib/chart-rules';
+import { baseSeries, gapAwareSeries, GAP_SPAN_ALPHA, isLogDrawable } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
 import { formatMetricLabel } from '@/lib/units';
-import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
+import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import {
@@ -12,7 +12,8 @@ import {
   type FlaggedPoint,
   flaggedPointSeries,
 } from './flagged-markers';
-import { markerSymbolFor, seriesColorFor, showMarkers } from './run-time-series-layout';
+import type { YAxisScale } from './metric-panel-option';
+import { drawnAxes, markerSymbolFor, seriesColorFor, showMarkers } from './run-time-series-layout';
 
 export interface RunTimeSeriesSeries {
   id: string;
@@ -236,4 +237,47 @@ export function buildRunTimeSeriesSeries(
 
   if (!overlay) return lineSeries;
   return [...lineSeries, ...buildRunAssayScatterSeries(data, theme, layout, overlay)];
+}
+
+/** What a log axis on the overlay leaves out, and what it still draws. */
+export interface RunAxisLogSummary {
+  axisId: AxisId;
+  omitted: number;
+  drawn: number;
+}
+
+/**
+ * Per-axis counts for the log axes of a layout, so the overlay can state the exclusion.
+ * Each stored reading is counted once, whatever number of series draws it.
+ */
+export function runTimeSeriesLogOmissions(
+  data: RunDataResponse,
+  layout: PlotLayout,
+  axisScales: ReadonlyMap<AxisId, YAxisScale>,
+  overlay?: RunAssayOverlay
+): RunAxisLogSummary[] {
+  const visible: PlotLayout = { axes: drawnAxes(layout), hidden: layout.hidden };
+  const hidden = new Set(layout.hidden);
+  const counts = visible.axes.map((axis) => ({ axisId: axis.id, omitted: 0, drawn: 0 }));
+  const tally = (axisIndex: number, value: number | null | undefined) => {
+    const entry = counts[axisIndex];
+    if (!entry || value == null) return;
+    if (isLogDrawable(value)) entry.drawn += 1;
+    else entry.omitted += 1;
+  };
+
+  for (const variable of data.variables) {
+    if (hidden.has(variable.series_id)) continue;
+    const { axisIndex } = placementOf(visible, variable.series_id);
+    for (const value of variable.values) tally(axisIndex, value);
+  }
+  if (overlay) {
+    for (const group of assaySeriesForSnapshot(overlay.results, overlay.samples).series) {
+      if (hidden.has(group.key) || !visible.axes.some((axis) => axis.variables.includes(group.key)))
+        continue;
+      const { axisIndex } = placementOf(visible, group.key);
+      for (const point of group.points) tally(axisIndex, point.value);
+    }
+  }
+  return counts.filter((entry) => axisScales.get(entry.axisId) === 'log');
 }
