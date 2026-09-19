@@ -9,6 +9,9 @@ observations before a maintenance window.
 
 Section letters (a)-(o) are referenced from other docs; keep them.
 
+The single-user prototype at `alpha.fermplot.com` runs on its own instance; its
+differences and fresh-database steps are in `docs/ops/deploy-alpha.md`.
+
 ---
 
 ## (a) Topology
