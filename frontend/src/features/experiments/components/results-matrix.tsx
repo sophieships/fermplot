@@ -638,7 +638,7 @@ export function MatrixTable({
             {(study.factor_columns ?? []).map((column) => (
               <ColumnHeading
                 key={column.factor_version_id}
-                label={column.factor_name}
+                label={factorColumnLabel(column, study.factor_columns ?? [])}
                 unitLabel={
                   column.kind === 'numeric' ? factorUnitLabel(column, factorUnits) : undefined
                 }

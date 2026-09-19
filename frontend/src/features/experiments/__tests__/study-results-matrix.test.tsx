@@ -992,6 +992,38 @@ describe('typed table controls', () => {
     expect(screen.getByRole('columnheader', { name: 'Feed (dimensionless)' })).toBeInTheDocument();
   });
 
+  it('distinguishes same-name factor versions in headers and sort names while retaining their unit', () => {
+    const versions = [factorVersion, ids.factorVersion];
+    const columns = versions.map((factor_version_id) => ({
+      ...column,
+      factor_version_id,
+      dimensionless: false,
+      unit_id: ids.unit,
+    }));
+    const onSort = vi.fn();
+    renderWithProviders(
+      <MatrixTable
+        study={study({ factor_columns: columns })}
+        selection={emptyMatrixSelection(50)}
+        factorUnits={{ [ids.unit]: 'mM' }}
+        onSort={onSort}
+      />
+    );
+    for (const version of versions) {
+      const label = `Feed · ${version}`;
+      const heading = screen.getByRole('columnheader', {
+        name: new RegExp(`Feed · ${version}`),
+      });
+      expect(heading).toHaveTextContent(`${label} (mM)`);
+      fireEvent.click(within(heading).getByRole('button', { name: `Sort by ${label} ascending` }));
+      expect(onSort).toHaveBeenLastCalledWith({
+        kind: 'factor',
+        factor_version_id: version,
+        direction: 'asc',
+      });
+    }
+  });
+
   it('renders exact selected-source values, declared replicates and continued treatment context', () => {
     const original = run();
     const conditions = [
