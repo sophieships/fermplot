@@ -54,6 +54,7 @@ export interface MetricPanelProps {
   exportCsvLabel?: string;
   showSlotSwatch?: boolean;
   titleMeta?: React.ReactNode;
+  titleDetail?: string;
   plotLabel?: string;
 }
 
@@ -74,6 +75,7 @@ export function MetricPanel({
   exportCsvLabel = 'Export CSV',
   showSlotSwatch = true,
   titleMeta,
+  titleDetail,
   plotLabel,
 }: MetricPanelProps) {
   const theme = useChartTheme();
@@ -146,8 +148,10 @@ export function MetricPanel({
             style={{ backgroundColor: panelSlotColor(chart.slot ?? 0, theme) }}
           />
         )}
-        <span className="truncate text-sm font-medium">{chart.metricName}</span>
-        {unit && <span className="shrink-0 font-mono text-xs text-muted-foreground">{unit}</span>}
+        <span className="truncate text-sm font-medium" title={titleDetail}>
+          {chart.metricName}
+        </span>
+        {unit && <span className="shrink-0 font-mono text-xs text-muted-foreground">· {unit}</span>}
         {titleMeta}
         <span className="flex-1" />
         <DropdownMenu>

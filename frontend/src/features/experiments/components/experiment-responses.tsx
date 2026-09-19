@@ -252,16 +252,7 @@ function ResponsesPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-medium">Responses</h2>
-          <p className="text-muted-foreground mt-1 text-sm">
-            Each response names one scalar taken from a run&apos;s observations. Saving a definition
-            does not compute anything.
-          </p>
         </div>
-        {activeCount !== undefined && (
-          <p className="text-muted-foreground font-mono text-xs">
-            {activeCount} / {RESPONSE_CAPACITY} active
-          </p>
-        )}
       </div>
       {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
       {Boolean(query.error || catalog.error || metrics.error) && (

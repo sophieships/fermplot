@@ -46,7 +46,7 @@ function MatrixDownload({
   region: string;
   formatLabel: string;
   action: string;
-  description: string;
+  description?: string;
   success: string;
   filename: (format: ExportFormat) => string;
   disabled?: boolean;
@@ -114,7 +114,7 @@ function MatrixDownload({
       <Button type="button" disabled={disabled || busy} onClick={() => void download()}>
         {busy ? 'Preparing download…' : action}
       </Button>
-      <p className="text-muted-foreground max-w-md text-xs">{description}</p>
+      {description && <p className="text-muted-foreground max-w-md text-xs">{description}</p>}
       {error && (
         <p role="alert" className="text-destructive w-full text-sm">
           {error}
@@ -146,7 +146,6 @@ export function ResultsExport({
       region="Export results"
       formatLabel="Export format"
       action="Export current matrix"
-      description="The file carries the columns, references, page and sort shown here."
       success="Downloaded the exact selection shown in the matrix."
       filename={(format) => `experiment-${experimentId}-matrix.${format}`}
       disabled={disabled}
