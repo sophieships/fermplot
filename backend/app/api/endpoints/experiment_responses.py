@@ -47,7 +47,7 @@ from app.schemas.experiment_responses import (
     SpecVersionRead,
 )
 from app.schemas.experiments import CommandReceiptRead
-from app.schemas.prepared_study import PreparedSelection, PreparedStudy
+from app.schemas.prepared_study import matrix_query_controls, PreparedSelection, PreparedStudy
 from app.schemas.response_history import ResponseHistoryPage, ResponseHistoryDiff
 from app.services.response_history import (
     check_history_visibility, read_response_history, read_response_diff,
@@ -489,6 +489,11 @@ def get_experiment_matrix(
     offset: int = Query(0, ge=0),
     sort_response_id: UUID | None = None,
     direction: Literal["asc", "desc"] = "asc",
+    factor_version_ids: str | None = Query(None, max_length=65536),
+    condition_kind: Literal["planned", "recorded"] | None = Query(None),
+    sort: str | None = Query(None, max_length=512),
+    group_by: Literal["treatment"] | None = Query(None),
+    value_filter: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ):
@@ -503,6 +508,9 @@ def get_experiment_matrix(
             offset=offset,
             sort_response_id=sort_response_id,
             direction=direction,
+            **matrix_query_controls(factor_version_ids=factor_version_ids,
+                                    condition_kind=condition_kind, sort=sort,
+                                    group_by=group_by, value_filter=value_filter),
         )
     except ValidationError as exc:
         raise HTTPException(
@@ -536,6 +544,7 @@ def get_experiment_summary(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     factor_id: UUID | None = None,
+    second_factor_id: UUID | None = None,
     condition_kind: ConditionKindInput | None = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
@@ -547,7 +556,9 @@ def get_experiment_summary(
             run_ids=run_ids, reference_run_ids=reference_run_ids or [],
             response_ids=response_ids, limit=limit, offset=offset,
         )
-        options = SummaryOptions(factor_id=factor_id, condition_kind=condition_kind)
+        options = SummaryOptions(
+            factor_id=factor_id, condition_kind=condition_kind, second_factor_id=second_factor_id,
+        )
     except ValidationError as exc:
         raise HTTPException(
             422, detail={"code": "invalid_summary_selection"},

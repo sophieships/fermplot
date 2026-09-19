@@ -670,7 +670,11 @@ def test_summary_exclusion_accounting_is_disjoint_and_keeps_empty_blocks_visible
         run = row(1.0)
         scalar = run.cells[0].scalar.model_copy(update={"outcome": outcome, "reason": reason, "value": None})
         excluded.append(run.model_copy(update={"cells": [run.cells[0].model_copy(update={"scalar": scalar})]}))
-    result = summarize_study(study(rows + excluded), SummaryOptions()).responses[0]
+    result = summarize_study(study(rows + excluded), SummaryOptions(
+        factor_id=uuid4(), condition_kind="recorded",
+    )).responses[0]
+    assert {point.run_id for point in result.plot.points} == {run.id for run in rows}
+    assert all(point.primary is None for point in result.plot.points)
     assert result.candidate_count == 17 and result.eligible_count == 6
     assert result.exclusions == {reason: 1 for reason in (
         "reference", "archived", "unplanned", "blank", "unclassified", "stale", "uncomputed",
@@ -715,17 +719,28 @@ def test_summary_factor_source_has_no_recorded_to_planned_fallback():
     from app.services.study_summary import summarize_study
 
     study, _, _, rows = _summary_fixture()
-    factor, version = uuid4(), uuid4()
+    factor, version, second = uuid4(), uuid4(), uuid4()
     base = dict(factor_id=factor, factor_version_id=version, factor_name="Feed", unit_id=None,
                 dimensionless=True, value_categorical=None, reason=None)
     for index, run in enumerate(rows[:2]):
         conditions = [PreparedCondition(id=uuid4(), kind="planned", value_numeric="1.00", provenance=None, **base)]
+        conditions.append(PreparedCondition(
+            id=uuid4(), kind="planned", value_numeric=None, provenance=None,
+            **{**base, "factor_id": second, "factor_name": "Shift", "value_categorical": "on"},
+        ))
         if index == 0:
             conditions.append(PreparedCondition(id=uuid4(), kind="recorded", value_numeric="2.00", provenance="Log", **base))
         rows[index] = run.model_copy(update={"unit": run.unit.model_copy(update={"conditions": conditions})})
     prepared = study(rows[:2])
-    planned = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="planned")).responses[0]
-    recorded = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="recorded")).responses[0]
+    planned = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="planned", second_factor_id=second)).responses[0]
+    recorded = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="recorded", second_factor_id=second)).responses[0]
+    assert len(planned.plot.points) == len(recorded.plot.points) == 2
+    assert all(point.primary.value_numeric == "1.00" for point in planned.plot.points)
+    assert all(point.secondary.value_categorical == "on" for point in planned.plot.points)
+    by_run = {point.run_id: point for point in recorded.plot.points}
+    assert by_run[rows[0].id].primary.value_numeric == "2.00"
+    assert by_run[rows[1].id].primary is None
+    assert all(point.secondary is None for point in recorded.plot.points)
     assert planned.factor.groups[0].statistics.run_count == 2
     assert planned.factor.groups[0].statistics.mean == 3
     assert recorded.factor.missing_condition_count == 1
@@ -734,6 +749,170 @@ def test_summary_factor_source_has_no_recorded_to_planned_fallback():
     assert [member.analysis_run_id for member in planned.members] == [member.analysis_run_id for member in recorded.members]
     with pytest.raises(ValidationError, match="supplied together"):
         SummaryOptions(factor_id=factor)
+    with pytest.raises(ValidationError, match="distinct primary"):
+        SummaryOptions(second_factor_id=second)
+    with pytest.raises(ValidationError, match="distinct primary"):
+        SummaryOptions(factor_id=factor, condition_kind="planned", second_factor_id=factor)
+
+
+def test_summary_plot_is_complete_pinned_and_independent_of_member_page_and_rank():
+    from app.models.domain import ResponseObjective
+    from app.schemas.prepared_study import PreparedSelection
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, definition, _ = _summary_fixture()
+    rows = [row(float(index)) for index in range(61)]
+    options = SummaryOptions(factor_id=uuid4(), condition_kind="planned")
+    prepared = study(rows, selection=PreparedSelection(limit=10, offset=50))
+    result = summarize_study(prepared, options).responses[0]
+    assert len(result.members) == 10
+    assert len(result.plot.points) == result.eligible_count == 61
+    assert [point.run_id for point in result.plot.points] == sorted(run.id for run in rows)
+    by_run = {run.id: run.cells[0] for run in rows}
+    for point in result.plot.points:
+        cell = by_run[point.run_id]
+        assert (point.value, point.analysis_run_id, point.analysis_result_id, point.input_manifest_id) == (
+            cell.scalar.value, cell.analysis_run_id, cell.analysis_result_id, cell.input_manifest_id,
+        )
+    alternate = prepared.model_copy(update={
+        "rows": list(reversed(rows)), "selection": PreparedSelection(limit=1),
+        "responses": [definition.model_copy(update={"objective": ResponseObjective.MINIMIZE})],
+    })
+    assert summarize_study(alternate, options).responses[0].plot == result.plot
+
+
+def test_summary_plot_keeps_block_level_means_versions_and_authored_limits():
+    from app.models.domain import ResponseObjective
+    from app.schemas.prepared_study import PreparedCondition
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, definition, _ = _summary_fixture()
+    factor, version, other_version, second = uuid4(), uuid4(), uuid4(), uuid4()
+    rows = []
+    for block, level, value, consumed_version in (
+        ("A", "2", 2, version), ("A", "2.00", 4, version), ("A", "10", 8, version),
+        ("B", "2", 10, version), ("B", "2", 14, version), ("A", "2", 100, other_version),
+    ):
+        run = row(value, block=block)
+        conditions = [PreparedCondition(
+            id=uuid4(), factor_id=factor, factor_version_id=consumed_version, factor_name="Feed",
+            kind="planned", value_numeric=level, value_categorical=None, unit_id=None,
+            dimensionless=True, provenance=None, reason=None,
+        ), PreparedCondition(
+            id=uuid4(), factor_id=second, factor_version_id=second, factor_name="Shift",
+            kind="planned", value_numeric=None, value_categorical="on" if value % 4 else "off",
+            unit_id=None, dimensionless=True, provenance=None, reason=None,
+        )]
+        rows.append(run.model_copy(update={
+            "unit": run.unit.model_copy(update={"conditions": conditions}),
+        }))
+    definition = definition.model_copy(update={
+        "objective": ResponseObjective.WITHIN_RANGE, "range_low": "2", "range_high": "4",
+    })
+    result = summarize_study(study(rows, definition), SummaryOptions(
+        factor_id=factor, condition_kind="planned", second_factor_id=second,
+    )).responses[0]
+    groups = {(g.block_label, g.factor_version_id, float(g.value_numeric)): g.statistics
+              for g in result.factor.groups}
+    assert {key: (stats.run_count, stats.mean) for key, stats in groups.items()} == {
+        ("A", version, 2): (2, 3), ("A", version, 10): (1, 8),
+        ("B", version, 2): (2, 12), ("A", other_version, 2): (1, 100),
+    }
+    assert {point.primary.factor_version_id for point in result.plot.points} == {version, other_version}
+    assert {point.secondary.value_categorical for point in result.plot.points} == {"on", "off"}
+    assert (result.response.range_low, result.response.range_high) == ("2", "4")
+    assert result.blocks[0].range_counts.model_dump() == {"below": 0, "within": 2, "above": 2}
+    assert result.blocks[1].range_counts.model_dump() == {"below": 0, "within": 0, "above": 2}
+
+
+def test_summary_plot_budget_and_historical_field_presence(monkeypatch):
+    import json
+    from fastapi import HTTPException
+    from app.schemas.study_summary import PreparedSummary, SummaryOptions
+    from app.services import study_summary
+
+    study, _, _, _ = _summary_fixture()
+    prepared = study()
+    plain = study_summary.summarize_study(prepared, SummaryOptions())
+    assert plain.responses[0].plot is None
+    historical = plain.model_dump(mode="json")
+    historical["options"].pop("second_factor_id", None)
+    historical["responses"][0].pop("plot")
+    encoded = json.dumps(historical, separators=(",", ":"))
+    assert PreparedSummary.model_validate_json(encoded).model_dump_json() == encoded
+    options = SummaryOptions(factor_id=uuid4(), condition_kind="planned")
+    plotted = study_summary.summarize_study(prepared, options)
+    baseline = plotted.model_dump(mode="json")
+    baseline["responses"][0]["plot"] = None
+    monkeypatch.setattr(study_summary, "PREPARED_BYTES", len(json.dumps(baseline).encode()))
+    with pytest.raises(HTTPException) as refused:
+        study_summary.summarize_study(prepared, options)
+    assert refused.value.status_code == 413
+    assert refused.value.detail == {"code": "prepared_payload_too_large"}
+
+
+def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypatch):
+    from app.schemas.artifacts import KpiSpec
+    from app.schemas.scientific_queries import TableQuery
+    from app.schemas.study_summary import ResponseSummary
+    from app.services import artifact_kinds
+    from app.services.artifact_canonical import canonical_bytes
+
+    study, _, definition, _ = _summary_fixture()
+    prepared = study()
+    workspace = uuid4()
+    monkeypatch.setattr(artifact_kinds, "active_workspace", lambda actor: SimpleNamespace(id=workspace))
+    monkeypatch.setattr(artifact_kinds, "build_prepared_study", lambda *args: prepared)
+    monkeypatch.setattr(artifact_kinds, "_cohort_revisions", lambda *args: {
+        run.id: int(run.data_revision) for run in prepared.rows
+    })
+    spec = KpiSpec(kind="kpi:v1", title="Mean", statistic="mean", block_label="A",
+                   response_id=definition.id,
+                   query=TableQuery(kind="table", experiment_id=prepared.experiment_id))
+    live = artifact_kinds._prepare_kpi(None, None, spec)
+    assert live[0]["value"] == 4.0 and live[0]["eligible_count"] == 3
+    assert [item["run_id"] for item in live[0]["contributors"]] == [
+        str(run.id) for run in prepared.rows[:3]
+    ]
+    summary, response = artifact_kinds._summary_for(prepared, definition.id)
+    historical = summary.model_dump(mode="json")
+    historical.pop("plot")
+    retained = ResponseSummary.model_validate_json(json.dumps(historical))
+    monkeypatch.setattr(artifact_kinds, "_summary_for", lambda *args: (retained, response))
+    frozen = artifact_kinds._prepare_kpi(None, None, spec)
+    assert canonical_bytes(frozen[0]) == canonical_bytes(live[0])
+    assert frozen[1:] == live[1:]
+
+
+def test_summary_second_factor_visibility_is_scoped_before_preparation(monkeypatch):
+    from fastapi import HTTPException
+    from app.schemas.prepared_study import PreparedSelection
+    from app.schemas.study_summary import SummaryOptions
+    from app.services import study_summary
+
+    primary, secondary, workspace, experiment = uuid4(), uuid4(), uuid4(), uuid4()
+    statements = []
+
+    class Read:
+        def scalar(self, statement):
+            statements.append(statement.compile().params)
+            return primary if len(statements) == 1 else None
+
+    def unexpected_prepare(*args):
+        pytest.fail("An unavailable factor must refuse before cohort preparation")
+
+    monkeypatch.setattr(study_summary, "prepare_study", unexpected_prepare)
+    with pytest.raises(HTTPException) as refused:
+        study_summary.read_study_summary(Read(), workspace, experiment, PreparedSelection(),
+                                        SummaryOptions(factor_id=primary, condition_kind="planned",
+                                                       second_factor_id=secondary))
+    assert refused.value.status_code == 404
+    assert statements == [
+        {"id_1": factor, "workspace_id_1": workspace, "experiment_id_1": experiment}
+        for factor in (primary, secondary)
+    ]
 
 
 def test_summary_refuses_incomplete_pages_and_keeps_large_finite_statistics_finite():
@@ -888,3 +1067,303 @@ def test_consumed_resolver_source_changes_invalidate_dependencies_and_freshness(
         stored.pointer.plan_digest, stored, None,
     )
     assert cell.freshness == "stale" and cell.freshness_reasons == ["resolver_changed"]
+
+
+def _table_study(count=60, **controls):
+    from uuid import UUID
+    from app.schemas.prepared_study import (
+        PreparedCondition, PreparedRun, PreparedSelection, PreparedStudy, PreparedTotals,
+        PreparedUnit,
+    )
+    from app.services.prepared_study import prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    cell = prepared_cell(response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                         "b" * 64, stored, None)
+    conditions = [PreparedCondition(
+        id=UUID(int=1000 + index), factor_id=UUID(int=100), factor_version_id=UUID(int=101),
+        factor_name="Temperature", kind="planned", value_numeric=str(index % 3),
+        value_categorical=None, unit_id=None, dimensionless=True, provenance=None, reason=None,
+    ) for index in range(count)]
+    rows = [PreparedRun(
+        id=UUID(int=index + 1), name=f"Run {index + 1:03d}", data_revision="7", archived=False,
+        membership="home", reference_label=None, reference_removed_at=None,
+        unit=PreparedUnit(id=UUID(int=2000 + index), label=None, position=index,
+                          sample_role="treatment", design_role="factorial", block_label="A",
+                          replicate_group=None, replicate_kind="biological", placement=None,
+                          conditions=[condition]),
+        cells=[cell.model_copy(update={"scalar": cell.scalar.model_copy(update={"value": float(index)})})],
+    ) for index, condition in enumerate(conditions)]
+    return PreparedStudy(
+        experiment_id=uuid4(), experiment_name="Table", record_revision="1", context_revision="1",
+        catalogue_epoch="3", active_plan_id=None, active_plan_digest=None,
+        selection=PreparedSelection(**controls), resolved_run_ids=[row.id for row in rows],
+        cohort_complete=True, over_capacity=False,
+        totals=PreparedTotals(home_runs=count, references=0, runs=count, active_responses=1,
+                              unexecuted_units=2, groups=[]),
+        responses=[response], specs=[spec], rows=rows,
+    )
+
+
+def test_table_controls_preserve_historical_bytes_and_validate_native_queries():
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedSelection, PreparedStudy, matrix_query_controls
+    from app.schemas.scientific_queries import TableQuery
+    from app.mcp.schemas import TableQuery as McpTableQuery
+    from app.services.scientific_queries import _prepared_selection
+
+    original = _table_study(2).model_dump_json()
+    assert PreparedStudy.model_validate_json(original).model_dump_json() == original
+    assert '"filtered_runs"' not in original
+    query = {"kind": "table", "experiment_id": str(uuid4()), "condition_kind": "planned",
+             "factor_version_ids": [str(UUID(int=101))],
+             "sort": {"kind": "factor", "factor_version_id": str(UUID(int=101)), "direction": "desc"}}
+    for model in (TableQuery, McpTableQuery):
+        parsed = model.model_validate(query)
+        assert parsed.sort.factor_version_id == UUID(int=101)
+        assert _prepared_selection(parsed).sort == parsed.sort
+        old = model(kind="table", experiment_id=uuid4()).model_dump_json()
+        assert '"sort":' not in old
+        assert model.model_validate_json(old).model_dump_json() == old
+    parsed = matrix_query_controls(factor_version_ids="[]", condition_kind="recorded",
+                                   sort=None, group_by=None, value_filter=None)
+    assert PreparedSelection(**parsed).factor_version_ids == []
+    for payload in (
+        {"factor_version_ids": [UUID(int=101)]},
+        {"group_by": "treatment"},
+        {"sort": {"kind": "run_name", "direction": "asc"}, "direction": "desc"},
+        {"sort": {"kind": "run_name", "direction": "asc"}, "sort_response_id": uuid4()},
+        {"value_filter": {"kind": "response", "response_id": uuid4(), "operator": "eq", "value": "NaN"}},
+        {"value_filter": {"kind": "response", "response_id": uuid4(), "operator": "eq", "value": 1}},
+    ):
+        with pytest.raises(ValidationError):
+            PreparedSelection(**payload)
+
+
+@pytest.mark.parametrize("kind", ["factor", "run_name", "sample_role", "block"])
+def test_table_typed_sort_exact_values_nulls_and_uuid_ties(kind):
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.prepared_study import order_runs
+
+    study = _table_study(4)
+    values = ["100000000000000000000000000001", "2", "2", None]
+    rows = []
+    for row, value in zip(study.rows, values):
+        condition = row.unit.conditions[0].model_copy(update={"value_numeric": value})
+        unit = row.unit.model_copy(update={"conditions": [condition] if value else [],
+                                          "block_label": value}) if value else None
+        if kind == "run_name":
+            value = ["z", "A", "A", "a"][len(rows)]
+        rows.append(row.model_copy(update={"unit": unit, "name": value or "missing"}))
+    selector = {"kind": kind, "direction": "desc"}
+    if kind == "factor":
+        selector["factor_version_id"] = UUID(int=101)
+    selection = PreparedSelection(condition_kind="planned", sort=selector)
+    ids = [row.id.int for row in order_runs(list(reversed(rows)), selection)]
+    assert ids == {"factor": [1, 2, 3, 4], "run_name": [1, 4, 2, 3],
+                   "sample_role": [1, 2, 3, 4], "block": [2, 3, 1, 4]}[kind]
+
+
+def test_table_filter_and_group_complete_cohort_before_page_with_continuation():
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.prepared_study import page_matrix, project_matrix
+
+    study = _table_study()
+    response_id = study.responses[0].id
+    selection = PreparedSelection(
+        condition_kind="planned", group_by="treatment", limit=10, offset=10,
+        sort={"kind": "response", "response_id": response_id, "direction": "desc"},
+        value_filter={"kind": "response", "response_id": response_id, "operator": "gte", "value": "30"},
+    )
+    original = study.model_copy(update={"selection": selection})
+    complete = project_matrix(original)
+    page = page_matrix(complete)
+    assert page.totals.runs == 60 and page.totals.unexecuted_units == 2
+    assert page.filtered_runs == 30 and len(page.resolved_run_ids) == 30
+    assert [row.id.int for row in complete.rows[:10]] == list(range(60, 30, -3))
+    assert [row.id.int for row in page.rows] == list(range(59, 29, -3))
+    assert page.treatment_groups[0].total_runs == 10
+    partial = page_matrix(complete.model_copy(update={
+        "selection": selection.model_copy(update={"offset": 8, "limit": 5}),
+    }))
+    first, second = partial.treatment_groups
+    assert (first.first_member_index, first.visible_runs, first.continued_before, first.continued_after) == (8, 2, True, False)
+    assert (second.first_member_index, second.visible_runs, second.continued_before, second.continued_after) == (0, 3, False, True)
+    assert first.id == complete.treatment_groups[0].id
+    assert second.id == complete.treatment_groups[1].id
+
+
+@pytest.mark.parametrize("difference", ["hidden_factor", "block_label", "replicate_group", "version", "missing", "unplanned"])
+def test_table_group_identity_uses_all_authored_context_and_missing_stays_individual(difference):
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.prepared_study import project_matrix
+
+    study = _table_study(3)
+    base = study.rows[0]
+    condition = base.unit.conditions[0].model_copy(update={"value_numeric": "100000000000000000000000000001"})
+    unit = base.unit.model_copy(update={"conditions": [condition]})
+    rows = [row.model_copy(update={"unit": unit}) for row in study.rows]
+    changed = unit
+    if difference == "hidden_factor":
+        hidden = condition.model_copy(update={"factor_id": UUID(int=200), "factor_version_id": UUID(int=201), "value_numeric": "1"})
+        rows = [row.model_copy(update={"unit": unit.model_copy(update={"conditions": [condition, hidden]})}) for row in rows]
+        changed = unit.model_copy(update={"conditions": [condition, hidden.model_copy(update={"value_numeric": "2"})]})
+    elif difference in {"block_label", "replicate_group"}:
+        changed = unit.model_copy(update={difference: "other"})
+    elif difference == "version":
+        changed = unit.model_copy(update={"conditions": [condition.model_copy(update={"factor_version_id": UUID(int=102)})]})
+    elif difference == "missing":
+        changed = unit.model_copy(update={"conditions": []})
+    else:
+        changed = None
+    rows[2] = rows[2].model_copy(update={"unit": changed})
+    result = project_matrix(study.model_copy(update={"rows": rows, "selection": PreparedSelection(
+        condition_kind="planned", factor_version_ids=[UUID(int=101)], group_by="treatment",
+    )}))
+    assert [group.total_runs for group in result.treatment_groups] == [2, 1]
+    if difference in {"missing", "unplanned"}:
+        rows[1] = rows[1].model_copy(update={"unit": changed})
+        result = project_matrix(study.model_copy(update={"rows": rows, "selection": result.selection}))
+        assert [group.total_runs for group in result.treatment_groups] == [1, 1, 1]
+
+
+def test_table_numeric_identity_is_context_independent_and_predicates_keep_source_semantics():
+    from decimal import localcontext
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.prepared_study import _decimal_identity, project_matrix
+
+    with localcontext() as context:
+        context.prec = 3
+        assert _decimal_identity("100000000000000000000000000001") != _decimal_identity("100000000000000000000000000002")
+        assert _decimal_identity("1.00") == _decimal_identity("1")
+        assert _decimal_identity("-0.00") == _decimal_identity("0")
+    study = _table_study(3)
+    version = UUID(int=101)
+    rows = study.rows
+    recorded = rows[0].unit.conditions[0].model_copy(update={"kind": "recorded", "value_numeric": "2"})
+    rows[0] = rows[0].model_copy(update={"unit": rows[0].unit.model_copy(update={"conditions": [recorded]})})
+    selection = PreparedSelection(condition_kind="recorded", value_filter={
+        "kind": "factor", "factor_version_id": version, "operator": "eq", "value": "2.00",
+    })
+    result = project_matrix(study.model_copy(update={"selection": selection}))
+    assert result.resolved_run_ids == [rows[0].id]
+    assert result.totals.runs == 3 and result.filtered_runs == 1
+    rows[0] = rows[0].model_copy(update={"membership": "reference", "unit": None})
+    rows[1] = rows[1].model_copy(update={"cells": [rows[1].cells[0].model_copy(update={"freshness": "stale"})]})
+    result = project_matrix(study.model_copy(update={"selection": PreparedSelection(value_filter={
+        "kind": "response", "response_id": study.responses[0].id, "operator": "gte", "value": "0",
+    })}))
+    assert result.resolved_run_ids == [rows[0].id, rows[2].id]
+
+
+def test_table_filter_cannot_hide_original_payload_or_capacity(monkeypatch):
+    from fastapi import HTTPException
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services import prepared_study
+
+    study = _table_study(3)
+    study = study.model_copy(update={"selection": PreparedSelection(value_filter={
+        "kind": "response", "response_id": study.responses[0].id, "operator": "gt", "value": "1000",
+    })})
+    with pytest.raises(HTTPException) as over:
+        prepared_study.project_matrix(study.model_copy(update={"over_capacity": True, "cohort_complete": False}))
+    assert over.value.status_code == 409
+    monkeypatch.setattr(prepared_study, "PREPARED_BYTES", len(study.model_dump_json().encode()) - 1)
+    assert sum(len(row.model_dump_json().encode()) for row in study.rows) < prepared_study.PREPARED_BYTES
+    with pytest.raises(HTTPException) as large:
+        prepared_study.project_matrix(study)
+    assert large.value.status_code == 413
+
+
+def test_table_frozen_projection_exports_original_counts_and_selection_without_mutation():
+    import csv
+    import io
+    from app.schemas.experiment_export import ExperimentMatrixExport, ExperimentExportSource
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.experiment_export import select_frozen_matrix, matrix_csv
+
+    frozen = _table_study()
+    original = frozen.model_dump_json()
+    selection = PreparedSelection(condition_kind="planned", group_by="treatment", limit=5,
+                                  value_filter={"kind": "response", "response_id": frozen.responses[0].id,
+                                                "operator": "gte", "value": "55"})
+    result = select_frozen_matrix(frozen, selection)
+    assert result.totals.runs == 60 and result.filtered_runs == 5
+    assert len(result.resolved_run_ids) == 5 and len(result.factor_columns) == 1
+    assert frozen.model_dump_json() == original
+    manifest = ExperimentMatrixExport(
+        source=ExperimentExportSource(kind="current", experiment_id=frozen.experiment_id,
+                                      record_revision="1", context_revision="1", completion_snapshot_id=None),
+        matrix=result, completion=None,
+    )
+    metadata = next(csv.DictReader(io.StringIO(matrix_csv(manifest).decode())))
+    assert json.loads(metadata["totals"])["runs"] == 60
+    assert metadata["filtered_runs"] == "5"
+    assert json.loads(metadata["selection"])["group_by"] == "treatment"
+
+def test_table_retained_artifact_spec_and_presentation_keep_original_hash_inputs():
+    from app.schemas.artifacts import ResponseTableSpec
+    from app.services.artifact_canonical import canonical_bytes
+    from app.services.artifact_kinds import _presentation
+
+    query = {"experiment_id": str(uuid4()), "response_ids": None, "run_ids": None,
+             "reference_run_ids": [], "limit": 50, "offset": 0, "kind": "table",
+             "sort_response_id": None, "direction": "asc"}
+    original = {"kind": "response_table:v1", "schema_version": 1, "title": "Results", "query": query}
+    parsed = ResponseTableSpec.model_validate(original)
+    assert canonical_bytes(parsed.model_dump(mode="json")) == canonical_bytes(original)
+    assert _presentation(parsed) == {"title": "Results", "limit": 50, "offset": 0,
+                                     "sort_response_id": None, "direction": "asc"}
+    new = ResponseTableSpec.model_validate({**original, "query": {
+        **query, "sort": {"kind": "run_name", "direction": "desc"},
+    }})
+    assert _presentation(new)["sort"] == {"kind": "run_name", "direction": "desc"}
+
+
+def test_table_artifact_pins_original_candidates_even_when_filter_matches_no_rows(monkeypatch):
+    from sqlalchemy import select
+    from app.models.domain import Run
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services import artifact_kinds
+
+    study = _table_study(3)
+    candidates = [(row.id, int(row.data_revision)) for row in study.rows]
+    study = study.model_copy(update={"rows": [], "resolved_run_ids": [], "selection": PreparedSelection(
+        value_filter={"kind": "response", "response_id": study.responses[0].id,
+                      "operator": "gt", "value": "1000"},
+    )})
+    workspace = uuid4()
+
+    def cohort(db, workspace_id, experiment_id, selection):
+        assert workspace_id == workspace and experiment_id == study.experiment_id
+        assert selection.value_filter is not None
+        return select(Run), {}
+
+    def execute(query):
+        assert query._limit_clause.value == 512
+        return SimpleNamespace(all=lambda: candidates)
+
+    monkeypatch.setattr(artifact_kinds, "_cohort", cohort)
+    edges = artifact_kinds._prepared_edges(SimpleNamespace(execute=execute), workspace,
+                                           study, response_ids=None)
+    assert {edge["run_id"] for edge in edges if "run_id" in edge} == {identity for identity, _ in candidates}
+
+
+@pytest.mark.parametrize("control", [
+    {"condition_kind": "planned"}, {"factor_version_ids": [], "condition_kind": "planned"},
+    {"group_by": "treatment", "condition_kind": "planned"},
+    {"sort": {"kind": "run_name", "direction": "asc"}},
+    {"value_filter": {"kind": "response", "response_id": uuid4(), "operator": "eq", "value": "1"}},
+])
+def test_table_controls_are_refused_by_kpi_summary_specs(control):
+    from app.schemas.artifacts import KpiSpec
+
+    query = {"kind": "table", "experiment_id": uuid4()}
+    values = {"kind": "kpi:v1", "title": "Summary", "query": query,
+              "response_id": uuid4(), "statistic": "candidate_count"}
+    assert KpiSpec(**values)
+    with pytest.raises(ValidationError, match="KPI summaries do not accept matrix controls"):
+        KpiSpec(**{**values, "query": {**query, **control}})

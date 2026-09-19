@@ -340,6 +340,17 @@ def test_matrix_bounds_visibility_and_legacy_pages_never_claim_complete_sorting(
     refused = client.get(path, params={"sort_response_id": column})
     assert refused.status_code == 409
     assert refused.json()["detail"]["code"] == "prepared_cohort_over_capacity"
+    import json
+    for controls in (
+        {"condition_kind": "planned"},
+        {"sort": json.dumps({"kind": "run_name", "direction": "asc"})},
+        {"condition_kind": "planned", "group_by": "treatment"},
+        {"value_filter": json.dumps({"kind": "response", "response_id": column,
+                                     "operator": "gt", "value": "99999"})},
+    ):
+        transformed = client.get(path, params=controls)
+        assert transformed.status_code == 409, transformed.text
+        assert transformed.json()["detail"]["code"] == "prepared_cohort_over_capacity"
     with scientific_read_session(engine) as db, pytest.raises(HTTPException) as failure:
         prepare_study(db, DEVELOPMENT_SANDBOX_ID, experiment_id, PreparedSelection())
     assert failure.value.detail["code"] == "prepared_cohort_over_capacity"
@@ -722,3 +733,61 @@ def test_an_exhausted_scientific_reservation_reports_both_byte_figures(responses
         )
     assert refused.value.code == "retained_capacity_exhausted"
     assert refused.value.detail == {"requested_bytes": 64 * 1024**2, "available_bytes": 1024}
+
+
+def test_matrix_table_controls_apply_before_paging_and_match_export_and_scientific_query(responses):
+    import json
+
+    client, engine, _, _ = responses
+    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=60)
+    root = f"/api/experiments/{experiment_id}"
+    bound = client.post(root + "/runs", json={"bindings": [
+        {"run_id": str(run_id), "unit": {"position": index + 1, "sample_role": "treatment"}}
+        for index, run_id in enumerate(run_ids)
+    ]}, headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)})
+    assert bound.status_code == 200, bound.text
+    factor = client.put(root + "/factors", json={"factors": [
+        {"name": "Dose", "kind": "numeric", "position": 1, "dimensionless": True}
+    ]}, headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)})
+    assert factor.status_code == 200, factor.text
+    factor = client.get(root + "/factors").json()["factors"][0]
+    units = client.get(root + "/design-units", params={"limit": 200}).json()["units"]
+    assigned = client.put(root + "/conditions", json={"assignments": [
+        {"unit_id": unit["id"], "factor_id": factor["id"], "kind": "planned",
+         "value_numeric": str((unit["position"] - 1) % 3)} for unit in units
+    ]}, headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)})
+    assert assigned.status_code == 200, assigned.text
+    version = factor["active_version"]["id"]
+    controls = {"condition_kind": "planned", "factor_version_ids": [version], "group_by": "treatment",
+                "sort": {"kind": "factor", "factor_version_id": version, "direction": "asc"},
+                "value_filter": {"kind": "factor", "factor_version_id": version,
+                                 "operator": "gte", "value": "1"}, "limit": 5, "offset": 18}
+    params = {key: json.dumps(value) if isinstance(value, (dict, list)) else value
+              for key, value in controls.items()}
+    response = client.get(root + "/matrix", params=params)
+    assert response.status_code == 200, response.text
+    matrix = response.json()
+    assert matrix["totals"]["runs"] == 60 and matrix["filtered_runs"] == 40
+    assert len(matrix["resolved_run_ids"]) == 40 and len(matrix["rows"]) == 5
+    assert [group["visible_runs"] for group in matrix["treatment_groups"]] == [2, 3]
+    assert matrix["treatment_groups"][0]["continued_before"]
+    assert matrix["treatment_groups"][1]["continued_after"]
+    exported = client.get(root + "/export", params={**params, "representation": "matrix"})
+    assert exported.status_code == 200, exported.text
+    assert exported.json()["matrix"] == matrix
+    scientific = client.post("/api/scientific-queries", json={
+        "kind": "table", "experiment_id": str(experiment_id), **controls,
+    })
+    assert scientific.status_code == 200, scientific.text
+    assert scientific.json()["matrix"] == matrix
+    estimate = client.post("/api/scientific-queries/estimate", json={
+        "kind": "table", "experiment_id": str(experiment_id), **controls,
+    })
+    assert estimate.status_code == 200, estimate.text
+    assert estimate.json()["prepared"]["home_runs"] == 60
+    hidden = client.get(root + "/matrix", params={"condition_kind": "planned", "factor_version_ids": "[]"})
+    assert hidden.status_code == 200 and hidden.json()["factor_columns"] == []
+    for changed in ({"sort": "[]"}, {"factor_version_ids": json.dumps([str(uuid4())])}):
+        refused = client.get(root + "/matrix", params={**params, **changed})
+        assert refused.status_code == (422 if "sort" in changed else 404), refused.text
+        assert refused.headers["Cache-Control"] == "private, no-store"

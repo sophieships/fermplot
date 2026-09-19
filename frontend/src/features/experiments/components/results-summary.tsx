@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { Label } from '@/components/ui/label';
 import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
 import type { ConditionKind, Factor } from '@/lib/validation/experiment-design.schema';
@@ -10,7 +11,9 @@ import type {
   ResponseSummary,
   RunStatistics,
   SummaryRunContext,
+  SummaryOptions,
 } from '@/lib/validation/study-summary.schema';
+import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import { designSelectClass } from '../lib/design-utils';
 import { OBJECTIVE_LABELS } from '../lib/response-drafts';
 import {
@@ -19,6 +22,18 @@ import {
   exclusionEntries,
   SAMPLE_ROLE_LABELS,
 } from '../lib/results-display';
+
+const ResultsSummaryPlot = dynamic(
+  () => import('./results-summary-plot').then((module) => module.ResultsSummaryPlot),
+  {
+    ssr: false,
+    loading: () => (
+      <p role="status" className="text-muted-foreground text-sm">
+        Loading factor plot…
+      </p>
+    ),
+  }
+);
 
 function Statistics({ statistics, unit }: { statistics: RunStatistics; unit: string | null }) {
   const value = (input: number | null) =>
@@ -218,9 +233,13 @@ function MemberTable({
 function ResponsePanel({
   response,
   runs,
+  options,
+  factorUnits,
 }: {
   response: ResponseSummary;
   runs: readonly SummaryRunContext[];
+  options: SummaryOptions;
+  factorUnits: FactorUnitLabels;
 }) {
   const unit = response.output_unit?.symbol ?? null;
   const objective = response.response;
@@ -257,6 +276,20 @@ function ResponsePanel({
         )}
       </header>
       <Exclusions exclusions={response.exclusions} candidateCount={response.candidate_count} />
+      {response.plot ? (
+        <ResultsSummaryPlot
+          response={response}
+          runs={runs}
+          options={options}
+          factorUnits={factorUnits}
+        />
+      ) : (
+        <p className="text-muted-foreground text-xs">
+          {options.factor_id
+            ? 'This summary has no retained plot projection.'
+            : 'Select a factor to plot individual run values.'}
+        </p>
+      )}
       <div className="grid gap-3 lg:grid-cols-2">
         {response.blocks.map((block) => (
           <BlockPanel key={blockLabel(block.block_label)} block={block} unit={unit} />
@@ -266,7 +299,8 @@ function ResponsePanel({
         <section aria-label="Factor groups" className="space-y-2">
           <h4 className="text-sm font-medium">
             Groups by {response.factor.condition_kind} condition ·{' '}
-            {response.factor.missing_condition_count} eligible runs have no recorded value
+            {response.factor.missing_condition_count} eligible runs have no{' '}
+            {response.factor.condition_kind} value
           </h4>
           <div className="grid gap-3 lg:grid-cols-2">
             {response.factor.groups.map((group) => (
@@ -287,12 +321,16 @@ function ResponsePanel({
 export function SummaryFactorControls({
   factors,
   factorId,
+  secondFactorId,
+  onSecondFactorChange,
   conditionKind,
   disabled,
   onChange,
 }: {
   factors: readonly Factor[];
   factorId: string;
+  secondFactorId: string;
+  onSecondFactorChange: (factorId: string) => void;
   conditionKind: ConditionKind;
   disabled: boolean;
   onChange: (factorId: string, conditionKind: ConditionKind) => void;
@@ -329,6 +367,25 @@ export function SummaryFactorControls({
           <option value="recorded">Recorded</option>
         </select>
       </div>
+      <div className="space-y-1">
+        <Label htmlFor="summary-second-factor">Colour by second factor</Label>
+        <select
+          id="summary-second-factor"
+          className={`${designSelectClass} w-auto`}
+          value={secondFactorId}
+          disabled={disabled || !factorId}
+          onChange={(event) => onSecondFactorChange(event.target.value)}
+        >
+          <option value="">No second factor</option>
+          {factors
+            .filter((factor) => factor.id !== factorId)
+            .map((factor) => (
+              <option key={factor.id} value={factor.id}>
+                {factor.name}
+              </option>
+            ))}
+        </select>
+      </div>
       <p className="text-muted-foreground max-w-md text-xs">
         A missing recorded value stays missing. It never falls back to the planned value.
       </p>
@@ -336,7 +393,13 @@ export function SummaryFactorControls({
   );
 }
 
-export function SummaryView({ summary }: { summary: PreparedSummary }) {
+export function SummaryView({
+  summary,
+  factorUnits = {},
+}: {
+  summary: PreparedSummary;
+  factorUnits?: FactorUnitLabels;
+}) {
   return (
     <div className="min-w-0 space-y-4">
       <p className="text-muted-foreground text-sm">
@@ -345,7 +408,13 @@ export function SummaryView({ summary }: { summary: PreparedSummary }) {
       </p>
       {summary.responses.length ? (
         summary.responses.map((response) => (
-          <ResponsePanel key={response.response.id} response={response} runs={summary.runs} />
+          <ResponsePanel
+            key={response.response.id}
+            response={response}
+            runs={summary.runs}
+            options={summary.options}
+            factorUnits={factorUnits}
+          />
         ))
       ) : (
         <p className="text-muted-foreground rounded-md border p-6 text-sm">

@@ -12,13 +12,11 @@ import {
   KpiPayloadSchema,
   SeriesPayloadSchema,
 } from '../artifacts.schema';
-import { SeriesQuerySchema } from '../scientific-queries.schema';
+import { TableQuerySchema, SeriesQuerySchema } from '../scientific-queries.schema';
 
 describe('shared payload fixtures', () => {
   it('classifies every fixture the backend publishes', () => {
-    expect(artifactFixtureNames()).toEqual(
-      [...SUPPORTED_FIXTURES, ...REFUSED_FIXTURES].sort()
-    );
+    expect(artifactFixtureNames()).toEqual([...SUPPORTED_FIXTURES, ...REFUSED_FIXTURES].sort());
   });
 
   it.each(SUPPORTED_FIXTURES)('accepts %s exactly as the backend stores it', (name) => {
@@ -123,9 +121,9 @@ describe('artifact specifications', () => {
         sample_role: 'treatment',
       }).success
     ).toBe(false);
-    expect(
-      ArtifactSpecSchema.safeParse({ ...base, statistic: 'within_range_count' }).success
-    ).toBe(false);
+    expect(ArtifactSpecSchema.safeParse({ ...base, statistic: 'within_range_count' }).success).toBe(
+      false
+    );
     expect(
       ArtifactSpecSchema.safeParse({
         ...base,
@@ -155,4 +153,48 @@ describe('artifact specifications', () => {
     expect(spec.query.point_budget).toBe(250);
     expect(spec.query.quality).toEqual(['good']);
   });
+});
+
+it('accepts typed table controls without inserting them into historical queries', () => {
+  const experiment_id = 'aaaaaaaa-1111-4222-8333-444444444444';
+  const legacy = TableQuerySchema.parse({ kind: 'table', experiment_id });
+  expect(legacy).not.toHaveProperty('condition_kind');
+  expect(legacy).not.toHaveProperty('sort');
+  const controls = {
+    condition_kind: 'recorded',
+    factor_version_ids: [experiment_id],
+    sort: { kind: 'factor', factor_version_id: experiment_id, direction: 'desc' },
+    group_by: 'treatment',
+    value_filter: {
+      kind: 'factor',
+      factor_version_id: experiment_id,
+      operator: 'gte',
+      value: '12345678901234567890.25',
+    },
+  };
+  expect(TableQuerySchema.parse({ ...legacy, ...controls })).toEqual({ ...legacy, ...controls });
+  expect(TableQuerySchema.safeParse({ ...legacy, ...controls, condition_kind: null }).success).toBe(
+    false
+  );
+  expect(TableQuerySchema.safeParse({ ...legacy, ...controls, direction: 'desc' }).success).toBe(
+    false
+  );
+  for (const value of ['NaN', 'Infinity', '1'.repeat(129), 2]) {
+    expect(
+      TableQuerySchema.safeParse({
+        ...legacy,
+        ...controls,
+        value_filter: { ...controls.value_filter, value },
+      }).success
+    ).toBe(false);
+  }
+  expect(
+    ArtifactSpecSchema.safeParse({
+      kind: 'kpi:v1',
+      title: 'KPI',
+      query: { ...legacy, ...controls },
+      response_id: experiment_id,
+      statistic: 'mean',
+    }).success
+  ).toBe(false);
 });

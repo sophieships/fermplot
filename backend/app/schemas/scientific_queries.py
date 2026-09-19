@@ -10,6 +10,7 @@ from pydantic import Field, computed_field, model_validator
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as PAYLOAD_BYTES
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import Closed, Digest
+from app.schemas.prepared_study import MatrixControls
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
@@ -139,7 +140,7 @@ class ResponsesQuery(PreparedQuery):
     kind: Literal["responses"]
 
 
-class TableQuery(PreparedQuery):
+class TableQuery(PreparedQuery, MatrixControls):
     """One approved matrix page with its planned context columns."""
 
     kind: Literal["table"]

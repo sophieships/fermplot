@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { QualitySchema, UuidSchema } from './common.schema';
+import { matrixControlFields, refineMatrixControls } from './prepared-study.schema';
 import { SeriesRepresentationSchema } from './series.schema';
 
 /**
@@ -69,12 +70,7 @@ export const SeriesQuerySchema = z
 
 const preparedFields = {
   experiment_id: UuidSchema,
-  response_ids: z
-    .array(UuidSchema)
-    .min(1)
-    .max(SELECTION_MAX_RESPONSES)
-    .nullable()
-    .default(null),
+  response_ids: z.array(UuidSchema).min(1).max(SELECTION_MAX_RESPONSES).nullable().default(null),
   run_ids: z.array(UuidSchema).min(1).max(SELECTION_MAX_RUNS).nullable().default(null),
   reference_run_ids: z.array(UuidSchema).max(SELECTION_MAX_RESPONSES).default([]),
   limit: z.number().int().min(1).max(PREPARED_PAGE_MAX).default(PREPARED_PAGE_DEFAULT),
@@ -100,11 +96,15 @@ export const TableQuerySchema = z
   .object({
     ...preparedFields,
     kind: z.literal('table'),
+    ...matrixControlFields,
     sort_response_id: UuidSchema.nullable().default(null),
     direction: z.enum(['asc', 'desc']).default('asc'),
   })
   .strict()
-  .superRefine(refinePrepared);
+  .superRefine((query, ctx) => {
+    refinePrepared(query, ctx);
+    refineMatrixControls(query, ctx);
+  });
 
 export type SeriesQuery = z.infer<typeof SeriesQuerySchema>;
 export type TableQuery = z.infer<typeof TableQuerySchema>;

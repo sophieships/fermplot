@@ -42,7 +42,7 @@ from app.services.experiment_context import (
     encoded_context,
 )
 from app.services.experiments import visible_experiment
-from app.services.prepared_study import order_runs, read_study_matrix
+from app.services.prepared_study import page_matrix, project_matrix, read_study_matrix
 from app.services.scientific_catalog import read_catalog_epoch
 
 
@@ -525,7 +525,6 @@ def select_frozen_matrix(matrix: PreparedStudy, selection: PreparedSelection) ->
         selected.append(run.model_copy(update={
             "cells": [cells[identity] for identity in response_ids],
         }))
-    selected = order_runs(selected, selection)
     counts = Counter(
         (run.membership, run.archived, run.unit.sample_role if run.unit else None,
          run.unit.block_label if run.unit else None)
@@ -545,10 +544,11 @@ def select_frozen_matrix(matrix: PreparedStudy, selection: PreparedSelection) ->
     spec_ids = {response.spec_version_id for response in responses} | {
         cell.spec_version_id for run in selected for cell in run.cells if cell.spec_version_id
     }
-    return matrix.model_copy(update={
+    original = matrix.model_copy(update={
         "selection": selection,
         "resolved_run_ids": [run.id for run in selected],
-        "rows": selected[selection.offset:selection.offset + selection.limit],
+        "rows": selected,
+        "factor_columns": [], "filtered_runs": None, "treatment_groups": [],
         "responses": responses,
         "specs": [spec for spec in matrix.specs if spec.id in spec_ids],
         "totals": matrix.totals.model_copy(update={
@@ -556,6 +556,8 @@ def select_frozen_matrix(matrix: PreparedStudy, selection: PreparedSelection) ->
             "runs": len(selected), "groups": groups,
         }),
     })
+
+    return page_matrix(project_matrix(original))
 
 
 def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
@@ -584,6 +586,9 @@ def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
         "scalar_accounting", "metric_id", "metric_name", "output", "output_unit",
         "acquisition", "window", "selected_count", "resolver_exclusions", "latest_job",
     ]
+    projection_fields = [field for field in ("factor_columns", "filtered_runs", "treatment_groups")
+                         if field in matrix.model_fields_set]
+    headers.extend(projection_fields)
     writer.writerow(headers)
     base = {
         "source_kind": source.kind,
@@ -604,6 +609,7 @@ def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
             include={
                 "catalogue_epoch", "active_plan_id", "active_plan_digest", "selection",
                 "resolved_run_ids", "cohort_complete", "over_capacity", "totals",
+                *projection_fields,
             },
         ),
     }

@@ -3,7 +3,7 @@ import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { ResponseTablePayloadSchema, type SeriesPayload } from '@/lib/validation/artifacts.schema';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
-import { buildArtifactSpec } from '../lib/artifact-drafts';
+import { buildArtifactSpec, specToDraft } from '../lib/artifact-drafts';
 import { compareEvidenceDraft, resultsEvidenceDraft } from '../lib/save-evidence';
 
 const payload: SeriesPayload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
@@ -197,6 +197,43 @@ describe('save evidence from Compare', () => {
 
 describe('save evidence from the study results matrix', () => {
   const matrix = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1')).matrix;
+
+  it('retains typed controls through saving and reopening a table definition', () => {
+    const controls = {
+      condition_kind: 'planned' as const,
+      factor_version_ids: [],
+      sort: {
+        kind: 'response' as const,
+        response_id: matrix.responses[0].id,
+        direction: 'desc' as const,
+      },
+      value_filter: {
+        kind: 'response' as const,
+        response_id: matrix.responses[0].id,
+        operator: 'gte' as const,
+        value: '2.5',
+      },
+      group_by: 'treatment' as const,
+    };
+    const selected = {
+      ...matrix,
+      selection: {
+        ...matrix.selection,
+        sort_response_id: null,
+        direction: 'asc' as const,
+        ...controls,
+      },
+    };
+    const { draft } = resultsEvidenceDraft({
+      experimentId: matrix.experiment_id,
+      matrix: selected,
+      title: 'Filtered table',
+    });
+    const built = buildArtifactSpec(draft);
+    if (!built.valid || built.spec.kind !== 'response_table:v1') throw new Error('Expected table');
+    expect(built.spec.query).toMatchObject(controls);
+    expect(buildArtifactSpec(specToDraft(built.spec))).toEqual(built);
+  });
 
   it('carries the page the reader is looking at', () => {
     const { draft, refusals } = resultsEvidenceDraft({

@@ -16,9 +16,18 @@ export type MatrixParams = {
   offset: number;
   sort_response_id?: string;
   direction?: SortDirection;
+  factor_version_ids?: string;
+  condition_kind?: ConditionKind;
+  sort?: string;
+  group_by?: 'treatment';
+  value_filter?: string;
 };
-export type SummaryParams = Omit<MatrixParams, 'sort_response_id' | 'direction'> & {
+export type SummaryParams = Pick<
+  MatrixParams,
+  'run_ids' | 'reference_run_ids' | 'response_ids' | 'limit' | 'offset'
+> & {
   factor_id?: string;
+  second_factor_id?: string;
   condition_kind?: ConditionKind;
 };
 /** A matrix export names either the live selection or one frozen completion milestone. */

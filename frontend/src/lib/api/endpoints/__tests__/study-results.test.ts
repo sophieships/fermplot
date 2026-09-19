@@ -46,6 +46,35 @@ describe('prepared study reads', () => {
     });
   });
 
+  it('uses one JSON parameter per typed selector for both matrix and export', async () => {
+    const params = {
+      limit: 50,
+      offset: 0,
+      condition_kind: 'planned' as const,
+      factor_version_ids: JSON.stringify([id, other]),
+      sort: JSON.stringify({ kind: 'factor', factor_version_id: id, direction: 'asc' }),
+      value_filter: JSON.stringify({
+        kind: 'factor',
+        factor_version_id: id,
+        operator: 'gte',
+        value: '2.50',
+      }),
+      group_by: 'treatment' as const,
+    };
+    mockFetch.mockResolvedValue(json({}));
+    await studyResultsAPI.matrix(id, params).catch(() => undefined);
+    const matrixRequest = requestUrl(mockFetch.mock.lastCall![0]).params;
+    expect(matrixRequest.factor_version_ids).toBe(JSON.stringify([id, other]));
+    expect(matrixRequest.value_filter).toBe(params.value_filter);
+    mockFetch.mockResolvedValue(new Response('matrix'));
+    await studyResultsAPI.exportMatrix(id, { ...params, format: 'json' });
+    expect(requestUrl(mockFetch.mock.lastCall![0]).params).toEqual({
+      ...matrixRequest,
+      format: 'json',
+      representation: 'matrix',
+    });
+  });
+
   it('rejects a matrix payload the server could not have produced', async () => {
     mockFetch.mockResolvedValue(json({ schema_version: 1, experiment_id: id }));
     await expect(studyResultsAPI.matrix(id, { limit: 50, offset: 0 })).rejects.toThrow();

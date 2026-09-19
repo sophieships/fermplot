@@ -203,7 +203,23 @@ export const ArtifactSpecSchema = z
     MarkdownSpecSchema,
   ])
   .superRefine((spec, ctx) => {
-    if (spec.kind === 'kpi:v1') refineKpiScope(spec, ctx);
+    if (spec.kind === 'kpi:v1') {
+      refineKpiScope(spec, ctx);
+      for (const field of [
+        'factor_version_ids',
+        'condition_kind',
+        'sort',
+        'group_by',
+        'value_filter',
+      ] as const) {
+        if (spec.query[field] != null)
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['query', field],
+            message: 'Table controls do not apply to KPI summaries',
+          });
+      }
+    }
   });
 
 const Count = z.number().int().nonnegative();

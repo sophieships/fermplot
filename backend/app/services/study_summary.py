@@ -30,6 +30,9 @@ from app.schemas.study_summary import (
     RunStatistics,
     SummaryMember,
     SummaryOptions,
+    SummaryPlot,
+    SummaryPlotCondition,
+    SummaryPlotPoint,
     SummaryRunContext,
 )
 from app.services.prepared_study import PREPARED_BYTES, prepare_study
@@ -181,6 +184,38 @@ def _members(response, entries, selection):
     return members[selection.offset : selection.offset + selection.limit]
 
 
+def _plot_condition(run, factor_id, condition_kind):
+    condition = next((item for item in run.unit.conditions
+                      if item.factor_id == factor_id and item.kind == condition_kind), None)
+    if condition is None:
+        return None
+    return SummaryPlotCondition(
+        factor_version_id=condition.factor_version_id,
+        factor_name=condition.factor_name,
+        value_numeric=condition.value_numeric,
+        value_categorical=condition.value_categorical,
+        unit_id=condition.unit_id,
+        dimensionless=condition.dimensionless,
+    )
+
+
+def _plot(entries, options):
+    if options.factor_id is None:
+        return None
+    return SummaryPlot(points=[
+        SummaryPlotPoint(
+            run_id=run.id,
+            value=value,
+            analysis_run_id=cell.analysis_run_id,
+            analysis_result_id=cell.analysis_result_id,
+            input_manifest_id=cell.input_manifest_id,
+            primary=_plot_condition(run, options.factor_id, options.condition_kind),
+            secondary=_plot_condition(run, options.second_factor_id, options.condition_kind),
+        )
+        for run, cell, value in sorted(entries, key=lambda entry: entry[0].id)
+    ])
+
+
 def _response_summary(study: PreparedStudy, response: PreparedResponse, options: SummaryOptions):
     excluded, entries, blocks = Counter(), [], defaultdict(list)
     block_counts, block_exclusions = Counter(), defaultdict(Counter)
@@ -214,6 +249,7 @@ def _response_summary(study: PreparedStudy, response: PreparedResponse, options:
             for label in sorted(block_counts, key=lambda label: (label is None, label or ""))
         ],
         factor=_factor_summary(entries, options),
+        plot=_plot(entries, options),
         members=_members(response, entries, study.selection),
     )
 
@@ -265,10 +301,12 @@ def read_study_summary(
     options: SummaryOptions,
 ) -> PreparedSummary:
     """Read a complete scoped cohort and exact factor before deriving descriptive summaries."""
-    if options.factor_id is not None:
+    for factor_id in (options.factor_id, options.second_factor_id):
+        if factor_id is None:
+            continue
         factor = db.scalar(
             select(FactorDefinition.id).where(
-                FactorDefinition.id == options.factor_id,
+                FactorDefinition.id == factor_id,
                 FactorDefinition.workspace_id == workspace_id,
                 FactorDefinition.experiment_id == experiment_id,
             )

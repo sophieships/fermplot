@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
-from app.schemas.prepared_study import PreparedStudy, SampleRole
+from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy, SampleRole
 from app.schemas.runs import MeasurementQuality, ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
     QueryMissingSeries,
@@ -164,6 +164,8 @@ class KpiSpec(Closed):
     @model_validator(mode="after")
     def _role_needs_a_statistic_it_has(self) -> "KpiSpec":
         """Role-scoped statistics exist only for the descriptive five, not for counts."""
+        if any(getattr(self.query, field) is not None for field in MATRIX_CONTROL_FIELDS):
+            raise ValueError("KPI summaries do not accept matrix controls")
         counts = {"eligible_count", "candidate_count"}
         ranges = {"below_range_count", "within_range_count", "above_range_count"}
         if self.sample_role is not None and self.statistic in counts | ranges:

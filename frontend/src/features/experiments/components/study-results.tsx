@@ -9,15 +9,16 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { isAccessRefusal } from '@/lib/api/errors';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import { MATRIX_PAGE_SIZE } from '@/lib/validation/prepared-study.schema';
+import { MATRIX_PAGE_SIZE, type MatrixSort } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useDesignFactors } from '../hooks/use-design-pages';
+import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useResponseRefresh } from '../hooks/use-response-refresh';
 import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
 import { useResponseJobCommand } from '../hooks/use-response-jobs';
 import {
   emptyMatrixSelection,
+  updateMatrixSelection,
   type MatrixSelection,
   useStudyMatrix,
   useStudyReferences,
@@ -34,6 +35,7 @@ import {
   MatrixPageControls,
   MatrixReferenceChooser,
   MatrixTable,
+  MatrixControls,
 } from './results-matrix';
 import { SummaryFactorControls, SummaryView } from './results-summary';
 
@@ -75,6 +77,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   const [selectedRunIds, setSelectedRunIds] = useState<string[]>([]);
   const [recomputeIds, setRecomputeIds] = useState<string[] | null>(null);
   const [factorId, setFactorId] = useState('');
+  const [secondFactorId, setSecondFactorId] = useState('');
   const [conditionKind, setConditionKind] = useState<ConditionKind>('planned');
   const [denied, setDenied] = useState(false);
   const [history, setHistory] = useState<ResponseHistoryTarget | null>(null);
@@ -86,13 +89,20 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   const summary = useStudySummary(
     experiment,
     selection,
-    factorId ? { factorId, conditionKind } : null,
+    factorId ? { factorId, conditionKind, secondFactorId } : null,
     active && view === 'summary'
   );
   const onDenied = useCallback(() => setDenied(true), []);
   const command = useResponseJobCommand({ experimentId: experiment.id, onDenied });
 
   const study = matrix.data;
+  const catalog = useDesignCatalog(
+    active && (Boolean(factorId) || Boolean(study?.factor_columns?.length))
+  );
+  const factorUnits = useMemo(
+    () => Object.fromEntries((catalog.data ?? []).map((unit) => [unit.id, unit.symbol])),
+    [catalog.data]
+  );
   const refresh = useResponseRefresh(
     experiment,
     study,
@@ -110,18 +120,11 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   if (denied || isAccessRefusal(matrix.error)) return <DesignUnavailable />;
 
   function update(next: Partial<MatrixSelection>) {
-    setSelection((current) => ({ ...current, ...next }));
+    setSelection((current) => updateMatrixSelection(current, next));
     setSelectedRunIds([]);
   }
-  function sortBy(responseId: string) {
-    setSelection((current) => ({
-      ...current,
-      offset: 0,
-      sortResponseId: responseId,
-      direction:
-        current.sortResponseId === responseId && current.direction === 'asc' ? 'desc' : 'asc',
-    }));
-    setSelectedRunIds([]);
+  function sortBy(sort: MatrixSort) {
+    update({ sort });
   }
   async function recompute() {
     if (!study) return;
@@ -223,7 +226,12 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
         <TabsContent value="matrix" className="min-w-0 space-y-4">
           <MatrixColumnChooser
             definitions={definitions.data?.data.responses ?? []}
-            selection={selection}
+            selection={{
+              ...selection,
+              responseIds: selection.responseIds.length
+                ? selection.responseIds
+                : responses.map((response) => response.id),
+            }}
             disabled={matrix.isFetching}
             onChange={(responseIds) => update({ responseIds, offset: 0 })}
           />
@@ -232,6 +240,12 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
             selection={selection}
             disabled={matrix.isFetching}
             onChange={(referenceRunIds) => update({ referenceRunIds, offset: 0 })}
+          />
+          <MatrixControls
+            study={study}
+            selection={selection}
+            disabled={!study || matrix.isFetching || study.over_capacity}
+            onChange={update}
           />
           {!study ? (
             !matrix.error && (
@@ -245,6 +259,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
               {study.rows.length ? (
                 <MatrixTable
                   study={study}
+                  factorUnits={factorUnits}
                   selection={selection}
                   selectedRunIds={selectedRunIds}
                   onSort={sortBy}
@@ -268,7 +283,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                 />
               ) : (
                 <p className="text-muted-foreground rounded-md border p-6 text-sm">
-                  No runs selected.
+                  {selection.valueFilter ? 'No runs match this table filter.' : 'No runs selected.'}
                 </p>
               )}
               <MatrixPageControls
@@ -349,7 +364,12 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
               )}
               <ResultsExport
                 experimentId={experiment.id}
-                selection={selection}
+                selection={{
+                  ...selection,
+                  factorVersionIds:
+                    study.selection.factor_version_ids ?? selection.factorVersionIds,
+                  responseIds: study.responses.map((response) => response.id),
+                }}
                 disabled={matrix.isFetching}
                 onDenied={onDenied}
               />
@@ -360,10 +380,13 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
           <SummaryFactorControls
             factors={factors.data?.data.factors ?? []}
             factorId={factorId}
+            secondFactorId={secondFactorId}
+            onSecondFactorChange={setSecondFactorId}
             conditionKind={conditionKind}
             disabled={summary.isFetching}
             onChange={(nextFactor, nextKind) => {
               setFactorId(nextFactor);
+              if (!nextFactor || nextFactor === secondFactorId) setSecondFactorId('');
               setConditionKind(nextKind);
             }}
           />
@@ -377,7 +400,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
               </AlertDescription>
             </Alert>
           ) : summary.data ? (
-            <SummaryView summary={summary.data} />
+            <SummaryView summary={summary.data} factorUnits={factorUnits} />
           ) : (
             <p role="status" className="text-muted-foreground text-sm">
               Loading summary…

@@ -17,7 +17,7 @@ from app.db.database import (
 )
 from app.models.domain import MeasurementType
 from app.schemas.auth import Principal
-from app.schemas.prepared_study import PreparedSelection, PreparedStudy
+from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedSelection, PreparedStudy
 from app.schemas.scientific_queries import (
     ELIGIBLE_OBSERVATION_CEILING,
     PAGE_MAX,
@@ -339,6 +339,8 @@ def _prepared_selection(query: PreparedQuery) -> PreparedSelection:
         offset=query.offset,
         sort_response_id=getattr(query, "sort_response_id", None),
         direction=getattr(query, "direction", "asc"),
+        **{field: getattr(query, field) for field in MATRIX_CONTROL_FIELDS
+           if field in query.model_fields_set},
     )
 
 
