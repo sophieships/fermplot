@@ -180,6 +180,44 @@ describe('Prepared results matrix', () => {
     expect(heading).not.toHaveTextContent('No block declared');
   });
 
+  it('shows declared replicate kinds without a group and keeps references distinct', () => {
+    const cases = [
+      { id: ids.run, name: 'Biological run', kind: 'biological', membership: 'home' },
+      { id: ids.secondRun, name: 'Technical run', kind: 'technical', membership: 'home' },
+      { id: ids.job, name: 'Unspecified run', kind: 'unspecified', membership: 'home' },
+      { id: ids.reference, name: 'Reference run', kind: 'biological', membership: 'reference' },
+    ] as const;
+    const rows = cases.map((entry) =>
+      run({
+        id: entry.id,
+        name: entry.name,
+        membership: entry.membership,
+        reference_label: entry.membership === 'reference' ? 'Prior best' : null,
+        unit: {
+          ...run().unit!,
+          block_label: null,
+          replicate_group: null,
+          replicate_kind: entry.kind,
+        },
+      })
+    );
+    renderWithProviders(
+      <MatrixTable study={study({ rows })} selection={emptyMatrixSelection(50)} />
+    );
+    expect(screen.getByRole('rowheader', { name: /Biological run/ })).toHaveTextContent(
+      'biological replicate'
+    );
+    expect(screen.getByRole('rowheader', { name: /Technical run/ })).toHaveTextContent(
+      'technical replicate'
+    );
+    expect(screen.getByRole('rowheader', { name: 'Unspecified run' })).not.toHaveTextContent(
+      'replicate'
+    );
+    const reference = screen.getByRole('rowheader', { name: /Reference run/ });
+    expect(reference).toHaveTextContent('Reference · Prior best');
+    expect(reference).not.toHaveTextContent('replicate');
+  });
+
   it('reflects displayed response columns and keeps at least one selected', async () => {
     const user = userEvent.setup();
     render();

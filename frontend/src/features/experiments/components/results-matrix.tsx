@@ -140,7 +140,9 @@ function RunHeading({ row }: { row: PreparedRun }) {
             unit.block_label,
             unit.replicate_group
               ? `${unit.replicate_group} · ${unit.replicate_kind} replicate`
-              : null,
+              : unit.replicate_kind !== 'unspecified'
+                ? `${unit.replicate_kind} replicate`
+                : null,
           ]
             .filter(Boolean)
             .join(' · ')
