@@ -1,0 +1,834 @@
+{
+  "schema_version": 1,
+  "case": "rate-contracts",
+  "sources": [
+    {
+      "path": "tests/fixtures/scientific_regression/rate.csv",
+      "sha256": "71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769"
+    }
+  ],
+  "ingestion": {
+    "measurements_raw": 6,
+    "measurements_normalized": 6,
+    "measurements": 6,
+    "expected_measurements": null,
+    "jobs": [
+      {
+        "status": "completed",
+        "steps": {
+          "parse": {
+            "variables": [
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+1"
+                  }
+                ],
+                "column_name": "Product Concentration (g/L)",
+                "point_count": 3
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+1"
+                  }
+                ],
+                "column_name": "Glucose (g/L)",
+                "point_count": 3
+              }
+            ],
+            "total_rows": 3,
+            "rows_parsed": 6,
+            "origin_ts_utc": "2026-01-01T00:00:00+00:00",
+            "origin_rebased": false,
+            "original_columns": [
+              "Timestamp",
+              "Product Concentration (g/L)",
+              "Glucose (g/L)"
+            ],
+            "origin_provenance": null,
+            "origin_rows_rebased": 0,
+            "skipped_non_numeric": 0,
+            "skipped_time_parsing": 0,
+            "origin_candidate_ts_utc": "2026-01-01T00:00:00+00:00",
+            "relative_rows_projected": 0
+          },
+          "normalize": {
+            "rows_skipped": 0,
+            "columns_matched": 2,
+            "rows_normalized": 6,
+            "columns_resolved": 2,
+            "unresolved_units": {
+              "columns": [],
+              "row_count": 0
+            },
+            "resolution_status": {
+              "fallback": [],
+              "resolved": [
+                "Glucose (g/L)",
+                "Product Concentration (g/L)"
+              ],
+              "ambiguous": {},
+              "unresolved": [],
+              "auto_created": []
+            },
+            "unresolved_columns": [],
+            "rows_normalization_failed": 0
+          },
+          "validate": {
+            "rows_flagged": 0,
+            "duplicate_time": {
+              "groups": [],
+              "row_count": 0
+            },
+            "rows_validated": 6
+          },
+          "curate": {
+            "rows_curated": 6
+          }
+        }
+      }
+    ],
+    "quality_flags": []
+  },
+  "catalogue": {
+    "seed": {
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": []
+      },
+      "temperature": {
+        "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      }
+    },
+    "fixture_approvals": {
+      "product_concentration": "g/L",
+      "temperature": "C",
+      "do": "%",
+      "glucose": "g/L"
+    },
+    "fixture_quality_setup": {}
+  },
+  "responses": {
+    "linear-rate": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:product_concentration",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "rate:v1",
+          "parameters": {
+            "fit": "linear",
+            "input_basis": {
+              "unit_id": "unit:g/L",
+              "dimensionless": false
+            }
+          }
+        },
+        "output": {
+          "unit_id": "unit:g/L/h",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:product_concentration",
+        "code": "product_concentration",
+        "default_unit_id": "unit:g/L",
+        "data_type": "numeric",
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [],
+        "metadata_schema": null,
+        "alternative_names": [
+          "Product Concentration",
+          "Product Concentration (g/L)"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "offline_assay",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "product",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:fixture-mg/L",
+          "symbol": "fixture-mg/L",
+          "base_unit_id": "unit:g/L",
+          "factor_numerator": 1,
+          "factor_denominator": 1000,
+          "offset_numerator": 0,
+          "offset_denominator": 1
+        },
+        {
+          "id": "unit:g/L",
+          "symbol": "g/L",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        },
+        {
+          "id": "unit:g/L/h",
+          "symbol": "g/L/h",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769/parser_column:Product Concentration (g/L)",
+        "run_id": "run:rate-contracts",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "absolute_utc"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 3,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:rate-contracts",
+        "method": "rate:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 3,
+          "nonpositive": 0
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.2492492492492p-2"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1,
+        "fit": {
+          "n": 3,
+          "r_squared": {
+            "kind": "finite",
+            "hexadecimal": "0x1.2492492492492p-1"
+          },
+          "r_squared_reason": null,
+          "actual_start_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "actual_end_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.8000000000000p+1"
+          }
+        }
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:product_concentration",
+          "canonical_unit_id": "unit:g/L",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:g/L",
+            "unit:fixture-mg/L"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-mg/L",
+              "input_value": "1000",
+              "expected_value": "1"
+            }
+          ],
+          "rate_approvals": [
+            {
+              "fit": "linear",
+              "input_basis": {
+                "unit_id": "unit:g/L",
+                "dimensionless": false
+              },
+              "output_unit_id": "unit:g/L/h",
+              "rationale": "Reviewed synthetic ratio-scale input; exact binary64 rate golden"
+            }
+          ]
+        }
+      },
+      "rate": {
+        "relation": {
+          "output_unit_id": "unit:g/L/h",
+          "numerator_unit_id": "unit:g/L"
+        },
+        "approval": {
+          "fit": "linear",
+          "input_basis": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit_id": "unit:g/L/h",
+          "rationale": "Reviewed synthetic ratio-scale input; exact binary64 rate golden"
+        }
+      },
+      "retained_sources": [
+        {
+          "role": "original_upload",
+          "sha256": "71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769",
+          "byte_length": 127,
+          "data_source_id": "source:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769",
+          "uploaded_file_id": "upload:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769"
+        }
+      ],
+      "prepared_input_digest": "8bce059ef7042deda2d5d870850bef8773acb49cd8f8b49e4e6cbc44fe5ce969",
+      "prepared_input_count": 3
+    },
+    "log-rate": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:glucose",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "rate:v1",
+          "parameters": {
+            "fit": "log_linear",
+            "input_basis": {
+              "unit_id": "unit:g/L",
+              "dimensionless": false
+            }
+          }
+        },
+        "output": {
+          "unit_id": "unit:fixture-1/h",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:glucose",
+        "code": "glucose",
+        "default_unit_id": "unit:g/L",
+        "data_type": "numeric",
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [],
+        "metadata_schema": null,
+        "alternative_names": [
+          "Glucose",
+          "Glucose (g/L)",
+          "Glc"
+        ],
+        "molar_mass": null,
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "offline_assay",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "substrate",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:fixture-1/h",
+          "symbol": "fixture-1/h",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        },
+        {
+          "id": "unit:g/L",
+          "symbol": "g/L",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769/parser_column:Glucose (g/L)",
+        "run_id": "run:rate-contracts",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "absolute_utc"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 3,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:rate-contracts",
+        "method": "rate:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 3,
+          "nonpositive": 0
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.62e42fefa39efp-1"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1,
+        "fit": {
+          "n": 3,
+          "r_squared": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0000000000000p+0"
+          },
+          "r_squared_reason": null,
+          "actual_start_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "actual_end_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.8000000000000p+1"
+          }
+        }
+      },
+      "plan": {
+        "schema_version": 1,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:glucose",
+          "canonical_unit_id": "unit:g/L",
+          "dimensionless": false,
+          "source_unit_ids": [
+            "unit:g/L"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": [],
+          "rate_approvals": [
+            {
+              "fit": "log_linear",
+              "input_basis": {
+                "unit_id": "unit:g/L",
+                "dimensionless": false
+              },
+              "output_unit_id": "unit:fixture-1/h",
+              "rationale": "Reviewed synthetic ratio-scale input; exact binary64 rate golden"
+            }
+          ]
+        }
+      },
+      "rate": {
+        "relation": {
+          "output_unit_id": "unit:fixture-1/h",
+          "numerator_unit_id": null
+        },
+        "approval": {
+          "fit": "log_linear",
+          "input_basis": {
+            "unit_id": "unit:g/L",
+            "dimensionless": false
+          },
+          "output_unit_id": "unit:fixture-1/h",
+          "rationale": "Reviewed synthetic ratio-scale input; exact binary64 rate golden"
+        }
+      },
+      "retained_sources": [
+        {
+          "role": "original_upload",
+          "sha256": "71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769",
+          "byte_length": 127,
+          "data_source_id": "source:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769",
+          "uploaded_file_id": "upload:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769"
+        }
+      ],
+      "prepared_input_digest": "8e5f09cc3e2f6265e07900a115b78c3a903999c8e81bddcec1a41749362bd99f",
+      "prepared_input_count": 3
+    }
+  },
+  "reads": {
+    "representations": [
+      "matrix",
+      "responses-query",
+      "table-query"
+    ],
+    "responses": {
+      "linear-rate": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:rate-contracts",
+          "method": "rate:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 3,
+            "nonpositive": 0
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.2492492492492p-2"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1,
+          "fit": {
+            "n": 3,
+            "r_squared": {
+              "kind": "finite",
+              "hexadecimal": "0x1.2492492492492p-1"
+            },
+            "r_squared_reason": null,
+            "actual_start_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x0.0p+0"
+            },
+            "actual_end_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.8000000000000p+1"
+            }
+          }
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:g/L/h",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:g/L/h",
+            "symbol": "g/L/h",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "rate": {
+            "relation": {
+              "output_unit_id": "unit:g/L/h",
+              "numerator_unit_id": "unit:g/L"
+            },
+            "approval": {
+              "fit": "linear",
+              "input_basis": {
+                "unit_id": "unit:g/L",
+                "dimensionless": false
+              },
+              "output_unit_id": "unit:g/L/h",
+              "rationale": "Reviewed synthetic ratio-scale input; exact binary64 rate golden"
+            }
+          },
+          "acquisition": {
+            "id": "acquisition:source:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769/parser_column:Product Concentration (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:product_concentration",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 3,
+          "resolver_exclusions": {}
+        }
+      },
+      "log-rate": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:rate-contracts",
+          "method": "rate:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 3,
+            "nonpositive": 0
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.62e42fefa39efp-1"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 1,
+          "fit": {
+            "n": 3,
+            "r_squared": {
+              "kind": "finite",
+              "hexadecimal": "0x1.0000000000000p+0"
+            },
+            "r_squared_reason": null,
+            "actual_start_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x0.0p+0"
+            },
+            "actual_end_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.8000000000000p+1"
+            }
+          }
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:fixture-1/h",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:fixture-1/h",
+            "symbol": "fixture-1/h",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "rate": {
+            "relation": {
+              "output_unit_id": "unit:fixture-1/h",
+              "numerator_unit_id": null
+            },
+            "approval": {
+              "fit": "log_linear",
+              "input_basis": {
+                "unit_id": "unit:g/L",
+                "dimensionless": false
+              },
+              "output_unit_id": "unit:fixture-1/h",
+              "rationale": "Reviewed synthetic ratio-scale input; exact binary64 rate golden"
+            }
+          },
+          "acquisition": {
+            "id": "acquisition:source:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769/parser_column:Glucose (g/L)",
+            "source_kind": "timeseries",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:glucose",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 3,
+          "resolver_exclusions": {}
+        }
+      }
+    },
+    "preview": {
+      "linear-rate": {
+        "run_id": "run:rate-contracts",
+        "method": "rate:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 3,
+          "nonpositive": 0
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.2492492492492p-2"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 1,
+        "fit": {
+          "n": 3,
+          "r_squared": {
+            "kind": "finite",
+            "hexadecimal": "0x1.2492492492492p-1"
+          },
+          "r_squared_reason": null,
+          "actual_start_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "actual_end_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.8000000000000p+1"
+          }
+        }
+      }
+    }
+  }
+}
