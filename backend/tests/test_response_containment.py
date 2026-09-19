@@ -148,11 +148,14 @@ def test_parent_loss_before_go_leaves_no_orphan_and_the_watchdog_requeues(contai
     assert _job(engine, experiment_id).state == "queued"
 
 
-def test_parent_loss_after_extraction_is_recovered_by_pidfd_termination_and_slot_retention(contained, monkeypatch):
+def test_parent_loss_after_extraction_is_recovered_by_pidfd_termination_and_slot_retention(contained, monkeypatch, tmp_path):
     client, engine, actor, experiment_id, host = contained
-    supervisor = _supervisor("spin_uncooperative")
+    extraction_ready = tmp_path / "extraction-ready"
+    supervisor = _supervisor("spin_uncooperative", CONTAINMENT_EXTRACTION_READY_PATH=str(extraction_ready))
     assert supervisor.stdout.readline().strip() == "ready"
-    attempt = _wait(lambda: (row := _attempt(engine, experiment_id)) and row.child_pid and row.backend_pid is None and row)
+    _wait(extraction_ready.exists)
+    attempt = _attempt(engine, experiment_id)
+    assert attempt.child_pid is not None and attempt.backend_pid is None
     pid, ticks = attempt.child_pid, attempt.child_start_ticks
     assert _alive(pid, ticks)
     _kill(supervisor)
