@@ -140,6 +140,87 @@ export const FreshnessReasonSchema = z.enum([
 export const MembershipSchema = z.enum(['home', 'reference']);
 export const SortDirectionSchema = z.enum(['asc', 'desc']);
 
+export const MatrixSortSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('run_name'), direction: SortDirectionSchema }).strict(),
+  z.object({ kind: z.literal('sample_role'), direction: SortDirectionSchema }).strict(),
+  z.object({ kind: z.literal('block'), direction: SortDirectionSchema }).strict(),
+  z
+    .object({
+      kind: z.literal('factor'),
+      factor_version_id: UuidSchema,
+      direction: SortDirectionSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('response'),
+      response_id: UuidSchema,
+      direction: SortDirectionSchema,
+    })
+    .strict(),
+]);
+const numericPredicate = {
+  operator: z.enum(['lt', 'lte', 'eq', 'gte', 'gt']),
+  value: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/),
+};
+export const MatrixValueFilterSchema = z.discriminatedUnion('kind', [
+  z
+    .object({ kind: z.literal('factor'), factor_version_id: UuidSchema, ...numericPredicate })
+    .strict(),
+  z.object({ kind: z.literal('response'), response_id: UuidSchema, ...numericPredicate }).strict(),
+]);
+export const matrixControlFields = {
+  factor_version_ids: z
+    .array(UuidSchema)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .nullable()
+    .optional(),
+  condition_kind: ConditionKindSchema.nullable().optional(),
+  sort: MatrixSortSchema.nullable().optional(),
+  group_by: z.literal('treatment').nullable().optional(),
+  value_filter: MatrixValueFilterSchema.nullable().optional(),
+};
+export const MatrixControlsSchema = z.object(matrixControlFields);
+export function refineMatrixControls(
+  selection: {
+    factor_version_ids?: string[] | null;
+    condition_kind?: string | null;
+    sort?: MatrixSort | null;
+    group_by?: 'treatment' | null;
+    value_filter?: MatrixValueFilter | null;
+    sort_response_id: string | null;
+    direction: SortDirection;
+  },
+  ctx: z.RefinementCtx
+) {
+  if (
+    (selection.factor_version_ids != null ||
+      selection.group_by != null ||
+      selection.sort?.kind === 'factor' ||
+      selection.value_filter?.kind === 'factor') &&
+    selection.condition_kind == null
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['condition_kind'],
+      message: 'Factor controls require an explicit condition source',
+    });
+  }
+  if (selection.sort && (selection.sort_response_id !== null || selection.direction !== 'asc')) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['sort'],
+      message: 'Typed and historical sorting cannot be combined',
+    });
+  }
+}
+export type MatrixSort = z.infer<typeof MatrixSortSchema>;
+export type MatrixValueFilter = z.infer<typeof MatrixValueFilterSchema>;
+
 export const MATRIX_DEFAULT_COLUMNS = 4;
 export const MATRIX_MAX_COLUMNS = 12;
 export const MATRIX_MAX_REFERENCES = 12;
@@ -149,6 +230,7 @@ export const MATRIX_MAX_PAGE_SIZE = 200;
 
 export const PreparedSelectionSchema = z
   .object({
+    ...matrixControlFields,
     run_ids: z.array(UuidSchema).min(1).max(MATRIX_MAX_RUNS).nullable(),
     reference_run_ids: z.array(UuidSchema).max(MATRIX_MAX_REFERENCES),
     response_ids: z.array(UuidSchema).min(1).max(MATRIX_MAX_COLUMNS).nullable(),
@@ -157,7 +239,8 @@ export const PreparedSelectionSchema = z
     sort_response_id: UuidSchema.nullable(),
     direction: SortDirectionSchema,
   })
-  .strict();
+  .strict()
+  .superRefine(refineMatrixControls);
 
 export const PreparedSpecSchema = z
   .object({
@@ -316,6 +399,29 @@ export const PreparedTotalsSchema = z
   })
   .strict();
 
+export const PreparedFactorColumnSchema = z
+  .object({
+    factor_id: UuidSchema,
+    factor_version_id: UuidSchema,
+    factor_name: z.string(),
+    kind: z.enum(['numeric', 'categorical']),
+    unit_id: UuidSchema.nullable(),
+    dimensionless: z.boolean(),
+  })
+  .strict();
+export const PreparedTreatmentGroupSchema = z
+  .object({
+    id: DigestSchema,
+    run_ids: z.array(UuidSchema),
+    total_runs: z.number().int().positive(),
+    first_member_index: Count,
+    visible_runs: z.number().int().positive(),
+    continued_before: z.boolean(),
+    continued_after: z.boolean(),
+  })
+  .strict();
+export type PreparedFactorColumn = z.infer<typeof PreparedFactorColumnSchema>;
+
 export const PreparedStudySchema = z
   .object({
     schema_version: z.literal(1),
@@ -331,6 +437,9 @@ export const PreparedStudySchema = z
     cohort_complete: z.boolean(),
     over_capacity: z.boolean(),
     totals: PreparedTotalsSchema,
+    factor_columns: z.array(PreparedFactorColumnSchema).optional(),
+    filtered_runs: Count.nullable().optional(),
+    treatment_groups: z.array(PreparedTreatmentGroupSchema).optional(),
     responses: z.array(PreparedResponseSchema),
     specs: z.array(PreparedSpecSchema),
     rows: z.array(PreparedRunSchema),
