@@ -21,7 +21,7 @@ describe('ECharts render props', () => {
   it('finds the chart files it is meant to guard', () => {
     const charts = files.filter((f) => readFileSync(f, 'utf8').includes('ReactEChartsCore'));
 
-    expect(charts).toHaveLength(5);
+    expect(charts).toHaveLength(6);
   });
 
   // `[=:]` covers the JSX prop and the setOption object form. Bare mentions pass, so a
