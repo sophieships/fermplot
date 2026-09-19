@@ -104,3 +104,60 @@ def test_real_frontend_graph_resolves_alias_and_relative_imports():
     assert fail_open is False
     assert "frontend/src/lib/__tests__/units.test.ts" in tests
     assert any(edge.startswith("frontend/src/") for edge in graph["frontend/src/lib/__tests__/units.test.ts"])
+
+
+def test_application_changes_reach_tests_through_shared_helpers():
+    graph = {
+        'app.services.selector': set(),
+        'tests.selector_fixtures': {'app.services.selector'},
+        'tests.test_selected': {'tests.selector_fixtures'},
+    }
+    assert test_changed.select_backend_tests(
+        ['backend/app/services/selector.py'], graph
+    ) == (['backend/tests/test_selected.py'], False)
+    imports = test_changed.imported_modules(REPO_ROOT / 'backend/tests/test_retained_measurements.py')
+    assert 'tests.scientific_read_fixtures' in imports
+
+
+def test_an_unmapped_application_change_runs_the_owning_lane():
+    assert test_changed.select_backend_tests(
+        ['backend/app/services/unmapped.py', 'backend/app/core/units.py'], GRAPH
+    ) == ([], True)
+
+
+def test_focused_integration_command_does_not_append_the_suite(monkeypatch):
+    import io
+    import subprocess
+
+    monkeypatch.setattr(sys, 'stdin', io.StringIO('backend/tests/test_scientific_regression.py\n'))
+    commands = []
+
+    def capture(command, *, cwd, env):
+        commands.append(command)
+        return 5 if command[:3] == ['uv', 'run', 'pytest'] else 0
+
+    monkeypatch.setattr(test_changed, 'run', capture)
+    assert test_changed.main(['--paths-from-stdin']) == 0
+    assert commands[-1] == [
+        'make', 'test-integration', 'TEST_PATHS=tests/test_scientific_regression.py'
+    ]
+    dry_run = subprocess.run(
+        ['make', '-n', *commands[-1][1:]], cwd=REPO_ROOT, check=True, text=True,
+        capture_output=True,
+    ).stdout
+    pytest_command = next(line for line in dry_run.splitlines() if 'uv run pytest ' in line)
+    assert ' tests ' not in pytest_command
+    assert 'tests/test_scientific_regression.py' in pytest_command
+    assert 'report verify' not in dry_run
+    assert 'Partial integration evidence' in dry_run
+
+
+def test_relative_helper_imports_reach_the_application(tmp_path, monkeypatch):
+    backend = tmp_path / "backend"
+    package = backend / "tests"
+    package.mkdir(parents=True)
+    (package / "test_relative.py").write_text("from . import helper\n")
+    (package / "helper.py").write_text("from app.services import selector\n")
+    monkeypatch.setattr(test_changed, "BACKEND", backend)
+    graph = test_changed.backend_graph()
+    assert "app.services.selector" in test_changed.closure(graph, "tests.test_relative")

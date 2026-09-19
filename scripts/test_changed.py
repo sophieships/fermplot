@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib.util
 import os
 import re
 import subprocess
@@ -88,12 +89,18 @@ def imported_modules(path: Path) -> set[str]:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 found.add(alias.name)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            found.add(node.module)
-            # `from app.db import bulk` names a submodule, not an attribute; keep both.
+        elif isinstance(node, ast.ImportFrom):
+            imported = node.module or ""
+            if node.level:
+                package = module_name(path)
+                if path.name != "__init__.py":
+                    package = package.rsplit(".", 1)[0]
+                imported = importlib.util.resolve_name("." * node.level + imported, package)
+            found.add(imported)
+            # A from-import may name a submodule or a package attribute; retain both edges.
             for alias in node.names:
-                found.add(f"{node.module}.{alias.name}")
-    return {name for name in found if name.split(".")[0] in TRACKED_ROOTS}
+                found.add(f"{imported}.{alias.name}")
+    return {name for name in found if name.split(".")[0] in TRACKED_ROOTS + ("tests",)}
 
 
 def backend_graph() -> dict[str, set[str]]:
@@ -140,11 +147,15 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
                 selected.add(raw)
                 continue
             return [], True  # conftest, fixtures, factories: owned by every test
+        affected: set[str] = set()
         for test_name, imports in graph.items():
             if not test_name.startswith("tests.") or not test_name.split(".")[-1].startswith("test_"):
                 continue
             if name in closure(graph, test_name) - {test_name}:
-                selected.add(f"backend/{test_name.replace('.', '/')}.py")
+                affected.add(f"backend/{test_name.replace('.', '/')}.py")
+        if not affected:
+            return [], True
+        selected.update(affected)
     return sorted(selected), False
 
 
@@ -259,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
             unit_env["UV_NO_SYNC"] = "1"
             plan.append((f"backend unit ({len(tests)} files)", ["uv", "run", "pytest", "-q", "-m", "not integration", *relative], BACKEND, unit_env))
             if has_integration_marker(tests):
-                plan.append((f"backend integration ({len(tests)} files)", ["make", "ci-integration", f"INTEGRATION_PYTEST_ARGS=-n 4 --dist=worksteal {' '.join(relative)}"], REPO_ROOT, None))
+                plan.append((f"backend integration ({len(tests)} files)", ["make", "test-integration", f"TEST_PATHS={' '.join(relative)}"], REPO_ROOT, None))
 
     if frontend_paths:
         tests, fail_open = select_frontend_tests(frontend_paths, frontend_graph())
@@ -290,6 +301,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     for _, command, cwd, env in plan:
         code = run(command, cwd=cwd, env=env)
+        # An integration-only file has no unit cases; the guarded lane still must pass.
+        if code == 5 and command[:3] == ["uv", "run", "pytest"] and any(
+            planned[:2] == ["make", "test-integration"] for _, planned, _, _ in plan
+        ):
+            continue
         if code != 0:
             return code
     return 0
