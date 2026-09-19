@@ -26,6 +26,8 @@ from app.schemas.scientific_specs import (
     ExplicitEvents,
     ExplicitPhases,
     MethodName,
+    RateParameters,
+    evaluator_input_basis,
     ScientificSpecV1,
     SourceKind,
 )
@@ -63,6 +65,8 @@ class Outcome(StrEnum):
 class ReasonCode(StrEnum):
     """Closed stable codes explaining every non-value outcome."""
 
+    INSUFFICIENT_RATE_OBSERVATIONS = "insufficient_rate_observations"
+    DEGENERATE_RATE_TIME = "degenerate_rate_time"
     OUTPUT_UNIT_INCOMPATIBLE = "output_unit_incompatible"
     ACQUISITION_NONE_ELIGIBLE = "acquisition_none_eligible"
     ACQUISITION_AMBIGUOUS = "acquisition_ambiguous"
@@ -85,6 +89,8 @@ class ReasonCode(StrEnum):
 
 
 REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
+    ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS: Outcome.MISSING,
+    ReasonCode.DEGENERATE_RATE_TIME: Outcome.INCOMPATIBLE,
     ReasonCode.OUTPUT_UNIT_INCOMPATIBLE: Outcome.INCOMPATIBLE,
     ReasonCode.ACQUISITION_NONE_ELIGIBLE: Outcome.MISSING,
     ReasonCode.ACQUISITION_AMBIGUOUS: Outcome.AMBIGUOUS,
@@ -264,6 +270,29 @@ class ObservationAccounting:
 
 
 @dataclass(frozen=True, slots=True)
+class RateObservationAccounting(ObservationAccounting):
+    """Rate accounting additionally separates nonpositive log observations."""
+
+    nonpositive: int = 0
+
+    @property
+    def total(self) -> int:
+        """Number of consumed observations, including nonpositive log exclusions."""
+        return super(RateObservationAccounting, self).total + self.nonpositive
+
+
+@dataclass(frozen=True, slots=True)
+class RateFitEvidence:
+    """Fit cardinality, determination and actual included native-hour bounds."""
+
+    n: int = 0
+    r_squared: float | None = None
+    r_squared_reason: Literal["constant_response", "fit_unavailable"] | None = "fit_unavailable"
+    actual_start_hours: float | None = None
+    actual_end_hours: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ScalarResult:
     """The outcome of one method on one run, with bounded provenance.
 
@@ -290,6 +319,13 @@ class ScalarResult:
 
 
 @dataclass(frozen=True, slots=True)
+class RateScalarResult(ScalarResult):
+    """A rate outcome with fit evidence, leaving historical scalar fields unchanged."""
+
+    fit: RateFitEvidence = RateFitEvidence()
+
+
+@dataclass(frozen=True, slots=True)
 class _Reduced:
     outcome: Outcome
     value: float | None = None
@@ -299,6 +335,7 @@ class _Reduced:
     time_hours: float | None = None
     event_time_hours: float | None = None
     distance_hours: float | None = None
+    fit: RateFitEvidence | None = None
 
 
 class _Best:
@@ -364,6 +401,50 @@ class _SampleMean:
         return _Reduced(Outcome.VALUE, value=float(self.total / self.count))
 
 
+class _Rate:
+    def __init__(self, logarithmic: bool) -> None:
+        self.logarithmic = logarithmic
+        self.n = 0
+        self.sx = self.sy = self.sxx = self.sxy = self.syy = Fraction(0)
+        self.start: float | None = None
+        self.end: float | None = None
+
+    def observe(self, observation: Observation) -> None:
+        x = Fraction(observation.time_hours)
+        y = Fraction(math.log(observation.value) if self.logarithmic else observation.value)
+        self.n += 1
+        self.sx += x
+        self.sy += y
+        self.sxx += x * x
+        self.sxy += x * y
+        self.syy += y * y
+        time = observation.time_hours
+        self.start = time if self.start is None else min(self.start, time)
+        self.end = time if self.end is None else max(self.end, time)
+
+    def unavailable(self) -> RateFitEvidence:
+        return RateFitEvidence(n=self.n, actual_start_hours=self.start, actual_end_hours=self.end)
+
+    def finish(self) -> _Reduced:
+        xx = self.sxx - self.sx * self.sx / self.n
+        xy = self.sxy - self.sx * self.sy / self.n
+        yy = self.syy - self.sy * self.sy / self.n
+        if xx == 0:
+            return _Reduced(Outcome.INCOMPATIBLE, reason=ReasonCode.DEGENERATE_RATE_TIME,
+                            fit=self.unavailable())
+        try:
+            slope = float(xy / xx)
+        except OverflowError:
+            return _Reduced(Outcome.INCOMPATIBLE, reason=ReasonCode.NON_FINITE_VALUE,
+                            fit=self.unavailable())
+        r_squared = float(xy * xy / (xx * yy)) if yy else None
+        return _Reduced(Outcome.VALUE, value=slope, fit=RateFitEvidence(
+            n=self.n, r_squared=r_squared,
+            r_squared_reason=None if yy else "constant_response",
+            actual_start_hours=self.start, actual_end_hours=self.end,
+        ))
+
+
 class _Last:
     def __init__(self) -> None:
         self.best = _Best()
@@ -418,9 +499,10 @@ class _EventValue:
 def _output_unit_reason(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ReasonCode | None:
     if isinstance(run_input.values_unit_id, Unresolved):
         return _slot_reason(run_input.values_unit_id, UNIT_REASONS, "values_unit_id")
+    basis = evaluator_input_basis(spec)
     if (run_input.values_unit_id, run_input.values_dimensionless) != (
-        spec.output.unit_id,
-        spec.output.dimensionless,
+        basis.unit_id,
+        basis.dimensionless,
     ):
         raise ValueError("Input values must match the spec's output unit identity")
     return None
@@ -440,7 +522,7 @@ class MethodDefinition:
     requires_native_time: bool
     empty_reason: ReasonCode
     reducer: Callable[[ScientificSpecV1, ResolvedEventInstant | None], _Reducer]
-    parameter_schema: type[EmptyParameters] | type[EventValueParameters]
+    parameter_schema: type[EmptyParameters] | type[EventValueParameters] | type[RateParameters]
     fixture_nodes: tuple[str, ...]
     tie_reason: ReasonCode | None = None
     allowed_source_kinds: tuple[SourceKind, ...] = ("measurements", "assay_results")
@@ -457,6 +539,13 @@ def _event_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) -
 
 
 METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
+    "rate:v1": MethodDefinition(
+        name="rate:v1", version=1, requires_native_time=True,
+        empty_reason=ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS,
+        reducer=lambda spec, event: _Rate(spec.calculation.parameters.fit == "log_linear"),
+        parameter_schema=RateParameters, minimum_observations=3,
+        fixture_nodes=("tests/test_scientific_methods.py::test_rate_independent_goldens",),
+    ),
     "min:v1": MethodDefinition(
         name="min:v1",
         version=1,
@@ -620,9 +709,11 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             instance that does not fit the window kind, or a reason in the wrong slot.
     """
     definition = METHOD_REGISTRY[spec.calculation.method]
+    is_rate = spec.calculation.method == "rate:v1"
     reason = _context_reason(spec, run_input, definition)
     if reason is not None:
-        return _non_value(spec, run_input, reason, ObservationAccounting())
+        return _non_value(spec, run_input, reason,
+                          RateObservationAccounting() if is_rate else ObservationAccounting())
 
     acquisition_id = run_input.acquisition.acquisition_id
     instance = run_input.window_instance
@@ -633,6 +724,8 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         spec, instance if isinstance(instance, ResolvedEventInstant) else None
     )
     counts = dict.fromkeys(ObservationAccounting.__dataclass_fields__, 0)
+    if is_rate:
+        counts["nonpositive"] = 0
 
     for observation in run_input.observations:
         if observation.acquisition_id != acquisition_id:
@@ -651,21 +744,24 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             counts["outside_window"] += 1
         elif math.isinf(value):
             counts["non_finite"] += 1
+        elif is_rate and spec.calculation.parameters.fit == "log_linear" and value <= 0:
+            counts["nonpositive"] += 1
         else:
             counts["included"] += 1
             reducer.observe(observation)
 
-    accounting = ObservationAccounting(**counts)
+    accounting = (RateObservationAccounting if is_rate else ObservationAccounting)(**counts)
+    fit = reducer.unavailable() if isinstance(reducer, _Rate) else None
     if accounting.non_finite:
-        return _non_value(spec, run_input, ReasonCode.NON_FINITE_VALUE, accounting)
-    if accounting.untimed and bounds is None:
+        return _non_value(spec, run_input, ReasonCode.NON_FINITE_VALUE, accounting, fit)
+    if accounting.untimed and bounds is None and not is_rate:
         return _non_value(spec, run_input, ReasonCode.UNTIMED_OBSERVATION, accounting)
     if accounting.included < definition.minimum_observations:
-        return _non_value(spec, run_input, definition.empty_reason, accounting)
+        return _non_value(spec, run_input, definition.empty_reason, accounting, fit)
 
     reduced = reducer.finish()
     tie_reason = definition.tie_reason if (reduced.tie_count or 0) > 1 else None
-    return ScalarResult(
+    return (RateScalarResult if is_rate else ScalarResult)(
         run_id=run_input.run_id,
         method=spec.calculation.method,
         outcome=Outcome.AMBIGUOUS if tie_reason is not None else reduced.outcome,
@@ -678,6 +774,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         event_time_hours=reduced.event_time_hours,
         distance_hours=reduced.distance_hours,
         implementation_digest=definition.implementation_digest,
+        **({"fit": reduced.fit} if is_rate else {}),
     )
 
 
@@ -686,11 +783,14 @@ def _non_value(
     run_input: RunEvaluationInput,
     reason: ReasonCode,
     accounting: ObservationAccounting,
+    fit: RateFitEvidence | None = None,
 ) -> ScalarResult:
-    return ScalarResult(
+    is_rate = spec.calculation.method == "rate:v1"
+    return (RateScalarResult if is_rate else ScalarResult)(
         run_id=run_input.run_id,
         method=spec.calculation.method,
         outcome=REASON_OUTCOME[reason],
         accounting=accounting,
         reason=reason,
+        **({"fit": fit or RateFitEvidence()} if is_rate else {}),
     )

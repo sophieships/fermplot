@@ -195,6 +195,7 @@ def test_refresh_downgrade_preserves_retained_admissions(responses, guarded_data
             "run_ids": list(map(str, run_ids)), "spec_version_ids": [version],
         }).status_code == 202
     with engine.connect() as connection:
+        original_revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         versions = connection.execute(text(
             "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
         )).scalars().all()
@@ -212,7 +213,7 @@ def test_refresh_downgrade_preserves_retained_admissions(responses, guarded_data
             assert downgraded.returncode != 0
             assert "Cannot downgrade retained response refresh admissions" in downgraded.stderr
             assert connection.execute(text("SELECT to_jsonb(j) FROM public.response_jobs j ORDER BY id")).scalars().all() == jobs
-            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "response_refresh_20260912_01"
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == original_revision
     if admission is None:
         upgraded = _alembic(guarded_database, "upgrade", "head")
         assert upgraded.returncode == 0, upgraded.stderr

@@ -8,6 +8,7 @@ import {
 } from './experiment-design.schema';
 import {
   MethodNameSchema,
+  RetainedRateContextSchema,
   ResponseDecimalSchema,
   ResponseJobStateSchema,
   ResponseObjectiveSchema,
@@ -45,6 +46,8 @@ export const ReasonCodeSchema = z.enum([
   'no_eligible_observations',
   'no_candidate_within_tolerance',
   'non_finite_value',
+  'insufficient_rate_observations',
+  'degenerate_rate_time',
   'untimed_observation',
   'tied_winning_time',
   'tied_winning_candidate',
@@ -69,6 +72,7 @@ export const ResolverReasonSchema = z.enum([
   'projection_alias',
   'acquisition_not_selected',
   'context_unconsumed',
+  'log_unit_incompatible',
   'observation_origin_unresolved',
 ]);
 
@@ -82,8 +86,29 @@ export const RetainedAccountingSchema = z
     outside_window: Count,
     non_finite: Count,
     included: Count,
+    nonpositive: Count.optional(),
   })
   .strict();
+
+export const RetainedRateFitSchema = z
+  .object({
+    n: Count,
+    r_squared: z.number().finite().min(0).max(1).nullable(),
+    r_squared_reason: z.enum(['constant_response', 'fit_unavailable']).nullable(),
+    actual_start_hours: z.number().finite().nullable(),
+    actual_end_hours: z.number().finite().nullable(),
+  })
+  .strict()
+  .refine(
+    (fit) =>
+      (fit.r_squared === null) === (fit.r_squared_reason !== null) &&
+      (fit.n === 0
+        ? fit.actual_start_hours === null && fit.actual_end_hours === null
+        : fit.actual_start_hours !== null &&
+          fit.actual_end_hours !== null &&
+          fit.actual_start_hours <= fit.actual_end_hours),
+    'Fit evidence needs consistent R² and included bounds.'
+  );
 
 export const RetainedScalarResultSchema = z
   .object({
@@ -100,8 +125,14 @@ export const RetainedScalarResultSchema = z
     distance_hours: z.number().finite().nullable(),
     evaluator_version: z.literal(1),
     implementation_digest: DigestSchema,
+    fit: RetainedRateFitSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (scalar) =>
+      !scalar.fit || (scalar.method === 'rate:v1' && scalar.fit.n === scalar.accounting.included),
+    'Rate fit n must equal included observations.'
+  );
 
 export const RetainedUnitSchema = z
   .object({
@@ -320,6 +351,7 @@ export const PreparedAcquisitionSchema = z
 
 export const PreparedEvidenceSchema = z
   .object({
+    rate: RetainedRateContextSchema.optional(),
     output: SpecOutputSchema,
     output_unit: RetainedUnitSchema.nullable(),
     acquisition: PreparedAcquisitionSchema.nullable(),

@@ -9,7 +9,7 @@ absent, superseded or pinned to a catalogue epoch that has since changed.
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,9 +21,11 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.catalogue_json import catalogue_digest
+from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import (
     CatalogueTooLarge,
     load_bounded_catalogue,
@@ -77,11 +79,13 @@ def register_pilot_plan(
     epoch = read_catalog_epoch(db)
     try:
         metrics, units, aliases = load_bounded_catalogue(db)
+        rate_units = load_rate_units(db)
     except CatalogueTooLarge as exc:
         raise PlanRegistrationError(
             {"ready": False, "issues": [{"code": "catalogue_too_large", "detail": str(exc)}]}
         ) from exc
-    report = validate_pilot_catalogue(plan, metrics, units, aliases)
+    report = validate_pilot_catalogue(plan, metrics, units, aliases,
+                                      rate_units=rate_units)
     if not report["ready"]:
         raise PlanRegistrationError(report)
     payload, digest = canonical_plan(plan)
@@ -179,19 +183,30 @@ def active_plan(db: Session, *, lock: bool = False) -> ActivePlan | None:
     return ActivePlan(registration=registration, control_revision=active.control_revision)
 
 
-def plan_admission_refusal(
-    plan: dict, *, metric_id: UUID, output_unit_id: UUID | None, output_dimensionless: bool
-) -> str | None:
-    """Return why the plan does not cover a spec's metric and output identity, or None."""
+def plan_admission_refusal(plan: dict, *, spec: ScientificSpecV1) -> str | None:
+    """Require the exact reviewed observation basis and rate result tuple when applicable."""
     approvals = {approval["metric_id"]: approval for approval in plan["metrics"]}
-    approval = approvals.get(str(metric_id))
+    approval = approvals.get(str(spec.input.metric_id))
     if approval is None:
         return "metric_not_approved"
-    if output_dimensionless != approval["dimensionless"]:
+    basis = evaluator_input_basis(spec)
+    if basis.dimensionless != approval["dimensionless"]:
         return "output_conversion_not_approved"
-    if output_dimensionless:
-        return None
-    output = str(output_unit_id)
-    if output == approval["canonical_unit_id"] or output in approval["source_unit_ids"]:
-        return None
-    return "output_conversion_not_approved"
+    if not basis.dimensionless and str(basis.unit_id) not in {
+        approval["canonical_unit_id"], *approval["source_unit_ids"]
+    }:
+        return "output_conversion_not_approved"
+    if spec.calculation.method == "rate:v1":
+        rate = next((rate for rate in approval.get("rate_approvals", ())
+                     if rate["fit"] == spec.calculation.parameters.fit
+                     and rate["input_basis"] == basis.model_dump(mode="json")
+                     and rate["output_unit_id"] == str(spec.output.unit_id)), None)
+        if rate is None:
+            return "rate_not_approved"
+        pins = {pin["output_unit_id"]: pin for pin in plan.get("rate_units", ())}
+        pin = pins.get(str(spec.output.unit_id))
+        numerator = (str(basis.unit_id)
+                     if basis.unit_id is not None and rate["fit"] == "linear" else None)
+        if pin is None or pin["numerator_unit_id"] != numerator:
+            return "rate_unit_incompatible"
+    return None

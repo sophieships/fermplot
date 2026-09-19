@@ -40,9 +40,10 @@ from app.models.domain import (
     Workspace,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.catalogue_readiness import PilotCataloguePlan, RateUnitPin, RateApproval
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.scientific_rate_units import set_rate_unit
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.run_temporal_boundaries import declare_run_origin
 from tests.scientific_regression.edge_fixtures import (
@@ -59,6 +60,7 @@ from tests.scientific_regression.records import (
     Identities,
     digest,
     metric_science,
+    science_fields,
 )
 
 FIXED_CLOCK = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -104,6 +106,11 @@ def fixture_setup(engine, root, case, monkeypatch):
             unit.set_conversion_offset(offset)
             db.add(unit)
             units[symbol] = unit
+        if case.kind == "rate":
+            inverse = Unit(id=uuid4(), symbol="fixture-1/h", name="Fixture inverse native hour",
+                           unit_type="synthetic regression rate")
+            db.add(inverse)
+            units[inverse.symbol] = inverse
         db.flush()
         original = {}
         for code in set(APPROVALS) | set(case.quality_setup):
@@ -156,6 +163,27 @@ def fixture_setup(engine, root, case, monkeypatch):
                 for code, symbol in APPROVALS.items()
             ],
         )
+        if case.kind == "rate":
+            pins = {}
+            rate_approvals = {}
+            for response in case.responses:
+                rate = response.rate
+                output, basis = units[response.unit], units[rate.input_basis_unit]
+                pin = RateUnitPin(output_unit_id=output.id,
+                                  numerator_unit_id=basis.id if rate.fit == "linear" else None)
+                set_rate_unit(db, pin, operator="Scientific regression fixture",
+                              rationale="Independent three-observation native-hour golden")
+                pins[output.id] = pin
+                rate_approvals.setdefault(metrics[response.metric].id, []).append(RateApproval(
+                    fit=rate.fit, input_basis={"unit_id": basis.id}, output_unit_id=output.id,
+                    rationale="Reviewed synthetic ratio-scale input; exact binary64 rate golden"))
+            plan = PilotCataloguePlan.model_validate_json(plan.model_copy(update={
+                "metrics": [approval.model_copy(update={"rate_approvals": rate_approvals[approval.metric_id]})
+                            if approval.metric_id in rate_approvals else approval
+                            for approval in plan.metrics],
+                "rate_units": list(pins.values()),
+            }).model_dump_json())
+            db.commit()
         workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
         timeline = loader.corpus_timeline
         monkeypatch.setattr(
@@ -331,7 +359,10 @@ def response_spec(fixture, response):
     return ScientificSpecV1.model_validate(
         {
             "input": input_spec,
-            "calculation": {"method": response.method},
+            "calculation": {"method": response.method, **({"parameters": {
+                "fit": response.rate.fit,
+                "input_basis": {"unit_id": fixture.unit_ids[response.rate.input_basis_unit]}}}
+                if response.rate is not None else {})},
             "output": {"unit_id": fixture.unit_ids[response.unit]},
             **response.overrides,
         }
@@ -436,9 +467,7 @@ def collect_case(fixture, case):
                         )
                     records.append(identities.canonical(record))
         records.sort(key=lambda record: record["observation_id"])
-        science = {
-            key: context[key] for key in CLASSIFICATION[type(prepared.context)]["science"].split()
-        }
+        science = science_fields(type(prepared.context), context)
         science["plan"] = {
             key: context["plan"][key]
             for key in CLASSIFICATION[type(prepared.context.plan)]["science"].split()
@@ -453,6 +482,9 @@ def collect_case(fixture, case):
             context["plan"]["consumed_approval"]["canonical_unit_id"],
             *context["plan"]["consumed_approval"]["source_unit_ids"],
         }
+        if "rate" in context:
+            used_units.update({context["rate"]["approval"]["input_basis"]["unit_id"],
+                               context["rate"]["relation"]["numerator_unit_id"]})
         unit_map = {unit["id"]: unit for unit in science["units"]}
         for identity in tuple(used_units):
             while identity and unit_map[identity]["base_unit_id"]:

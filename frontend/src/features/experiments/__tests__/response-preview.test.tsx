@@ -12,6 +12,7 @@ import type { Outcome, ReasonCode } from '@/lib/validation/prepared-study.schema
 import type { ResponseInputRun } from '@/lib/validation/response-input-discovery.schema';
 import {
   PREVIEW_TOTAL_SECONDS,
+  ResponsePreviewSchema,
   type ResponsePreview,
 } from '@/lib/validation/response-preview.schema';
 import { ResponseEditor } from '../components/response-editor';
@@ -69,6 +70,8 @@ const metric: MetricChoice = {
 };
 
 const spec: SpecDraft = {
+  rateFit: 'linear',
+  inputBasisChoice: '',
   method: 'max:v1',
   sourceKind: 'measurements',
   metricId: METRIC_ID,
@@ -237,14 +240,20 @@ function previewOf(
 const onDenied = vi.fn();
 const onReload = vi.fn();
 
-function Harness({ drafts: initial }: { drafts: ResponseDraft[] }) {
+function Harness({
+  drafts: initial,
+  units = [unit],
+}: {
+  drafts: ResponseDraft[];
+  units?: DesignCatalogUnit[];
+}) {
   const [drafts, setDrafts] = useState(initial);
   return (
     <ResponseEditor
       experimentId={EXPERIMENT_ID}
       drafts={drafts}
       metrics={[metric]}
-      units={[unit]}
+      units={units}
       disabled={false}
       onChange={setDrafts}
       onDenied={onDenied}
@@ -253,9 +262,9 @@ function Harness({ drafts: initial }: { drafts: ResponseDraft[] }) {
   );
 }
 
-async function openWithRun(drafts = [draft('one', 'Peak titer')]) {
+async function openWithRun(drafts = [draft('one', 'Peak titer')], units = [unit]) {
   const user = userEvent.setup();
-  renderWithProviders(<Harness drafts={drafts} />);
+  renderWithProviders(<Harness drafts={drafts} units={units} />);
   const select = await screen.findByLabelText('Run');
   await waitFor(() =>
     expect(screen.getAllByRole('option', { name: /Fermenter A/ })).toHaveLength(drafts.length)
@@ -476,7 +485,10 @@ describe('Response preview refusals', () => {
     ['preview_context_changed', 'The run or study changed while the preview ran.'],
     ['preview_capability_disabled', 'Response previews are unavailable.'],
     ['metric_not_approved', 'This metric is not covered by the approved plan'],
-    ['output_conversion_not_approved', 'This output unit is not covered by the approved plan'],
+    [
+      'output_conversion_not_approved',
+      'This output unit or rate input basis is not covered by the approved plan',
+    ],
   ])('invites a reload after the %s conflict', async (code, text) => {
     refuse(409, { code });
     const user = await openWithRun();
@@ -515,6 +527,103 @@ describe('Response preview discarding', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Include suspect observations' }));
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: 'Preview result' })).toBeNull()
+    );
+  });
+});
+
+describe('Rate preview', () => {
+  it('previews the approved tuple and renders actual units and included bounds separately from the window', async () => {
+    const rateUnit = { ...unit, id: SOURCE_ID, symbol: 'g/L/h', name: 'grams per litre per hour' };
+    const approval = {
+      fit: 'linear' as const,
+      input_basis: { unit_id: UNIT_ID, dimensionless: false },
+      output_unit_id: rateUnit.id,
+      rationale: 'Reviewed linear titer rate.',
+    };
+    const rate = {
+      approval,
+      relation: { output_unit_id: rateUnit.id, numerator_unit_id: UNIT_ID },
+    };
+    const metadata = await responseInputAPI.metrics([METRIC_ID]);
+    vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+      ...metadata,
+      metrics: metadata.metrics.map((row) => ({ ...row, rate_choices: [rate] })),
+    });
+    const response = previewOf('value', 2 / 7, null);
+    response.snapshot.spec = {
+      ...response.snapshot.spec,
+      calculation: {
+        method: 'rate:v1',
+        parameters: { fit: 'linear', input_basis: approval.input_basis },
+      },
+      output: { unit_id: rateUnit.id, dimensionless: false },
+      selection: {
+        ...response.snapshot.spec.selection,
+        window: { kind: 'interval', start_hours: -1, end_hours: 4 },
+      },
+    };
+    response.snapshot.rate = rate;
+    response.snapshot.plan.consumed_approval.rate_approvals = [approval];
+    response.snapshot.result = {
+      ...response.snapshot.result,
+      method: 'rate:v1',
+      accounting: { ...response.snapshot.result.accounting, included: 3, nonpositive: 0 },
+      fit: {
+        n: 3,
+        r_squared: 4 / 7,
+        r_squared_reason: null,
+        actual_start_hours: 0,
+        actual_end_hours: 3,
+      },
+    };
+    response.snapshot.units.push({
+      ...response.snapshot.units[0],
+      id: rateUnit.id,
+      symbol: rateUnit.symbol,
+    });
+    response.snapshot.window = {
+      ...response.snapshot.window,
+      kind: 'interval',
+      start_hours: -1,
+      end_hours: 4,
+    };
+    expect(ResponsePreviewSchema.parse(response)).toEqual(response);
+    expect(
+      ResponsePreviewSchema.safeParse({
+        ...response,
+        snapshot: {
+          ...response.snapshot,
+          rate: { ...rate, relation: { ...rate.relation, numerator_unit_id: null } },
+        },
+      }).success
+    ).toBe(false);
+    const old = previewOf('value', 1, null);
+    expect(ResponsePreviewSchema.parse(old)).toEqual(old);
+    expect(ResponsePreviewSchema.parse(old).snapshot).not.toHaveProperty('rate');
+    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(response);
+    const row = draft('rate', 'Titer rate');
+    row.spec = {
+      ...row.spec,
+      method: 'rate:v1',
+      inputBasisChoice: UNIT_ID,
+      outputChoice: rateUnit.id,
+      windowKind: 'interval',
+      startHours: '-1',
+      endHours: '4',
+    };
+    const user = await openWithRun([row], [unit, rateUnit]);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Preview on this run' })).toBeEnabled()
+    );
+    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
+    await screen.findByRole('region', { name: 'Preview result' });
+    expect(screen.getByText('0 h to 3 h (native time)')).toBeVisible();
+    expect(screen.getByText('Time interval, -1 h to 4 h')).toBeVisible();
+    expect(screen.getByText('0.5714285714285714')).toBeVisible();
+    expect(responsePreviewAPI.preview).toHaveBeenCalledWith(
+      EXPERIMENT_ID,
+      { run_id: RUN_ID, spec: response.snapshot.spec },
+      expect.anything()
     );
   });
 });

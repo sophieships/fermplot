@@ -37,7 +37,7 @@ const REFUSAL_TEXT: Record<string, string> = {
   metric_not_approved:
     'This metric is not covered by the approved plan, so it cannot be previewed. Reload the study.',
   output_conversion_not_approved:
-    'This output unit is not covered by the approved plan, so it cannot be previewed. Reload the study.',
+    'This output unit or rate input basis is not covered by the approved plan, so it cannot be previewed. Reload the study.',
 };
 
 const UNNAMED_REFUSAL = 'The preview returned no result. Nothing was computed or saved.';

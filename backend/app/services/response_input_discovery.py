@@ -30,9 +30,12 @@ from app.schemas.response_input_discovery import (
     ResponsePhase,
     ResponsePhasePage,
     SelectedMetric,
+    ResponseRateChoice,
     SelectedMetricsRead,
 )
 from app.services.scientific_catalog import read_catalog_epoch
+from app.services.pilot_catalogue_plans import active_plan, registered_plan
+from app.services.scientific_rate_units import load_rate_units
 
 METADATA_BYTES = 256 * 1024
 
@@ -333,6 +336,20 @@ def selected_metrics(db: Session, ids: list[UUID]) -> SelectedMetricsRead:
         db, query, overhead=overhead, expected_count=len(ids), missing_code="metric_not_found"
     )
     by_id = {row["id"]: SelectedMetric.model_validate(row) for row in rows}
+    active = active_plan(db)
+    if active is not None and str(active.registration.catalogue_epoch) == epoch:
+        plan = registered_plan(active.registration)
+        if plan.rate_units:
+            actual = {row.output_unit_id: row.numerator_unit_id for row in load_rate_units(db)}
+            pins = {pin.output_unit_id: pin for pin in plan.rate_units
+                    if pin.output_unit_id in actual
+                    and actual[pin.output_unit_id] == pin.numerator_unit_id}
+            for approval in plan.metrics:
+                if approval.metric_id in by_id and approval.rate_approvals:
+                    choices = [ResponseRateChoice(approval=rate, relation=pins[rate.output_unit_id])
+                               for rate in approval.rate_approvals if rate.output_unit_id in pins]
+                    by_id[approval.metric_id] = by_id[approval.metric_id].model_copy(
+                        update={"rate_choices": choices})
     return _finish(
         SelectedMetricsRead(metrics=[by_id[identity] for identity in ids], catalogue_epoch=epoch)
     )

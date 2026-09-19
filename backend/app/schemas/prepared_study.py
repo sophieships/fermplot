@@ -14,6 +14,7 @@ from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedScalarResult,
     RetainedUnit,
+    RetainedRateContext,
     RetainedWindow,
 )
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, SpecOutput
@@ -253,6 +254,7 @@ class PreparedEvidence(ClosedStrict):
 
     output: SpecOutput
     output_unit: RetainedUnit | None
+    rate: RetainedRateContext | None = Field(default=None, exclude_if=lambda v: v is None)
     acquisition: PreparedAcquisition | None
     metric_id: UUID
     metric_name: str

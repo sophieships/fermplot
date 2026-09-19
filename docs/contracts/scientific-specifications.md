@@ -118,3 +118,52 @@ to an absolute event merely because they belong to the same Run. Interval window
 continue to use native coordinates. The resolver must retain the actual alignment
 proof it consumes; upload time never supplies an anchor. This extends only the closed
 unresolved-window reason set and changes no calculation arithmetic.
+
+## Windowed rates and separate input basis (2026-09-19)
+
+`rate:v1` is ordinary least squares with an intercept over full-resolution native-hour
+observations. Its closed parameters are `fit: linear|log_linear` (default `linear`) and
+required `input_basis: {unit_id, dimensionless}`, with the existing explicit identity
+rule. `spec.output` is the distinct actual catalogue result unit, never a concentration
+masquerading as a slope. Inverse hours also requires a UUID and `dimensionless=false`.
+Other methods retain their existing identity and serialization rules.
+
+The shared resolver converts evidenced canonical values to the input basis, never to
+the rate output. Linear slopes are differences in that exact numerator per one hour;
+affine input offsets change the intercept, not slope. Log-linear fits use natural logs
+of numeric values in an explicitly reviewed ratio-scale basis. Source, canonical and
+basis chains must have positive factors at every step and zero composed offsets.
+The reviewed fit tuple asserts ratio-scale meaning; neither root status nor symbols
+establish it. Invalid common canonical/basis context is refused before consumption.
+An individual unsuitable source is counted as `log_unit_incompatible` in the earlier
+resolver partition, before acquisition selection. Other approved safe sources remain
+eligible; unused affine source approvals do not invalidate the whole plan. No safe
+source retains the existing explicit acquisition non-value outcome.
+
+Rate permits all, inclusive interval and resolved closed-phase windows. Event windows
+remain exclusive to `event_value:v1`. At least three observations and two distinct
+finite native times are required; repeated timestamps are independent equal-weight
+observations. There is no resampling, averaging duplicate times, smoothing, interpolation,
+quality weighting, replicate pooling or maximum-growth-window search.
+
+Rate bucket precedence is quality_excluded, missing_value (null/NaN), untimed,
+outside_window, non_finite, nonpositive (log only), included. Untimed rows are excluded
+even in all windows. Selected infinity poisons the result, but an outside infinity is
+outside_window. Log zero/negative values are excluded, never logged or counted missing.
+After complete accounting and existing context precedence, selected infinity yields
+incompatible/non_finite_value; n<3 yields missing/insufficient_rate_observations;
+a single distinct time yields incompatible/degenerate_rate_time. Unrepresentable slopes
+yield incompatible/non_finite_value. Non-value outcomes publish no scalar.
+
+The one-pass reducer keeps a fixed number of exact-rational accumulators, not rows.
+For supplied binary64 x and y (binary64 `math.log(y)` for log fits), it computes
+Sxx=sum(x²)-sum(x)²/n, Sxy=sum(xy)-sum(x)sum(y)/n, Syy=sum(y²)-sum(y)²/n.
+Slope=Sxy/Sxx, rounded once to binary64. No epsilon decides degeneracy.
+R²=Sxy²/(Sxx*Syy) for Syy>0; exact arithmetic bounds it to [0,1]. Constant response
+has slope zero and undefined R² with reason `constant_response`.
+
+Closed fit evidence is `{n,r_squared,r_squared_reason,actual_start_hours,actual_end_hours}`.
+n equals included; bounds are the included min/max and are null for n=0. Unavailable
+fits retain consumed n/bounds and null R² with `fit_unavailable`; successful nonconstant
+fits have finite R² and null reason. Requested/resolved bounds remain in the separate
+retained window. Preview, durable execution and retained replay use this same reducer.

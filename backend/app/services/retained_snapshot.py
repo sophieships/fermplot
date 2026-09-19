@@ -30,8 +30,11 @@ from app.schemas.retained_inputs import (
     RetainedUnit,
     RetainedWindow,
 )
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
+from app.services.scientific_rate_units import (
+    load_rate_units, matching_rate_approval, rate_approval_error,
+)
 from app.services.catalogue_readiness import (
     CatalogueTooLarge,
     _chain_identity,
@@ -62,9 +65,11 @@ def catalogue(db: Session, plan: PilotCataloguePlan, metric_id: UUID):
     """Validate the complete approved catalogue after bounding its database representation."""
     try:
         metrics, units, aliases = load_bounded_catalogue(db, limit_bytes=MAX_CONTEXT_BYTES)
+        rate_units = load_rate_units(db)
     except CatalogueTooLarge as exc:
         raise RetainedStorageError("retained_catalogue_limit") from exc
-    report = validate_pilot_catalogue(plan, metrics, units, aliases)
+    report = validate_pilot_catalogue(plan, metrics, units, aliases,
+                                      rate_units=rate_units)
     if not report["ready"]:
         raise RetainedStorageError("retained_catalogue_unapproved")
     approved = next((item for item in plan.metrics if item.metric_id == metric_id), None)
@@ -240,7 +245,7 @@ def observation_query(workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1, 
     )
 
 
-def eligibility(base, approval, unavailable: set[UUID]):
+def eligibility(base, approval, unavailable: set[UUID], *, log_incompatible=()):
     """Choose one primary resolver exclusion before acquisition, quality and value reduction."""
     unit_ok = (
         (base.c.canonical_unit_id.is_(None) & base.c.source_unit_id.is_(None))
@@ -254,6 +259,7 @@ def eligibility(base, approval, unavailable: set[UUID]):
         (base.c.projection, "projection_alias"),
         (base.c.unit_reason.is_not(None), base.c.unit_reason),
         (unit_ok.is_not(True), "source_unit_not_approved"),
+        (base.c.source_unit_id.in_(log_incompatible), "log_unit_incompatible"),
         (base.c.acquisition_id.is_(None), "acquisition_unresolved"),
         (base.c.origin_valid.is_not(True), "observation_origin_unresolved"),
         (base.c.data_source_id.in_(unavailable), "retained_source_unavailable"),
@@ -446,11 +452,21 @@ def resolve_window(
     )
 
 
-def output_reason(spec, approval, units):
+def output_reason(spec, approval, units, rate_relation=None):
     """Check output identity before converting any finite candidate."""
-    if spec.output.dimensionless:
+    basis = evaluator_input_basis(spec)
+    if spec.calculation.method == "rate:v1":
+        rate = matching_rate_approval(spec, approval)
+        if rate is None or rate_relation is None:
+            return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+        try:
+            if rate_approval_error(rate, approval, rate_relation, units):
+                return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+        except ValueError:
+            return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+    if basis.dimensionless:
         return None if approval.dimensionless else ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
-    target = units.get(spec.output.unit_id)
+    target = units.get(basis.unit_id)
     canonical = units.get(approval.canonical_unit_id)
     if target is None or canonical is None:
         return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
@@ -474,6 +490,7 @@ def observation_records(
     checkpoint: Callable[[], None],
 ) -> Iterator[RetainedObservation]:
     """Stream complete records in deterministic identity order with a bounded driver buffer."""
+    basis = evaluator_input_basis(spec)
     statement = (
         select(
             *(column for column in base.c if column.key != "origin_order"),
@@ -512,11 +529,11 @@ def observation_records(
                 exclusion is None
                 and value is not None
                 and math.isfinite(value)
-                and not spec.output.dimensionless
+                and not basis.dimensionless
             ):
                 try:
                     converted = normalize_value(
-                        value, units[row["canonical_unit_id"]], units[spec.output.unit_id]
+                        value, units[row["canonical_unit_id"]], units[basis.unit_id]
                     )
                 except OverflowError:
                     overflow = True

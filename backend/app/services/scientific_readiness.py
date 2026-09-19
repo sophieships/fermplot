@@ -36,6 +36,7 @@ from app.models.domain import (
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval
 from app.schemas.scientific_readiness import ObservationReadiness, ReadinessBatch
+from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import validate_pilot_catalogue
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
@@ -132,7 +133,8 @@ class ReadinessInventory:
         aliases = db.scalars(
             select(UnitAlias).order_by(UnitAlias.id).execution_options(populate_existing=True)
         ).all()
-        report = validate_pilot_catalogue(plan, metrics, units, aliases)
+        report = validate_pilot_catalogue(plan, metrics, units, aliases,
+                                      rate_units=load_rate_units(db))
         if not report["ready"]:
             raise ValueError(
                 "The pilot catalogue approval does not match a valid current catalogue"

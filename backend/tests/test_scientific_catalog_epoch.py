@@ -124,3 +124,21 @@ def test_alias_insert_and_truncate_also_advance_epoch(catalog_engine):
         assert read_catalog_epoch(db) == before + 2
         db.rollback()
         assert read_catalog_epoch(db) == before
+
+
+def test_rate_relation_statement_writes_advance_same_epoch_without_unit_changes(catalog_engine):
+    from app.services.scientific_catalog import scientific_catalog_fingerprint
+    with Session(catalog_engine) as db:
+        epoch, fingerprint = read_catalog_epoch(db), scientific_catalog_fingerprint(db)
+        statements = [
+            "INSERT INTO scientific_rate_units(output_unit_id) SELECT id FROM units WHERE false",
+            "UPDATE scientific_rate_units SET numerator_unit_id=numerator_unit_id",
+            "DELETE FROM scientific_rate_units WHERE false",
+            "TRUNCATE scientific_rate_units",
+        ]
+        for index, statement in enumerate(statements, start=1):
+            db.execute(text(statement))
+            assert read_catalog_epoch(db) == epoch + index
+            assert scientific_catalog_fingerprint(db) == fingerprint
+        db.rollback()
+        assert read_catalog_epoch(db) == epoch

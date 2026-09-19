@@ -11,9 +11,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, JsonValue, field_validator, model_validator
 
-from app.schemas.catalogue_readiness import PilotMetricApproval
+from app.schemas.catalogue_readiness import PilotMetricApproval, RateApproval, RateUnitPin
 from app.schemas.common import ClosedStrict, Digest, Revision
-from app.schemas.scientific_specs import MethodName, ScientificSpecV1
+from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.scientific_methods import Outcome, ReasonCode, ScalarResult
 
@@ -32,6 +32,7 @@ ResolverReason = Literal[
     "source_unit_assumed",
     "unit_evidence_unreviewed",
     "source_unit_not_approved",
+    "log_unit_incompatible",
     "canonical_unit_mismatch",
     "retained_source_unavailable",
     "projection_alias",
@@ -254,6 +255,36 @@ class RetainedAccounting(_RetainedModel):
     outside_window: int = Field(ge=0)
     non_finite: int = Field(ge=0)
     included: int = Field(ge=0)
+    nonpositive: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+
+
+class RetainedRateFit(_RetainedModel):
+    """Full-resolution fit cardinality, actual bounds and defined determination."""
+
+    n: int = Field(ge=0)
+    r_squared: float | None = Field(ge=0, le=1, allow_inf_nan=False)
+    r_squared_reason: Literal["constant_response", "fit_unavailable"] | None
+    actual_start_hours: float | None = Field(allow_inf_nan=False)
+    actual_end_hours: float | None = Field(allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _consistent_fit(self):
+        if (self.r_squared is None) != (self.r_squared_reason is not None):
+            raise ValueError("R squared requires a value or its explicit undefined reason")
+        if self.n == 0:
+            if self.actual_start_hours is not None or self.actual_end_hours is not None:
+                raise ValueError("An empty fit has no included time bounds")
+        elif (self.actual_start_hours is None or self.actual_end_hours is None
+              or self.actual_start_hours > self.actual_end_hours):
+            raise ValueError("A consumed fit retains ordered actual time bounds")
+        return self
+
+
+class RetainedRateContext(_RetainedModel):
+    """Frozen consumed result relation and reviewed fit/basis approval."""
+
+    relation: RateUnitPin
+    approval: RateApproval
 
 
 class RetainedScalarResult(_RetainedModel):
@@ -272,6 +303,15 @@ class RetainedScalarResult(_RetainedModel):
     distance_hours: float | None = Field(default=None, allow_inf_nan=False)
     evaluator_version: Literal[1]
     implementation_digest: Digest
+    fit: RetainedRateFit | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def _rate_evidence(self):
+        if self.fit is not None and (
+            self.method != "rate:v1" or self.fit.n != self.accounting.included
+        ):
+            raise ValueError("Rate fit cardinality must equal included accounting")
+        return self
 
     @classmethod
     def from_result(cls, result: ScalarResult) -> RetainedScalarResult:
@@ -292,6 +332,7 @@ class ScalarSnapshotContext(_RetainedModel):
     catalogue_epoch: int = Field(ge=0)
     plan: RetainedPlanIdentity
     spec: ScientificSpecV1
+    rate: RetainedRateContext | None = Field(default=None, exclude_if=lambda v: v is None)
     metric: dict[str, JsonValue]
     units: tuple[RetainedUnit, ...]
     acquisition: AcquisitionRead | None
@@ -305,6 +346,26 @@ class ScalarSnapshotContext(_RetainedModel):
     runtime_python: str
     runtime_implementation: str
     resolver_implementation_digest: Digest
+
+    @model_validator(mode="after")
+    def _rate_correspondence(self):
+        if self.spec.calculation.method != "rate:v1":
+            if self.rate is not None:
+                raise ValueError("Only rate contexts carry a rate relationship")
+            return self
+        if self.rate is None:
+            raise ValueError("Rate contexts require frozen relation and approval")
+        rate = self.rate.approval
+        relation = self.rate.relation
+        basis = evaluator_input_basis(self.spec)
+        numerator = basis.unit_id if rate.fit == "linear" else None
+        if (rate.input_basis != basis or rate.fit != self.spec.calculation.parameters.fit
+                or rate.output_unit_id != self.spec.output.unit_id
+                or relation.output_unit_id != rate.output_unit_id
+                or relation.numerator_unit_id != numerator
+                or rate not in (self.plan.consumed_approval.rate_approvals or ())):
+            raise ValueError("Frozen rate facts must match the spec and consumed approval")
+        return self
 
 
 class RetainedManifestContext(ScalarSnapshotContext):

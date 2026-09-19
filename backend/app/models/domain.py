@@ -49,6 +49,7 @@ from app.models.core import (
     MAPPING_UNIT_RESOLUTION_STATES as MAPPING_UNIT_RESOLUTION_STATES,
     unit_resolution_check as unit_resolution_check,
     ScientificCatalogEpoch as ScientificCatalogEpoch,
+    ScientificRateUnit as ScientificRateUnit,
     Unit as Unit,
     UnitAlias as UnitAlias,
     MeasurementType as MeasurementType,

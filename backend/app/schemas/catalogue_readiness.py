@@ -15,7 +15,8 @@ from pydantic import (
     model_validator,
 )
 
-from app.schemas.common import Digest
+from app.schemas.common import ClosedStrict, Digest
+from app.schemas.scientific_specs import SpecOutput
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -46,6 +47,22 @@ class ConversionExpectation(BaseModel):
         return value
 
 
+class RateUnitPin(ClosedStrict):
+    """One reviewed output's exact numerator per one native hour."""
+
+    output_unit_id: UUID
+    numerator_unit_id: UUID | None
+
+
+class RateApproval(ClosedStrict):
+    """Explicit fit and basis approval; log approval asserts ratio-scale meaning."""
+
+    fit: Literal["linear", "log_linear"]
+    input_basis: SpecOutput
+    output_unit_id: UUID
+    rationale: NonBlank
+
+
 class PilotMetricApproval(BaseModel):
     """The approved target and source units for one pinned catalogue metric."""
 
@@ -56,6 +73,7 @@ class PilotMetricApproval(BaseModel):
     source_unit_ids: list[UUID]
     rationale: NonBlank
     conversions: list[ConversionExpectation] = Field(default_factory=list)
+    rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def consistent_target(self):
@@ -80,6 +98,7 @@ class PilotCataloguePlan(BaseModel):
     reviewer: NonBlank
     reviewed_at: datetime
     metrics: list[PilotMetricApproval] = Field(min_length=1)
+    rate_units: list[RateUnitPin] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @field_validator("schema_version", mode="before")
     @classmethod
@@ -94,6 +113,16 @@ class PilotCataloguePlan(BaseModel):
         """Require one approval per metric and an unambiguous review instant."""
         if len({metric.metric_id for metric in self.metrics}) != len(self.metrics):
             raise ValueError("Metric identities must be unique")
+        outputs = {rate.output_unit_id for metric in self.metrics
+                   for rate in metric.rate_approvals or ()}
+        pins = [pin.output_unit_id for pin in self.rate_units or ()]
+        if len(pins) != len(set(pins)) or set(pins) != outputs:
+            raise ValueError("Rate unit pins must exactly cover distinct approved outputs")
+        for metric in self.metrics:
+            identities = [(rate.fit, rate.input_basis.unit_id, rate.input_basis.dimensionless,
+                           rate.output_unit_id) for rate in metric.rate_approvals or ()]
+            if len(identities) != len(set(identities)):
+                raise ValueError("Rate approval tuples must be unique")
         if self.reviewed_at.utcoffset() is None:
             raise ValueError("reviewed_at must include a timezone")
         return self

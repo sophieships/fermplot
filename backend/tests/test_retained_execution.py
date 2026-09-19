@@ -1380,3 +1380,166 @@ def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fi
         db.commit()
     after = retained(fixture)
     assert after.context.result == before.context.result
+
+
+def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape():
+    from app.schemas.retained_inputs import RetainedObservation, RetainedScalarResult, RetainedWindow
+    from app.services.scientific_methods import evaluate
+    run_id, acquisition_id, basis_id, output_id, metric_id = [uuid4() for _ in range(5)]
+    spec = ScientificSpecV1.model_validate({
+        "input": {"metric_id": metric_id, "source_kind": "measurements"},
+        "calculation": {"method": "rate:v1", "parameters": {
+            "fit": "log_linear", "input_basis": {"unit_id": basis_id}}},
+        "output": {"unit_id": output_id},
+    })
+    records = []
+    for time, value in [(0.0, 1.0), (1.0, 2.0), (3.0, 8.0)]:
+        fields = {name: None for name in RetainedObservation.model_fields
+                  if RetainedObservation.model_fields[name].is_required()}
+        fields.update(observation_id=uuid4(), acquisition_id=acquisition_id,
+                      origin={"kind": "manual_entry", "entry_id": uuid4()}, quality="good",
+                      reported_value=RetainedNumber.encode(value),
+                      normalized_value=RetainedNumber.encode(value),
+                      canonical_value=RetainedNumber.encode(value),
+                      output_value=RetainedNumber.encode(value),
+                      native_time_hours=RetainedNumber.encode(time),
+                      evaluation_time_hours=RetainedNumber.encode(time))
+        record = RetainedObservation.model_validate(fields)
+        records.append(RetainedObservation.model_validate_json(canonical_retained_bytes(record)))
+    result = RetainedScalarResult.from_result(evaluate(spec, execution._input(
+        run_id, spec, SimpleNamespace(id=acquisition_id), None, None, RetainedWindow(kind="all"),
+        (execution._observation(record) for record in records))))
+    assert result.value == pytest.approx(0.6931471805599453, abs=1e-15)
+    assert result.fit.n == 3 and result.fit.r_squared == pytest.approx(1, abs=1e-15)
+    unit = Unit(id=basis_id, symbol="basis", base_unit_id=None)
+    payload = execution.retained_units({basis_id: unit})[0].model_dump(mode="json")
+    assert set(payload) == {"id", "symbol", "base_unit_id", "factor_numerator", "factor_denominator",
+                            "offset_numerator", "offset_denominator"}
+
+
+@pytest.mark.integration
+def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
+    from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
+    from app.services.scientific_catalog import read_catalog_epoch
+    from app.services.scientific_rate_units import set_rate_unit
+    fixture = scalar_fixture
+    basis_id = fixture.spec.output.unit_id
+    with Session(fixture.engine) as db:
+        output_id = db.scalar(select(Unit.id).where(Unit.symbol == "g/L/h"))
+        fingerprint = scientific_catalog_fingerprint(db)
+        epoch = read_catalog_epoch(db)
+        pin = RateUnitPin(output_unit_id=output_id, numerator_unit_id=basis_id)
+        set_rate_unit(db, pin, operator="Fixture author", rationale="Independent rate golden")
+        assert read_catalog_epoch(db) == epoch + 1
+        assert scientific_catalog_fingerprint(db) == fingerprint
+        rows = db.scalars(select(Measurement).where(Measurement.run_id == fixture.run_id)
+                          .order_by(Measurement.time_hours)).all()
+        for row, time, value in zip(rows[:3], [0.0, 1.0, 3.0], [1.0, 2.0, 2.0], strict=True):
+            row.time_hours, row.value_numeric, row.quality = time, value, "good"
+        db.get(Run, fixture.run_id).data_revision += 1
+        db.commit()
+    rate = RateApproval(fit="linear", input_basis={"unit_id": basis_id}, output_unit_id=output_id,
+                        rationale="Independent irregular 2/7 native-hour fixture")
+    approval = fixture.plan.metrics[0].model_copy(update={"rate_approvals": [rate]})
+    fixture.plan = fixture.plan.model_copy(update={"metrics": [approval], "rate_units": [pin]})
+    fixture.spec = ScientificSpecV1.model_validate({
+        "input": fixture.spec.input.model_dump(),
+        "calculation": {"method": "rate:v1", "parameters": {"input_basis": {"unit_id": basis_id}}},
+        "output": {"unit_id": output_id},
+    })
+    context, _sources, _guard = preview(fixture, fixture.spec)
+    prepared, guard = prepare(fixture)
+    assert context.result == prepared.context.result
+    assert context.result.value == 2 / 7 and context.result.fit.r_squared == 4 / 7
+    assert context.rate.relation == pin and context.rate.approval == rate
+    assert context.result.accounting.included == 3 and context.result.accounting.missing_value == 1
+    published = publish(fixture, prepared, guard)
+    with Session(fixture.engine) as db:
+        db.execute(text("DELETE FROM scientific_rate_units WHERE output_unit_id=:id"), {"id": output_id})
+        db.commit()
+    replayed = replay_retained_scalar(fixture.engine, fixture.actor, published.execution_id,
+                                     storage_root=fixture.root, checkpoint=lambda: None)
+    assert replayed == context.result
+
+
+@pytest.mark.integration
+def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
+    from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
+    from app.services.scientific_rate_units import set_rate_unit
+    fixture = scalar_fixture
+    basis_id = fixture.spec.output.unit_id
+    with Session(fixture.engine) as db:
+        inverse = Unit(id=uuid4(), symbol="test_inverse_hour", name="Fixture inverse native hour",
+                       unit_type="test_rate")
+        shifted = Unit(id=uuid4(), symbol="test_shifted_basis", name="Fixture affine source",
+                       unit_type="concentration", base_unit_id=basis_id)
+        shifted.set_conversion_factor(Fraction(1))
+        shifted.set_conversion_offset(Fraction(5))
+        db.add_all([inverse, shifted])
+        db.flush()
+        pin = RateUnitPin(output_unit_id=inverse.id, numerator_unit_id=None)
+        set_rate_unit(db, pin, operator="Fixture author", rationale="Reviewed inverse-hour fixture")
+        fingerprint = scientific_catalog_fingerprint(db)
+        rows = db.scalars(select(Measurement).where(Measurement.run_id == fixture.run_id)
+                          .order_by(Measurement.time_hours)).all()
+        for row, time, value in zip(rows, [0.0, 1.0, 3.0, 2.0], [1.0, 2.0, 8.0, 100.0], strict=True):
+            row.time_hours, row.value_numeric, row.quality = time, value, "good"
+            metadata = dict(row.measurement_metadata)
+            metadata["scientific_unit_review"] = {
+                **metadata["scientific_unit_review"], "catalogue_fingerprint": fingerprint}
+            row.measurement_metadata = metadata
+        db.get(MeasurementNormalized, rows[-1].normalized_measurement_id).original_unit_id = shifted.id
+        db.get(Run, fixture.run_id).data_revision += 1
+        db.flush()
+        digest = catalogue_snapshot(list(db.scalars(select(MeasurementType))),
+                                    list(db.scalars(select(Unit))),
+                                    list(db.scalars(select(UnitAlias))))["catalogue_digest"]
+        shifted_id, inverse_id = shifted.id, inverse.id
+        db.commit()
+    rate = RateApproval(fit="log_linear", input_basis={"unit_id": basis_id},
+                        output_unit_id=inverse_id, rationale="Reviewed synthetic ratio-scale basis")
+    approval = fixture.plan.metrics[0].model_copy(update={"rate_approvals": [rate],
+                                                        "source_unit_ids": [basis_id, shifted_id]})
+    fixture.plan = fixture.plan.model_copy(update={"metrics": [approval], "rate_units": [pin],
+                                                   "expected_catalogue_digest": digest})
+    fixture.spec = ScientificSpecV1.model_validate({
+        "input": fixture.spec.input.model_dump(),
+        "calculation": {"method": "rate:v1", "parameters": {
+            "fit": "log_linear", "input_basis": {"unit_id": basis_id}}},
+        "output": {"unit_id": inverse_id},
+    })
+    context, _sources, _guard = preview(fixture)
+    assert context.result.value == pytest.approx(0.6931471805599453, abs=1e-15)
+    assert context.result.fit.n == 3
+    assert context.resolver_exclusions == {"log_unit_incompatible": 1}
+    assert context.selected_count == 4
+    prepared, guard = prepare(fixture)
+    assert prepared.context.result == context.result
+    assert prepared.context.resolver_exclusions == context.resolver_exclusions
+    published = publish(fixture, prepared, guard)
+    assert replay_retained_scalar(fixture.engine, fixture.actor, published.execution_id,
+                                 storage_root=fixture.root, checkpoint=lambda: None) == context.result
+
+
+@pytest.mark.integration
+def test_rate_relation_required_audit_failure_rolls_back_epoch_and_row(scalar_fixture, monkeypatch):
+    from app.schemas.catalogue_readiness import RateUnitPin
+    from app.services import scientific_rate_units
+    from app.services.scientific_catalog import read_catalog_epoch
+    fixture = scalar_fixture
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("Required audit fixture failure")
+    monkeypatch.setattr(scientific_rate_units, "stage_required_audit", fail_audit)
+    with Session(fixture.engine) as db:
+        output_id = db.scalar(select(Unit.id).where(Unit.symbol == "g/L/h"))
+        before = read_catalog_epoch(db)
+        fingerprint = scientific_catalog_fingerprint(db)
+        with pytest.raises(RuntimeError, match="Required audit"):
+            scientific_rate_units.set_rate_unit(db, RateUnitPin(
+                output_unit_id=output_id, numerator_unit_id=fixture.spec.output.unit_id),
+                operator="Fixture author", rationale="Rollback fixture")
+        db.rollback()
+        assert read_catalog_epoch(db) == before
+        assert scientific_catalog_fingerprint(db) == fingerprint
+        assert db.execute(text("SELECT output_unit_id FROM scientific_rate_units WHERE output_unit_id=:id"),
+                          {"id": output_id}).first() is None

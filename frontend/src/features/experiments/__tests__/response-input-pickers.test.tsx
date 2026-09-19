@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { ResponseSpecFields } from '../components/response-spec-fields';
+import { specDraft, type SpecDraft } from '../lib/response-drafts';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -282,5 +285,115 @@ describe('Response metric discovery', () => {
       )
     );
     expect(screen.getByLabelText('Metric')).toHaveValue(selectedMetric.id);
+  });
+});
+
+const basisId = '11111111-1111-4222-8333-444444444444';
+const outputId = '22222222-1111-4222-8333-444444444444';
+const inverseId = '33333333-1111-4222-8333-444444444444';
+const rateChoices = [
+  {
+    approval: {
+      fit: 'linear' as const,
+      input_basis: { unit_id: basisId, dimensionless: false },
+      output_unit_id: outputId,
+      rationale: 'Reviewed rate.',
+    },
+    relation: { output_unit_id: outputId, numerator_unit_id: basisId },
+  },
+  {
+    approval: {
+      fit: 'log_linear' as const,
+      input_basis: { unit_id: basisId, dimensionless: false },
+      output_unit_id: inverseId,
+      rationale: 'Reviewed ratio scale.',
+    },
+    relation: { output_unit_id: inverseId, numerator_unit_id: null },
+  },
+];
+function RateFields({ initial = specDraft() }: { initial?: SpecDraft }) {
+  const [value, setValue] = useState({ ...initial, metricId: selectedMetric.id });
+  return (
+    <ResponseSpecFields
+      experimentId={study.experiment_id}
+      id="rate"
+      draft={value}
+      metrics={[{ ...selectedMetric, rate_choices: rateChoices }]}
+      units={[
+        {
+          id: basisId,
+          name: 'grams per litre',
+          symbol: 'g/L',
+          unit_type: 'concentration',
+          base_unit_id: null,
+        },
+        {
+          id: outputId,
+          name: 'grams per litre per hour',
+          symbol: 'g/L/h',
+          unit_type: 'rate',
+          base_unit_id: null,
+        },
+        {
+          id: inverseId,
+          name: 'inverse hours',
+          symbol: 'h⁻¹',
+          unit_type: 'rate',
+          base_unit_id: null,
+        },
+      ]}
+      disabled={false}
+      onChange={setValue}
+    />
+  );
+}
+
+describe('Reviewed rate authoring', () => {
+  it('uses only selected-metric approvals and resets invalid method, basis and output transitions', async () => {
+    vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+      metrics: [{ ...selectedMetric, rate_choices: rateChoices }],
+      catalogue_epoch: '10',
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<RateFields />);
+    await screen.findByRole('option', { name: 'Rate' });
+    await user.selectOptions(screen.getByLabelText('Calculation'), 'rate:v1');
+    await user.selectOptions(screen.getByLabelText('Input basis'), basisId);
+    expect(screen.getByLabelText('Output unit')).not.toHaveTextContent('Dimensionless');
+    expect(screen.getByLabelText('Output unit')).not.toHaveTextContent('h⁻¹');
+    await user.selectOptions(screen.getByLabelText('Output unit'), outputId);
+    await user.selectOptions(screen.getByLabelText('Rate fit'), 'log_linear');
+    expect(screen.getByLabelText('Input basis')).toHaveValue('');
+    expect(screen.getByLabelText('Output unit')).toHaveValue('');
+    await user.selectOptions(screen.getByLabelText('Input basis'), basisId);
+    await user.selectOptions(screen.getByLabelText('Output unit'), inverseId);
+    await user.selectOptions(screen.getByLabelText('Calculation'), 'event_value:v1');
+    expect(screen.getByLabelText('Window')).toHaveValue('event');
+    expect(screen.getByLabelText('Output unit')).toHaveValue('');
+    await user.selectOptions(screen.getByLabelText('Calculation'), 'rate:v1');
+    expect(screen.getByLabelText('Window')).toHaveValue('all');
+    expect(screen.getByLabelText('Input basis')).toHaveValue('');
+  });
+
+  it('does not authorize rate from fallback metadata and preserves unavailable saved choices', async () => {
+    const view = renderWithProviders(<RateFields />);
+    await screen.findByRole('option', { name: /Titer/ });
+    expect(screen.queryByRole('option', { name: 'Rate' })).not.toBeInTheDocument();
+    view.unmount();
+    renderWithProviders(
+      <RateFields
+        initial={{
+          ...specDraft(),
+          method: 'rate:v1',
+          rateFit: 'log_linear',
+          inputBasisChoice: basisId,
+          outputChoice: inverseId,
+        }}
+      />
+    );
+    expect(await screen.findByText(/No current reviewed rate choices/)).toBeVisible();
+    expect(screen.getByLabelText('Input basis')).toHaveValue(basisId);
+    expect(screen.getByLabelText('Input basis')).toBeDisabled();
+    expect(screen.getByLabelText('Output unit')).toHaveValue(inverseId);
   });
 });

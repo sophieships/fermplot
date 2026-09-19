@@ -243,3 +243,63 @@ def test_catalogue_and_plan_digest_encoding_stays_pinned():
     assert catalogue_digest(payload) == digest
     with pytest.raises(ValueError, match="Out of range float values"):
         catalogue_digest({"value": float("nan")})
+
+
+def test_rate_relation_pins_approval_and_legacy_catalogue_bytes():
+    from app.models.domain import ScientificRateUnit
+    from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
+    from app.schemas.scientific_specs import ScientificSpecV1
+    from app.services.pilot_catalogue_plans import plan_admission_refusal
+    basis, output = _unit("basis"), _unit("result")
+    metric = _metric("growth", basis)
+    units = [basis, output]
+    legacy = _plan([metric], units)
+    before = canonical_plan(legacy)
+    assert "rate_units" not in before[0] and "rate_approvals" not in before[0]["metrics"][0]
+    assert canonical_plan(PilotCataloguePlan.model_validate_json(legacy.model_dump_json())) == before
+    rate = RateApproval(fit="linear", input_basis={"unit_id": basis.id},
+                        output_unit_id=output.id, rationale="Reviewed difference per hour")
+    approval = legacy.metrics[0].model_copy(update={"rate_approvals": [rate]})
+    pin = RateUnitPin(output_unit_id=output.id, numerator_unit_id=basis.id)
+    plan = legacy.model_copy(update={"metrics": [approval], "rate_units": [pin]})
+    relation = ScientificRateUnit(**pin.model_dump())
+    assert validate_pilot_catalogue(plan, [metric], units, [], rate_units=[relation])["ready"]
+    assert catalogue_snapshot([metric], units, [])["catalogue_digest"] == before[0]["expected_catalogue_digest"]
+    assert "rate_unit_changed" in _codes(validate_pilot_catalogue(plan, [metric], units, []))
+    spec = ScientificSpecV1.model_validate({"input": {"metric_id": metric.id, "source_kind": "measurements"},
+        "calculation": {"method": "rate:v1", "parameters": {"input_basis": {"unit_id": basis.id}}},
+        "output": {"unit_id": output.id}})
+    assert plan_admission_refusal(plan.model_dump(mode="json"), spec=spec) is None
+    assert plan_admission_refusal(legacy.model_dump(mode="json"), spec=spec) == "rate_not_approved"
+    bad = plan.model_dump(mode="json")
+    bad["rate_units"][0]["numerator_unit_id"] = None
+    assert plan_admission_refusal(bad, spec=spec) == "rate_unit_incompatible"
+    with pytest.raises(ValidationError):
+        PilotCataloguePlan.model_validate_json(plan.model_copy(update={"rate_units": []}).model_dump_json())
+
+
+def test_rate_structure_and_mixed_log_sources_are_explicit():
+    from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
+    from app.services.scientific_rate_units import log_chain_compatible, rate_approval_error, validate_rate_units
+    basis, output = _unit("basis"), _unit("inverse")
+    safe = _unit("safe", parent=basis, factor=Fraction(2))
+    shifted = _unit("shifted", parent=basis, factor=Fraction(2), offset=Fraction(5))
+    negative = _unit("negative", parent=basis, factor=Fraction(-1))
+    units = {u.id: u for u in [basis, output, safe, shifted, negative]}
+    approval = _plan([_metric("growth", basis)], list(units.values())).metrics[0]
+    approval.source_unit_ids = [safe.id, shifted.id, negative.id]
+    rate = RateApproval(fit="log_linear", input_basis={"unit_id": basis.id},
+                        output_unit_id=output.id, rationale="Reviewed ratio-scale basis")
+    pin = RateUnitPin(output_unit_id=output.id, numerator_unit_id=None)
+    assert rate_approval_error(rate, approval, pin, units) is None
+    assert [u for u in approval.source_unit_ids if log_chain_compatible(u, units)] == [safe.id]
+    assert [u for u in approval.source_unit_ids if not log_chain_compatible(u, units)] == [shifted.id, negative.id]
+    assert rate_approval_error(rate.model_copy(update={"input_basis": rate.input_basis.model_copy(
+        update={"unit_id": shifted.id})}), approval, pin, units) == "log_unit_incompatible"
+    validate_rate_units([pin], units)
+    with pytest.raises(ValueError):
+        validate_rate_units([pin.model_copy(update={"numerator_unit_id": output.id})], units)
+    with pytest.raises(ValueError):
+        validate_rate_units([pin.model_copy(update={"output_unit_id": safe.id})], units)
+    with pytest.raises(ValueError):
+        validate_rate_units([pin, RateUnitPin(output_unit_id=basis.id, numerator_unit_id=output.id)], units)

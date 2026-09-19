@@ -33,6 +33,7 @@ from app.services.command_receipts import (
 )
 from app.services.experiments import assert_experiment_revision, visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
+from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
 from app.services.scientific_admission import (
     AdmissionRefused,
@@ -195,9 +196,7 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
             _selection_conflict(f"/spec_version_ids/{index}", "response_version_stale")
         refusal = plan_admission_refusal(
             plan.registration.plan,
-            metric_id=version.metric_id,
-            output_unit_id=version.output_unit_id,
-            output_dimensionless=version.output_dimensionless,
+            spec=ScientificSpecV1.model_validate(version.spec),
         )
         if refusal is not None:
             _selection_conflict(f"/spec_version_ids/{index}", refusal)

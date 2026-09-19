@@ -115,7 +115,13 @@ def test_plan_coverage_requires_the_metric_and_the_exact_output_identity():
         ]
     }
     unitless = plan["metrics"][1]["metric_id"]
-    refusal = lambda **kw: plan_admission_refusal(plan, **kw)  # noqa: E731
+    def refusal(*, metric_id, output_unit_id, output_dimensionless):
+        from app.schemas.scientific_specs import ScientificSpecV1
+        return plan_admission_refusal(plan, spec=ScientificSpecV1.model_validate({
+            "input": {"metric_id": metric_id, "source_kind": "measurements"},
+            "calculation": {"method": "max:v1"},
+            "output": {"unit_id": output_unit_id, "dimensionless": output_dimensionless},
+        }))
     assert refusal(metric_id=METRIC, output_unit_id=UNIT, output_dimensionless=False) is None
     assert refusal(metric_id=METRIC, output_unit_id=source, output_dimensionless=False) is None
     assert refusal(metric_id=METRIC, output_unit_id=uuid4(), output_dimensionless=False) == (

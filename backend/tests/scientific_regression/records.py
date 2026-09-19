@@ -25,12 +25,12 @@ CLASSIFICATION = {
         "metadata": "original_storage_key storage_key provenance_chunk_ordinal",
     },
     RetainedScalarResult: {
-        "science": "method outcome accounting value reason origin_ids tie_count time_hours event_time_hours distance_hours evaluator_version",
+        "science": "method outcome accounting value reason origin_ids tie_count time_hours event_time_hours distance_hours evaluator_version fit",
         "identity": "run_id",
         "metadata": "implementation_digest",
     },
     RetainedManifestContext: {
-        "science": "schema_version run_origin_ts_utc run_origin_kind spec metric units acquisition acquisition_reason eligible_acquisition_count output_unit_reason window selected_count resolver_exclusions result plan",
+        "science": "schema_version run_origin_ts_utc run_origin_kind spec metric units acquisition acquisition_reason eligible_acquisition_count output_unit_reason window selected_count resolver_exclusions result plan rate",
         "identity": "workspace_id run_id",
         "metadata": "run_revision catalogue_fingerprint catalogue_epoch runtime_python runtime_implementation resolver_implementation_digest reservation_id",
     },
@@ -71,6 +71,12 @@ def check_classification(model, classification=None):
         raise ValueError(
             f"unclassified or repeated {model.__name__} fields: {set(model.model_fields) ^ set(fields)}"
         )
+
+
+def science_fields(model, record):
+    optional = {RetainedManifestContext: {"rate"}, RetainedScalarResult: {"fit"}}.get(model, set())
+    return {key: record[key] for key in CLASSIFICATION[model]["science"].split()
+            if key not in optional or key in record}
 
 
 class Identities:
