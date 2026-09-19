@@ -6,6 +6,14 @@ import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { APIError } from '@/lib/api/errors';
+import {
+  emptyMatrixSelection,
+  frozenMatrixSelection,
+  matrixParams,
+  summaryParams,
+  updateMatrixSelection,
+} from '../hooks/use-study-results';
+import { MatrixPageControls, MatrixTable } from '../components/results-matrix';
 import type { Freshness, Outcome } from '@/lib/validation/prepared-study.schema';
 import { FAST_POLL_MS } from '../hooks/use-response-jobs';
 import { StudyResults } from '../components/study-results';
@@ -156,7 +164,7 @@ describe('Prepared results matrix', () => {
     expect(row).toHaveTextContent('13.5 frozen g/L');
     expect(row).not.toHaveTextContent('Current');
     expect(row).toHaveTextContent('Treatment · Block A');
-    expect(lastParams()).toEqual({ limit: 50, offset: 0 });
+    expect(lastParams()).toEqual({ limit: 50, offset: 0, condition_kind: 'planned' });
     expect(screen.queryByText(/planned units with no execution/)).not.toBeInTheDocument();
     expect(screen.queryByText(/study runs, .* references, .* in scope/)).not.toBeInTheDocument();
   });
@@ -167,19 +175,26 @@ describe('Prepared results matrix', () => {
       study({ rows: [{ ...row, unit: { ...row.unit!, block_label: null } }] })
     );
     render();
-    const heading = await screen.findByRole('rowheader', { name: 'Run A' });
+    const heading = await screen.findByRole('rowheader', { name: /^Run A/ });
     expect(heading).not.toHaveTextContent('Treatment');
     expect(heading).not.toHaveTextContent('No block declared');
   });
 
-  it('sends only the chosen response columns and never an empty list', async () => {
+  it('reflects displayed response columns and keeps at least one selected', async () => {
     const user = userEvent.setup();
     render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
-    await waitFor(() => expect(lastParams().response_ids).toEqual([ids.secondResponse]));
+    await waitFor(() =>
+      expect(lastParams().response_ids).toEqual([ids.response, ids.secondResponse])
+    );
     await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
-    await waitFor(() => expect(lastParams()).toEqual({ limit: 50, offset: 0 }));
+    await waitFor(() => expect(lastParams().response_ids).toEqual([ids.response]));
+    expect(
+      within(screen.getByRole('group', { name: 'Response columns' })).getByRole('checkbox', {
+        name: 'Peak titer',
+      })
+    ).toBeDisabled();
   });
 
   it('opts into a labeled reference run only when it is explicitly chosen', async () => {
@@ -197,10 +212,18 @@ describe('Prepared results matrix', () => {
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('button', { name: /Sort by Peak titer ascending/ }));
     await waitFor(() =>
-      expect(lastParams()).toMatchObject({ sort_response_id: ids.response, direction: 'asc' })
+      expect(lastParams()).toMatchObject({
+        sort: JSON.stringify({ kind: 'response', response_id: ids.response, direction: 'asc' }),
+      })
     );
     await user.click(screen.getByRole('button', { name: /Sort by Peak titer descending/ }));
-    await waitFor(() => expect(lastParams().direction).toBe('desc'));
+    await waitFor(() =>
+      expect(JSON.parse(lastParams().sort!)).toEqual({
+        kind: 'response',
+        response_id: ids.response,
+        direction: 'desc',
+      })
+    );
   });
 
   it('pages with the server limit and offset', async () => {
@@ -209,9 +232,13 @@ describe('Prepared results matrix', () => {
     render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(lastParams()).toEqual({ limit: 50, offset: 50 }));
+    await waitFor(() =>
+      expect(lastParams()).toEqual({ limit: 50, offset: 50, condition_kind: 'planned' })
+    );
     await user.selectOptions(screen.getByLabelText('Runs per page'), '200');
-    await waitFor(() => expect(lastParams()).toEqual({ limit: 200, offset: 0 }));
+    await waitFor(() =>
+      expect(lastParams()).toEqual({ limit: 200, offset: 0, condition_kind: 'planned' })
+    );
   });
 
   it.each([
@@ -462,19 +489,21 @@ describe('Matrix export', () => {
     render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
-    await waitFor(() => expect(lastParams().response_ids).toEqual([ids.secondResponse]));
+    await waitFor(() =>
+      expect(lastParams().response_ids).toEqual([ids.response, ids.secondResponse])
+    );
     await user.click(screen.getByRole('button', { name: /Sort by Peak titer ascending/ }));
-    await waitFor(() => expect(lastParams().sort_response_id).toBe(ids.response));
+    await waitFor(() => expect(JSON.parse(lastParams().sort!).response_id).toBe(ids.response));
     await user.selectOptions(screen.getByLabelText('Export format'), 'json');
     await user.click(screen.getByRole('button', { name: 'Export current matrix' }));
     await screen.findByText(/Downloaded the exact selection/);
     expect(studyResultsAPI.exportMatrix).toHaveBeenCalledTimes(1);
     expect(vi.mocked(studyResultsAPI.exportMatrix).mock.calls[0][1]).toEqual({
-      response_ids: [ids.secondResponse],
+      response_ids: [ids.response],
       limit: 50,
       offset: 0,
-      sort_response_id: ids.response,
-      direction: 'asc',
+      condition_kind: 'planned',
+      sort: JSON.stringify({ kind: 'response', response_id: ids.response, direction: 'asc' }),
       format: 'json',
     });
   });
@@ -757,4 +786,218 @@ it('opens immutable history, compares exact science separately from metadata, an
   expect(within(dialog).getByText('/dependencies/resolver_implementation_digest')).toBeVisible();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+describe('typed table controls', () => {
+  const factorVersion = ids.specVersion;
+  const column = {
+    factor_id: ids.metric,
+    factor_version_id: factorVersion,
+    factor_name: 'Feed',
+    kind: 'numeric' as const,
+    unit_id: null,
+    dimensionless: true,
+  };
+
+  it('keeps table controls out of Summary and preserves historical field absence', () => {
+    const historical = study();
+    const before = JSON.stringify(historical);
+    const frozen = frozenMatrixSelection(historical);
+    expect(frozen.sort).toBeNull();
+    expect(JSON.stringify(historical)).toBe(before);
+    const selected = {
+      ...emptyMatrixSelection(50),
+      responseIds: [ids.response],
+      referenceRunIds: [ids.reference],
+      factorVersionIds: [factorVersion],
+      conditionKind: 'recorded' as const,
+      sort: {
+        kind: 'factor' as const,
+        factor_version_id: factorVersion,
+        direction: 'desc' as const,
+      },
+      groupBy: 'treatment' as const,
+      valueFilter: {
+        kind: 'response' as const,
+        response_id: ids.response,
+        operator: 'gte' as const,
+        value: '1.50',
+      },
+      offset: 50,
+    };
+    expect(matrixParams(selected)).toMatchObject({
+      factor_version_ids: JSON.stringify([factorVersion]),
+      sort: JSON.stringify(selected.sort),
+      value_filter: JSON.stringify(selected.valueFilter),
+      group_by: 'treatment',
+      condition_kind: 'recorded',
+    });
+    expect(summaryParams(selected, null)).toEqual({
+      response_ids: [ids.response],
+      reference_run_ids: [ids.reference],
+      limit: 50,
+      offset: 50,
+    });
+    expect(summaryParams(selected, { factorId: ids.metric, conditionKind: 'planned' })).toEqual({
+      response_ids: [ids.response],
+      reference_run_ids: [ids.reference],
+      limit: 50,
+      offset: 50,
+      factor_id: ids.metric,
+      condition_kind: 'planned',
+    });
+    expect(updateMatrixSelection(selected, { factorVersionIds: [] })).toMatchObject({
+      sort: null,
+      offset: 0,
+      valueFilter: selected.valueFilter,
+    });
+    expect(updateMatrixSelection(selected, { responseIds: [] })).toMatchObject({
+      valueFilter: null,
+      offset: 0,
+    });
+    expect(
+      updateMatrixSelection(
+        {
+          ...selected,
+          valueFilter: {
+            kind: 'factor',
+            factor_version_id: factorVersion,
+            operator: 'eq',
+            value: '2',
+          },
+        },
+        { conditionKind: 'planned' }
+      )
+    ).toMatchObject({ factorVersionIds: null, sort: null, valueFilter: null, offset: 0 });
+  });
+
+  it('hides and restores a factor, applies one server filter and clears factor dependencies on source change', async () => {
+    matrix.mockImplementation(async (_id, params) =>
+      study({
+        selection: {
+          ...study().selection,
+          condition_kind: params.condition_kind,
+          factor_version_ids: params.factor_version_ids
+            ? JSON.parse(params.factor_version_ids)
+            : [factorVersion],
+        },
+        factor_columns:
+          params.condition_kind === 'recorded' || params.factor_version_ids === '[]'
+            ? []
+            : [column],
+        filtered_runs: params.value_filter ? 1 : 120,
+        totals: { ...study().totals, runs: 120 },
+      })
+    );
+    const user = userEvent.setup();
+    render();
+    await screen.findByRole('checkbox', { name: 'Feed' });
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(lastParams().offset).toBe(50));
+    await user.click(screen.getByRole('button', { name: 'Sort by Feed ascending' }));
+    await waitFor(() => expect(lastParams().offset).toBe(0));
+    await user.click(screen.getByRole('checkbox', { name: 'Feed' }));
+    await waitFor(() => expect(lastParams().factor_version_ids).toBe('[]'));
+    expect(lastParams().sort).toBeUndefined();
+    await user.click(screen.getByRole('checkbox', { name: 'Feed' }));
+    await screen.findByRole('button', { name: 'Sort by Feed ascending' });
+    await user.selectOptions(screen.getByLabelText('Filter column'), `factor:${factorVersion}`);
+    await user.type(screen.getByLabelText('Filter threshold'), '2.50');
+    await user.click(screen.getByRole('button', { name: 'Apply filter' }));
+    await waitFor(() =>
+      expect(lastParams().value_filter).toBe(
+        JSON.stringify({
+          kind: 'factor',
+          factor_version_id: factorVersion,
+          operator: 'gte',
+          value: '2.50',
+        })
+      )
+    );
+    await screen.findByText('Page 1 of 1 · 1 of 1 runs shown · 120 in scope');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'Group by treatment' }));
+    await waitFor(() => expect(lastParams().group_by).toBe('treatment'));
+    await user.selectOptions(screen.getByLabelText('Factor source'), 'recorded');
+    await screen.findByText('No recorded factor assignments.');
+    expect(lastParams()).toMatchObject({
+      condition_kind: 'recorded',
+      offset: 0,
+      group_by: 'treatment',
+    });
+    expect(lastParams().value_filter).toBeUndefined();
+    expect(lastParams().factor_version_ids).toBeUndefined();
+  });
+
+  it('renders exact selected-source values, declared replicates and continued treatment context', () => {
+    const original = run();
+    const conditions = [
+      {
+        id: ids.job,
+        factor_id: ids.metric,
+        factor_version_id: factorVersion,
+        factor_name: 'Feed',
+        kind: 'planned' as const,
+        value_numeric: '12345678901234567890.25',
+        value_categorical: null,
+        unit_id: null,
+        dimensionless: true,
+        provenance: null,
+        reason: null,
+      },
+    ];
+    const projection = study({
+      factor_columns: [column],
+      filtered_runs: 51,
+      totals: { ...study().totals, runs: 120 },
+      rows: [
+        {
+          ...original,
+          unit: {
+            ...original.unit!,
+            replicate_group: 'R1',
+            replicate_kind: 'biological',
+            conditions,
+          },
+        },
+      ],
+      treatment_groups: [
+        {
+          id: 'a'.repeat(64),
+          run_ids: [ids.run],
+          total_runs: 51,
+          first_member_index: 50,
+          visible_runs: 1,
+          continued_before: true,
+          continued_after: false,
+        },
+      ],
+    });
+    const selection = {
+      ...emptyMatrixSelection(50),
+      conditionKind: 'recorded' as const,
+      offset: 50,
+    };
+    const rendered = renderWithProviders(
+      <>
+        <MatrixTable study={projection} selection={selection} />
+        <MatrixPageControls
+          study={projection}
+          selection={selection}
+          disabled={false}
+          onChange={vi.fn()}
+        />
+      </>
+    );
+    expect(screen.getByText(/continued from previous page/)).toHaveTextContent('51 runs');
+    expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent(
+      'R1 · biological replicate'
+    );
+    expect(screen.queryByText('12345678901234567890.25')).not.toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2 · 1 of 51 runs shown · 120 in scope')).toBeInTheDocument();
+    rendered.rerender(
+      <MatrixTable study={projection} selection={{ ...selection, conditionKind: 'planned' }} />
+    );
+    expect(screen.getByText('12345678901234567890.25')).toBeInTheDocument();
+  });
 });

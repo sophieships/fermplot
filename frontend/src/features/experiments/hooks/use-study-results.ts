@@ -10,7 +10,11 @@ import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { retryUnlessRefused } from '@/lib/query-client';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import type { PreparedStudy, SortDirection } from '@/lib/validation/prepared-study.schema';
+import type {
+  PreparedStudy,
+  MatrixSort,
+  MatrixValueFilter,
+} from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { isJobActive, useActivePollInterval } from './use-response-jobs';
 
@@ -19,8 +23,11 @@ export type MatrixSelection = {
   referenceRunIds: readonly string[];
   limit: number;
   offset: number;
-  sortResponseId: string | null;
-  direction: SortDirection;
+  factorVersionIds: readonly string[] | null;
+  conditionKind: ConditionKind;
+  sort: MatrixSort | null;
+  groupBy: 'treatment' | null;
+  valueFilter: MatrixValueFilter | null;
 };
 
 export const emptyMatrixSelection = (limit: number): MatrixSelection => ({
@@ -28,8 +35,11 @@ export const emptyMatrixSelection = (limit: number): MatrixSelection => ({
   referenceRunIds: [],
   limit,
   offset: 0,
-  sortResponseId: null,
-  direction: 'asc',
+  factorVersionIds: null,
+  conditionKind: 'planned',
+  sort: null,
+  groupBy: null,
+  valueFilter: null,
 });
 
 /** The selection a frozen matrix was prepared under, so a snapshot never claims a live one. */
@@ -39,12 +49,23 @@ export function frozenMatrixSelection(matrix: PreparedStudy): MatrixSelection {
     referenceRunIds: matrix.selection.reference_run_ids,
     limit: matrix.selection.limit,
     offset: matrix.selection.offset,
-    sortResponseId: matrix.selection.sort_response_id,
-    direction: matrix.selection.direction,
+    factorVersionIds: matrix.selection.factor_version_ids ?? null,
+    conditionKind: matrix.selection.condition_kind ?? 'planned',
+    sort:
+      matrix.selection.sort ??
+      (matrix.selection.sort_response_id
+        ? {
+            kind: 'response',
+            response_id: matrix.selection.sort_response_id,
+            direction: matrix.selection.direction,
+          }
+        : null),
+    groupBy: matrix.selection.group_by ?? null,
+    valueFilter: matrix.selection.value_filter ?? null,
   };
 }
 
-/** An omitted list is the server's own default, so an empty choice must not become `[]`. */
+/** Response defaults are omitted; an explicit empty factor list hides every factor column. */
 export function matrixParams(selection: MatrixSelection): MatrixParams {
   return {
     ...(selection.responseIds.length ? { response_ids: [...selection.responseIds] } : {}),
@@ -53,9 +74,13 @@ export function matrixParams(selection: MatrixSelection): MatrixParams {
       : {}),
     limit: selection.limit,
     offset: selection.offset,
-    ...(selection.sortResponseId
-      ? { sort_response_id: selection.sortResponseId, direction: selection.direction }
+    condition_kind: selection.conditionKind,
+    ...(selection.factorVersionIds !== null
+      ? { factor_version_ids: JSON.stringify(selection.factorVersionIds) }
       : {}),
+    ...(selection.sort ? { sort: JSON.stringify(selection.sort) } : {}),
+    ...(selection.groupBy ? { group_by: selection.groupBy } : {}),
+    ...(selection.valueFilter ? { value_filter: JSON.stringify(selection.valueFilter) } : {}),
   };
 }
 
@@ -63,13 +88,41 @@ export function summaryParams(
   selection: MatrixSelection,
   factor: { factorId: string; conditionKind: ConditionKind } | null
 ): SummaryParams {
-  const params = matrixParams(selection);
-  delete params.sort_response_id;
-  delete params.direction;
   return {
-    ...params,
+    ...(selection.responseIds.length ? { response_ids: [...selection.responseIds] } : {}),
+    ...(selection.referenceRunIds.length
+      ? { reference_run_ids: [...selection.referenceRunIds] }
+      : {}),
+    limit: selection.limit,
+    offset: selection.offset,
     ...(factor ? { factor_id: factor.factorId, condition_kind: factor.conditionKind } : {}),
   };
+}
+
+export function updateMatrixSelection(
+  current: MatrixSelection,
+  next: Partial<MatrixSelection>
+): MatrixSelection {
+  const updated = { ...current, ...next, offset: next.offset ?? 0 };
+  if (next.conditionKind && next.conditionKind !== current.conditionKind) {
+    updated.factorVersionIds = null;
+    if (updated.sort?.kind === 'factor') updated.sort = null;
+    if (updated.valueFilter?.kind === 'factor') updated.valueFilter = null;
+  }
+  for (const field of ['sort', 'valueFilter'] as const) {
+    const target = updated[field];
+    if (
+      (target?.kind === 'factor' &&
+        updated.factorVersionIds !== null &&
+        !updated.factorVersionIds.includes(target.factor_version_id)) ||
+      (target?.kind === 'response' &&
+        next.responseIds !== undefined &&
+        !next.responseIds.includes(target.response_id))
+    ) {
+      updated[field] = null;
+    }
+  }
+  return updated;
 }
 
 function revisionKey(experiment: Experiment) {

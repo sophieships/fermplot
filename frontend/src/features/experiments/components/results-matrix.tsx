@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { IconDots } from '@tabler/icons-react';
 import {
   DropdownMenu,
@@ -16,8 +16,12 @@ import type {
   PreparedResponse,
   PreparedRun,
   PreparedStudy,
+  PreparedFactorColumn,
+  MatrixSort,
+  MatrixValueFilter,
 } from '@/lib/validation/prepared-study.schema';
 import {
+  MatrixValueFilterSchema,
   MATRIX_MAX_COLUMNS,
   MATRIX_MAX_PAGE_SIZE,
   MATRIX_MAX_REFERENCES,
@@ -134,6 +138,9 @@ function RunHeading({ row }: { row: PreparedRun }) {
               ? SAMPLE_ROLE_LABELS[unit.sample_role]
               : null,
             unit.block_label,
+            unit.replicate_group
+              ? `${unit.replicate_group} · ${unit.replicate_kind} replicate`
+              : null,
           ]
             .filter(Boolean)
             .join(' · ')
@@ -149,25 +156,48 @@ function RunHeading({ row }: { row: PreparedRun }) {
   );
 }
 
+export function factorColumnLabel(
+  column: PreparedFactorColumn,
+  columns: readonly PreparedFactorColumn[]
+) {
+  return columns.filter((entry) => entry.factor_name === column.factor_name).length > 1
+    ? `${column.factor_name} · ${column.factor_version_id}`
+    : column.factor_name;
+}
+
 function ColumnHeading({
-  response,
+  label,
+  target,
   selection,
   onSort,
+  primary = false,
 }: {
-  response: PreparedResponse;
+  label: string;
+  primary?: boolean;
+  target: MatrixSort;
   selection: MatrixSelection;
-  onSort?: (responseId: string) => void;
+  onSort?: (sort: MatrixSort) => void;
 }) {
-  const sorted = selection.sortResponseId === response.id;
+  const sorted =
+    selection.sort?.kind === target.kind &&
+    (target.kind === 'factor'
+      ? selection.sort.kind === 'factor' &&
+        selection.sort.factor_version_id === target.factor_version_id
+      : target.kind === 'response'
+        ? selection.sort.kind === 'response' && selection.sort.response_id === target.response_id
+        : true);
+  const direction = sorted && selection.sort?.direction === 'asc' ? 'desc' : 'asc';
   return (
     <th
       scope="col"
       className="max-w-56 px-3 py-2 text-left align-bottom font-medium"
-      aria-sort={sorted ? (selection.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+      aria-sort={
+        sorted ? (selection.sort?.direction === 'asc' ? 'ascending' : 'descending') : 'none'
+      }
     >
-      <span className="block truncate" title={response.label}>
-        {response.label}
-        {response.is_primary && ' (primary)'}
+      <span className="block truncate" title={label}>
+        {label}
+        {primary && ' (primary)'}
       </span>
       {onSort && (
         <Button
@@ -175,13 +205,230 @@ function ColumnHeading({
           variant="outline"
           size="sm"
           className="mt-1"
-          aria-label={`Sort by ${response.label} ${sorted && selection.direction === 'asc' ? 'descending' : 'ascending'}`}
-          onClick={() => onSort(response.id)}
+          aria-label={`Sort by ${label} ${direction === 'asc' ? 'ascending' : 'descending'}`}
+          onClick={() => onSort({ ...target, direction })}
         >
-          {sorted ? (selection.direction === 'asc' ? 'Ascending' : 'Descending') : 'Sort'}
+          {sorted ? (selection.sort?.direction === 'asc' ? 'Ascending' : 'Descending') : 'Sort'}
         </Button>
       )}
     </th>
+  );
+}
+
+export function MatrixControls({
+  study,
+  selection,
+  disabled,
+  onChange,
+}: {
+  study: PreparedStudy | undefined;
+  selection: MatrixSelection;
+  disabled: boolean;
+  onChange: (next: Partial<MatrixSelection>) => void;
+}) {
+  const sourceKey = `${selection.conditionKind}:${selection.referenceRunIds.join(',')}`;
+  const [catalogue, setCatalogue] = useState<{ key: string; columns: PreparedFactorColumn[] }>({
+    key: sourceKey,
+    columns: study?.factor_columns ?? [],
+  });
+  useEffect(() => {
+    if (study?.selection.condition_kind !== selection.conditionKind) return;
+    setCatalogue((current) => ({
+      key: sourceKey,
+      columns:
+        selection.factorVersionIds === null || current.key !== sourceKey
+          ? (study?.factor_columns ?? [])
+          : current.columns,
+    }));
+  }, [study, sourceKey, selection.conditionKind, selection.factorVersionIds]);
+  const columns = catalogue.key === sourceKey ? catalogue.columns : [];
+  const chosen =
+    selection.factorVersionIds ??
+    (study?.factor_columns ?? []).map((column) => column.factor_version_id);
+  const [filterTarget, setFilterTarget] = useState('');
+  const [operator, setOperator] = useState<MatrixValueFilter['operator']>('gte');
+  const [threshold, setThreshold] = useState('');
+  const [error, setError] = useState('');
+  const targets = [
+    ...(study?.factor_columns ?? [])
+      .filter((column) => column.kind === 'numeric')
+      .map((column) => ({
+        value: `factor:${column.factor_version_id}`,
+        label: factorColumnLabel(column, columns),
+      })),
+    ...(study?.responses ?? []).map((response) => ({
+      value: `response:${response.id}`,
+      label: response.label,
+    })),
+  ];
+  const target = targets.some((entry) => entry.value === filterTarget)
+    ? filterTarget
+    : (targets[0]?.value ?? '');
+  return (
+    <div className="space-y-3">
+      <fieldset disabled={disabled} className="flex flex-wrap items-end gap-4">
+        <legend className="sr-only">Table controls</legend>
+        <label className="space-y-1 text-sm">
+          Factor source
+          <select
+            aria-label="Factor source"
+            className={designSelectClass}
+            value={selection.conditionKind}
+            onChange={(event) =>
+              onChange({ conditionKind: event.target.value as MatrixSelection['conditionKind'] })
+            }
+          >
+            <option value="planned">Planned</option>
+            <option value="recorded">Recorded</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={selection.groupBy === 'treatment'}
+            onChange={(event) => onChange({ groupBy: event.target.checked ? 'treatment' : null })}
+          />
+          Group by treatment
+        </label>
+        {selection.sort && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onChange({ sort: null })}
+          >
+            Clear sort
+          </Button>
+        )}
+      </fieldset>
+      <fieldset disabled={disabled} className="space-y-2">
+        <legend className="text-sm font-medium">Factor columns</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {columns.map((column) => (
+            <label key={column.factor_version_id} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={chosen.includes(column.factor_version_id)}
+                onChange={(event) =>
+                  onChange({
+                    factorVersionIds: event.target.checked
+                      ? [...chosen, column.factor_version_id]
+                      : chosen.filter((id) => id !== column.factor_version_id),
+                  })
+                }
+              />
+              {factorColumnLabel(column, columns)}
+            </label>
+          ))}
+          {columns.length === 0 && (
+            <p className="text-muted-foreground text-sm">
+              No {selection.conditionKind} factor assignments.
+            </p>
+          )}
+        </div>
+      </fieldset>
+      <form
+        className="space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const [kind, id] = target.split(':');
+          const parsed = MatrixValueFilterSchema.safeParse({
+            kind,
+            ...(kind === 'factor' ? { factor_version_id: id } : { response_id: id }),
+            operator,
+            value: threshold,
+          });
+          if (!parsed.success) {
+            setError('Enter a finite decimal threshold (up to 128 characters).');
+            return;
+          }
+          setError('');
+          onChange({ valueFilter: parsed.data });
+        }}
+      >
+        <fieldset disabled={disabled || !targets.length} className="flex flex-wrap items-end gap-2">
+          <legend className="mb-2 text-sm font-medium">Value filter · Table only</legend>
+          <label className="space-y-1 text-xs">
+            Column
+            <select
+              aria-label="Filter column"
+              className={designSelectClass}
+              value={target}
+              onChange={(event) => setFilterTarget(event.target.value)}
+            >
+              {targets.map((entry) => (
+                <option key={entry.value} value={entry.value}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-xs">
+            Comparison
+            <select
+              aria-label="Filter comparison"
+              className={designSelectClass}
+              value={operator}
+              onChange={(event) => setOperator(event.target.value as MatrixValueFilter['operator'])}
+            >
+              {(['lt', 'lte', 'eq', 'gte', 'gt'] as const).map((value, index) => (
+                <option key={value} value={value}>
+                  {['<', '≤', '=', '≥', '>'][index]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-xs">
+            Threshold
+            <input
+              aria-label="Filter threshold"
+              className={designSelectClass}
+              type="text"
+              inputMode="decimal"
+              maxLength={128}
+              value={threshold}
+              onChange={(event) => setThreshold(event.target.value)}
+            />
+          </label>
+          <Button type="submit" variant="outline" size="sm">
+            Apply filter
+          </Button>
+          {selection.valueFilter && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setError('');
+                onChange({ valueFilter: null });
+              }}
+            >
+              Clear filter
+            </Button>
+          )}
+        </fieldset>
+        {error && (
+          <p role="alert" className="text-destructive text-sm">
+            {error}
+          </p>
+        )}
+        {selection.valueFilter && (
+          <p role="status" className="text-muted-foreground text-xs">
+            Table only:{' '}
+            {
+              targets.find(
+                (entry) =>
+                  entry.value ===
+                  (selection.valueFilter?.kind === 'factor'
+                    ? `factor:${selection.valueFilter.factor_version_id}`
+                    : `response:${selection.valueFilter?.response_id}`)
+              )?.label
+            }{' '}
+            {selection.valueFilter.operator} {selection.valueFilter.value}. Summary is unchanged.
+          </p>
+        )}
+      </form>
+    </div>
   );
 }
 
@@ -235,7 +482,11 @@ export function MatrixColumnChooser({
                 <input
                   type="checkbox"
                   checked={checked}
-                  disabled={disabled || (!checked && chosen.length >= MATRIX_MAX_COLUMNS)}
+                  disabled={
+                    disabled ||
+                    (checked && chosen.length === 1) ||
+                    (!checked && chosen.length >= MATRIX_MAX_COLUMNS)
+                  }
                   onChange={(event) =>
                     onChange(
                       event.target.checked
@@ -324,11 +575,18 @@ export function MatrixTable({
   selection: MatrixSelection;
   label?: string;
   selectedRunIds?: readonly string[];
-  onSort?: (responseId: string) => void;
+  onSort?: (sort: MatrixSort) => void;
   onSelectRun?: (runId: string, selected: boolean) => void;
   onHistory?: (row: PreparedRun, response: PreparedResponse) => void;
   updatedCells?: ReadonlySet<string>;
 }) {
+  const sections = study.treatment_groups?.length
+    ? study.treatment_groups.map((group) => ({
+        id: group.id,
+        group,
+        rows: study.rows.filter((row) => group.run_ids.includes(row.id)),
+      }))
+    : [{ id: 'ungrouped', group: null, rows: study.rows }];
   const cells = (row: PreparedRun) =>
     study.responses.map((response) => ({
       response,
@@ -352,51 +610,120 @@ export function MatrixTable({
                 Select
               </th>
             )}
-            <th scope="col" className="px-3 py-2 font-medium">
-              Run
-            </th>
+            {(
+              [
+                { kind: 'run_name', label: 'Run' },
+                { kind: 'sample_role', label: 'Sample role' },
+                { kind: 'block', label: 'Block' },
+              ] as const
+            ).map((column) => (
+              <ColumnHeading
+                key={column.kind}
+                label={column.label}
+                target={{ kind: column.kind, direction: 'asc' }}
+                selection={selection}
+                onSort={!study.over_capacity ? onSort : undefined}
+              />
+            ))}
+            {(study.factor_columns ?? []).map((column) => (
+              <ColumnHeading
+                key={column.factor_version_id}
+                label={factorColumnLabel(column, study.factor_columns ?? [])}
+                target={{
+                  kind: 'factor',
+                  factor_version_id: column.factor_version_id,
+                  direction: 'asc',
+                }}
+                selection={selection}
+                onSort={!study.over_capacity ? onSort : undefined}
+              />
+            ))}
             {study.responses.map((response) => (
               <ColumnHeading
                 key={response.id}
-                response={response}
+                label={response.label}
+                primary={response.is_primary}
+                target={{ kind: 'response', response_id: response.id, direction: 'asc' }}
                 selection={selection}
                 onSort={onSort && !study.over_capacity ? onSort : undefined}
               />
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y">
-          {study.rows.map((row) => (
-            <tr key={row.id}>
-              {onSelectRun && (
-                <td className="px-3 py-3 align-top">
-                  <input
-                    type="checkbox"
-                    aria-label={`Select run ${row.name}`}
-                    checked={selectedRunIds.includes(row.id)}
-                    onChange={(event) => onSelectRun(row.id, event.target.checked)}
-                  />
-                </td>
-              )}
-              <RunHeading row={row} />
-              {cells(row).map(({ response, cell }) =>
-                cell ? (
-                  <MatrixCell
-                    key={response.id}
-                    cell={cell}
-                    updated={updatedCells?.has(`${row.id}:${response.id}`)}
-                    onHistory={onHistory ? () => onHistory(row, response) : undefined}
-                    historyLabel={`History and changes for ${row.name}, ${response.label}`}
-                  />
-                ) : (
-                  <td key={response.id} className="text-muted-foreground px-3 py-3 align-top">
-                    No cell returned
+        {sections.map(({ id, group, rows }) => (
+          <tbody key={id} data-treatment-id={group?.id} className="divide-y">
+            {group && (
+              <tr className="bg-muted/40">
+                <th
+                  scope="rowgroup"
+                  colSpan={
+                    3 +
+                    study.responses.length +
+                    (study.factor_columns?.length ?? 0) +
+                    (onSelectRun ? 1 : 0)
+                  }
+                  className="px-3 py-2 text-left text-xs font-medium"
+                >
+                  Treatment
+                  {rows[0]?.unit?.replicate_group ? ` · ${rows[0].unit.replicate_group}` : ''}
+                  {rows[0]?.unit?.block_label ? ` · ${rows[0].unit.block_label}` : ''} ·{' '}
+                  {group.total_runs} runs
+                  {group.continued_before ? ' · continued from previous page' : ''}
+                  {group.continued_after ? ' · continues on next page' : ''}
+                </th>
+              </tr>
+            )}
+            {rows.map((row) => (
+              <tr key={row.id}>
+                {onSelectRun && (
+                  <td className="px-3 py-3 align-top">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select run ${row.name}`}
+                      checked={selectedRunIds.includes(row.id)}
+                      onChange={(event) => onSelectRun(row.id, event.target.checked)}
+                    />
                   </td>
-                )
-              )}
-            </tr>
-          ))}
-        </tbody>
+                )}
+                <RunHeading row={row} />
+                <td className="px-3 py-3 align-top">
+                  {row.unit ? SAMPLE_ROLE_LABELS[row.unit.sample_role] : '—'}
+                </td>
+                <td className="px-3 py-3 align-top">{row.unit?.block_label ?? '—'}</td>
+                {(study.factor_columns ?? []).map((column) => {
+                  const condition = row.unit?.conditions.find(
+                    (entry) =>
+                      entry.factor_version_id === column.factor_version_id &&
+                      entry.kind === selection.conditionKind
+                  );
+                  return (
+                    <td
+                      key={column.factor_version_id}
+                      className="px-3 py-3 align-top font-mono tabular-nums"
+                    >
+                      {condition?.value_numeric ?? condition?.value_categorical ?? '—'}
+                    </td>
+                  );
+                })}
+                {cells(row).map(({ response, cell }) =>
+                  cell ? (
+                    <MatrixCell
+                      key={response.id}
+                      cell={cell}
+                      updated={updatedCells?.has(`${row.id}:${response.id}`)}
+                      onHistory={onHistory ? () => onHistory(row, response) : undefined}
+                      historyLabel={`History and changes for ${row.name}, ${response.label}`}
+                    />
+                  ) : (
+                    <td key={response.id} className="text-muted-foreground px-3 py-3 align-top">
+                      No cell returned
+                    </td>
+                  )
+                )}
+              </tr>
+            ))}
+          </tbody>
+        ))}
       </table>
     </div>
   );
@@ -413,7 +740,8 @@ export function MatrixPageControls({
   disabled: boolean;
   onChange: (next: Partial<MatrixSelection>) => void;
 }) {
-  const pages = Math.max(1, Math.ceil(study.totals.runs / selection.limit));
+  const matching = study.filtered_runs ?? study.totals.runs;
+  const pages = Math.max(1, Math.ceil(matching / selection.limit));
   const page = Math.floor(selection.offset / selection.limit) + 1;
   return (
     <nav aria-label="Matrix pages" className="flex flex-wrap items-center gap-3">
@@ -445,13 +773,16 @@ export function MatrixPageControls({
         Previous
       </Button>
       <span className="text-muted-foreground text-xs">
-        Page {page} of {pages} · {study.rows.length} of {study.totals.runs} runs shown
+        Page {page} of {pages} · {study.rows.length} of {matching} runs shown
+        {study.filtered_runs != null && study.filtered_runs !== study.totals.runs
+          ? ` · ${study.totals.runs} in scope`
+          : ''}
       </span>
       <Button
         type="button"
         variant="outline"
         size="sm"
-        disabled={disabled || selection.offset + selection.limit >= study.totals.runs}
+        disabled={disabled || selection.offset + selection.limit >= matching}
         onClick={() => onChange({ offset: selection.offset + selection.limit })}
       >
         Next
