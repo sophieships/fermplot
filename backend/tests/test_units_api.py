@@ -123,6 +123,8 @@ def test_update_unit_updates_conversion_fields():
         return None
 
     db.get.side_effect = get_side_effect
+    db.scalar.return_value = 0
+    db.scalars.side_effect = [[], [celsius, fahrenheit]]
 
     response = units.update_unit(
         request=make_request(method="PUT", path=f"/api/units/{fahrenheit.id}"),
