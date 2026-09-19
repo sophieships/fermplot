@@ -1,6 +1,9 @@
 """Read bounded detached study responses without evaluating or replaying observations."""
 
 import json
+import hashlib
+import operator
+from decimal import Decimal
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -29,6 +32,10 @@ from app.models.domain import (
     ScientificInputManifest,
 )
 from app.schemas.prepared_study import (
+    MATRIX_CONTROL_FIELDS,
+    MatrixResponseSort,
+    PreparedFactorColumn,
+    PreparedTreatmentGroup,
     PreparedCell,
     PreparedCondition,
     PreparedEvidence,
@@ -45,6 +52,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.artifact_canonical import canonical_bytes
 from app.services.experiments import visible_experiment
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, REASON_OUTCOME, Outcome
@@ -555,26 +563,195 @@ def current_value(cell: PreparedCell) -> float | None:
     return None
 
 
+def _condition(row: PreparedRun, version_id: UUID, kind: str | None):
+    if row.unit is not None:
+        return next((item for item in row.unit.conditions
+                     if item.factor_version_id == version_id and item.kind == kind), None)
+    return None
+
+
+def _column_value(row: PreparedRun, selector, selection: PreparedSelection):
+    if selector.kind == "factor":
+        condition = _condition(row, selector.factor_version_id, selection.condition_kind)
+        if condition is None:
+            return None
+        return (Decimal(condition.value_numeric) if condition.value_numeric is not None
+                else condition.value_categorical)
+    if selector.kind == "response":
+        cell = next(item for item in row.cells if item.response_id == selector.response_id)
+        value = current_value(cell)
+        return Decimal(str(value)) if value is not None else None
+    if selector.kind == "run_name":
+        return row.name
+    if row.unit is None:
+        return None
+    return row.unit.sample_role if selector.kind == "sample_role" else row.unit.block_label
+
+
 def order_runs(rows: list[PreparedRun], selection: PreparedSelection) -> list[PreparedRun]:
-    """Sort current scalar values with nulls last and stable UUID ties."""
-    if selection.sort_response_id is not None:
-
-        def key(row):
-            cell = next(
-                cell for cell in row.cells if cell.response_id == selection.sort_response_id
-            )
-            value = current_value(cell)
-            return (
-                value is None,
-                (value if selection.direction == "asc" else -value) if value is not None else 0,
-                row.id,
-            )
-
-        return sorted(rows, key=key)
-    if selection.run_ids is not None:
+    """Order one typed column with nulls last and ascending UUID ties in either direction."""
+    selector = selection.sort
+    if selector is None and selection.sort_response_id is not None:
+        selector = MatrixResponseSort(kind="response", response_id=selection.sort_response_id,
+                                      direction=selection.direction)
+    if selector is not None:
+        ordered = sorted(rows, key=lambda row: row.id)
+        valued = [(row, _column_value(row, selector, selection)) for row in ordered]
+        present = [(row, value) for row, value in valued if value is not None]
+        present.sort(key=lambda item: item[1], reverse=selector.direction == "desc")
+        return [row for row, _ in present] + [row for row, value in valued if value is None]
+    if selection.run_ids is not None and selection.group_by is None:
         positions = {identity: index for index, identity in enumerate(selection.run_ids)}
         return sorted(rows, key=lambda row: positions[row.id])
     return sorted(rows, key=lambda row: row.id)
+
+
+def _factor_columns(rows, selection):
+    versions = {}
+    if selection.condition_kind is not None:
+        for row in rows:
+            for condition in row.unit.conditions if row.unit else []:
+                if condition.kind == selection.condition_kind:
+                    versions[condition.factor_version_id] = PreparedFactorColumn(
+                        factor_id=condition.factor_id,
+                        factor_version_id=condition.factor_version_id,
+                        factor_name=condition.factor_name,
+                        kind="numeric" if condition.value_numeric is not None else "categorical",
+                        unit_id=condition.unit_id, dimensionless=condition.dimensionless,
+                    )
+    identities = selection.factor_version_ids
+    if identities is None:
+        identities = sorted(versions, key=lambda identity: (versions[identity].factor_id, identity))
+    if not set(identities) <= versions.keys():
+        raise workspace_not_found("Factor version not found")
+    return [versions[identity] for identity in identities]
+
+
+def _validate_columns(selection, columns, responses):
+    factor_ids = {column.factor_version_id: column for column in columns}
+    response_ids = {response.id for response in responses}
+    for operation, selector in (("sort", selection.sort), ("filter", selection.value_filter)):
+        if selector is None:
+            continue
+        if selector.kind == "factor":
+            column = factor_ids.get(selector.factor_version_id)
+            if column is None:
+                _refuse(f"matrix_{operation}_factor_not_selected")
+            if operation == "filter" and column.kind != "numeric":
+                _refuse("matrix_filter_factor_not_numeric")
+        if selector.kind == "response" and selector.response_id not in response_ids:
+            _refuse(f"matrix_{operation}_response_not_selected")
+    if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
+        _refuse("matrix_sort_response_not_selected")
+
+
+def _decimal_identity(value: str):
+    number = Decimal(value)
+    if number.is_zero():
+        return [0, "0", 0]
+    sign, digits, exponent = number.as_tuple()
+    coefficient = "".join(str(digit) for digit in digits)
+    shortened = coefficient.rstrip("0")
+    return [sign, shortened, exponent + len(coefficient) - len(shortened)]
+
+
+def _treatment_id(row, source, factor_universe):
+    assignments = [item for item in row.unit.conditions if item.kind == source] if row.unit else []
+    if (not assignments or {item.factor_id for item in assignments} != factor_universe):
+        key = {"condition_kind": source, "individual_run_id": str(row.id)}
+    else:
+        key = {
+            "condition_kind": source, "membership": row.membership,
+            "sample_role": row.unit.sample_role, "design_role": row.unit.design_role,
+            "block_label": row.unit.block_label, "replicate_group": row.unit.replicate_group,
+            "assignments": [{
+                "factor_id": str(item.factor_id), "factor_version_id": str(item.factor_version_id),
+                "value_numeric": (_decimal_identity(item.value_numeric)
+                                  if item.value_numeric is not None else None),
+                "value_categorical": item.value_categorical,
+                "unit_id": str(item.unit_id) if item.unit_id is not None else None,
+                "dimensionless": item.dimensionless,
+            } for item in sorted(assignments,
+                                 key=lambda item: (item.factor_id, item.factor_version_id))],
+        }
+    return hashlib.sha256(canonical_bytes(key)).hexdigest()
+
+
+def project_matrix(study: PreparedStudy) -> PreparedStudy:
+    """Filter, sort and group the complete original cohort without changing its totals."""
+    _budget(study)
+    selection = study.selection.model_copy(update={
+        field: getattr(study.selection, field) for field in MATRIX_CONTROL_FIELDS
+    })
+    transformed = (selection.sort is not None or selection.sort_response_id is not None
+                   or selection.value_filter is not None or selection.group_by is not None
+                   or selection.condition_kind is not None
+                   or selection.factor_version_ids is not None)
+    if study.over_capacity and transformed:
+        _refuse("prepared_cohort_over_capacity", 409)
+    columns = _factor_columns(study.rows, selection)
+    _validate_columns(selection, columns, study.responses)
+    if selection.condition_kind is not None:
+        selection = selection.model_copy(update={
+            "factor_version_ids": [column.factor_version_id for column in columns],
+        })
+    rows = study.rows
+    _budget(study.model_copy(update={
+        "selection": selection, "factor_columns": columns,
+        "filtered_runs": len(rows) if study.cohort_complete else None,
+        "treatment_groups": [],
+    }))
+    predicate = selection.value_filter
+    if predicate is not None:
+        compare = {"lt": operator.lt, "lte": operator.le, "eq": operator.eq,
+                   "gte": operator.ge, "gt": operator.gt}[predicate.operator]
+        threshold = Decimal(predicate.value)
+        rows = [row for row in rows
+                if (value := _column_value(row, predicate, selection)) is not None
+                and compare(value, threshold)]
+    rows = order_runs(rows, selection)
+    groups = []
+    if selection.group_by is not None:
+        universe = {item.factor_id for row in study.rows if row.unit is not None
+                    for item in row.unit.conditions if item.kind == selection.condition_kind}
+        members = {}
+        for row in rows:
+            identity = _treatment_id(row, selection.condition_kind, universe)
+            members.setdefault(identity, []).append(row)
+        rows = [row for group in members.values() for row in group]
+        groups = [PreparedTreatmentGroup(
+            id=identity, run_ids=[row.id for row in group], total_runs=len(group),
+            first_member_index=0, visible_runs=len(group),
+            continued_before=False, continued_after=False,
+        ) for identity, group in members.items()]
+    result = study.model_copy(update={
+        "selection": selection, "rows": rows, "resolved_run_ids": [row.id for row in rows],
+        "factor_columns": columns, "filtered_runs": len(rows) if study.cohort_complete else None,
+        "treatment_groups": groups,
+    })
+    _budget(result)
+    return result
+
+
+def page_matrix(study: PreparedStudy) -> PreparedStudy:
+    """Slice actual runs and carry treatment continuation metadata into the page."""
+    if not study.cohort_complete:
+        return study
+    start = study.selection.offset
+    rows = study.rows[start:start + study.selection.limit]
+    visible = {row.id for row in rows}
+    groups = []
+    for group in study.treatment_groups:
+        identities = [identity for identity in group.run_ids if identity in visible]
+        if not identities:
+            continue
+        first = group.run_ids.index(identities[0])
+        groups.append(group.model_copy(update={
+            "run_ids": identities, "first_member_index": first, "visible_runs": len(identities),
+            "continued_before": first > 0,
+            "continued_after": first + len(identities) < group.total_runs,
+        }))
+    return study.model_copy(update={"rows": rows, "treatment_groups": groups})
 
 
 
@@ -640,7 +817,10 @@ def prepare_study(
     query, references = _cohort(db, workspace_id, experiment_id, selection)
     totals = _totals(db, query, workspace_id, experiment_id, total_responses)
     over_capacity = totals.home_runs > HOME_LIMIT
-    if over_capacity and (require_complete or selection.sort_response_id is not None):
+    if over_capacity and (require_complete or selection.sort_response_id is not None
+                          or selection.sort is not None or selection.value_filter is not None
+                          or selection.group_by is not None or selection.condition_kind is not None
+                          or selection.factor_version_ids is not None):
         _refuse("prepared_cohort_over_capacity", 409)
     if over_capacity:
         query = query.order_by(Run.id).offset(selection.offset).limit(selection.limit)
@@ -729,7 +909,6 @@ def prepare_study(
         if size > PREPARED_BYTES:
             _refuse("prepared_payload_too_large", 413)
         rows.append(prepared)
-    rows = order_runs(rows, selection)
     result = PreparedStudy(
         experiment_id=experiment.id,
         experiment_name=experiment.name,
@@ -747,8 +926,7 @@ def prepare_study(
         specs=sorted(specs.values(), key=lambda spec: (spec.response_id, spec.version)),
         rows=rows,
     )
-    _budget(result)
-    return result
+    return project_matrix(result)
 
 
 def read_study_matrix(
@@ -759,8 +937,4 @@ def read_study_matrix(
 ) -> PreparedStudy:
     """Return a bounded matrix page with complete scope identities and totals."""
     prepared = prepare_study(db, workspace_id, experiment_id, selection, require_complete=False)
-    if not prepared.cohort_complete:
-        return prepared
-    return prepared.model_copy(
-        update={"rows": prepared.rows[selection.offset : selection.offset + selection.limit]}
-    )
+    return page_matrix(prepared)
