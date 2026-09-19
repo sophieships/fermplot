@@ -9,6 +9,10 @@ import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { StudyResults } from '../components/study-results';
 import { experiment, ids, preparedResponse, study, summary } from './study-results-fixtures';
 
+vi.mock('echarts-for-react/lib/core', () => ({
+  default: () => <div data-testid="summary-chart" />,
+}));
+
 vi.mock('@/lib/api/endpoints/study-results', () => ({
   studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
 }));
@@ -136,6 +140,90 @@ describe('Descriptive study summary', () => {
     await waitFor(() => expect(lastParams().condition_kind).toBe('recorded'));
     await user.selectOptions(screen.getByLabelText('Group by factor'), '');
     await waitFor(() => expect(lastParams()).toEqual({ limit: 50, offset: 0 }));
+  });
+
+  it('keeps second-factor colour with explicit source and clears an invalid secondary selection', async () => {
+    const page = await vi.mocked(experimentDesignAPI.factors)(ids.experiment);
+    const second = { ...page.data.factors[0], id: ids.metric, name: 'Temperature shift' };
+    vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
+      ...page,
+      data: { ...page.data, factors: [...page.data.factors, second], total: 2 },
+    });
+    const user = await openSummary();
+    expect(screen.getByLabelText('Colour by second factor')).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText('Group by factor'), ids.factor);
+    await waitFor(() => expect(screen.getByLabelText('Colour by second factor')).toBeEnabled());
+    await user.selectOptions(screen.getByLabelText('Colour by second factor'), ids.metric);
+    await waitFor(() =>
+      expect(lastParams()).toMatchObject({
+        factor_id: ids.factor,
+        second_factor_id: ids.metric,
+        condition_kind: 'planned',
+      })
+    );
+    await user.selectOptions(screen.getByLabelText('Condition values'), 'recorded');
+    await waitFor(() =>
+      expect(lastParams()).toMatchObject({
+        second_factor_id: ids.metric,
+        condition_kind: 'recorded',
+      })
+    );
+    await user.selectOptions(screen.getByLabelText('Group by factor'), ids.metric);
+    await waitFor(() =>
+      expect(lastParams()).toEqual({
+        limit: 50,
+        offset: 0,
+        factor_id: ids.metric,
+        condition_kind: 'recorded',
+      })
+    );
+    expect(screen.getByLabelText('Colour by second factor')).toHaveValue('');
+    await user.selectOptions(screen.getByLabelText('Group by factor'), '');
+    await waitFor(() => expect(lastParams()).toEqual({ limit: 50, offset: 0 }));
+  });
+
+  it('retains the member table beside an accessible complete plot with exact values and pins', async () => {
+    const base = summary();
+    const response = base.responses[0];
+    summaryRead.mockResolvedValue({
+      ...base,
+      options: { factor_id: ids.factor, second_factor_id: ids.metric, condition_kind: 'recorded' },
+      responses: [
+        {
+          ...response,
+          members: response.members.slice(0, 1),
+          plot: {
+            points: response.members.map((member) => ({
+              run_id: member.run_id,
+              value: member.value,
+              analysis_run_id: member.analysis_run_id,
+              analysis_result_id: member.analysis_result_id,
+              input_manifest_id: member.input_manifest_id,
+              primary: null,
+              secondary: null,
+            })),
+          },
+        },
+      ],
+    });
+    const user = await openSummary();
+    const plot = await screen.findByRole('region', { name: 'Factor plot for Peak titer' });
+    expect(plot).toHaveTextContent('2 run points · 1 runs on the table page');
+    expect(plot).toHaveTextContent('No recorded primary factor value');
+    expect(within(plot).getByRole('list', { name: 'Plot legend' })).toHaveTextContent(
+      'No recorded value for second factor'
+    );
+    await user.click(within(plot).getByText('Plot data · all 2 eligible runs'));
+    const data = within(plot).getByRole('region', { name: 'Complete plot data' });
+    expect(within(data).getAllByRole('row')).toHaveLength(3);
+    expect(data).toHaveTextContent('Run B');
+    await user.click(within(data).getAllByText('Retained pins')[0]);
+    expect(data).toHaveTextContent(ids.manifest);
+    expect(
+      within(screen.getByRole('region', { name: 'Eligible runs for Peak titer' })).queryByText(
+        'Run B'
+      )
+    ).toBeNull();
   });
 
   it('counts eligible runs with no recorded condition instead of inferring one', async () => {

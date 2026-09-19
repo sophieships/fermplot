@@ -27,6 +27,7 @@ export type SummaryParams = Pick<
   'run_ids' | 'reference_run_ids' | 'response_ids' | 'limit' | 'offset'
 > & {
   factor_id?: string;
+  second_factor_id?: string;
   condition_kind?: ConditionKind;
 };
 /** A matrix export names either the live selection or one frozen completion milestone. */
