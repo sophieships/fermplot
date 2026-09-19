@@ -83,8 +83,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
   reviewed containment/admission and queued repair.
 - [scientific-workbench-rollout.md](ops/scientific-workbench-rollout.md) — current storage
   topology, drained maintenance, activation evidence and recovery requirements.
-- [workbench-capabilities.md](ops/workbench-capabilities.md) — implemented default-off
-  gates and live session discovery; unsupported flags refuse startup.
+- [workbench-capabilities.md](ops/workbench-capabilities.md) — the six default-off
+  capability flags and live session discovery.
 
 ## `history/`
 

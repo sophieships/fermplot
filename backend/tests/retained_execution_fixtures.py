@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
-from app.core import capabilities
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
@@ -72,9 +71,6 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
-    monkeypatch.setattr(
-        capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "responses"})
-    )
     engine = create_engine(guarded_database.database_url)
     actor = Principal(
         id=DEVELOPER_USER_ID,

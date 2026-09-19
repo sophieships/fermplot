@@ -10,7 +10,6 @@ from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import scientific_queries as query_endpoint
-from app.core import capabilities
 from app.core.auth import require_auth
 from app.db import database as database_module
 from app.db.database import get_scientific_db
@@ -68,9 +67,6 @@ def queries(guarded_database, monkeypatch):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
-    monkeypatch.setattr(
-        capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "responses"})
-    )
     engine = create_engine(guarded_database.database_url)
     actor = Principal(
         id=DEVELOPER_USER_ID,

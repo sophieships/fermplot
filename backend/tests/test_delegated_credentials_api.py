@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
-from app.core import capabilities, delegated_credentials as core_credentials
+from app.core import delegated_credentials as core_credentials
 from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
 from app.core.delegated_credentials import (
@@ -121,11 +121,6 @@ def delegated(guarded_database, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", "delegated-suite-secret-of-sufficient-length")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
-    monkeypatch.setattr(
-        capabilities,
-        "IMPLEMENTED_CAPABILITIES",
-        frozenset({"planning", "responses", "agent_access"}),
-    )
     # The per-operation probes mint one credential each, well past the minute the auth
     # limiter counts; this module asserts budget identity rather than live throttling.
     monkeypatch.setattr(limiter, "enabled", False)
@@ -893,11 +888,6 @@ def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(
     """The one positive command: enabled only here, because the build ships it off."""
     client, engine = delegated
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
-    monkeypatch.setattr(
-        capabilities,
-        "IMPLEMENTED_CAPABILITIES",
-        frozenset({"planning", "responses", "artifacts", "agent_access"}),
-    )
     secret, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="technician")
 
     created = client.post(
@@ -1597,8 +1587,6 @@ def test_a_credential_is_unusable_while_the_workspace_boundary_is_inactive(
 def test_a_real_delegated_token_cannot_publish_a_report(delegated, monkeypatch):
     client, _ = delegated
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
-    monkeypatch.setattr(capabilities, "IMPLEMENTED_CAPABILITIES",
-                        capabilities.IMPLEMENTED_CAPABILITIES | {"reports"})
     secret, _ = _mint(client, role_ceiling="scientist")
     headers = _bearer(secret)
     assert client.get("/api/runs", headers=headers).status_code == 200

@@ -28,7 +28,6 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
-from app.core import capabilities
 from app.core.auth import get_current_actor, resolve_workspace_context
 from app.core.tokens import issue_access_token
 from app.db import retained_backup, retained_storage
@@ -169,9 +168,6 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
 
     for capability in ("planning", "artifacts", "reports", "screening"):
         os.environ[f"FEATURE_{capability.upper()}_ENABLED"] = "true"
-    capabilities.IMPLEMENTED_CAPABILITIES |= frozenset(
-        {"planning", "artifacts", "reports", "screening"}
-    )
     catalogue = {"metric_id": metric_id, "unit_id": unit_id}
     with TestClient(app, headers={
         "Authorization": f"Bearer {token}", "X-Workspace-ID": str(WORKSPACE)
@@ -450,7 +446,6 @@ def source_phase(window: int) -> None:
             assert completed.status == "completed", completed.error_message
         actor = authenticated_actor(engine, token)
         os.environ["FEATURE_RESPONSES_ENABLED"] = "true"
-        capabilities.IMPLEMENTED_CAPABILITIES |= frozenset({"responses"})
         with pytest.raises(RetainedStorageError, match="unconfigured"):
             reserve_scientific_storage(
                 engine,

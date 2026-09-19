@@ -19,7 +19,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.core import capabilities
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -95,11 +94,6 @@ def workbench(guarded_database, monkeypatch):
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
-    monkeypatch.setattr(
-        capabilities,
-        "IMPLEMENTED_CAPABILITIES",
-        frozenset({"planning", "responses", "agent_access"}),
-    )
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
         seed_development(db)

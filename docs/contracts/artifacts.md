@@ -243,8 +243,7 @@ identities are a generic `404 {"code": "not_found"}` that never echoes the reque
 A list cursor is bound to the listing scope that minted it — workspace, filter and parent
 — and a cursor presented to another listing is `422 invalid_cursor`.
 
-The commands are gated by the `artifacts` capability, which stays default-off and is not
-in `IMPLEMENTED_CAPABILITIES`; enabling it in this build raises at startup. Reads and
+The commands are gated by the `artifacts` capability, which is default-off. Reads and
 preview are available without it. `artifacts.read` and `artifacts.preview` are projected
 in the session capability discovery alongside the five gated operations.
 

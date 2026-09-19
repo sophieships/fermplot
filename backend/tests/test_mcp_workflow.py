@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.core import capabilities
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
@@ -124,11 +123,6 @@ def workflow(guarded_database, monkeypatch, tmp_path):
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
     monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
-    monkeypatch.setattr(
-        capabilities,
-        "IMPLEMENTED_CAPABILITIES",
-        frozenset({"planning", "responses", "artifacts", "agent_access"}),
-    )
     # The scientist and every credential they mint draw on one budget; building the study
     # and driving the workflow in one case spend more than the data minute allows.
     monkeypatch.setattr(limiter, "enabled", False)
