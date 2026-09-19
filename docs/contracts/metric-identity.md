@@ -413,3 +413,19 @@ the missing reported-unit ID through the ingestion header parser and unit resolv
 The repair audits recovered unit counts and before/after digests. It never infers a
 reported unit from the selected canonical default. Metrics without sufficient unit
 provenance may explicitly retain no canonical unit in the plan.
+
+## Explicit native-hour result relationship (2026-09-19)
+
+`scientific_rate_units` extends the existing Unit catalogue with exactly
+`output_unit_id` (PK/FK to Unit, RESTRICT) and nullable `numerator_unit_id` (FK to Unit,
+RESTRICT). Each row means the exact numerator difference per one native hour; null
+numerator explicitly means inverse hours. Absence means no known rate relation.
+Output is an existing root with identity transform. Numerator cannot equal output or
+itself have a rate relation. Catalogue validation and serialized guarded operator/unit
+writes validate these cross-row requirements. Symbols and unit_type never infer meaning.
+
+This is semantic metadata, not a conversion edge or new conversion graph. Arbitrary
+products, powers, denominator choices, rate-of-rate, alternate output conversion and
+universal unit algebra are outside v1. The append-only migration creates an empty table,
+changes no Unit row, and attaches the existing global catalogue-epoch statement trigger
+for INSERT/UPDATE/DELETE/TRUNCATE. No separate epoch is introduced.

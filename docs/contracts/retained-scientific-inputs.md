@@ -159,3 +159,25 @@ Existing capacity reservations, workspace quotas and immutable storage remain th
 retention mechanism. This decision authorizes no automatic evidence deletion, cold
 storage migration or general historical execution framework. Operational activation
 still requires candidate-specific scientific, migration, capacity and restore evidence.
+
+## Retained rates and historical field absence (2026-09-19)
+
+Rate context freezes the consumed `relation` and exact reviewed `approval` in optional
+`rate`, alongside the effective spec's input basis, existing unit-chain facts and exact
+observation inputs. `RetainedObservation.output_value` remains the evaluator input:
+for rate it is the converted basis value before ln. No per-observation slope is stored.
+Retained unit records remain unchanged. Replay reads frozen observations, relation,
+approval and spec; current catalogue lookup is not a replay dependency. Existing original
+byte/digest integrity, implementation/runtime checks and released-image recovery remain.
+
+Rate results carry nonpositive accounting (zero for linear) and fit n, R²/undefined reason
+and actual included native bounds. Resolver `log_unit_incompatible` exclusions retain
+source/canonical identities and frozen chains alongside full accounting. Scientific
+history comparisons include rate relation/basis/approval, consumed chains and fit;
+implementation metadata remains separate. Matrix and scientific-query evidence retain
+the actual result identity. No second scalar store or preview formula is introduced.
+
+Absent extension fields stay absent when historical specs, plans, units, accounting and
+results are reserialized. Historical missing fit evidence means unavailable/not recorded,
+never zero n or zero R². No manifest backfill, global exclude-defaults policy or plan-digest
+rewrite is permitted. Non-rate context gains no rate block or nonpositive count.

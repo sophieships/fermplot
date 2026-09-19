@@ -83,3 +83,25 @@ Curated and normalized metric versions must agree before any measurement can be
 admitted. Historical reviews pin the curated metric version as well as the normalized
 identity; a review copied across a version change is invalid. Repair reprocesses the
 source rather than rewriting an older record's version label.
+
+## Rate admission and unchanged legacy fingerprints (2026-09-19)
+
+The separate `scientific_rate_units` relation leaves Unit columns, the observation
+fingerprint algorithm and legacy MeasurementType/Unit/UnitAlias catalogue snapshots
+unchanged. An empty relation migration changes none of their bytes or the epoch.
+Relation writes advance the existing global epoch, making active registrations/results
+stale under existing rules; no rate exception bypasses freshness or provenance.
+Creating a new inverse-hour Unit still changes fingerprints and full catalogue digests
+and requires the canonical reviewed readiness/repair and plan transition. No migration
+seeds catalogue facts, invents provenance or repurposes dimensionless/concentration rows.
+
+Pilot metric approval optionally adds closed `rate_approvals` entries containing fit,
+input_basis, output_unit_id and rationale. A log approval explicitly certifies ratio-scale
+meaning. Plan-level optional `rate_units` pins contain output_unit_id/numerator_unit_id,
+exactly the distinct approved outputs without extras or duplicates. Registration and
+shared extraction compare pins to current relation rows under the existing epoch fence.
+The existing plan digest includes these blocks; its expected_catalogue_digest remains
+unchanged in scope. Linear numerator must equal the explicit basis unit (null only for
+explicit dimensionless basis); log requires null numerator. Source conversion approval
+and generation-pinned provenance remain independent prerequisites. Legacy absent fields
+remain absent and authorize no rate calculation.
