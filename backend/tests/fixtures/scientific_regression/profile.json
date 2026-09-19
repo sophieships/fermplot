@@ -1662,6 +1662,51 @@
           }
         }
       ]
+    },
+    {
+      "key": "rate-contracts",
+      "kind": "rate",
+      "model": "explicit",
+      "artifacts": [
+        {
+          "path": "tests/fixtures/scientific_regression/rate.csv",
+          "sha256": "71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769"
+        }
+      ],
+      "responses": [
+        {
+          "key": "linear-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "g/L/h",
+          "rate": {
+            "fit": "linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        },
+        {
+          "key": "log-rate",
+          "metric": "glucose",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "all",
+            "good",
+            "value"
+          ]
+        }
+      ]
     }
   ]
 }

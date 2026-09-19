@@ -52,7 +52,7 @@ diff files; an omitted or skipped case cannot pass.
 
 The authoritative inventory is
 [`profile.json`](../backend/tests/fixtures/scientific_regression/profile.json):
-19 fixture groups and 83 retained response scenarios. Each group imports its full
+20 fixture groups and 85 retained response scenarios. Each group imports its full
 source once before evaluating its related responses. Source CSV, truth and manifest
 hashes are checked before loading; generator regeneration tests remain separate.
 
@@ -66,9 +66,23 @@ hashes are checked before loading; generator regeneration tests remain separate.
 | `quality-1005_negative_glucose` | 1 | 5 | Negative glucose |
 | `quality-1006_range_excursion` | 1 | 5 | Range excursion |
 | `edge-contracts` | 1 | 11 | Timestamped CSV and manual assay fixtures: resolved phase/event windows, ties, missing candidates, offset conversion, zero/censored values, projection aliases, absent binding, incompatible units and ambiguous acquisition selection |
+| `rate-contracts` | 1 | 2 | Three timestamped CSV observations with independent linear and natural-log rate sentinels, retained relation/basis/fit and public readback |
 
-The five scalar methods are `min:v1`, `max:v1`, `sample_mean:v1`, `last:v1` and
-`event_value:v1`. Executed coverage includes value, missing, incompatible and ambiguous
+The separate `rate-contracts` group contains two responses from three timestamped
+CSV observations at native hours 0, 1 and 3. Product values 1, 2 and 2 give
+Sxx=14/3, Sxy=4/3, Syy=2/3: slope 2/7 g/L/h and R²=4/7.
+Glucose values 1, 2 and 8 supply a log-linear inverse-hour fit. Independently rounding
+150-digit decimal logarithms yields ln2=`0x1.62e42fefa39efp-1` and
+ln8=`0x1.0a2b23f3bab73p+1`. For those exact binary64 rationals a and b, slope is
+(5b-a)/14 and R² is (5b-a)²/[28(a²+b²-ab)], rounding once to
+`0x1.62e42fefa39efp-1` and `0x1.0000000000000p+0`. These are exact sentinels,
+not blanket tolerances. Both retain n=3 and actual bounds [0,3]. The fixture creates
+and reviews only its own test rate relationships before ingestion and freezes basis,
+result relation and fit evidence. Existing 19 source artifacts and result baselines
+remain unchanged.
+
+The six scalar methods are `min:v1`, `max:v1`, `sample_mean:v1`, `last:v1`,
+`event_value:v1` and `rate:v1`. Executed coverage includes value, missing, incompatible and ambiguous
 outcomes, all/interval/phase/event windows, good-only and good-plus-suspect selection, scaling and offset
 conversion. Coverage assertions inspect actual results rather than trusting the
 profile's labels. The existing v2 dropout fixture is outside this selected profile.

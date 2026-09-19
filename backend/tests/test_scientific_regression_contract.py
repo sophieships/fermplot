@@ -259,3 +259,34 @@ def test_completion_error_marks_an_already_compared_case_failed(monkeypatch, tmp
     assert "No scientific changes" in (directory / f"{case.key}.diff.md").read_text()
     assert "Report completion failure" in (directory / f"{case.key}.diff.md").read_text()
     assert (directory / f"{case.key}.inputs.json").is_file()
+
+
+def test_optional_rate_science_stays_absent_only_for_legacy_records():
+    from app.schemas.retained_inputs import RetainedManifestContext, RetainedScalarResult
+    from tests.scientific_regression.records import science_fields
+    for model, extension in [(RetainedManifestContext, "rate"), (RetainedScalarResult, "fit")]:
+        legacy = {key: None for key in CLASSIFICATION[model]["science"].split() if key != extension}
+        assert science_fields(model, legacy) == legacy
+        recorded = {**legacy, extension: {"recorded": "scientific evidence"}}
+        assert science_fields(model, recorded) == recorded
+        missing = dict(legacy)
+        missing.pop(next(iter(missing)))
+        with pytest.raises(KeyError):
+            science_fields(model, missing)
+
+
+def test_rate_sentinels_have_independent_three_point_arithmetic():
+    from decimal import Decimal, localcontext
+    from fractions import Fraction
+    # The supplied binary64 logarithms are rounded from independently computed decimals.
+    with localcontext() as context:
+        context.prec = 150
+        log_two = float(Decimal(2).ln())
+        log_eight = float(Decimal(8).ln())
+    assert log_two.hex() == "0x1.62e42fefa39efp-1"
+    assert log_eight.hex() == "0x1.0a2b23f3bab73p+1"
+    a, b = Fraction(log_two), Fraction(log_eight)
+    assert float((5 * b - a) / 14).hex() == "0x1.62e42fefa39efp-1"
+    assert float((5 * b - a) ** 2 / (28 * (a*a + b*b - a*b))).hex() == "0x1.0000000000000p+0"
+    assert Fraction(4, 3) / Fraction(14, 3) == Fraction(2, 7)
+    assert Fraction(4, 3) ** 2 / (Fraction(14, 3) * Fraction(2, 3)) == Fraction(4, 7)

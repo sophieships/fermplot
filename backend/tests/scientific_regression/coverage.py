@@ -80,6 +80,22 @@ def check_case(case, actual):
                 assert expected["time_hours"] in times
             else:
                 assert any(expected["start_h"] <= time <= expected["end_h"] for time in times)
+    if case.kind == "rate":
+        # Independent three-point normal equations; binary64 ln2/ln8 are pinned below.
+        expected = {"linear-rate": ((2 / 7).hex(), (4 / 7).hex(), "unit:g/L/h"),
+                    "log-rate": ("0x1.62e42fefa39efp-1", "0x1.0000000000000p+0", "unit:fixture-1/h")}
+        for key, (slope, r_squared, output) in expected.items():
+            response = actual["responses"][key]
+            result, fit = response["result"], response["result"]["fit"]
+            assert result["value"]["hexadecimal"] == slope, f"independent rate slope {key}"
+            assert fit["r_squared"]["hexadecimal"] == r_squared, f"independent rate R squared {key}"
+            assert fit["n"] == result["accounting"]["included"] == 3
+            assert fit["r_squared_reason"] is None and result["accounting"]["nonpositive"] == 0
+            assert fit["actual_start_hours"]["hexadecimal"] == "0x0.0p+0"
+            assert fit["actual_end_hours"]["hexadecimal"] == "0x1.8000000000000p+1"
+            assert response["spec"]["output"]["unit_id"] == output
+            assert response["rate"]["approval"]["input_basis"]["unit_id"] == "unit:g/L"
+            assert response["resolver_exclusions"] == {} and response["selected_count"] == 3
     if case.kind == "edge":
         responses = actual["responses"]
         assert responses["phase-mean"]["result"]["value"]["hexadecimal"] == float(22.5).hex()

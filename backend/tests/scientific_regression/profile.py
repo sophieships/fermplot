@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 from uuid import UUID
 
@@ -22,6 +22,11 @@ class Artifact(Closed):
     sha256: str
 
 
+class RateDefinition(Closed):
+    fit: Literal["linear", "log_linear"]
+    input_basis_unit: str
+
+
 class Response(Closed):
     key: str
     metric: str
@@ -32,11 +37,18 @@ class Response(Closed):
     source_kind: Literal["measurements", "assay_results"] = "measurements"
     assay_method: str | None = None
     binding_missing: bool = False
+    rate: RateDefinition | None = None
+
+    @model_validator(mode="after")
+    def rate_parameters_match_method(self):
+        if (self.method == "rate:v1") != (self.rate is not None):
+            raise ValueError("Rate responses require an explicit fit and input basis")
+        return self
 
 
 class Case(Closed):
     key: str
-    kind: Literal["preview", "quality", "edge"]
+    kind: Literal["preview", "quality", "edge", "rate"]
     manifest_key: str | None = None
     model: str
     artifacts: tuple[Artifact, ...]
@@ -67,7 +79,9 @@ def validate_profile(profile: Profile, root: Path = BACKEND) -> Profile:
                         "source_kind": response.source_kind,
                         "assay_method": response.assay_method,
                     },
-                    "calculation": {"method": response.method},
+                    "calculation": {"method": response.method, **({"parameters": {
+                        "fit": response.rate.fit, "input_basis": {"unit_id": UUID(int=3)}}}
+                        if response.rate is not None else {})},
                     "output": {"unit_id": UUID(int=2)},
                     **response.overrides,
                 }

@@ -241,6 +241,7 @@ def _expected_evidence(context):
         "window": context["window"],
         "selected_count": context["selected_count"],
         "resolver_exclusions": context["resolver_exclusions"],
+        **({"rate": context["rate"]} if "rate" in context else {}),
     }
 
 
