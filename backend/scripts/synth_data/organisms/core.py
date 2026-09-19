@@ -769,6 +769,9 @@ def fit_exponential_phase(
     }
     for start in range(len(points)):
         for end in range(start + min_points, len(points) + 1):
+            # A qualifying window outranks every shorter window, regardless of R².
+            if best["r2"] >= r2_target and end - start < best["points"]:
+                continue
             window = points[start:end]
             xs = np.array([p[0] for p in window])
             ys = np.array([p[1] for p in window])
