@@ -152,7 +152,7 @@ def test_the_inventory_lines_name_the_workspace_and_the_corpus(session):
     lines = "\n".join(build_inventory(session, PREVIEW_MANIFEST, workspace).lines())
     assert "company_history_preview" in lines
     assert "demo-lab" in lines
-    assert "83,078" in lines
+    assert "94,899" in lines
 
 
 def test_an_undeclared_measurement_total_reads_as_undeclared():
