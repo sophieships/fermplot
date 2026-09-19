@@ -107,14 +107,13 @@ class DuplicateMetricInstantError(ValueError):
 def duplicate_relative_time_groups(
     rows: Sequence[MeasurementNormalized],
 ) -> list[list[MeasurementNormalized]]:
-    """Group rows of one metric that repeat a relative time with no physical anchor.
+    """Group rows of one metric that repeat a source-relative time.
 
-    Rows carrying ``ts_utc`` are excluded: a repeated instant is rejected at parse and
-    normalize time and refused by the curated partial unique index, so only relative
-    sources reach here with a repeat.
+    Projected instants retain the source-relative duplicate policy; only timestamps
+    read from the source are rejected at parse and normalize time.
     """
     by_time: dict[float, list[MeasurementNormalized]] = defaultdict(list)
     for row in rows:
-        if row.ts_utc is None:
+        if row.ts_utc is None or row.time_source == "projected":
             by_time[row.time_hours].append(row)
     return [group for group in by_time.values() if len(group) > 1]

@@ -472,3 +472,62 @@ def test_first_origin_projects_existing_timestamp_only_sample(
         sample = db.query(Sample).filter(Sample.run_id == run_id).one()
         assert sample.sample_time_hours == 2.0
         assert db.get(Run, run_id).data_revision == revision + 1
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("predeclared", [False, True])
+def test_relative_projection_matches_sql_before_and_after_origin_declaration(
+    requires_postgres, client, monkeypatch, predeclared
+):
+    from sqlalchemy import literal, select, text
+
+    from app.services.run_temporal_boundaries import declare_run_origin
+    from tests.unit_resolution_support import prepare_catalog
+
+    _authorize(monkeypatch)
+    prepare_catalog()
+    run_id = _create_run("relative projection precision")
+    if predeclared:
+        with SessionLocal() as db:
+            declare_run_origin(db, db.get(Run, run_id), T0)
+            db.commit()
+    hours = [-9961.823156372362, -0.0000000001388888888888889, 3776.1851204543054]
+    payload = _upload(
+        client, run_id=run_id, filename="projection.csv",
+        content="Time (h),OD 600,Glucose (mystery),Glucose (RPM)\n"
+        + "".join(f"{hour},0.1,30,7\n" for hour in hours),
+    )
+    job = _run_next_job()
+    assert job.step_details["parse"]["relative_rows_projected"] == 0
+    with SessionLocal() as db:
+        source_id = UUID(payload["data_source_id"])
+        source = db.get(DataSource, source_id)
+        assert source.origin_provenance == "relative_frame"
+        raw = db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id).all()
+        normalized = db.query(MeasurementNormalized).filter(
+            MeasurementNormalized.data_source_id == source_id
+        ).all()
+        curated = db.query(Measurement).filter(Measurement.run_id == run_id).all()
+        assert len(raw) == len(normalized) == 9
+        assert len(curated) == 3
+        assert {row.unit_resolution for row in normalized} >= {"explicit_unresolved", "incompatible"}
+        for row in [*raw, *normalized, *curated]:
+            expected = db.scalar(
+                select(literal(T0) + literal(row.time_hours) * text("INTERVAL '1 hour'"))
+            )
+            assert row.ts_utc == (expected if predeclared else None)
+        assert all(
+            row.time_source == ("projected" if predeclared else "export")
+            for row in [*normalized, *curated]
+        )
+        assert all(row.timezone is None for row in normalized)
+
+        next_origin = T0 + timedelta(days=1)
+        declare_run_origin(db, db.get(Run, run_id), next_origin)
+        db.commit()
+        for row in [*raw, *normalized, *curated]:
+            expected = db.scalar(
+                select(literal(next_origin) + literal(row.time_hours) * text("INTERVAL '1 hour'"))
+            )
+            assert row.ts_utc == expected
+        assert all(row.time_source == "projected" for row in [*normalized, *curated])

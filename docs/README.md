@@ -20,6 +20,9 @@ source is right; `bash scripts/discover.sh` prints the current state.
   scope, acceptance criteria and architectural decisions.
 - [response-refresh-history-plan.md](response-refresh-history-plan.md) — accepted
   refresh/history policy, implementation wave and remaining pilot/release gates.
+- [metric-definitions-calibration-plan.md](metric-definitions-calibration-plan.md) —
+  proposed global presets, scientist-owned revisions, calibration evidence and
+  focused implementation commit sequence.
 - `testing-speed-lessons.md` — what made `make ci` fast and what did not.
 
 ## `contracts/`

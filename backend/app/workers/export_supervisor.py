@@ -321,8 +321,8 @@ class ExportSupervisor:
             recorded = record_child_identity(
                 db, claim, child_pid=handle.pid, child_start_ticks=handle.start_ticks
             )
-        if not recorded:
-            return None, "lease_expired"
+            if not recorded:
+                return None, attempt_refused(db, claim) or "lease_expired"
         process.stdin.write("GO\n")
         process.stdin.flush()
         return self._monitor(process, handle, claim)

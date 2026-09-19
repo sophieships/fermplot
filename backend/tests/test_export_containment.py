@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest, Run
@@ -314,6 +314,41 @@ def test_the_deadline_ends_the_render_tree_and_publishes_nothing(exports, monkey
     _no_work_left()
 
 
+def test_a_deadline_before_child_registration_fails_without_go(exports, monkeypatch):
+    monkeypatch.setenv("EXPORT_CHILD_MODE", "render")
+    export_id = _request(exports)
+    original_gate = ExportSupervisor._gate_and_monitor
+    child_pids, writes = [], []
+
+    def expired_gate(supervisor, process, handle, claim):
+        child_pids.append(handle.pid)
+        original_write = process.stdin.write
+
+        def write(value):
+            writes.append(value)
+            return original_write(value)
+
+        monkeypatch.setattr(process.stdin, "write", write)
+        with Session(exports.engine) as db:
+            remaining = db.scalar(select(claim.wall_deadline_at - func.clock_timestamp()))
+            sleep(max(remaining.total_seconds(), 0) + 0.05)
+            assert db.scalar(select(func.clock_timestamp() >= claim.wall_deadline_at))
+        return original_gate(supervisor, process, handle, claim)
+
+    monkeypatch.setattr(ExportSupervisor, "_gate_and_monitor", expired_gate)
+    assert _supervisor(exports, SCRIPTED, wall_deadline_seconds=2).run_once() is True
+    request, attempts, files = _rows(exports, export_id)
+    assert writes == [] and files == []
+    assert request.state == "failed" and request.failure_code == "deadline_exceeded"
+    assert request.attempt_count == 1
+    (attempt,) = attempts
+    assert attempt.terminal_reason == "deadline_exceeded" and attempt.child_pid is None
+    assert attempt.exit_confirmed_at is not None and attempt.released_at is not None
+    (child_pid,) = child_pids
+    assert session_members(child_pid) == []
+    _no_work_left()
+
+
 @pytest.mark.parametrize("stage", ["directory", "registration"])
 def test_guardian_reply_refusal_cleans_the_attempt_before_go(exports, monkeypatch, stage):
     export_id = _request(exports)
@@ -343,7 +378,7 @@ def test_a_lost_lease_kills_the_render_and_requeues(exports, monkeypatch):
     monkeypatch.setenv("EXPORT_CHILD_MODE", "slow")
     monkeypatch.setenv("EXPORT_CHILD_SLEEP_SECONDS", "8")
     export_id = _request(exports)
-    supervisor = _supervisor(exports, SCRIPTED, lease_seconds=3)
+    supervisor = _supervisor(exports, SCRIPTED)
     run = Thread(target=supervisor.run_once)
     run.start()
     child_pid = _hanging_child_pid(exports, export_id)
