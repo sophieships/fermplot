@@ -39,7 +39,11 @@ const Count = z.number().int().nonnegative();
 const FiniteOrNull = z.number().finite().nullable();
 
 export const SummaryOptionsSchema = z
-  .object({ factor_id: UuidSchema.nullable(), condition_kind: ConditionKindSchema.nullable() })
+  .object({
+    factor_id: UuidSchema.nullable(),
+    second_factor_id: UuidSchema.nullable().optional(),
+    condition_kind: ConditionKindSchema.nullable(),
+  })
   .strict();
 
 export const RunStatisticsSchema = z
@@ -107,6 +111,31 @@ export const SummaryMemberSchema = z
   })
   .strict();
 
+export const SummaryPlotConditionSchema = z
+  .object({
+    factor_version_id: UuidSchema,
+    factor_name: z.string(),
+    value_numeric: ConditionDecimalSchema.nullable(),
+    value_categorical: z.string().nullable(),
+    unit_id: UuidSchema.nullable(),
+    dimensionless: z.boolean(),
+  })
+  .strict();
+
+export const SummaryPlotPointSchema = z
+  .object({
+    run_id: UuidSchema,
+    value: z.number().finite(),
+    analysis_run_id: UuidSchema,
+    analysis_result_id: UuidSchema,
+    input_manifest_id: UuidSchema,
+    primary: SummaryPlotConditionSchema.nullable(),
+    secondary: SummaryPlotConditionSchema.nullable(),
+  })
+  .strict();
+
+export const SummaryPlotSchema = z.object({ points: z.array(SummaryPlotPointSchema) }).strict();
+
 export const ResponseSummarySchema = z
   .object({
     response: PreparedResponseSchema,
@@ -117,6 +146,7 @@ export const ResponseSummarySchema = z
     blocks: z.array(BlockSummarySchema),
     factor: FactorSummarySchema.nullable(),
     members: z.array(SummaryMemberSchema),
+    plot: SummaryPlotSchema.nullable().optional(),
   })
   .strict();
 
@@ -167,3 +197,6 @@ export type SummaryMember = z.infer<typeof SummaryMemberSchema>;
 export type ResponseSummary = z.infer<typeof ResponseSummarySchema>;
 export type SummaryRunContext = z.infer<typeof SummaryRunContextSchema>;
 export type PreparedSummary = z.infer<typeof PreparedSummarySchema>;
+
+export type SummaryPlotCondition = z.infer<typeof SummaryPlotConditionSchema>;
+export type SummaryPlotPoint = z.infer<typeof SummaryPlotPointSchema>;

@@ -86,7 +86,7 @@ export function matrixParams(selection: MatrixSelection): MatrixParams {
 
 export function summaryParams(
   selection: MatrixSelection,
-  factor: { factorId: string; conditionKind: ConditionKind } | null
+  factor: { factorId: string; conditionKind: ConditionKind; secondFactorId?: string } | null
 ): SummaryParams {
   return {
     ...(selection.responseIds.length ? { response_ids: [...selection.responseIds] } : {}),
@@ -95,7 +95,13 @@ export function summaryParams(
       : {}),
     limit: selection.limit,
     offset: selection.offset,
-    ...(factor ? { factor_id: factor.factorId, condition_kind: factor.conditionKind } : {}),
+    ...(factor
+      ? {
+          factor_id: factor.factorId,
+          condition_kind: factor.conditionKind,
+          ...(factor.secondFactorId ? { second_factor_id: factor.secondFactorId } : {}),
+        }
+      : {}),
   };
 }
 
@@ -167,7 +173,7 @@ export function useStudyMatrix(
 export function useStudySummary(
   experiment: Experiment,
   selection: MatrixSelection,
-  factor: { factorId: string; conditionKind: ConditionKind } | null,
+  factor: { factorId: string; conditionKind: ConditionKind; secondFactorId?: string } | null,
   enabled: boolean
 ) {
   const { scopeKey } = useCurrentUser();

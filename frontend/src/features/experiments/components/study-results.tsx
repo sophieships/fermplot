@@ -77,6 +77,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   const [selectedRunIds, setSelectedRunIds] = useState<string[]>([]);
   const [recomputeIds, setRecomputeIds] = useState<string[] | null>(null);
   const [factorId, setFactorId] = useState('');
+  const [secondFactorId, setSecondFactorId] = useState('');
   const [conditionKind, setConditionKind] = useState<ConditionKind>('planned');
   const [denied, setDenied] = useState(false);
   const [history, setHistory] = useState<ResponseHistoryTarget | null>(null);
@@ -88,7 +89,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   const summary = useStudySummary(
     experiment,
     selection,
-    factorId ? { factorId, conditionKind } : null,
+    factorId ? { factorId, conditionKind, secondFactorId } : null,
     active && view === 'summary'
   );
   const onDenied = useCallback(() => setDenied(true), []);
@@ -371,10 +372,13 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
           <SummaryFactorControls
             factors={factors.data?.data.factors ?? []}
             factorId={factorId}
+            secondFactorId={secondFactorId}
+            onSecondFactorChange={setSecondFactorId}
             conditionKind={conditionKind}
             disabled={summary.isFetching}
             onChange={(nextFactor, nextKind) => {
               setFactorId(nextFactor);
+              if (!nextFactor || nextFactor === secondFactorId) setSecondFactorId('');
               setConditionKind(nextKind);
             }}
           />
