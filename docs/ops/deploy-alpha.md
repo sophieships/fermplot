@@ -101,10 +101,8 @@ FEATURE_SCREENING_ENABLED=true
 `ALLOWED_ORIGINS` refuses every state-changing request, including the study adapter's,
 which sends `Origin: <base-url>`.
 
-Alpha enables all six capabilities (`docs/ops/workbench-capabilities.md`). The image must
-include the change that removed the capability allowlist; an older image exits at startup
-with `Capabilities are unavailable in this build`. Artifacts, boards, templates and
-screening run inside the default six containers. Reports publish with the flag alone; PDF
+Alpha enables all six capabilities (`docs/ops/workbench-capabilities.md`). Artifacts,
+boards, templates and screening run inside the default six containers. Reports publish with the flag alone; PDF
 and HTML export needs the Compose `exports` profile and its Chromium image, which alpha
 leaves off at first, so export requests stay queued. Mint agent credentials with short
 lifetimes.
