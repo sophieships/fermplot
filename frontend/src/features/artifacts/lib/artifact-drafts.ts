@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
 import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import {
@@ -59,6 +60,7 @@ export interface TableDraftFields {
 export interface ResponseTableDraft extends TableDraftFields {
   kind: 'response_table:v1';
   title: string;
+  matrixControls?: z.infer<typeof MatrixControlsSchema>;
 }
 
 export interface KpiDraft extends TableDraftFields {
@@ -128,7 +130,14 @@ export function emptyDraft(kind: ArtifactKindName): ArtifactDraft {
 }
 
 export function idList(value: string): string[] {
-  return [...new Set(value.split(/[\s,]+/).map((entry) => entry.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      value
+        .split(/[\s,]+/)
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+    ),
+  ];
 }
 
 function optionalIds(value: string): string[] | null {
@@ -160,7 +169,8 @@ function tableQuery(draft: TableDraftFields) {
   };
 }
 
-const CITATION = /^\[((?:\\.|[^\]\\])*)\]\(cite:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)/;
+const CITATION =
+  /^\[((?:\\.|[^\]\\])*)\]\(cite:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)/;
 
 /** `lines`: a list item is one line of the items field, so its newlines are escaped too. */
 type Markup = { lines?: boolean };
@@ -309,7 +319,11 @@ export function draftBody(draft: ArtifactDraft): unknown {
     };
   }
   if (draft.kind === 'response_table:v1') {
-    return { kind: draft.kind, title: draft.title.trim(), query: tableQuery(draft) };
+    return {
+      kind: draft.kind,
+      title: draft.title.trim(),
+      query: { ...tableQuery(draft), ...draft.matrixControls },
+    };
   }
   if (draft.kind === 'kpi:v1') {
     return {
@@ -329,9 +343,7 @@ export function draftBody(draft: ArtifactDraft): unknown {
   };
 }
 
-export type DraftResult =
-  | { valid: true; spec: ArtifactSpec }
-  | { valid: false; errors: string[] };
+export type DraftResult = { valid: true; spec: ArtifactSpec } | { valid: false; errors: string[] };
 
 function issueMessage(issue: z.ZodIssue): string {
   const path = issue.path.filter((part) => part !== 'query').join('.');
@@ -396,7 +408,12 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
     };
   }
   if (spec.kind === 'response_table:v1') {
-    return { kind: spec.kind, title: spec.title, ...tableDraft(spec.query) };
+    return {
+      kind: spec.kind,
+      title: spec.title,
+      ...tableDraft(spec.query),
+      matrixControls: MatrixControlsSchema.parse(spec.query),
+    };
   }
   if (spec.kind === 'kpi:v1') {
     return {

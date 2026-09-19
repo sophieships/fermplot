@@ -1,3 +1,4 @@
+import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
@@ -128,6 +129,7 @@ export function resultsEvidenceDraft(selection: ResultsSelection): EvidenceHando
     offset: String(matrix.selection.offset),
     sortResponseId: matrix.selection.sort_response_id ?? '',
     direction: matrix.selection.direction,
+    matrixControls: MatrixControlsSchema.parse(matrix.selection),
   };
   return { draft, refusals };
 }

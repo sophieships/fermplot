@@ -6,8 +6,18 @@ import {
 } from '@/features/experiments/lib/results-display';
 import { NO_VALUE } from '@/lib/format-measurement';
 import type { ResponseTablePayload } from '@/lib/validation/artifacts.schema';
-import type { PreparedCell, PreparedRun, PreparedStudy } from '@/lib/validation/prepared-study.schema';
-import type { RenderCell, RenderFact, RenderNotice, RenderStatus, RenderTable } from './artifact-rendering';
+import type {
+  PreparedCell,
+  PreparedRun,
+  PreparedStudy,
+} from '@/lib/validation/prepared-study.schema';
+import type {
+  RenderCell,
+  RenderFact,
+  RenderNotice,
+  RenderStatus,
+  RenderTable,
+} from './artifact-rendering';
 import { blockedStatus, cautionStatus, neutralStatus } from './render-status';
 
 function cellStatus(cell: PreparedCell): RenderStatus {
@@ -55,6 +65,12 @@ export function matrixTable(payload: ResponseTablePayload): RenderTable {
     caption: `${matrix.experiment_name} response matrix`,
     columns: [
       { key: 'run', label: 'Run', unit: null, numeric: false },
+      ...(matrix.factor_columns ?? []).map((column) => ({
+        key: column.factor_version_id,
+        label: column.factor_name,
+        unit: null,
+        numeric: column.kind === 'numeric',
+      })),
       ...matrix.responses.map((response) => ({
         key: response.id,
         label: response.label,
@@ -66,6 +82,19 @@ export function matrixTable(payload: ResponseTablePayload): RenderTable {
       key: row.id,
       cells: [
         runHeading(row),
+        ...(matrix.factor_columns ?? []).map((column): RenderCell => {
+          const condition = row.unit?.conditions.find(
+            (entry) =>
+              entry.factor_version_id === column.factor_version_id &&
+              entry.kind === matrix.selection.condition_kind
+          );
+          return {
+            text: condition?.value_numeric ?? condition?.value_categorical ?? NO_VALUE,
+            value: null,
+            detail: `${matrix.selection.condition_kind} · ${column.factor_version_id}`,
+            status: null,
+          };
+        }),
         ...matrix.responses.map((response) => responseCell(row, response.id)),
       ],
     })),
@@ -121,7 +150,7 @@ export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverag
     },
     {
       label: 'Page',
-      value: `offset ${matrix.selection.offset}, limit ${matrix.selection.limit}, ${matrix.rows.length} rows of ${matrix.totals.runs}`,
+      value: `offset ${matrix.selection.offset}, limit ${matrix.selection.limit}, ${matrix.rows.length} rows of ${matrix.filtered_runs ?? matrix.totals.runs}${matrix.filtered_runs != null ? ` matching (${matrix.totals.runs} in scope)` : ''}`,
     },
     { label: 'Coverage', value: `${counts.withValue} of ${counts.total} cells carry a value` },
     {
