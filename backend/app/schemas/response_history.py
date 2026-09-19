@@ -11,6 +11,7 @@ from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedScalarResult,
     RetainedUnit,
+    RetainedRateContext,
     RetainedWindow,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
@@ -33,6 +34,7 @@ class ResponseHistoryScience(ClosedStrict):
     input_evidence: ResponseInputEvidence
     scalar: RetainedScalarResult
     output_unit: RetainedUnit | None
+    rate: RetainedRateContext | None = Field(default=None, exclude_if=lambda v: v is None)
     units: list[RetainedUnit]
     metric_id: UUID
     metric_name: str

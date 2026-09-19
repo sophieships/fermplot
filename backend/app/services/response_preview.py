@@ -138,9 +138,7 @@ def admit_preview(
         raise _conflict("preview_plan_changed")
     uncovered = plan_admission_refusal(
         plan.registration.plan,
-        metric_id=request.spec.input.metric_id,
-        output_unit_id=request.spec.output.unit_id,
-        output_dimensionless=request.spec.output.dimensionless,
+        spec=request.spec,
     )
     if uncovered is not None:
         raise _conflict(uncovered)

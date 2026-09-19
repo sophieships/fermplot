@@ -44,11 +44,11 @@ from app.services.experiments import visible_experiment
 HISTORY_BYTES = 5 * 1024**2
 SCALAR_SCIENCE_FIELDS = frozenset(
     "method outcome accounting value reason origin_ids tie_count time_hours "
-    "event_time_hours distance_hours evaluator_version".split()
+    "event_time_hours distance_hours evaluator_version fit".split()
 )
 SCALAR_METADATA_FIELDS = frozenset({"run_id", "implementation_digest"})
 HISTORY_SCIENCE_FIELDS = frozenset(
-    "spec scalar input_evidence output_unit units metric_id metric_name "
+    "spec scalar input_evidence output_unit units rate metric_id metric_name "
     "acquisition acquisition_reason "
     "eligible_acquisition_count output_unit_reason window selected_count resolver_exclusions "
     "run_origin_ts_utc run_origin_kind".split()
@@ -153,7 +153,12 @@ def _bounded_response(value):
 def _consumed_units(context):
     units = {unit.id: unit for unit in context.units}
     consumed = set()
-    for root in (context.spec.output.unit_id, context.plan.consumed_approval.canonical_unit_id):
+    roots = [context.spec.output.unit_id, context.plan.consumed_approval.canonical_unit_id]
+    if context.rate is not None:
+        roots.extend([context.rate.approval.input_basis.unit_id,
+                      context.rate.relation.numerator_unit_id,
+                      *context.plan.consumed_approval.source_unit_ids])
+    for root in roots:
         while root is not None and root in units and root not in consumed:
             consumed.add(root)
             root = units[root].base_unit_id
@@ -184,7 +189,7 @@ def _entry(row, *, workspace_id, run_id, current_execution_id):
         input_manifest_id=row.input_manifest_id, created_at=row.created_at,
         is_current=row.analysis_run_id == current_execution_id,
         science=ResponseHistoryScience(
-            spec=context.spec, scalar=scalar, units=units,
+            spec=context.spec, scalar=scalar, units=units, rate=context.rate,
             input_evidence=ResponseInputEvidence(
                 digest=hashlib.sha256(canonical_retained_bytes({
                     "chunks": row.input_chunks or [], "sources": row.input_sources or [],
@@ -267,7 +272,8 @@ def compare_response_history(
     """Compare exact science, preserving origins while separating execution/build identities."""
     sciences = [entry.science.model_dump(mode="json") for entry in (before, after)]
     for science in sciences:
-        science["scalar"] = {key: science["scalar"][key] for key in SCALAR_SCIENCE_FIELDS}
+        science["scalar"] = {key: science["scalar"][key] for key in SCALAR_SCIENCE_FIELDS
+                             if key in science["scalar"]}
     scientific_changes = _changes(sciences[0], sciences[1], "/science")
     metadata_changes = (
         _changes(before.dependencies.model_dump(mode="json"),

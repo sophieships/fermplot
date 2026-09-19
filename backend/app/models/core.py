@@ -88,6 +88,7 @@ class TargetType(StrEnum):
     RUN = "run"
     RUN_EVENT = "run_event"
     SAMPLE = "sample"
+    SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
     SCREENING_IMPORT = "screening_import"
     UPLOAD = "upload"
     USER = "user"
@@ -143,6 +144,24 @@ class ScientificCatalogEpoch(Base):
 
     id = Column(SmallInteger, primary_key=True, autoincrement=False)
     revision = Column(BigInteger, nullable=False)
+
+
+class ScientificRateUnit(Base):
+    """An explicitly reviewed catalogue result unit per one native hour.
+
+    Attributes:
+        output_unit_id: Existing root unit identifying the result.
+        numerator_unit_id: Exact difference numerator, or null for inverse hours.
+    """
+
+    __tablename__ = "scientific_rate_units"
+    __table_args__ = (CheckConstraint(
+        "numerator_unit_id IS NULL OR numerator_unit_id <> output_unit_id",
+        name="chk_scientific_rate_units_numerator",
+    ),)
+    output_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT"),
+                            primary_key=True)
+    numerator_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT"))
 
 
 class Unit(Base):

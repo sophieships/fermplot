@@ -372,6 +372,8 @@ def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
         context["selected_count"],
         "resolver_exclusions",
         context["resolver_exclusions"],
+        "rate",
+        context["rate"],
     )
     query = (
         select(
@@ -522,6 +524,13 @@ def prepared_cell(
             or consumed_spec.spec.calculation.method != pointer.method
             or evidence.output != consumed_spec.spec.output
             or evidence.metric_id != consumed_spec.spec.input.metric_id
+            or (consumed_spec.spec.calculation.method == "rate:v1" and (
+                evidence.rate is None
+                or evidence.rate.approval.input_basis
+                != consumed_spec.spec.calculation.parameters.input_basis
+                or evidence.rate.approval.fit != consumed_spec.spec.calculation.parameters.fit
+                or evidence.rate.relation.output_unit_id != evidence.output.unit_id
+            ))
             or (
                 evidence.output_unit is not None
                 and evidence.output_unit.id != evidence.output.unit_id
@@ -765,9 +774,7 @@ def _refresh_dependencies(
     for response in responses:
         spec = specs[response.id]
         if plan_admission_refusal(
-            plan.plan, metric_id=spec.spec.input.metric_id,
-            output_unit_id=spec.spec.output.unit_id,
-            output_dimensionless=spec.spec.output.dimensionless,
+            plan.plan, spec=spec.spec,
         ) is not None:
             continue
         for run in runs:

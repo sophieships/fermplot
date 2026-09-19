@@ -411,3 +411,26 @@ def test_spec_is_immutable():
 
     with pytest.raises(ValidationError):
         spec.selection.quality = ("good", "suspect")
+
+
+def test_rate_requires_explicit_basis_and_closed_fit_with_catalogue_output():
+    from app.schemas.scientific_specs import evaluator_input_basis
+    payload = _payload(calculation={"method": "rate:v1", "parameters": {
+        "input_basis": {"unit_id": None, "dimensionless": True}}})
+    spec = ScientificSpecV1.model_validate(payload)
+    assert spec.calculation.parameters.fit == "linear"
+    assert evaluator_input_basis(spec).dimensionless
+    assert spec.output.unit_id == UNIT and not spec.output.dimensionless
+    for calculation in [
+        {"method": "rate:v1"},
+        {"method": "rate:v1", "parameters": {"fit": "linear"}},
+        {"method": "rate:v1", "parameters": {"input_basis": {"unit_id": None}}},
+        {"method": "rate:v1", "parameters": {"input_basis": {"unit_id": str(UNIT)}, "fit": "polynomial"}},
+        {"method": "rate:v1", "parameters": {"input_basis": {"unit_id": str(UNIT)}, "denominator": "minute"}},
+    ]:
+        with pytest.raises(ValidationError):
+            ScientificSpecV1.model_validate(_payload(calculation=calculation))
+    with pytest.raises(ValidationError):
+        ScientificSpecV1.model_validate({**payload, "output": {"unit_id": None, "dimensionless": True}})
+    with pytest.raises(ValidationError):
+        ScientificSpecV1.model_validate({**payload, "selection": {"window": EVENT_WINDOW}})

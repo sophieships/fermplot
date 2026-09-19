@@ -135,6 +135,7 @@ def validate_pilot_catalogue(
     metrics: Sequence[MeasurementType],
     units: Sequence[Unit],
     aliases: Sequence[UnitAlias],
+    *, rate_units=(),
 ) -> dict:
     """Check an explicit approval against its exact catalogue and conversion fixtures.
 
@@ -240,6 +241,27 @@ def validate_pilot_catalogue(
                         f"Conversion from {source.symbol} to {target.symbol} did not match",
                     )
                 )
+    from app.services.scientific_rate_units import rate_approval_error, validate_rate_units
+
+    try:
+        validate_rate_units(rate_units, by_unit)
+        actual = {row.output_unit_id: row.numerator_unit_id for row in rate_units}
+        for pin in plan.rate_units or ():
+            if (pin.output_unit_id not in actual
+                    or actual[pin.output_unit_id] != pin.numerator_unit_id):
+                issues.append(CatalogueIssue("rate_unit_changed", str(pin.output_unit_id),
+                                             "The reviewed rate relationship differs"))
+        pins = {pin.output_unit_id: pin for pin in plan.rate_units or ()}
+        for approved in plan.metrics:
+            for rate in approved.rate_approvals or ():
+                error = rate_approval_error(rate, approved, pins[rate.output_unit_id], by_unit)
+                if error:
+                    issues.append(CatalogueIssue(error, str(approved.metric_id),
+                                                 "The reviewed rate tuple is incompatible"))
+    except _InvalidChain as exc:
+        issues.append(exc.issue)
+    except ValueError as exc:
+        issues.append(CatalogueIssue("rate_unit_invalid", "rate_units", str(exc)))
     unique_issues = sorted(set(issues), key=lambda item: (item.code, item.reference, item.detail))
     return {
         "schema_version": 1,

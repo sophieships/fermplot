@@ -6,6 +6,10 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from app.services.scientific_rate_units import (
+    lock_rate_catalogue_write, load_rate_units, validate_rate_units,
+)
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -134,6 +138,7 @@ def update_unit(
 ):
     """Update the conversion metadata for a unit."""
     del actor
+    lock_rate_catalogue_write(db)
     unit = _get_unit_or_404(unit_id, db)
     payload = update.model_dump(exclude_unset=True)
 
@@ -160,6 +165,12 @@ def update_unit(
             detail="conversion_factor is required when base_unit_id is set",
         )
 
+    try:
+        with db.no_autoflush:
+            validate_rate_units(load_rate_units(db),
+                                {item.id: item for item in db.scalars(select(Unit))})
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         db.commit()
     except IntegrityError as exc:

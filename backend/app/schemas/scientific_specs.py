@@ -9,7 +9,7 @@ from pydantic import Field, StrictBool, StringConstraints, field_validator, mode
 
 from app.schemas.common import Closed
 
-MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"]
+MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1", "rate:v1"]
 SourceKind = Literal["measurements", "assay_results"]
 EventSelection = Literal["exact", "prior", "next", "nearest"]
 SelectableQuality = Literal["good", "suspect"]
@@ -234,11 +234,6 @@ class EventValueCalculation(Closed):
     parameters: EventValueParameters
 
 
-Calculation = Annotated[
-    ParameterlessCalculation | EventValueCalculation, Field(discriminator="method")
-]
-
-
 class SpecOutput(Closed):
     """The requested unit or explicit dimensionless identity of every reduced value."""
 
@@ -250,6 +245,26 @@ class SpecOutput(Closed):
         if (self.unit_id is None) != self.dimensionless:
             raise ValueError("A null output unit_id requires explicit dimensionless identity")
         return self
+
+
+class RateParameters(Closed):
+    """The reviewed numeric input basis and natural-log or linear fit."""
+
+    fit: Literal["linear", "log_linear"] = "linear"
+    input_basis: SpecOutput
+
+
+class RateCalculation(Closed):
+    """Ordinary least squares with an intercept over native hours."""
+
+    method: Literal["rate:v1"]
+    parameters: RateParameters
+
+
+Calculation = Annotated[
+    ParameterlessCalculation | EventValueCalculation | RateCalculation,
+    Field(discriminator="method"),
+]
 
 
 class ScientificSpecV1(Closed):
@@ -270,6 +285,8 @@ class ScientificSpecV1(Closed):
 
     @model_validator(mode="after")
     def _event_window_pairs_with_event_value(self) -> ScientificSpecV1:
+        if self.calculation.method == "rate:v1" and self.output.dimensionless:
+            raise ValueError("rate:v1 requires a catalogue result unit, including inverse hours")
         is_event_method = self.calculation.method == "event_value:v1"
         is_event_window = self.selection.window.kind == "event"
         if is_event_method and not is_event_window:
@@ -277,3 +294,10 @@ class ScientificSpecV1(Closed):
         if is_event_window and not is_event_method:
             raise ValueError("a window of kind 'event' is only for event_value:v1")
         return self
+
+
+def evaluator_input_basis(spec: ScientificSpecV1) -> SpecOutput:
+    """Return the observation conversion target independently of the result identity."""
+    if isinstance(spec.calculation, RateCalculation):
+        return spec.calculation.parameters.input_basis
+    return spec.output

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db.transaction_budget import transaction_budget
 from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import (
     MAX_CATALOGUE_BYTES,
     catalogue_snapshot,
@@ -31,7 +32,8 @@ def _inspect(engine, plan: PilotCataloguePlan | None) -> dict:
             ):
                 metrics, units, aliases = load_bounded_catalogue(db)
                 report = (
-                    validate_pilot_catalogue(plan, metrics, units, aliases)
+                    validate_pilot_catalogue(plan, metrics, units, aliases,
+                                      rate_units=load_rate_units(db))
                     if plan is not None
                     else catalogue_snapshot(metrics, units, aliases)
                 )

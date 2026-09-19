@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
 from app.schemas.common import ClosedStrict, Revision
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.series import NativeOrigin
@@ -126,6 +127,13 @@ class ResponsePhasePage(_Page):
     phases: list[ResponsePhase] = Field(max_length=200)
 
 
+class ResponseRateChoice(ClosedStrict):
+    """An active reviewed fit/basis/result tuple with its consumed unit meaning."""
+
+    approval: RateApproval
+    relation: RateUnitPin
+
+
 class SelectedMetric(ClosedStrict):
     """A selected global metric's current label and state, without approval inference."""
 
@@ -134,6 +142,9 @@ class SelectedMetric(ClosedStrict):
     display_name: str
     measurement_category: MeasurementCategoryType | None
     default_unit_id: UUID | None
+    rate_choices: list[ResponseRateChoice] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     method: str | None
     basis: str | None
     wavelength: float | None = Field(allow_inf_nan=False)

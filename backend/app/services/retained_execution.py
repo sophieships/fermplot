@@ -51,6 +51,7 @@ from app.schemas.retained_inputs import (
     RetainedManifestContext,
     RetainedObservation,
     RetainedPlanIdentity,
+    RetainedRateContext,
     RetainedProvenance,
     RetainedScalarResult,
     RetainedSourceReference,
@@ -59,7 +60,7 @@ from app.schemas.retained_inputs import (
     ScalarSourceEvidence,
     canonical_retained_bytes,
 )
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
@@ -91,6 +92,8 @@ from app.services.retained_storage import (
     store_scientific_chunk,
 )
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
+from app.services.pilot_catalogue_plans import plan_admission_refusal
+from app.services.scientific_rate_units import log_chain_compatible, matching_rate_approval
 from app.services.scientific_methods import (
     ReasonCode,
     Observation,
@@ -261,6 +264,8 @@ def _resolver_digest() -> str:
         Path(__file__).with_name("scientific_eligibility.py"),
         Path(__file__).with_name("scientific_catalog.py"),
         Path(__file__).with_name("catalogue_readiness.py"),
+        Path(__file__).with_name("scientific_rate_units.py"),
+        Path(__file__).with_name("pilot_catalogue_plans.py"),
         Path(__file__).with_name("catalogue_json.py"),
         Path(__file__).with_name("unit_resolution.py"),
         Path(__file__).parent.parent / "models" / "core.py",
@@ -469,8 +474,9 @@ def _input(
         else Unresolved(acquisition_reason),
         values_unit_id=Unresolved(output_unit_reason)
         if output_unit_reason
-        else spec.output.unit_id,
-        values_dimensionless=spec.output.dimensionless and output_unit_reason is None,
+        else evaluator_input_basis(spec).unit_id,
+        values_dimensionless=(evaluator_input_basis(spec).dimensionless
+                              and output_unit_reason is None),
         observations=observations,
         window_instance=instance,
     )
@@ -549,6 +555,16 @@ def _stream_scalar_snapshot(
     metric, approval, units, report, fingerprint = catalogue(
         db, catalogue_plan, spec.input.metric_id
     )
+    if (spec.calculation.method == "rate:v1"
+            and plan_admission_refusal(catalogue_plan.model_dump(mode="json"), spec=spec)):
+        raise RetainedStorageError("retained_metric_unapproved")
+    rate_relation = next((pin for pin in catalogue_plan.rate_units or ()
+                          if pin.output_unit_id == spec.output.unit_id), None)
+    unit_reason = output_reason(spec, approval, units, rate_relation)
+    log_incompatible = ()
+    if spec.calculation.method == "rate:v1" and spec.calculation.parameters.fit == "log_linear":
+        log_incompatible = tuple(unit_id for unit_id in approval.source_unit_ids
+                                 if not log_chain_compatible(unit_id, units))
     base = observation_query(workspace_id, run_id, spec, fingerprint)
     evidence, references, proofs, unavailable, source_ids = [], [], [], set(), []
     for source in _verified_sources(
@@ -593,7 +609,7 @@ def _stream_scalar_snapshot(
     # Both paths stream provenance so both refuse an oversized record identically; only
     # the durable path retains what it read.
     _provenance(db, base, workspace_id, run_id, source_ids, writer, checkpoint)
-    reason = eligibility(base, approval, unavailable)
+    reason = eligibility(base, approval, unavailable, log_incompatible=log_incompatible)
     if budget.count_before_extraction:
         checkpoint()
         eligible = db.scalar(
@@ -607,7 +623,6 @@ def _stream_scalar_snapshot(
         db, workspace_id, run_id, spec, base, reason
     )
     window = resolve_window(db, run, acquisition, spec)
-    unit_reason = output_reason(spec, approval, units)
     unresolved = bool(acq_reason or unit_reason or window.kind == "unresolved")
     counts = Counter()
     selected_count = 0
@@ -659,7 +674,8 @@ def _stream_scalar_snapshot(
             catalogue_digest=report["catalogue_digest"],
             reviewer=catalogue_plan.reviewer,
             reviewed_at=catalogue_plan.reviewed_at,
-            consumed_approval=approval,
+            consumed_approval=approval if spec.calculation.method == "rate:v1"
+            else approval.model_copy(update={"rate_approvals": None}),
         ),
         spec=spec,
         metric=json.loads(
@@ -673,6 +689,10 @@ def _stream_scalar_snapshot(
             )
         ),
         units=retained_units(units),
+        rate=RetainedRateContext(relation=rate_relation,
+                                 approval=matching_rate_approval(spec, approval))
+        if spec.calculation.method == "rate:v1" and rate_relation is not None
+        and matching_rate_approval(spec, approval) is not None else None,
         acquisition=acquisition,
         acquisition_reason=acq_reason,
         eligible_acquisition_count=acq_count,

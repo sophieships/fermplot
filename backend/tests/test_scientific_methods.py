@@ -741,8 +741,12 @@ def test_registry_covers_exactly_the_specified_methods():
 def test_registry_parameters_fixtures_and_identity_are_usable(method):
     definition = METHOD_REGISTRY[method]
     parameters = {"selection": "exact"} if method == "event_value:v1" else {}
+    if method == "rate:v1":
+        parameters = {"input_basis": {"unit_id": str(UNIT), "dimensionless": False}}
     effective = definition.parameter_schema.model_validate(parameters).model_dump(mode="json")
     expected = {"selection": "exact", "tolerance_hours": 0.0} if parameters else {}
+    if method == "rate:v1":
+        expected = {"fit": "linear", **parameters}
     assert effective == expected
     with pytest.raises(ValueError):
         definition.parameter_schema.model_validate(parameters | {"unsupported": 1})
@@ -752,8 +756,8 @@ def test_registry_parameters_fixtures_and_identity_are_usable(method):
         assert Path(__file__).resolve() == (Path(__file__).parents[1] / path).resolve()
         assert callable(globals()[function])
 
-    spec = _event_spec("exact") if parameters else _spec(method)
-    run_input = _at_event(2.0, _obs("a", 3.0, 2.0)) if parameters else _input([_obs("a", 3.0, 2.0)])
+    spec = _event_spec("exact") if method == "event_value:v1" else _spec(method, parameters=parameters)
+    run_input = _at_event(2.0, _obs("a", 3.0, 2.0)) if method == "event_value:v1" else _input([_obs("a", 3.0, 2.0)])
     result = evaluate(spec, run_input)
     assert result.implementation_digest == definition.implementation_digest
     assert len(bytes.fromhex(result.implementation_digest)) == 32
@@ -779,3 +783,79 @@ def test_unmapped_physical_window_is_incompatible_before_observations(spec):
     assert result.reason == ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE
     assert result.accounting.total == 0
     assert result.value is None
+
+
+def _rate_spec(fit="linear", window=None, dimensionless=False):
+    return _spec("rate:v1", window=window, parameters={
+        "fit": fit, "input_basis": {"unit_id": None if dimensionless else str(UNIT),
+                                    "dimensionless": dimensionless},
+    }).model_copy(update={"output": _spec().output.model_copy(update={"unit_id": OTHER_UNIT})})
+
+
+@pytest.mark.parametrize("times,values,slope,r_squared", [
+    ([0, 1, 3], [1, 2, 2], 2 / 7, 4 / 7),
+    ([0, 1, 1, 3], [0, 0, 2, 3], 1, 19 / 27),
+    ([0, 1, 2], [10, 12, 14], 2, 1),
+    ([0, 1, 2], [25, 29, 33], 4, 1),
+])
+def test_rate_independent_goldens(times, values, slope, r_squared):
+    result = evaluate(_rate_spec(), _input(iter(_timed(zip(times, values)))))
+    assert (result.outcome, result.value) == (Outcome.VALUE, slope)
+    assert result.fit.r_squared == r_squared
+    assert result.fit.n == len(times) == result.accounting.included
+    assert (result.fit.actual_start_hours, result.fit.actual_end_hours) == (min(times), max(times))
+    assert result.fit.r_squared_reason is None
+    assert result.accounting.nonpositive == 0
+
+
+def test_rate_log_accounting_and_selected_infinity_precedence():
+    spec = _rate_spec("log_linear", {"kind": "interval", "start_hours": 0, "end_hours": 3})
+    observations = _timed([(0, 1), (1, 2), (3, 8)]) + [
+        _obs("bad", 0, -1, "bad"), _obs("missing", None, 1),
+        _obs("untimed", 4), _obs("outside", math.inf, 4),
+        _obs("zero", 0, 2), _obs("negative", -2, 2),
+    ]
+    result = evaluate(spec, _input(observations))
+    assert result.value == pytest.approx(0.6931471805599453, abs=1e-15)
+    assert result.fit.r_squared == pytest.approx(1, abs=1e-15)
+    assert asdict(result.accounting) == dict(quality_excluded=1, missing_value=1, untimed=1,
+        outside_window=1, non_finite=0, nonpositive=2, included=3)
+    assert result.accounting.total == 9
+    poisoned = evaluate(spec, _input(observations + [_obs("infinite", math.inf, 2)]))
+    assert poisoned.reason == ReasonCode.NON_FINITE_VALUE
+    assert poisoned.value is None and poisoned.fit.n == 3
+    assert poisoned.fit.r_squared_reason == "fit_unavailable"
+    assert poisoned.accounting.total == 10
+    all_window = evaluate(_rate_spec(), _input(_timed([(0, 1), (1, 2), (2, 3)]) + [_obs("u", 7)]))
+    assert all_window.value == 1 and all_window.accounting.untimed == 1
+
+
+@pytest.mark.parametrize("points,reason,value,r_squared_reason", [
+    ([(0, 5), (1, 5), (3, 5)], None, 0, "constant_response"),
+    ([(2, 1), (2, 2), (2, 3)], ReasonCode.DEGENERATE_RATE_TIME, None, "fit_unavailable"),
+    ([(0, 1), (1, 2)], ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS, None, "fit_unavailable"),
+    ([], ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS, None, "fit_unavailable"),
+    ([(0, -1e308), (1e-308, 0), (2e-308, 1e308)], ReasonCode.NON_FINITE_VALUE, None, "fit_unavailable"),
+])
+def test_rate_nonvalue_and_constant_fit_evidence(points, reason, value, r_squared_reason):
+    result = evaluate(_rate_spec(), _input(_timed(points)))
+    assert (result.reason, result.value) == (reason, value)
+    assert result.fit.n == len(points)
+    assert result.fit.r_squared is None
+    assert result.fit.r_squared_reason == r_squared_reason
+
+
+def test_rate_basis_is_distinct_and_legacy_serialization_stays_absent():
+    from app.schemas.retained_inputs import RetainedScalarResult
+    rate = evaluate(_rate_spec(dimensionless=True), _input(
+        _timed([(0, 1), (1, 2), (2, 3)]), values_unit_id=None, values_dimensionless=True))
+    assert rate.value == 1
+    with pytest.raises(ValueError, match="identity"):
+        evaluate(_rate_spec(), _input([], values_unit_id=OTHER_UNIT))
+    retained = RetainedScalarResult.from_result(rate)
+    assert retained.model_dump(mode="json")["accounting"]["nonpositive"] == 0
+    assert retained.fit.n == 3
+    legacy = RetainedScalarResult.from_result(evaluate(_spec(), _input([_obs("a", 3)])))
+    payload = legacy.model_dump_json()
+    assert '"fit"' not in payload and '"nonpositive"' not in payload
+    assert RetainedScalarResult.model_validate_json(payload).model_dump_json() == payload
