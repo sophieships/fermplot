@@ -448,3 +448,11 @@ selection/group metadata from that evidence alone, but never consults current la
 conditions, pointers or catalogue data and never mutates the stored snapshot. Existing
 workspace visibility, no-store, scientific read deadlines and export ceilings continue
 to apply.
+
+Explicit factor source or factor-column selection also requires the complete supported
+cohort and returns `409 prepared_cohort_over_capacity` for oversized cohorts; columns
+are never inferred from a legacy page. On GET routes the new `factor_version_ids`
+parameter is a bounded JSON UUID array: omission means default selection and `[]`
+explicitly hides factor columns. The new `sort` and `value_filter` parameters are
+bounded JSON objects. Existing run/reference/response query parameters retain their
+existing encoding; native scientific table queries carry arrays and objects directly.
