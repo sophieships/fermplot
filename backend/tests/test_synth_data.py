@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 
@@ -13,6 +14,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core.csv_processor import CSVProcessor
+from app.db.corpus.fingerprint import (
+    entry_fingerprint,
+    manifest_fingerprint_payload,
+    sha256_json,
+)
+from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
@@ -334,22 +341,71 @@ def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
     assert sum(row["expected_measurement_count"] for row in manifest_rows) == 94899
 
 
+def _verified_preview_manifest(directory):
+    rows = [json.loads(line) for line in (directory / "manifest.jsonl").read_text().splitlines()]
+    manifests = [SyntheticRunManifest.model_validate(row) for row in rows]
+    for manifest in manifests:
+        for path, expected_hash in (
+            (manifest.csv_path, manifest.csv_sha256),
+            (manifest.truth_path, manifest.truth_sha256),
+        ):
+            assert hashlib.sha256((directory / path).read_bytes()).hexdigest() == expected_hash
+        assert entry_fingerprint(manifest) == manifest.entry_fingerprint
+    fingerprint = sha256_json([
+        manifest_fingerprint_payload(manifest)
+        for manifest in sorted(manifests, key=lambda item: item.corpus_run_key)
+    ])
+    assert all(manifest.corpus_fingerprint == fingerprint for manifest in manifests)
+    return rows
+
+
+def _assert_preview_matches_committed(generated_dir):
+    committed = sorted(p for p in PREVIEW_DIR.iterdir() if p.is_file())
+    assert committed, "no committed preview fixtures found"
+    assert {p.name for p in generated_dir.iterdir() if p.is_file()} == {
+        p.name for p in committed
+    }
+
+    committed_rows = _verified_preview_manifest(PREVIEW_DIR)
+    generated_rows = _verified_preview_manifest(generated_dir)
+    # These digests depend on the two portable diagnostics; verify identities before comparing.
+    for rows in (committed_rows, generated_rows):
+        for row in rows:
+            for key in ("truth_sha256", "entry_fingerprint", "corpus_fingerprint"):
+                del row[key]
+    assert json.dumps(generated_rows, sort_keys=True) == json.dumps(committed_rows, sort_keys=True)
+
+    for path in committed:
+        regenerated = generated_dir / path.name
+        if path.name == "manifest.jsonl":
+            continue
+        if path.name.endswith(".truth.json"):
+            expected = json.loads(path.read_text())
+            actual = json.loads(regenerated.read_text())
+            # Linux and macOS reductions differ by a few ULPs in these balance diagnostics.
+            for key in ("evaporated_volume_l", "maximum_working_volume_l"):
+                reference = expected["balance"][key]
+                value = actual["balance"][key]
+                assert type(value) is type(reference)
+                assert math.isfinite(reference) and math.isfinite(value)
+                assert (
+                    math.nextafter(reference, -math.inf, steps=8)
+                    <= value <= math.nextafter(reference, math.inf, steps=8)
+                ), f"{path.name}: balance.{key} exceeds 8 ULPs"
+                actual["balance"][key] = reference
+            assert json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True), (
+                f"{path.name} drifted outside the portable balance diagnostics"
+            )
+        else:
+            assert regenerated.read_bytes() == path.read_bytes(), (
+                f"{path.name} drifted from committed fixture"
+            )
+
+
 def test_committed_preview_fixtures_match_fresh_generator_output(tmp_path):
     campaign = _load_campaign("company_history_preview")
     simulate_campaign(campaign, RunRecipe(), tmp_path)
-
-    committed = sorted(p for p in PREVIEW_DIR.iterdir() if p.is_file())
-    assert committed, "no committed preview fixtures found"
-
-    committed_names = {p.name for p in committed}
-    generated_names = {p.name for p in tmp_path.iterdir() if p.is_file()}
-    assert generated_names == committed_names
-
-    for path in committed:
-        regenerated = tmp_path / path.name
-        committed_hash = hashlib.sha256(path.read_bytes()).hexdigest()
-        regenerated_hash = hashlib.sha256(regenerated.read_bytes()).hexdigest()
-        assert regenerated_hash == committed_hash, f"{path.name} drifted from committed fixture"
+    _assert_preview_matches_committed(tmp_path)
 
 
 def test_company_history_1k_factory_declares_company_scale_corpus():
