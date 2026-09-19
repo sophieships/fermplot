@@ -25,6 +25,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
     groupId,
     onZoomChange,
     onCursorChange,
+    onYScaleChange,
   }: {
     chart: {
       metricName: string;
@@ -36,11 +37,13 @@ vi.mock('@/components/charts/metric-panel', () => ({
       assayPoints: unknown[];
       flaggedPoints: unknown[];
       productionBand: { from: number; to: number } | null;
+      yScale?: string;
     };
     footnote: string;
     groupId: string;
     onZoomChange?: (window: [number, number] | null) => void;
     onCursorChange?: (hours: number | null) => void;
+    onYScaleChange?: (scale: 'linear' | 'log') => void;
   }) => (
     <section
       data-testid="metric-panel"
@@ -54,6 +57,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
       }
       data-assays={chart.assayPoints.length}
       data-flagged={chart.flaggedPoints.length}
+      data-y-scale={chart.yScale}
     >
       {footnote}
       <button type="button" onClick={() => onZoomChange?.([2, 8])}>
@@ -61,6 +65,9 @@ vi.mock('@/components/charts/metric-panel', () => ({
       </button>
       <button type="button" onClick={() => onCursorChange?.(6)}>
         Hover {chart.metricName.split(' · Acquisition')[0]}
+      </button>
+      <button type="button" onClick={() => onYScaleChange?.('log')}>
+        Log {chart.metricName.split(' · Acquisition')[0]}
       </button>
     </section>
   ),
@@ -1045,5 +1052,43 @@ describe('DataTab loading state', () => {
 
     expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
     expect(screen.getAllByTestId('metric-panel-skeleton')).toHaveLength(4);
+  });
+});
+
+describe('DataTab y axis scale (#803)', () => {
+  it('draws every panel linear while the URL says nothing', async () => {
+    state.search = 'preset=process';
+    renderTab();
+
+    for (const panel of await screen.findAllByTestId('metric-panel')) {
+      expect(panel).toHaveAttribute('data-y-scale', 'linear');
+    }
+  });
+
+  it('carries `log` from the URL to the panel it names, and to no other', async () => {
+    state.search = 'preset=process&log=ph';
+    renderTab();
+
+    await screen.findAllByTestId('metric-panel');
+    const scales = new Map(
+      screen
+        .getAllByTestId('metric-panel')
+        .map((panel) => [panel.getAttribute('data-metric'), panel.getAttribute('data-y-scale')])
+    );
+
+    expect(scales.get('Acidity (pH)')).toBe('log');
+    expect(scales.get('Dissolved Oxygen')).toBe('linear');
+  });
+
+  it('writes the choice to the URL, keyed by metric code', async () => {
+    state.search = 'preset=process';
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Log Acidity (pH)' }));
+
+    await waitFor(() =>
+      expect(state.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?preset=process&log=ph`)
+    );
   });
 });

@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
-import type { RunTimeAxisMode } from '@/components/charts/metric-panel-option';
+import type { RunTimeAxisMode, YAxisScale } from '@/components/charts/metric-panel-option';
 import {
   DEFAULT_METRIC_PRESET,
   type MetricPresetId,
@@ -17,11 +17,14 @@ export interface RunPlotParams {
   xMode: RunTimeAxisMode;
   layoutMode: RunPlotLayoutMode;
   showAll: boolean;
+  /** Metric codes drawn on a log10 y axis; absent from the set means linear (#803). */
+  logMetrics: ReadonlySet<string>;
   setPreset: (preset: MetricPresetId) => void;
   setMetrics: (codes: readonly string[]) => void;
   setXMode: (mode: RunTimeAxisMode) => void;
   setLayoutMode: (mode: RunPlotLayoutMode) => void;
   setShowAll: (showAll: boolean) => void;
+  setMetricScale: (codes: readonly string[], scale: YAxisScale) => void;
 }
 
 const METRICS_PARAM = 'metrics';
@@ -29,6 +32,7 @@ const PRESET_PARAM = 'preset';
 const X_PARAM = 'x';
 const LAYOUT_PARAM = 'layout';
 const SHOW_ALL_PARAM = 'all';
+const LOG_PARAM = 'log';
 
 function parseXMode(value: string | null): RunTimeAxisMode {
   return value === 'clock' ? 'clock' : 'relative';
@@ -64,12 +68,21 @@ export function useRunPlotParams(runId: string): RunPlotParams {
     [metricsParam]
   );
 
+  const logParam = searchParams.get(LOG_PARAM);
+  // Memoised on the raw string for the same reason `metrics` is: the grid's chart memo
+  // depends on this Set, and a fresh one per render re-creates every ECharts instance.
+  const logMetrics = useMemo(
+    () => new Set(logParam === null ? [] : logParam.split(',').filter(Boolean)),
+    [logParam]
+  );
+
   return {
     preset: parseMetricPreset(searchParams.get(PRESET_PARAM)),
     metrics,
     xMode: parseXMode(searchParams.get(X_PARAM)),
     layoutMode: parseLayoutMode(searchParams.get(LAYOUT_PARAM)),
     showAll: searchParams.get(SHOW_ALL_PARAM) === '1',
+    logMetrics,
     setPreset: (preset) =>
       write({
         [PRESET_PARAM]: preset === DEFAULT_METRIC_PRESET ? null : preset,
@@ -88,5 +101,15 @@ export function useRunPlotParams(runId: string): RunPlotParams {
         [SHOW_ALL_PARAM]: showAll ? '1' : null,
         [METRICS_PARAM]: null,
       }),
+    // Not cleared by the preset, the chips or Show all: this is a preference keyed by metric
+    // code, and a metric brought back should return on the scale the reader last chose.
+    setMetricScale: (codes, scale) => {
+      const next = new Set(logMetrics);
+      for (const code of codes) {
+        if (scale === 'log') next.add(code);
+        else next.delete(code);
+      }
+      write({ [LOG_PARAM]: next.size > 0 ? [...next].join(',') : null });
+    },
   };
 }
