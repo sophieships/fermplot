@@ -13,6 +13,7 @@ import type {
   SummaryRunContext,
   SummaryOptions,
 } from '@/lib/validation/study-summary.schema';
+import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import { designSelectClass } from '../lib/design-utils';
 import { OBJECTIVE_LABELS } from '../lib/response-drafts';
 import {
@@ -233,10 +234,12 @@ function ResponsePanel({
   response,
   runs,
   options,
+  factorUnits,
 }: {
   response: ResponseSummary;
   runs: readonly SummaryRunContext[];
   options: SummaryOptions;
+  factorUnits: FactorUnitLabels;
 }) {
   const unit = response.output_unit?.symbol ?? null;
   const objective = response.response;
@@ -274,7 +277,12 @@ function ResponsePanel({
       </header>
       <Exclusions exclusions={response.exclusions} candidateCount={response.candidate_count} />
       {response.plot ? (
-        <ResultsSummaryPlot response={response} runs={runs} options={options} />
+        <ResultsSummaryPlot
+          response={response}
+          runs={runs}
+          options={options}
+          factorUnits={factorUnits}
+        />
       ) : (
         <p className="text-muted-foreground text-xs">
           {options.factor_id
@@ -385,7 +393,13 @@ export function SummaryFactorControls({
   );
 }
 
-export function SummaryView({ summary }: { summary: PreparedSummary }) {
+export function SummaryView({
+  summary,
+  factorUnits = {},
+}: {
+  summary: PreparedSummary;
+  factorUnits?: FactorUnitLabels;
+}) {
   return (
     <div className="min-w-0 space-y-4">
       <p className="text-muted-foreground text-sm">
@@ -399,6 +413,7 @@ export function SummaryView({ summary }: { summary: PreparedSummary }) {
             response={response}
             runs={summary.runs}
             options={summary.options}
+            factorUnits={factorUnits}
           />
         ))
       ) : (

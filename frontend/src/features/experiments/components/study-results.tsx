@@ -11,7 +11,7 @@ import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { MATRIX_PAGE_SIZE, type MatrixSort } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useDesignFactors } from '../hooks/use-design-pages';
+import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useResponseRefresh } from '../hooks/use-response-refresh';
 import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
@@ -96,6 +96,13 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   const command = useResponseJobCommand({ experimentId: experiment.id, onDenied });
 
   const study = matrix.data;
+  const catalog = useDesignCatalog(
+    active && (Boolean(factorId) || Boolean(study?.factor_columns?.length))
+  );
+  const factorUnits = useMemo(
+    () => Object.fromEntries((catalog.data ?? []).map((unit) => [unit.id, unit.symbol])),
+    [catalog.data]
+  );
   const refresh = useResponseRefresh(
     experiment,
     study,
@@ -392,7 +399,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
               </AlertDescription>
             </Alert>
           ) : summary.data ? (
-            <SummaryView summary={summary.data} />
+            <SummaryView summary={summary.data} factorUnits={factorUnits} />
           ) : (
             <p role="status" className="text-muted-foreground text-sm">
               Loading summary…

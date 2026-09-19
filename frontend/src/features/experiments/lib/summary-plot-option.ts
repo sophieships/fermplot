@@ -10,6 +10,7 @@ import type {
   SummaryPlotPoint,
   SummaryRunContext,
 } from '@/lib/validation/study-summary.schema';
+import { factorUnitLabel, type FactorUnitLabels } from './factor-unit-label';
 import { blockLabel, SAMPLE_ROLE_LABELS } from './results-display';
 
 const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'roundRect', 'pin'] as const;
@@ -46,19 +47,26 @@ function levelKey(condition: SummaryPlotCondition | null): string {
     : MISSING;
 }
 
-export function conditionText(condition: SummaryPlotCondition | null, source: string): string {
+export function conditionText(
+  condition: SummaryPlotCondition | null,
+  source: string,
+  units: FactorUnitLabels = {}
+): string {
   if (!condition) return `No ${source} value`;
-  const unit = condition.dimensionless
-    ? 'dimensionless'
-    : condition.unit_id
-      ? `unit ${condition.unit_id}`
-      : '';
-  return `${condition.factor_name}: ${condition.value_numeric ?? condition.value_categorical}${unit ? ` · ${unit}` : ''}`;
+  const unit = condition.value_numeric === null ? '' : factorUnitLabel(condition, units);
+  return `${condition.factor_name}: ${condition.value_numeric ?? condition.value_categorical}${unit ? ` ${unit}` : ''}`;
+}
+
+export function conditionIdentity(condition: SummaryPlotCondition | null): string {
+  return condition
+    ? `Version ${condition.factor_version_id}${condition.unit_id ? ` · unit ${condition.unit_id}` : ''}`
+    : '';
 }
 
 export interface SummaryPlotLevel {
   key: string;
   label: string;
+  identity: string;
   color: string;
   symbol: (typeof SYMBOLS)[number];
 }
@@ -75,6 +83,7 @@ export interface SummaryPlotPanel {
   key: string;
   title: string;
   identity: string;
+  unitLabel: string;
   block: string | null;
   numeric: boolean;
   missing: boolean;
@@ -96,7 +105,8 @@ export function summaryPlotModel(
   response: ResponseSummary,
   runs: readonly SummaryRunContext[],
   options: SummaryOptions,
-  theme: ChartTheme
+  theme: ChartTheme,
+  units: FactorUnitLabels = {}
 ) {
   const points = response.plot?.points ?? [];
   const source = options.condition_kind ?? 'planned';
@@ -111,8 +121,9 @@ export function summaryPlotModel(
     .map(([key, condition], index) => ({
       key,
       label: options.second_factor_id
-        ? `${conditionText(condition, source)}${condition ? ` · version ${condition.factor_version_id}` : ' for second factor'}`
+        ? `${conditionText(condition, source, units)}${condition ? '' : ' for second factor'}`
         : 'Eligible run',
+      identity: conditionIdentity(condition),
       color: key === MISSING ? theme.mutedForeground : theme.series[index % theme.series.length],
       symbol: SYMBOLS[index % SYMBOLS.length],
     }));
@@ -166,8 +177,11 @@ export function summaryPlotModel(
       panels.push({
         key: JSON.stringify([key, block.block_label]),
         title: condition ? condition.factor_name : `No ${source} ${primaryName} value`,
-        identity: condition
-          ? `Version ${condition.factor_version_id} · ${condition.dimensionless ? 'dimensionless' : condition.unit_id ? `unit ${condition.unit_id}` : 'categorical'}`
+        identity: conditionIdentity(condition),
+        unitLabel: condition
+          ? condition.value_numeric === null
+            ? 'Categorical'
+            : factorUnitLabel(condition, units)
           : 'Missing primary assignments',
         block: block.block_label,
         numeric,
@@ -202,6 +216,7 @@ export function summaryPlotModel(
     yDomain,
     bounds,
     source,
+    units,
     missingSecondary: options.second_factor_id
       ? points.filter((point) => !point.secondary).length
       : 0,
@@ -218,15 +233,18 @@ function escapeHtml(value: string): string {
 export function pointDescription(
   datum: SummaryPlotDatum,
   response: ResponseSummary,
-  options: SummaryOptions
+  options: SummaryOptions,
+  units: FactorUnitLabels = {}
 ): string[] {
   const { run, point } = datum;
   const source = options.condition_kind ?? 'planned';
   return [
     run.name,
     `${response.response.label}: ${formatMeasurement(point.value, response.output_unit?.symbol)} (exact ${point.value})`,
-    `${source}: ${conditionText(point.primary, source)}`,
-    ...(options.second_factor_id ? [`${source}: ${conditionText(point.secondary, source)}`] : []),
+    `${source}: ${conditionText(point.primary, source, units)}`,
+    ...(options.second_factor_id
+      ? [`${source}: ${conditionText(point.secondary, source, units)}`]
+      : []),
     `${run.sample_role ? SAMPLE_ROLE_LABELS[run.sample_role] : 'No planned unit'} · ${blockLabel(run.block_label)}`,
     ...(run.replicate_group
       ? [`Replicate ${run.replicate_group} · ${run.replicate_kind ?? 'unspecified'}`]
@@ -265,7 +283,9 @@ export function summaryPlotOption(
         formatter: (params) => {
           const datum =
             panel.points[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
-          return pointDescription(datum, response, options).map(escapeHtml).join('<br/>');
+          return pointDescription(datum, response, options, model.units)
+            .map(escapeHtml)
+            .join('<br/>');
         },
       },
     },
@@ -285,7 +305,7 @@ export function summaryPlotOption(
           const group = panel.means[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
           return [
             meanLabel,
-            conditionText(group, model.source),
+            conditionText(group, model.source, model.units),
             `${formatMeasurement(group.statistics.mean, response.output_unit?.symbol)} · ${group.statistics.run_count} runs`,
             blockLabel(group.block_label),
           ]

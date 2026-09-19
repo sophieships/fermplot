@@ -6,7 +6,12 @@ import {
   type SummaryPlotPoint,
 } from '@/lib/validation/study-summary.schema';
 import { emptyMatrixSelection, summaryParams } from '../hooks/use-study-results';
-import { summaryPlotModel, summaryPlotOption } from '../lib/summary-plot-option';
+import {
+  conditionText,
+  pointDescription,
+  summaryPlotModel,
+  summaryPlotOption,
+} from '../lib/summary-plot-option';
 import { ids, summary } from './study-results-fixtures';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -221,6 +226,33 @@ describe('Summary plot projection', () => {
       PreparedSummarySchema.safeParse({ ...current, options: { ...options, invented: true } })
         .success
     ).toBe(false);
+  });
+
+  it('labels factor units from the catalogue without changing values or retained response units', () => {
+    const { response, runs } = fixture();
+    response.plot.points[0].secondary = {
+      ...primary('0.25'),
+      factor_name: 'IPTG',
+      unit_id: uuid(905),
+    };
+    const units = { [ids.unit]: '°C', [uuid(905)]: 'mM' };
+    const model = summaryPlotModel(response, runs, options, theme, units);
+    expect(model.panels[0].unitLabel).toBe('°C');
+    expect(model.panels[0].identity).toContain(ids.unit);
+    expect(model.levels.some((level) => level.label === 'IPTG: 0.25 mM')).toBe(true);
+    expect(conditionText(response.plot.points[0].primary, 'planned', units)).toBe('Feed: 2 °C');
+    const description = pointDescription(model.panels[0].points[0], response, options, units).join(
+      ' · '
+    );
+    expect(description).toContain('Feed: 2 °C');
+    expect(description).toContain('IPTG: 0.25 mM');
+    expect(description).toContain('frozen g/L');
+    expect(model.panels[0].points[0].point).toEqual(response.plot.points[0]);
+    expect(conditionText(primary('2'), 'planned')).toBe('Feed: 2 Unit label unavailable');
+    expect(
+      conditionText({ ...primary('2'), dimensionless: true, unit_id: null }, 'planned', units)
+    ).toBe('Feed: 2 dimensionless');
+    expect(conditionText(secondary('on'), 'planned', units)).toBe('Shift: on');
   });
 
   it('adds only Summary second-factor selection and explicit source to the cohort whitelist', () => {

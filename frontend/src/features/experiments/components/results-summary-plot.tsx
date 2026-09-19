@@ -12,9 +12,11 @@ import type {
   SummaryOptions,
   SummaryRunContext,
 } from '@/lib/validation/study-summary.schema';
+import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import { blockLabel } from '../lib/results-display';
 import {
   conditionText,
+  conditionIdentity,
   pointDescription,
   summaryPlotModel,
   summaryPlotOption,
@@ -22,25 +24,21 @@ import {
 
 echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, CanvasRenderer]);
 
-function compactIdentity(text: string): string {
-  return text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (id) =>
-    id.slice(0, 8)
-  );
-}
-
 export function ResultsSummaryPlot({
   response,
   runs,
   options,
+  factorUnits,
 }: {
   response: ResponseSummary;
   runs: readonly SummaryRunContext[];
   options: SummaryOptions;
+  factorUnits: FactorUnitLabels;
 }) {
   const theme = useChartTheme();
   const model = useMemo(
-    () => summaryPlotModel(response, runs, options, theme),
-    [response, runs, options, theme]
+    () => summaryPlotModel(response, runs, options, theme, factorUnits),
+    [response, runs, options, theme, factorUnits]
   );
   const count = response.plot?.points.length ?? 0;
   if (!count)
@@ -75,8 +73,8 @@ export function ResultsSummaryPlot({
                 ]
               }
             </span>
-            <span className="break-words" title={level.label}>
-              {compactIdentity(level.label)}
+            <span className="break-words" title={level.identity}>
+              {level.label}
             </span>
           </li>
         ))}
@@ -96,7 +94,7 @@ export function ResultsSummaryPlot({
               {panel.title} · {blockLabel(panel.block)}
             </h5>
             <p className="text-muted-foreground break-words text-xs" title={panel.identity}>
-              {compactIdentity(panel.identity)}
+              {panel.unitLabel}
             </p>
             <div
               role="img"
@@ -155,7 +153,7 @@ export function ResultsSummaryPlot({
                     <th scope="row" className="max-w-64 p-2 font-normal">
                       <span className="font-medium">{datum.run.name}</span>
                       <span className="text-muted-foreground block">
-                        {pointDescription(datum, response, options)
+                        {pointDescription(datum, response, options, factorUnits)
                           .slice(options.second_factor_id ? 4 : 3)
                           .join(' · ')}
                       </span>
@@ -173,12 +171,18 @@ export function ResultsSummaryPlot({
                         </dl>
                       </details>
                     </th>
-                    <td className="max-w-64 break-words p-2">
-                      {conditionText(datum.point.primary, model.source)}
+                    <td
+                      className="max-w-64 break-words p-2"
+                      title={conditionIdentity(datum.point.primary)}
+                    >
+                      {conditionText(datum.point.primary, model.source, factorUnits)}
                     </td>
                     {options.second_factor_id && (
-                      <td className="max-w-64 break-words p-2">
-                        {conditionText(datum.point.secondary, model.source)}
+                      <td
+                        className="max-w-64 break-words p-2"
+                        title={conditionIdentity(datum.point.secondary)}
+                      >
+                        {conditionText(datum.point.secondary, model.source, factorUnits)}
                       </td>
                     )}
                     <td className="p-2 font-mono tabular-nums">{datum.point.value}</td>

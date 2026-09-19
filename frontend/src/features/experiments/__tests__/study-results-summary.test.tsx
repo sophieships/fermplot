@@ -29,7 +29,7 @@ vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
   experimentActionsAPI: { references: vi.fn() },
 }));
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { factors: vi.fn() },
+  experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
 }));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
