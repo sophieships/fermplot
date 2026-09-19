@@ -1,5 +1,13 @@
 'use client';
 
+import { useRef } from 'react';
+import { IconDots } from '@tabler/icons-react';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '@/components/ui/dropdown-menu';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -10,7 +18,6 @@ import type {
   PreparedStudy,
 } from '@/lib/validation/prepared-study.schema';
 import {
-  MATRIX_DEFAULT_COLUMNS,
   MATRIX_MAX_COLUMNS,
   MATRIX_MAX_PAGE_SIZE,
   MATRIX_MAX_REFERENCES,
@@ -49,14 +56,18 @@ function MatrixCell({
   onHistory?: () => void;
   historyLabel?: string;
 }) {
+  const historyTrigger = useRef<HTMLButtonElement>(null);
+  const openHistory = useRef(false);
   const display = cellDisplay(cell);
   const freshness = freshnessDetail(cell);
   return (
-    <td className="max-w-56 px-3 py-3 align-top">
+    <td className="group max-w-56 px-3 py-2 align-top">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono tabular-nums">{display.text}</span>
-        <Badge text={FRESHNESS_LABELS[cell.freshness]} title={freshness} />
-        {cell.latest_job && (
+        {cell.freshness !== 'current' && (
+          <Badge text={FRESHNESS_LABELS[cell.freshness]} title={freshness} />
+        )}
+        {cell.latest_job && cell.latest_job.state !== 'succeeded' && (
           <Badge
             text={JOB_STATE_LABELS[cell.latest_job.state]}
             title={
@@ -66,22 +77,42 @@ function MatrixCell({
             }
           />
         )}
+        {onHistory && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                ref={historyTrigger}
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="ml-auto size-6"
+                aria-label={historyLabel}
+              >
+                <IconDots className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              onCloseAutoFocus={(event) => {
+                if (!openHistory.current) return;
+                event.preventDefault();
+                openHistory.current = false;
+                historyTrigger.current?.focus();
+                onHistory();
+              }}
+            >
+              <DropdownMenuItem
+                onSelect={() => {
+                  openHistory.current = true;
+                }}
+              >
+                History & changes
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
-      {updated && (
-        <p className="text-success mt-2 text-xs font-medium">Updated result · history retained</p>
-      )}
-      {onHistory && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="mt-2"
-          aria-label={historyLabel}
-          onClick={onHistory}
-        >
-          History & changes
-        </Button>
-      )}
+      {updated && <span className="sr-only">Updated result · history retained</span>}
       {cell.freshness_reasons.length > 0 && (
         <p className="text-muted-foreground mt-1 text-xs break-words">{freshness}</p>
       )}
@@ -94,19 +125,26 @@ function MatrixCell({
 
 function RunHeading({ row }: { row: PreparedRun }) {
   const unit = row.unit;
+  const context =
+    row.membership === 'reference'
+      ? `Reference${row.reference_label ? ` · ${row.reference_label}` : ''}${row.reference_removed_at ? ' · removed' : ''}`
+      : unit
+        ? [
+            unit.sample_role !== 'treatment' || unit.block_label
+              ? SAMPLE_ROLE_LABELS[unit.sample_role]
+              : null,
+            unit.block_label,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : 'No planned unit';
+  const subtitle = [context, row.archived ? 'archived' : null].filter(Boolean).join(' · ');
   return (
     <th scope="row" className="max-w-56 px-3 py-3 text-left align-top font-medium">
       <span className="block truncate" title={row.name}>
         {row.name}
       </span>
-      <span className="text-muted-foreground mt-1 block text-xs">
-        {row.membership === 'reference'
-          ? `Reference${row.reference_label ? ` · ${row.reference_label}` : ''}${row.reference_removed_at ? ' · removed' : ''}`
-          : unit
-            ? `${SAMPLE_ROLE_LABELS[unit.sample_role]} · ${blockLabel(unit.block_label)}`
-            : 'No planned unit'}
-        {row.archived && ' · archived'}
-      </span>
+      {subtitle && <span className="text-muted-foreground mt-1 block text-xs">{subtitle}</span>}
     </th>
   );
 }
@@ -187,12 +225,7 @@ export function MatrixColumnChooser({
   const chosen = selection.responseIds;
   return (
     <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="text-sm font-medium">
-        Response columns ({chosen.length || MATRIX_DEFAULT_COLUMNS} of maximum {MATRIX_MAX_COLUMNS})
-      </legend>
-      <p className="text-muted-foreground text-xs">
-        With none chosen the server shows the first {MATRIX_DEFAULT_COLUMNS} active responses.
-      </p>
+      <legend className="text-sm font-medium">Response columns</legend>
       <ul className="flex flex-wrap gap-x-4 gap-y-2">
         {definitions.map((definition) => {
           const checked = chosen.includes(definition.id);
@@ -238,12 +271,12 @@ export function MatrixReferenceChooser({
   if (!references.length) return null;
   return (
     <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="text-sm font-medium">
+      <legend
+        className="text-sm font-medium"
+        title="References are evidence, not study members, and do not rank."
+      >
         Include reference runs ({chosen.length} of maximum {MATRIX_MAX_REFERENCES})
       </legend>
-      <p className="text-muted-foreground text-xs">
-        References are labeled evidence. They are never study members and never rank.
-      </p>
       <ul className="flex flex-wrap gap-x-4 gap-y-2">
         {references.map((reference) => {
           const checked = chosen.includes(reference.run_id);

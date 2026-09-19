@@ -408,15 +408,12 @@ export function DataTab({
         ) : (
           <div className="space-y-4">
             {groups.map(
-              (group) =>
+              (group, groupIndex) =>
                 group.domain && (
                   <section key={group.key} aria-label={group.label} className="space-y-2">
-                    <p className="text-xs text-muted-foreground">
-                      {group.label}
-                      {groups.length > 1 ? ' · independent coordinate group' : ''}
-                    </p>
                     <MetricPanelGrid
                       panels={group.panels}
+                      originLabel={groupIndex > 0 ? group.label : undefined}
                       groupId={`run-panels-${runId}-${group.key}`}
                       xDomain={groups.length === 1 && visibleWindow ? visibleWindow : group.domain}
                       xMode={
@@ -440,21 +437,17 @@ export function DataTab({
           <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
             {gridNotes && domain && (
               <>
-                <span>
-                  Each acquisition is plotted separately; its coordinate origin is named above.
-                </span>
                 {band && groups.some((group) => seriesCanUseRunAnnotations(group.descriptor)) && (
                   <span>
-                    Band: production{' '}
+                    Production band:{' '}
                     <span className="font-mono tabular-nums">
                       {formatHourRange([band.from, band.to])}
                     </span>
-                    .
                   </span>
                 )}
                 {markers.length > 0 &&
                   groups.some((group) => seriesCanUseRunAnnotations(group.descriptor)) && (
-                    <span>Orange rules mark run events.</span>
+                    <span>Orange rules: run events</span>
                   )}
               </>
             )}

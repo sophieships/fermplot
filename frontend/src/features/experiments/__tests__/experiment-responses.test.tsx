@@ -173,7 +173,7 @@ describe('Responses section', () => {
     expect(row).toHaveTextContent('Maximum of Titer, every observation, in g/L');
     expect(row).toHaveTextContent('Version 2');
     expect(row).toHaveTextContent('Primary');
-    expect(screen.getByText('1 / 12 active')).toBeInTheDocument();
+    expect(screen.queryByText('1 / 12 active')).not.toBeInTheDocument();
   });
 
   it('saves a context-only edit without resending the spec', async () => {

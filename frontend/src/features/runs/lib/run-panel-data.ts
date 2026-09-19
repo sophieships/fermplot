@@ -71,6 +71,7 @@ export interface AssaySeries {
   key: string;
   descriptor: SeriesDescriptor;
   metricCode: string;
+  metricName: string;
   name: string;
   unit: string | null;
   points: AssaySeriesPoint[];
@@ -149,6 +150,7 @@ export function assaySeriesForSnapshot(
       key: `assay:${key}`,
       descriptor: result.descriptor,
       metricCode: result.metric_code,
+      metricName: metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol),
       name: `${metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol)} · ${acquisitionLabel(result.descriptor)}`,
       unit: result.descriptor.unit_symbol,
       points: [],
@@ -249,6 +251,37 @@ export function productionBand(
   return { from, to };
 }
 
+/**
+ * What tells two acquisitions of one metric apart in a panel title (#819). Recorded labels
+ * (instrument, channel, replicate) come first, but ingestion rarely records any, so the
+ * source kind separates an assay from an online series and unlabelled acquisitions of one
+ * kind are numbered in plot order. The acquisition id stays in the title tooltip only.
+ */
+export function acquisitionTitleSuffixes(
+  acquisitions: readonly SeriesDescriptor['acquisition'][]
+): string[] {
+  const kinds = new Set(acquisitions.map((acquisition) => acquisition.source_kind));
+  const bases = acquisitions.map((acquisition) =>
+    [
+      acquisition.instrument_label,
+      acquisition.channel_label,
+      acquisition.technical_replicate_label,
+      kinds.size > 1 ? (acquisition.source_kind === 'assay' ? 'assay' : 'online') : null,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  );
+  const shared = new Map<string, number>();
+  for (const base of bases) shared.set(base, (shared.get(base) ?? 0) + 1);
+  const ordinals = new Map<string, number>();
+  return bases.map((base) => {
+    if ((shared.get(base) ?? 0) < 2) return base;
+    const ordinal = (ordinals.get(base) ?? 0) + 1;
+    ordinals.set(base, ordinal);
+    return base ? `${base} ${ordinal}` : `acquisition ${ordinal}`;
+  });
+}
+
 export function buildRunMetricPanels(
   data: RunDataResponse,
   selectedCodes: readonly string[],
@@ -264,7 +297,7 @@ export function buildRunMetricPanels(
         code: variable.series_id,
         descriptor: variable.descriptor,
         observationOrigins: variable.observation_origins,
-        name: `${metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null)} · ${acquisitionLabel(variable.descriptor)}`,
+        name: metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
         unit: variable.descriptor.unit_symbol,
         points: variablePoints(variable),
         qualities: [...variable.qualities],
@@ -300,7 +333,7 @@ export function buildRunMetricPanels(
         code: series.key,
         descriptor: series.descriptor,
         observationOrigins: series.points.map((point) => point.observationOrigin),
-        name: series.name,
+        name: series.metricName,
         unit: series.unit,
         points: [],
         qualities: [],
@@ -311,6 +344,12 @@ export function buildRunMetricPanels(
         toleranceHours: 0,
         footnote: `${series.points.length.toLocaleString()} independent assay observations · no downsampling`,
       });
+    }
+    if (new Set(panels.map((panel) => panel.descriptor.acquisition.id)).size > 1) {
+      const suffixes = acquisitionTitleSuffixes(panels.map((panel) => panel.descriptor.acquisition));
+      for (const [index, panel] of panels.entries()) {
+        panel.name = `${panel.name} · ${suffixes[index]}`;
+      }
     }
     return panels;
   });

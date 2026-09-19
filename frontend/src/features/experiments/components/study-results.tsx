@@ -34,7 +34,6 @@ import {
   MatrixPageControls,
   MatrixReferenceChooser,
   MatrixTable,
-  TotalsSummary,
 } from './results-matrix';
 import { SummaryFactorControls, SummaryView } from './results-summary';
 
@@ -142,11 +141,6 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
     <section aria-label="Prepared results" className="min-w-0 space-y-4">
       <div>
         <h2 className="text-base font-medium">Prepared results</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          {refresh.editable
-            ? 'This selection refreshes when its scientific inputs change. The last successful result stays visible until a refresh succeeds.'
-            : 'Retained results and their execution history.'}
-        </p>
       </div>
       {refresh.updated.size > 0 && (
         <p role="status" className="text-success text-sm">
@@ -248,7 +242,6 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
           ) : (
             <>
               <CohortRefusal study={study} />
-              <TotalsSummary study={study} />
               {study.rows.length ? (
                 <MatrixTable
                   study={study}
@@ -275,8 +268,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                 />
               ) : (
                 <p className="text-muted-foreground rounded-md border p-6 text-sm">
-                  No run is in this selection. Planned units with no execution are counted above,
-                  never listed as runs.
+                  No runs selected.
                 </p>
               )}
               <MatrixPageControls
@@ -301,9 +293,6 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                   className="space-y-3 rounded-md border p-4"
                 >
                   <h3 className="text-sm font-medium">Recompute selected runs</h3>
-                  <p className="text-muted-foreground text-xs">
-                    Every selected run and response is queued together, or nothing is.
-                  </p>
                   <fieldset className="space-y-2" disabled={command.busy}>
                     <legend className="text-xs font-medium">
                       Responses ({chosenRecompute.length} of {responses.length} shown columns)
@@ -334,6 +323,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                   <Button
                     type="button"
                     disabled={command.busy || !selectedRunIds.length || !chosenRecompute.length}
+                    title="Queue all selected runs and responses together, or none."
                     onClick={() => void recompute()}
                   >
                     {command.busy
