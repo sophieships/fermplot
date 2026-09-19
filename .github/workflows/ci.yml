@@ -93,6 +93,8 @@ jobs:
     # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
       UV_NO_SYNC: "1"
+      CI_UNIT_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
+      CI_INTEGRATION_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend
     steps:
@@ -118,7 +120,7 @@ jobs:
       # Must stay above "Export integration database environment": conftest.py switches
       # to integration mode at import time when TEST_DATABASE_URL is set.
       - name: Run unit tests
-        run: uv run pytest -n 2 --dist=worksteal tests -m "not integration"
+        run: uv run pytest -n "$CI_UNIT_WORKERS" --dist=worksteal tests -m "not integration"
 
       - name: Validate production worker compose
         working-directory: .
@@ -283,7 +285,7 @@ jobs:
         run: uv run python -m tests.scientific_regression.report prepare
 
       - name: Run integration tests
-        run: uv run python -m app.db.test_database run -- uv run pytest -n 2 --dist=worksteal --durations=20 tests -m "integration and not scale and not containment and not export_containment"
+        run: uv run python -m app.db.test_database run -- uv run pytest -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20 tests -m "integration and not scale and not containment and not export_containment"
 
       - name: Require complete scientific profile
         if: ${{ !cancelled() }}
