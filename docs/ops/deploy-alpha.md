@@ -91,17 +91,23 @@ JWT_ACCESS_TTL_SECONDS=3600           # fewer refresh rotations while #740 is op
 RATE_LIMIT_ACCESS_REQUEST=1/minute
 FEATURE_PLANNING_ENABLED=true
 FEATURE_RESPONSES_ENABLED=true
+FEATURE_ARTIFACTS_ENABLED=true
+FEATURE_REPORTS_ENABLED=true
+FEATURE_AGENT_ACCESS_ENABLED=true
+FEATURE_SCREENING_ENABLED=true
 ```
 
 `DATABASE_URL` and `MIGRATION_DATABASE_URL` must carry the new password. A wrong
 `ALLOWED_ORIGINS` refuses every state-changing request, including the study adapter's,
 which sends `Origin: <base-url>`.
 
-Capability flags: this build admits `planning` and `responses` only. Setting
-`FEATURE_ARTIFACTS_ENABLED`, `FEATURE_REPORTS_ENABLED`, `FEATURE_AGENT_ACCESS_ENABLED`
-or `FEATURE_SCREENING_ENABLED` to `true` makes the API exit at startup with
-`Capabilities are unavailable in this build` (`backend/app/core/capabilities.py`,
-`IMPLEMENTED_CAPABILITIES`). Enabling any of them on alpha needs a code change first.
+Alpha enables all six capabilities (`docs/ops/workbench-capabilities.md`). The image must
+include the change that removed the capability allowlist; an older image exits at startup
+with `Capabilities are unavailable in this build`. Artifacts, boards, templates and
+screening run inside the default six containers. Reports publish with the flag alone; PDF
+and HTML export needs the Compose `exports` profile and its Chromium image, which alpha
+leaves off at first, so export requests stay queued. Mint agent credentials with short
+lifetimes.
 
 ## 4. Start, health, first administrator
 
