@@ -9,6 +9,7 @@ import type {
   MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
   RunTimeAxisMode,
+  YAxisScale,
 } from '@/components/charts/metric-panel-option';
 import type { RunEventMarker } from '@/components/charts/run-event-markers';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,8 @@ export interface MetricPanelSpec {
   descriptor: SeriesDescriptor;
   observationOrigins: ObservationOrigin[];
   code: string;
+  /** The metric this panel was built for; one metric can hold several panels. */
+  metricCode: string;
   name: string;
   unit: string | null;
   points: [number, number | null][];
@@ -49,6 +52,8 @@ interface MetricPanelGridProps {
   onExportPanel: (slot: number) => void;
   onViewAsTable?: (slot: number) => void;
   onZoomChange?: (window: ChartWindow | null) => void;
+  logMetrics?: ReadonlySet<string>;
+  onMetricScaleChange?: (codes: readonly string[], scale: YAxisScale) => void;
 }
 
 const HOVER_CARD_WIDTH_PX = 304;
@@ -72,6 +77,8 @@ export function MetricPanelGrid({
   onExportPanel,
   onViewAsTable,
   onZoomChange,
+  logMetrics,
+  onMetricScaleChange,
 }: MetricPanelGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
@@ -119,8 +126,9 @@ export function MetricPanelGrid({
         xMode,
         clockOriginMs,
         slot,
+        yScale: (logMetrics?.has(panel.metricCode) ? 'log' : 'linear') as YAxisScale,
       })),
-    [panels, events, productionBand, xDomain, xMode, clockOriginMs]
+    [panels, events, productionBand, xDomain, xMode, clockOriginMs, logMetrics]
   );
 
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
@@ -228,6 +236,10 @@ export function MetricPanelGrid({
                 onZoomChange={onZoomChange}
                 onExportPng={() => onExportPanel(slot)}
                 onViewAsTable={onViewAsTable && (() => onViewAsTable(slot))}
+                onYScaleChange={
+                  onMetricScaleChange &&
+                  ((scale) => onMetricScaleChange([panel.metricCode], scale))
+                }
               />
             </MetricPanelBoundary>
           ))}

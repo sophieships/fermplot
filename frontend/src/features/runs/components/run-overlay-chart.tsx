@@ -3,8 +3,15 @@
 import dynamic from 'next/dynamic';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import type { ChartWindow } from '@/components/charts/chart-window';
+import type { YAxisScale } from '@/components/charts/metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
+import { runTimeSeriesLogOmissions } from '@/components/charts/run-time-series-options';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import {
+  SEGMENTED_CLASS,
+  SEGMENTED_ITEM_CLASS,
+} from '@/features/runs/components/data-tab-controls';
 import {
   assaySeriesForSnapshot,
   buildRunMetricPanels,
@@ -16,7 +23,7 @@ import {
   seriesCoordinateKey,
 } from '@/lib/series-identity';
 import { formatUnitSymbol } from '@/lib/units';
-import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
+import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type {
   RunDataResponse,
   RunDataVariable,
@@ -38,6 +45,8 @@ interface RunOverlayChartProps {
   events?: readonly RunEventSummary[];
   slotColor: (slot: number) => string;
   onZoomChange?: (window: ChartWindow | null) => void;
+  logMetrics?: ReadonlySet<string>;
+  onMetricScaleChange?: (codes: readonly string[], scale: YAxisScale) => void;
 }
 
 export function RunOverlayChart({
@@ -48,6 +57,8 @@ export function RunOverlayChart({
   events,
   slotColor,
   onZoomChange,
+  logMetrics,
+  onMetricScaleChange,
 }: RunOverlayChartProps) {
   const assays = assaySeriesForSnapshot(assayResults, samples);
   const codes = [
@@ -110,6 +121,54 @@ export function RunOverlayChart({
           ),
         ].sort((left, right) => left - right);
         const plottedData = { ...data, variables: groupVariables, unified_time: times };
+        // One scale per axis: two metrics sharing an axis but not a scale cannot be read
+        // against each other, so an axis is logarithmic only when every member is.
+        const axisInfo = axes.map((axis, index) => {
+          const memberCodes = [...new Set(axis.map((panel) => panel.metricCode))];
+          const logged = memberCodes.filter((code) => logMetrics?.has(code));
+          return {
+            id: (index + 1) as AxisId,
+            memberCodes,
+            names: [...new Set(axis.map((panel) => metricNames.get(panel.code)))].join(', '),
+            unit: axis[0].unit,
+            log: memberCodes.length > 0 && logged.length === memberCodes.length,
+            mixed: logged.length > 0 && logged.length < memberCodes.length,
+          };
+        });
+        const axisScales = new Map<AxisId, YAxisScale>(
+          axisInfo.map((axis) => [axis.id, axis.log ? 'log' : 'linear'])
+        );
+        const groupOverlay =
+          groupAssays.length > 0 ? { results: groupAssays, samples } : undefined;
+        const logSummaries = runTimeSeriesLogOmissions(
+          plottedData,
+          layout,
+          axisScales,
+          groupOverlay
+        );
+        const labelOf = (axisId: AxisId) => {
+          const axis = axisInfo.find((entry) => entry.id === axisId);
+          return (axis?.unit ? formatUnitSymbol(axis.unit) : null) ?? axis?.names ?? '';
+        };
+        const omittedTotal = logSummaries.reduce((total, axis) => total + axis.omitted, 0);
+        const logNotes: string[] = [];
+        if (omittedTotal > 0) {
+          const perAxis = logSummaries
+            .filter((axis) => axis.omitted > 0)
+            .map((axis) => `${labelOf(axis.axisId)}: ${axis.omitted}`)
+            .join(', ');
+          logNotes.push(
+            `${omittedTotal} nonpositive ${omittedTotal === 1 ? 'point' : 'points'} not drawn on the log axis${
+              logSummaries.length > 1 ? ` (${perAxis})` : ''
+            }.`
+          );
+        }
+        for (const axis of logSummaries) {
+          if (axis.drawn === 0)
+            logNotes.push(
+              `No positive values on the ${labelOf(axis.axisId)} axis to draw on a log scale; switch it to Linear.`
+            );
+        }
         return (
           <section
             key={group.key}
@@ -120,7 +179,7 @@ export function RunOverlayChart({
               <span className="text-sm font-medium">Overlay · {group.label}</span>
               <span className="flex-1" />
               {axes.map((axis, index) => (
-                <span key={index} className="flex items-center gap-1.5 text-xs">
+                <div key={index} className="flex items-center gap-1.5 text-xs">
                   <span
                     aria-hidden="true"
                     className="h-[3px] w-3 rounded-sm"
@@ -146,7 +205,34 @@ export function RunOverlayChart({
                     : 'acquisitions'}
                   {axis[0].unit ? ` · ${formatUnitSymbol(axis[0].unit)}` : ''} ·{' '}
                   {index === 0 ? 'left' : 'right'}
-                </span>
+                  {onMetricScaleChange && (
+                    <ToggleGroup
+                      type="single"
+                      value={axisInfo[index].log ? 'log' : 'linear'}
+                      onValueChange={(value) =>
+                        value &&
+                        onMetricScaleChange(
+                          axisInfo[index].memberCodes,
+                          value === 'log' ? 'log' : 'linear'
+                        )
+                      }
+                      className={SEGMENTED_CLASS}
+                      aria-label={`${axisInfo[index].names} y axis scale`}
+                      title={
+                        axisInfo[index].mixed
+                          ? `Log applies to every metric on this axis: ${axisInfo[index].names}`
+                          : undefined
+                      }
+                    >
+                      <ToggleGroupItem value="linear" className={SEGMENTED_ITEM_CLASS}>
+                        Linear
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="log" className={SEGMENTED_ITEM_CLASS}>
+                        Log
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                  )}
+                </div>
               ))}
             </header>
             <RunTimeSeriesChart
@@ -156,7 +242,16 @@ export function RunOverlayChart({
               samples={samples}
               events={seriesCanUseRunAnnotations(group.descriptor) ? events : []}
               onZoomChange={groups.length === 1 ? onZoomChange : undefined}
+              axisScales={axisScales}
             />
+            {logNotes.length > 0 && (
+              <p
+                className="mt-1.5 text-xs text-muted-foreground"
+                data-testid="overlay-log-omission-note"
+              >
+                {logNotes.join(' ')}
+              </p>
+            )}
             <p className="mt-1.5 text-xs text-muted-foreground">
               Each acquisition stays separate. This coordinate group uses at most two y-axes.
               {leftBehind.length > 0 &&

@@ -18,6 +18,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useChartTheme } from '@/lib/chart-theme';
@@ -26,9 +30,11 @@ import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-wi
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
+  metricPanelLogOmissions,
   PANEL_CHART_HEIGHT_PX,
   PANEL_WIDTH,
   panelSlotColor,
+  type YAxisScale,
 } from './metric-panel-option';
 
 echarts.use([
@@ -51,6 +57,8 @@ export interface MetricPanelProps {
   onExportPng?: () => void;
   onViewAsTable?: () => void;
   onExportCsv?: () => void;
+  /** Given, the panel menu offers the y axis scale; omitted, there is no such control. */
+  onYScaleChange?: (scale: YAxisScale) => void;
   exportCsvLabel?: string;
   showSlotSwatch?: boolean;
   titleMeta?: React.ReactNode;
@@ -71,6 +79,7 @@ export function MetricPanel({
   onExportPng,
   onViewAsTable,
   onExportCsv,
+  onYScaleChange,
   exportCsvLabel = 'Export CSV',
   showSlotSwatch = true,
   titleMeta,
@@ -101,6 +110,9 @@ export function MetricPanel({
     () => buildMetricPanelOption({ ...chart, theme, plotWidthPx }),
     [chart, plotWidthPx, theme]
   );
+
+  const log = chart.yScale === 'log';
+  const omissions = useMemo(() => (log ? metricPanelLogOmissions(chart) : null), [chart, log]);
 
   const onChartReady = useCallback(
     (instance: ECharts) => {
@@ -149,6 +161,14 @@ export function MetricPanel({
         <span className="truncate text-sm font-medium">{chart.metricName}</span>
         {unit && <span className="shrink-0 font-mono text-xs text-muted-foreground">{unit}</span>}
         {titleMeta}
+        {log && (
+          <span
+            className="shrink-0 rounded-sm border px-1 font-mono text-[10px] uppercase leading-4 text-muted-foreground"
+            title="Logarithmic y axis, base 10"
+          >
+            log
+          </span>
+        )}
         <span className="flex-1" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -170,25 +190,53 @@ export function MetricPanel({
             <DropdownMenuItem disabled={!onViewAsTable} onSelect={() => onViewAsTable?.()}>
               View as table
             </DropdownMenuItem>
+            {onYScaleChange && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Y axis</DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  value={chart.yScale ?? 'linear'}
+                  onValueChange={(value) => onYScaleChange(value as YAxisScale)}
+                >
+                  <DropdownMenuRadioItem value="linear">Linear</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="log">Log₁₀</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
-      <div
-        ref={plotRef}
-        className="mt-1"
-        role="img"
-        aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}
-        style={{ height: PANEL_CHART_HEIGHT_PX }}
-      >
-        <ReactEChartsCore
-          echarts={echarts}
-          option={option}
-          notMerge={true}
-          onChartReady={onChartReady}
-          onEvents={events}
-          style={{ height: '100%', width: '100%' }}
-        />
+      <div className="relative">
+        <div
+          ref={plotRef}
+          className="mt-1"
+          role="img"
+          aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}
+          style={{ height: PANEL_CHART_HEIGHT_PX }}
+        >
+          <ReactEChartsCore
+            echarts={echarts}
+            option={option}
+            notMerge={true}
+            onChartReady={onChartReady}
+            onEvents={events}
+            style={{ height: '100%', width: '100%' }}
+          />
+        </div>
+        {/* Over the plot, not instead of it: disposing the instance to show this would cost
+            the panel its zoom and its place in the linked group. */}
+        {omissions?.drawn === 0 && (
+          <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-3 text-center text-xs text-muted-foreground">
+            No positive values to draw on a log axis. Choose Linear from the panel menu.
+          </p>
+        )}
       </div>
+      {omissions !== null && omissions.omitted > 0 && (
+        <p className="mt-1.5 text-xs text-muted-foreground">
+          {omissions.omitted.toLocaleString()} nonpositive{' '}
+          {omissions.omitted === 1 ? 'point' : 'points'} not drawn on the log axis
+        </p>
+      )}
       <p className="mt-1.5 text-xs text-muted-foreground">{footnote}</p>
     </section>
   );

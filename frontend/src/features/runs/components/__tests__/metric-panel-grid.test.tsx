@@ -31,7 +31,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
     chart,
     onCursorChange,
   }: {
-    chart: { metricName: string };
+    chart: { metricName: string; yScale?: string };
     onCursorChange?: (hours: number | null) => void;
   }) => {
     if (state.throwFor.has(chart.metricName)) throw new Error('Chart engine failed');
@@ -40,6 +40,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
         type="button"
         data-testid="metric-panel"
         data-metric={chart.metricName}
+        data-y-scale={chart.yScale}
         onClick={() => onCursorChange?.(state.cursorHours)}
       />
     );
@@ -59,6 +60,7 @@ function panel(name: string, overrides: Partial<MetricPanelSpec> = {}): MetricPa
     descriptor: fixtureDescriptor(),
     observationOrigins: (overrides.assayPoints ?? points).map((_, index) => fixtureOrigin(index)),
     code: name.toLowerCase(),
+    metricCode: name.toLowerCase(),
     name,
     unit: 'g/L',
     points,
@@ -73,10 +75,11 @@ function panel(name: string, overrides: Partial<MetricPanelSpec> = {}): MetricPa
   };
 }
 
-function renderGrid(panels: MetricPanelSpec[]) {
+function renderGrid(panels: MetricPanelSpec[], logMetrics?: ReadonlySet<string>) {
   return render(
     <MetricPanelGrid
       panels={panels}
+      logMetrics={logMetrics}
       groupId="test-group"
       xDomain={[0, 12]}
       xMode="relative"
@@ -172,6 +175,16 @@ describe('MetricPanelGrid partial failure', () => {
 
     expect(await screen.findAllByTestId('metric-panel')).toHaveLength(2);
     expect(screen.queryByTestId('panel-failure-banner')).not.toBeInTheDocument();
+  });
+});
+
+describe('MetricPanelGrid y axis scale (#803)', () => {
+  it('logs only the panels whose metric the reader chose', () => {
+    renderGrid([panel('Glucose'), panel('Titer')], new Set(['titer']));
+
+    expect(
+      screen.getAllByTestId('metric-panel').map((node) => node.getAttribute('data-y-scale'))
+    ).toEqual(['linear', 'log']);
   });
 });
 
