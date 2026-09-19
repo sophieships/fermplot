@@ -15,6 +15,9 @@ _GUARDIAN = r"""
 import os, select, shutil, sys, tempfile
 from pathlib import Path
 root, fault_stage, mode = sys.argv[1:]
+os.write(1, b"ready\n")
+if sys.stdin.buffer.readline() != b"START\n":
+    raise SystemExit(0)
 directory = Path(tempfile.mkdtemp(dir=root, prefix="export-test-"))
 
 def reply(stage, content):
@@ -56,11 +59,21 @@ def guardian_process(tmp_path, monkeypatch):
     processes = []
 
     def launch(stage="none", mode="valid"):
-        def popen(_command, **kwargs):
-            process = original_popen(
-                [sys.executable, "-c", _GUARDIAN, str(tmp_path), stage, mode], **kwargs
-            )
-            processes.append(process)
+        process = original_popen(
+            [sys.executable, "-c", _GUARDIAN, str(tmp_path), stage, mode],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            bufsize=0,
+        )
+        processes.append(process)
+        ready, reason = export_guardian.FramedReader(process.stdout.fileno()).read(
+            deadline=monotonic() + export_guardian.REPLY_SECONDS, limit=len(b"ready")
+        )
+        assert reason is None and ready == b"ready"
+
+        def popen(_command, **_kwargs):
+            process.stdin.write(b"START\n")
+            process.stdin.flush()
             return process
 
         monkeypatch.setattr(export_guardian.subprocess, "Popen", popen)
@@ -68,7 +81,8 @@ def guardian_process(tmp_path, monkeypatch):
             export_guardian.os, "pidfd_open", lambda _pid: os.open(os.devnull, os.O_RDONLY),
             raising=False,
         )
-        monkeypatch.setattr(export_guardian, "REPLY_SECONDS", 0.5)
+        if mode != "valid":
+            monkeypatch.setattr(export_guardian, "REPLY_SECONDS", 0.5)
         return processes
 
     yield launch

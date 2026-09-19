@@ -343,7 +343,7 @@ def test_a_lost_lease_kills_the_render_and_requeues(exports, monkeypatch):
     monkeypatch.setenv("EXPORT_CHILD_MODE", "slow")
     monkeypatch.setenv("EXPORT_CHILD_SLEEP_SECONDS", "8")
     export_id = _request(exports)
-    supervisor = _supervisor(exports, SCRIPTED, lease_seconds=3)
+    supervisor = _supervisor(exports, SCRIPTED)
     run = Thread(target=supervisor.run_once)
     run.start()
     child_pid = _hanging_child_pid(exports, export_id)
