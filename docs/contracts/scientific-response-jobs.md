@@ -456,3 +456,41 @@ parameter is a bounded JSON UUID array: omission means default selection and `[]
 explicitly hides factor columns. The new `sort` and `value_filter` parameters are
 bounded JSON objects. Existing run/reference/response query parameters retain their
 existing encoding; native scientific table queries carry arrays and objects directly.
+
+## Complete Summary plot projection (2026-09-18)
+
+Selecting a primary summary factor adds a complete, unpaged per-response `plot.points`
+projection from the same eligible-entry loop and prepared snapshot that produces the
+existing block/factor statistics and ranked member page. Each eligible run appears
+exactly once, ordered by UUID, with its unchanged scalar and execution, result and
+input-manifest pins. Member ranking, offset and limit never restrict or reorder plot
+points. Complete top-level run context supplies the names, blocks, roles and replicate
+labels; independently paged matrix or member responses must never be joined for a plot.
+With no primary factor, `plot` is null and factor-free KPI behavior is unchanged.
+
+`second_factor_id` optionally selects a distinct factor alongside the primary `factor_id`.
+It requires the primary factor and uses the same explicitly selected `condition_kind`
+(planned or recorded). Both factors are resolved within the visible study/workspace;
+unknown or hidden factors return generic 404. Each point retains the selected conditions'
+immutable version, label, exact numeric string or categorical value, unit identity and
+dimensionless declaration. An absent assignment is null, including recorded assignments;
+neither factor falls back to planned. A missing primary assignment remains an eligible
+point and is displayed in a separate labeled missing-value strip, never at numeric zero.
+
+The plot uses numeric positions for numeric factors and columns for categorical factors,
+with incompatible immutable primary versions separated. Declared blocks, including
+unblocked, remain separate facets while second-factor colour shows interaction levels
+simultaneously. One dot represents one eligible run; deterministic horizontal pixel offsets
+may separate coincident dots but never modify their values. Existing block/factor group
+statistics supply exact level means; these means include all secondary-factor levels and
+are labeled accordingly, not presented as per-colour means. No normalization, fit,
+causal effect, significance or replicate-independence claim is introduced.
+
+For within-range objectives the authored low/high bounds supply visible horizontal limits,
+with the existing inclusive membership counts; no inferred range replaces them. Other
+objectives retain their existing semantics. Statistics and member tables remain available.
+The complete-cohort and 5 MiB prepared/summary ceilings still apply to the enlarged payload;
+excess refuses the whole request without point truncation or decimation. This projection
+adds no observation read, method, retained store, artifact kind or query kind. Historical
+summary fields absent from retained data remain absent on serialization; existing artifact
+payloads and completion snapshots are not rewritten.
