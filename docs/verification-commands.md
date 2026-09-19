@@ -16,7 +16,7 @@ root prints the same target list with one-line descriptions.
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration"` | Tests that need no PostgreSQL |
 | Backend lint | `backend` | `uv run ruff check .` | Lint and docstring rules from `pyproject.toml` |
-| Focused integration | root | `make test-integration TEST_PATHS=tests/test_runs_api.py` | Selected PostgreSQL tests only; partial evidence, not a complete scientific profile or merge gate |
+| Focused integration | root | `make test-integration TEST_PATHS=tests/test_runs_api.py` | Selected PostgreSQL tests; skips the scientific-profile verification |
 | Integration | root | `make ci-integration` | Creates the test database if absent, migrates one template per pytest worker, clones a database per case; includes the complete scientific regression profile, excludes `scale` |
 | Scientific regression | root | `make ci-scientific` | Independent scalar/specification/unit goldens plus the complete fixed corpus profile and required report inventory; see [scientific regression](scientific-regression.md) |
 | Scientific candidate verification | root | `make ci-scientific-candidate-verify` | Verify the exact candidate inventory/content for an explicit invocation without database work; environment setup in [scientific regression](scientific-regression.md) |
@@ -106,15 +106,3 @@ GitHub-hosted runners with
 
 A green `make ci` is the merge evidence when the hosted run does not start (Actions
 spending limit).
-
-### Focused backend loop
-
-`make test-changed` follows application imports through shared test helpers, including
-relative imports. Shared-fixture edits and unmapped application changes run the owning
-lane. Selected integration files use `make test-integration TEST_PATHS=...`; selected
-files containing no unit cases still proceed to their integration checks.
-
-The focused target requires explicit paths and prepares scientific comparison output
-without claiming a complete profile. It excludes scale and Linux containment cases as
-the native full integration lane does. `make ci-changed` and the final `make ci` retain
-the complete scientific verification and required containment checks.

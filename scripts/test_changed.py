@@ -258,6 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     other_paths = [p for p in paths if not p.startswith(("backend/", "frontend/"))]
 
     plan: list[tuple[str, list[str], Path, dict[str, str] | None]] = []
+    empty_unit_ok: list[str] | None = None
 
     if backend_paths:
         graph = backend_graph()
@@ -270,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
             unit_env["UV_NO_SYNC"] = "1"
             plan.append((f"backend unit ({len(tests)} files)", ["uv", "run", "pytest", "-q", "-m", "not integration", *relative], BACKEND, unit_env))
             if has_integration_marker(tests):
+                empty_unit_ok = plan[-1][1]
                 plan.append((f"backend integration ({len(tests)} files)", ["make", "test-integration", f"TEST_PATHS={' '.join(relative)}"], REPO_ROOT, None))
 
     if frontend_paths:
@@ -301,10 +303,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     for _, command, cwd, env in plan:
         code = run(command, cwd=cwd, env=env)
-        # An integration-only file has no unit cases; the guarded lane still must pass.
-        if code == 5 and command[:3] == ["uv", "run", "pytest"] and any(
-            planned[:2] == ["make", "test-integration"] for _, planned, _, _ in plan
-        ):
+        # pytest exits 5 when the selected files hold only integration cases.
+        if code == 5 and command is empty_unit_ok:
             continue
         if code != 0:
             return code

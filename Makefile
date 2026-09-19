@@ -9,7 +9,7 @@ help:
 	@echo "                             frontend static/test/build, Sphinx, integration, containment, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
-	@echo "  make test-integration TEST_PATHS=tests/test_example.py  Focused Postgres checks (partial evidence)"
+	@echo "  make test-integration TEST_PATHS=tests/test_example.py  Selected integration tests"
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: only tests the diff (incl. uncommitted)"
 	@echo "                             can affect, via import graphs; unknown inputs run the owning lane"
 	@echo "  make ci-fast               The no-services subset of ci (skips integration, containment, security)"
@@ -207,7 +207,7 @@ ci-integration: test-db-check
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
 
-# Partial runs may write scientific comparison artifacts but cannot certify the full profile.
+# ci-integration for selected files; a partial run cannot satisfy `report verify`.
 TEST_PATHS ?=
 test-integration: test-db-check
 	@test -n "$(TEST_PATHS)" || { echo "test-integration requires TEST_PATHS" >&2; exit 1; }
@@ -216,7 +216,6 @@ test-integration: test-db-check
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) $(TEST_PATHS) -m "integration and not scale and not containment and not export_containment"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
-	@echo "Partial integration evidence only; run make ci-changed or make ci before review."
 
 SCIENTIFIC_REGRESSION_OUTPUT ?= $(CURDIR)/.scientific-regression
 export SCIENTIFIC_REGRESSION_OUTPUT
