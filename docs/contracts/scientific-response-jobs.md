@@ -354,3 +354,97 @@ return generic 404. Compare scientific evidence, including window proof, separat
 from incidental execution/build identifiers. Historical formats remain readable; no
 legacy admission dependency is reconstructed from today's state. Retention, capacity,
 signed-expiry and live revocation checks remain in force without new delegation.
+
+## Results matrix treatment view amendment (2026-09-18)
+
+The prepared matrix supports factor columns, one typed column sort, treatment grouping,
+and at most one numeric value predicate. These are presentation selections over the
+existing detached prepared study; they do not evaluate science, scan observations,
+write response results, change Summary eligibility, or manufacture executions.
+
+Factor columns identify consumed immutable factor versions and retain stable factor
+identity, name, numeric/categorical type and unit identity. A selected factor column
+is one immutable version, so different versions or units are never silently combined.
+Columns are derived from conditions in the complete selected original cohort, before
+filtering or paging. A matrix factor-source choice is explicitly `planned` or `recorded`;
+the UI initially selects planned. Missing recorded conditions remain missing and never
+borrow planned values. Rows retain all authored conditions, including conditions for
+hidden columns and the other source. Reference and unplanned rows retain their own
+explicit state and never borrow home-study conditions.
+
+One sort names run name, sample role, block, one selected factor-version column or one
+selected response column, with ascending or descending direction. Numeric factors
+compare as exact decimals; categorical factors, names, roles and blocks compare by
+case-sensitive Unicode code-point order. Response sorting uses only current finite
+value outcomes. Missing factors, absent roles/blocks and unusable response values sort
+last in either direction. Equal present values and all missing values use ascending
+run UUID as the final tie-breaker. A typed sort and the historical response-sort
+selector cannot both be supplied. Historical response-sort requests retain their
+existing meaning. With neither sort nor grouping, explicitly supplied run IDs retain
+supplied order, otherwise UUID orders rows. Grouping without a sort uses UUID order.
+
+The sole numeric predicate selects a displayed numeric factor-version column or a
+selected response, an operator `lt`, `lte`, `eq`, `gte` or `gt`, and a finite decimal
+threshold. It uses the explicitly selected factor source and that factor version's
+units, or the selected response's declared output units. It performs no implicit unit
+conversion. Factor comparison is exact decimal comparison; a response's finite scalar
+is compared using the exact decimal spelling of its serialized value. Missing factors,
+references without assignments, stale/uncomputed/unavailable response cells, and
+non-value scientific outcomes do not match. References with a current numeric response
+may match that response predicate; Summary's reference exclusion is not a matrix rule.
+
+Treatment identity consists of membership, sample role, design role, block label,
+nullable authored replicate-group label, and the complete set of selected-source
+assignments, ordered by stable factor/version identity. Each assignment includes factor
+ID, immutable factor-version ID, numeric or categorical authored value, unit ID and
+dimensionless flag. All assignments participate, including hidden columns. Exact
+numeric values compare as decimals without float conversion; equivalent decimal
+spellings denote the same value. Absent and non-null replicate-group labels are distinct;
+different non-null declarations never merge. Different blocks or roles never merge.
+Replicate-kind and placement remain visible row declarations and do not imply
+statistical independence. Unplanned rows, references without their own conditions,
+and rows missing an assignment for any factor represented in the original cohort's
+selected-source factor universe remain individual groups identified by run UUID.
+An empty assignment set does not invent a treatment group.
+
+Filtering precedes sorting. Grouping then walks the fully sorted matching rows, orders
+groups by their first encountered row and retains that same ordering inside each group.
+Complete groups are flattened before page slicing. A sorted grouped display therefore
+means “treatment groups ordered by first matching run”; it does not claim global flat
+row order or rank a group by an invented aggregate. Stable group identity derives only
+from the treatment identity, never row order, page position, filter threshold or sort.
+Each page supplies group total matching size, visible size, index of the first visible
+member within its group, and explicit continuation-before/continuation-after flags.
+Headers repeat for groups continued from another page. Pagination counts actual runs,
+not headers, and never duplicates a run to fill a page.
+
+The existing 500-home/12-reference cohort ceiling and selected-payload/complete-projection
+5 MiB checks apply to the original selected cohort before predicate, sort, grouping or
+page slicing. A selective predicate cannot admit an otherwise unsupported cohort.
+Any sort, predicate or treatment grouping on an oversized cohort returns
+`409 prepared_cohort_over_capacity`; its existing bounded UUID-page read remains
+available without these operations. Original `totals`, including disjoint counts and
+unexecuted units, remain unchanged by the predicate. A separate `filtered_runs` reports
+the complete matching count, including zero. `resolved_run_ids` contains the complete
+matching display order before page slicing for a supported cohort; on an incomplete
+legacy page it continues to identify only that page and `filtered_runs` is unknown.
+Selection edits reset the matrix offset to zero.
+
+Route validation, frontend validation and request/query state, scientific `TableQuery`,
+and current/frozen matrix JSON and CSV exports preserve these same typed selections,
+resolved identities, original counts, filtered count and grouping context. An export
+continues to describe its explicit selected page, not pretend to export every matching
+row. Summary requests deliberately omit matrix factor-column/source, predicate,
+grouping and sorting controls; Summary's own factor/source selectors and scientific
+cohort/eligibility semantics are unchanged. The UI labels the value predicate as
+applying to the table only.
+
+Frozen completion and published artifact payloads remain immutable. Parsing and
+serializing an older retained object preserves the absence of newly introduced fields
+and its original bytes under the existing canonical serialization, including embedded
+selection and scientific query objects. Existing historical sort fields remain readable
+without rewriting them. A requested new projection of frozen evidence may derive new
+selection/group metadata from that evidence alone, but never consults current labels,
+conditions, pointers or catalogue data and never mutates the stored snapshot. Existing
+workspace visibility, no-store, scientific read deadlines and export ceilings continue
+to apply.
