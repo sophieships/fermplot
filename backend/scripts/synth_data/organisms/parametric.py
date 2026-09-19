@@ -1,14 +1,11 @@
-"""Shared parametric simulators for company-history synthetic processes."""
+"""Shared result container, phase and event builders, and CSV group layout."""
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
-
-from scripts.synth_data.models import MIN_FEED_PHASE_FRACTION, Event, Phase, RunRecipe
+from scripts.synth_data.models import MIN_FEED_PHASE_FRACTION, Event, EventType, Phase, RunRecipe
 
 
 @dataclass(frozen=True)
@@ -16,30 +13,17 @@ class CleanSimulation:
     """Clean dense process trajectory before sampling and sensor noise."""
 
     rows: list[dict[str, float]]
-    parameters: dict[str, float | str]
+    parameters: dict[str, Any]
     truth_metrics: dict[str, float]
-    balance: dict[str, float | dict[str, float]]
+    balance: dict[str, Any]
     phases: list[Phase]
     events: list[Event]
     series_groups: list[dict[str, Any]]
-
-
-def logistic(time_h: float, midpoint_h: float, width_h: float) -> float:
-    """Return a stable logistic transition between 0 and 1."""
-    exponent = max(-60.0, min(60.0, -(time_h - midpoint_h) / max(width_h, 1e-9)))
-    return 1.0 / (1.0 + math.exp(exponent))
-
-
-def shifted_logistic(time_h: float, midpoint_h: float, width_h: float) -> float:
-    """Return a logistic trend normalized to start at 0 when time is 0."""
-    start = logistic(0.0, midpoint_h, width_h)
-    current = logistic(time_h, midpoint_h, width_h)
-    return bounded((current - start) / max(1.0 - start, 1e-9), 0.0, 1.0)
-
-
-def bell(time_h: float, center_h: float, width_h: float) -> float:
-    """Return a Gaussian-like bell-shaped trend."""
-    return math.exp(-0.5 * ((time_h - center_h) / max(width_h, 1e-9)) ** 2)
+    sample_times_h: list[float] = field(default_factory=list)
+    planned_conditions: dict[str, Any] = field(default_factory=dict)
+    recorded_conditions: dict[str, Any] = field(default_factory=dict)
+    signatures: dict[str, Any] = field(default_factory=dict)
+    assay_plan: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def bounded(value: float, low: float, high: float) -> float:
@@ -49,81 +33,53 @@ def bounded(value: float, low: float, high: float) -> float:
 
 def round_rows(rows: list[dict[str, float]]) -> list[dict[str, float]]:
     """Round generated rows while preserving small concentrations."""
-    rounded: list[dict[str, float]] = []
-    for row in rows:
-        rounded.append({key: round(value, 6) for key, value in row.items()})
-    return rounded
+    return [{key: round(value, 6) for key, value in row.items()} for row in rows]
 
 
-def default_events(recipe: RunRecipe, phase_times: dict[str, float]) -> list[Event]:
-    """Build relative-time event anchors for demo ingestion."""
-    events = [
-        Event(event_type="inoculation", time_hours=0.0, description="Inoculation"),
-        Event(
-            event_type="feed_start",
-            time_hours=round(recipe.feed_start_h, 3),
-            description="Feed start",
-        ),
-    ]
-    if recipe.induction_h > 0:
-        events.append(
-            Event(
-                event_type="induction",
-                time_hours=round(recipe.induction_h, 3),
-                description="Production induction",
+def default_events(
+    recipe: RunRecipe,
+    *,
+    feed_start_h: float,
+    production_start_h: float | None,
+    production_description: str = "Production induction",
+    production_event_type: EventType = "induction",
+) -> list[Event]:
+    """Build elapsed-time anchors from the resolved reactor transition schedule."""
+    events = [Event(event_type="inoculation", time_hours=0.0, description="Inoculation")]
+    for event_type, time_h, description in (
+        ("feed_start", feed_start_h, "Feed start"),
+        (production_event_type, production_start_h, production_description),
+        ("harvest", recipe.duration_h, "Harvest"),
+    ):
+        if time_h is not None and 0 <= time_h <= recipe.duration_h:
+            events.append(
+                Event(event_type=event_type, time_hours=round(time_h, 3), description=description)
             )
-        )
-    if "harvest" in phase_times:
-        events.append(
-            Event(
-                event_type="harvest",
-                time_hours=round(phase_times["harvest"], 3),
-                description="Harvest",
-            )
-        )
-    return events
+    return sorted(events, key=lambda event: event.time_hours)
 
 
-def default_phases(recipe: RunRecipe, production_start_h: float) -> list[Phase]:
-    """Build relative process phases common to synthetic runs.
+def default_phases(
+    recipe: RunRecipe, production_start_h: float | None, *, feed_start_h: float
+) -> list[Phase]:
+    """Build nonempty operational phases from resolved feed and production transitions.
 
-    The feed phase is the interval between feed start and the production transition; models
-    that begin production at feed start would leave it empty, so the transition falls back to
-    induction and then to a minimum feed ramp.
+    Production can coincide with or precede feeding. Omit the empty feed phase rather
+    than inventing a later production transition to force three phases.
     """
     harvest_h = recipe.duration_h
-    feed_start_h = min(recipe.feed_start_h, harvest_h)
-    transition_h = _production_start(recipe, production_start_h, feed_start_h, harvest_h)
+    if production_start_h is None:
+        production_start_h = feed_start_h + MIN_FEED_PHASE_FRACTION * harvest_h
+    transition_h = min(max(production_start_h, 0.0), harvest_h)
+    feed_h = min(max(feed_start_h, 0.0), transition_h)
     return [
-        Phase(
-            phase_type="batch",
-            start_time_hours=0.0,
-            end_time_hours=round(feed_start_h, 3),
-        ),
-        Phase(
-            phase_type="feed",
-            start_time_hours=round(feed_start_h, 3),
-            end_time_hours=round(transition_h, 3),
-        ),
-        Phase(
-            phase_type="production",
-            start_time_hours=round(transition_h, 3),
-            end_time_hours=round(harvest_h, 3),
-        ),
+        Phase(phase_type=kind, start_time_hours=round(start, 3), end_time_hours=round(end, 3))
+        for kind, start, end in (
+            ("batch", 0.0, feed_h),
+            ("feed", feed_h, transition_h),
+            ("production", transition_h, harvest_h),
+        )
+        if round(end, 3) > round(start, 3)
     ]
-
-
-def _production_start(
-    recipe: RunRecipe,
-    requested_h: float,
-    feed_start_h: float,
-    harvest_h: float,
-) -> float:
-    """Return the first production transition that leaves the feed phase real."""
-    for candidate_h in (requested_h, recipe.induction_h):
-        if candidate_h > feed_start_h:
-            return min(candidate_h, harvest_h)
-    return min(feed_start_h + MIN_FEED_PHASE_FRACTION * harvest_h, harvest_h)
 
 
 def standard_groups(
@@ -131,7 +87,7 @@ def standard_groups(
     process: list[str],
     assay: list[str],
 ) -> list[dict[str, Any]]:
-    """Return dynamic CSV sampling groups."""
+    """Return the CSV sampling groups (offline and assay share the sample schedule)."""
     return [
         {
             "name": "offline",
@@ -155,17 +111,3 @@ def standard_groups(
             "noise_fraction": 0.015,
         },
     ]
-
-
-def process_noise(recipe: RunRecipe, scale: float = 1.0) -> tuple[float, float, float, float]:
-    """Return deterministic run-level modifiers."""
-    rng = np.random.default_rng(recipe.seed)
-    productivity = float(rng.normal(1.0, 0.08 * scale))
-    growth = float(rng.normal(1.0, 0.06 * scale))
-    oxygen = float(rng.normal(1.0, 0.05 * scale))
-    operator = float(rng.normal(1.0, 0.025 * scale))
-    if recipe.anomaly_profile == "underperforming":
-        productivity *= float(rng.uniform(0.45, 0.72))
-    elif recipe.anomaly_profile == "process_development":
-        productivity *= float(rng.uniform(0.82, 1.12))
-    return productivity, growth, oxygen, operator

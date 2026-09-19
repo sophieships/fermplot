@@ -9,6 +9,7 @@ from pathlib import Path
 from scripts.synth_data.campaign_factory import build_campaign, generated_campaign_names
 from scripts.synth_data.models import CampaignRecipe, RunRecipe
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
+from scripts.synth_data.studies.sidecar import post_generation
 
 CAMPAIGN_DIR = Path(__file__).with_name("campaigns")
 
@@ -34,6 +35,9 @@ def main() -> None:
     if args.campaign:
         campaign = _load_campaign(args.campaign)
         artifacts = simulate_campaign(campaign, base_recipe, args.out)
+        sidecar = post_generation(campaign.name, args.out, artifacts)
+        if sidecar is not None:
+            print(f"wrote {sidecar}")
     else:
         recipe = base_recipe.model_copy(update={"name": args.recipe or base_recipe.name})
         artifacts = [simulate_recipe(recipe, args.out)]

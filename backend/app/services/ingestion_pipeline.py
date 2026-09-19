@@ -695,7 +695,7 @@ class IngestionPipeline:
             time_hours=raw.time_hours,
             ts_utc=raw.ts_utc,
             ts_raw=raw.time_raw,
-            time_source="export",
+            time_source=(raw.raw_metadata or {}).get("time_source", "export"),
             timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
             if raw.ts_utc is not None
             else None,
@@ -739,7 +739,7 @@ class IngestionPipeline:
             time_hours=raw.time_hours,
             ts_utc=raw.ts_utc,
             ts_raw=raw.time_raw,
-            time_source="export",
+            time_source=(raw.raw_metadata or {}).get("time_source", "export"),
             timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
             if raw.ts_utc is not None
             else None,
@@ -844,7 +844,7 @@ class IngestionPipeline:
             time_hours=raw.time_hours,
             ts_utc=raw.ts_utc,
             ts_raw=raw.time_raw,
-            time_source="export",
+            time_source=(raw.raw_metadata or {}).get("time_source", "export"),
             timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
             if raw.ts_utc is not None
             else None,
@@ -996,7 +996,9 @@ class IngestionPipeline:
                     value_raw=rec.get("value_raw"),
                     value_numeric=rec.get("value_numeric"),
                     unit_raw=rec.get("unit_raw"),
-                    raw_metadata={
+                    raw_metadata={"time_source": "projected"}
+                    if rec.get("time_source") == "projected"
+                    else {
                         "timestamp_timezone": rec.get("timestamp_timezone"),
                         "source_offset": rec.get("source_offset"),
                     }
@@ -1188,7 +1190,10 @@ class IngestionPipeline:
                 rows_skipped += 1
                 continue
 
-            if raw.ts_utc is not None:
+            if (
+                raw.ts_utc is not None
+                and (raw.raw_metadata or {}).get("time_source") != "projected"
+            ):
                 instant_key = (raw.acquisition_id, measurement_type.id, raw.ts_utc)
                 previous = first_row_at_instant.get(instant_key)
                 if previous is not None:
@@ -1330,7 +1335,11 @@ class IngestionPipeline:
                 continue
             if norm.acquisition_id is None:
                 raise ValueError("A new quality evaluation requires a recorded acquisition")
-            frame = "absolute_utc" if norm.ts_utc is not None else "source_relative"
+            frame = (
+                "absolute_utc"
+                if norm.ts_utc is not None and norm.time_source != "projected"
+                else "source_relative"
+            )
             key = (norm.acquisition_id, norm.measurement_type_id, norm.unit_id, frame)
             groups.setdefault(key, []).append(norm)
 

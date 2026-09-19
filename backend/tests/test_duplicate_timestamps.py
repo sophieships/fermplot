@@ -368,3 +368,18 @@ def test_run_data_statement_count_does_not_grow_with_measurements(
     # The warning is read from the ingestion job's recorded summary, so the response
     # runs the same statements whether the run holds 3 curated rows or 62.
     assert len(large_statements) == len(small_statements)
+
+
+def test_projected_relative_duplicates_keep_the_source_policy():
+    from datetime import UTC, datetime
+
+    from app.core.duplicate_timestamps import duplicate_relative_time_groups
+
+    rows = [
+        MeasurementNormalized(
+            time_hours=0.5, ts_utc=datetime(2025, 1, 1, tzinfo=UTC),
+            time_source=time_source,
+        )
+        for time_source in ["projected", "projected", "export"]
+    ]
+    assert duplicate_relative_time_groups(rows) == [rows[:2]]

@@ -11,7 +11,9 @@ AnomalyProfile = Literal["normal", "process_development", "underperforming", "pa
 
 OperationMode = Literal["batch", "fed_batch", "continuous", "perfusion"]
 PhaseType = Literal["batch", "feed", "production"]
-EventType = Literal["inoculation", "feed_start", "induction", "harvest"]
+EventType = Literal[
+    "inoculation", "feed_start", "induction", "temperature_shift", "production_start", "harvest"
+]
 MANIFEST_SCHEMA_VERSION = 2
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 # Read by the generator and by ``app.db.backfill_corpus_timestamps``; both must agree.

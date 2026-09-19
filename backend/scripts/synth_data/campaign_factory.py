@@ -136,12 +136,17 @@ def build_campaign(name: str) -> CampaignRecipe:
         return _build_company_history(name, run_count=12)
     if name == "company_history_1k":
         return _build_company_history(name, run_count=1000)
+    if name == "alpha_studies":
+        # Imported here: the studies package reads PROGRAMS from this module.
+        from scripts.synth_data.studies.recipes import build_alpha_studies
+
+        return build_alpha_studies()
     raise ValueError(f"Unknown generated campaign {name!r}")
 
 
 def generated_campaign_names() -> list[str]:
     """Return generated campaign names."""
-    return ["company_history_1k", "company_history_preview"]
+    return ["alpha_studies", "company_history_1k", "company_history_preview"]
 
 
 def _build_company_history(name: str, run_count: int) -> CampaignRecipe:
