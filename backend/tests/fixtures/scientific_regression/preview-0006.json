@@ -4,22 +4,22 @@
   "sources": [
     {
       "path": "sample-data/v3/company_history_preview/run_300006_fp_kom_512_redwood_0006.csv",
-      "sha256": "de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be"
+      "sha256": "9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
     },
     {
       "path": "sample-data/v3/company_history_preview/run_300006_fp_kom_512_redwood_0006.truth.json",
-      "sha256": "6595b1b7c3eeb770d56b8557f8277cda2352f9e9a93ab9f214bbb945014ea9bc"
+      "sha256": "928e9548e9f9b8241f58b44fe6845d23f019b167e99772120f5db94cd46aa66c"
     },
     {
       "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-      "sha256": "d27dfae6a96fb2ed3c13767b3a0588b4526868c56c295504a03b41025546878a"
+      "sha256": "0188f8ec654180413cac86c22b3bcdfc3457676d43afdcfacb49f730359588c2"
     }
   ],
   "ingestion": {
-    "measurements_raw": 6535,
-    "measurements_normalized": 6535,
-    "measurements": 6535,
-    "expected_measurements": 6535,
+    "measurements_raw": 8121,
+    "measurements_normalized": 8121,
+    "measurements": 8121,
+    "expected_measurements": 8121,
     "jobs": [
       {
         "status": "completed",
@@ -39,7 +39,7 @@
                   }
                 ],
                 "column_name": "OD 600",
-                "point_count": 34
+                "point_count": 33
               },
               {
                 "unit": "g/L",
@@ -54,14 +54,14 @@
                   }
                 ],
                 "column_name": "Dry Cell Weight (g/L)",
-                "point_count": 34
+                "point_count": 33
               },
               {
                 "unit": "g/L",
                 "time_range": [
                   {
                     "kind": "finite",
-                    "hexadecimal": "0x0.0p+0"
+                    "hexadecimal": "0x1.9f33333333333p+5"
                   },
                   {
                     "kind": "finite",
@@ -69,7 +69,7 @@
                   }
                 ],
                 "column_name": "Product Concentration (g/L)",
-                "point_count": 34
+                "point_count": 18
               },
               {
                 "unit": "%",
@@ -159,6 +159,36 @@
                   }
                 ],
                 "column_name": "OUR (mmol/L*hr)",
+                "point_count": 529
+              },
+              {
+                "unit": "%",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.0800000000000p+7"
+                  }
+                ],
+                "column_name": "O2 (%)",
+                "point_count": 529
+              },
+              {
+                "unit": "%",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.0800000000000p+7"
+                  }
+                ],
+                "column_name": "CO2 (%)",
                 "point_count": 529
               },
               {
@@ -252,7 +282,7 @@
                 "point_count": 529
               },
               {
-                "unit": "g/L",
+                "unit": "L",
                 "time_range": [
                   {
                     "kind": "finite",
@@ -260,11 +290,11 @@
                   },
                   {
                     "kind": "finite",
-                    "hexadecimal": "0x1.0000000000000p+7"
+                    "hexadecimal": "0x1.0800000000000p+7"
                   }
                 ],
-                "column_name": "Glycerol (g/L)",
-                "point_count": 17
+                "column_name": "Sampled Volume (L)",
+                "point_count": 529
               },
               {
                 "unit": "g/L",
@@ -275,11 +305,26 @@
                   },
                   {
                     "kind": "finite",
-                    "hexadecimal": "0x1.0000000000000p+7"
+                    "hexadecimal": "0x1.0800000000000p+7"
+                  }
+                ],
+                "column_name": "Glycerol (g/L)",
+                "point_count": 33
+              },
+              {
+                "unit": "g/L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.9f33333333333p+5"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.0800000000000p+7"
                   }
                 ],
                 "column_name": "Methanol (g/L)",
-                "point_count": 17
+                "point_count": 18
               },
               {
                 "unit": null,
@@ -290,45 +335,30 @@
                   },
                   {
                     "kind": "finite",
-                    "hexadecimal": "0x1.0000000000000p+7"
+                    "hexadecimal": "0x1.0800000000000p+7"
                   }
                 ],
                 "column_name": "Foam Proxy",
-                "point_count": 17
+                "point_count": 33
               },
               {
                 "unit": "g/L/h",
                 "time_range": [
                   {
                     "kind": "finite",
-                    "hexadecimal": "0x0.0p+0"
+                    "hexadecimal": "0x1.9f33333333333p+5"
                   },
                   {
                     "kind": "finite",
-                    "hexadecimal": "0x1.0000000000000p+7"
+                    "hexadecimal": "0x1.0800000000000p+7"
                   }
                 ],
                 "column_name": "Productivity (g/L/h)",
-                "point_count": 17
-              },
-              {
-                "unit": "%",
-                "time_range": [
-                  {
-                    "kind": "finite",
-                    "hexadecimal": "0x0.0p+0"
-                  },
-                  {
-                    "kind": "finite",
-                    "hexadecimal": "0x1.0000000000000p+7"
-                  }
-                ],
-                "column_name": "Yield (%)",
-                "point_count": 17
+                "point_count": 18
               }
             ],
             "total_rows": 529,
-            "rows_parsed": 6535,
+            "rows_parsed": 8121,
             "origin_ts_utc": "2025-12-26T12:00:00+00:00",
             "origin_rebased": false,
             "original_columns": [
@@ -343,12 +373,15 @@
               "Feed Delivered (kg)",
               "CER (mmol/L*hr)",
               "OUR (mmol/L*hr)",
+              "O2 (%)",
+              "CO2 (%)",
               "Vessel Weight (kg)",
               "pH",
               "Temperature (C)",
               "Agitation (RPM)",
               "Base Weight (kg)",
               "Vessel Volume (L)",
+              "Sampled Volume (L)",
               "Time (h).2",
               "Glycerol (g/L)",
               "Methanol (g/L)",
@@ -365,9 +398,9 @@
           },
           "normalize": {
             "rows_skipped": 0,
-            "columns_matched": 20,
-            "rows_normalized": 6535,
-            "columns_resolved": 20,
+            "columns_matched": 22,
+            "rows_normalized": 8121,
+            "columns_resolved": 22,
             "unresolved_units": {
               "columns": [],
               "row_count": 0
@@ -378,6 +411,7 @@
                 "Agitation (RPM)",
                 "Base Weight (kg)",
                 "CER (mmol/L*hr)",
+                "CO2 (%)",
                 "DO (%)",
                 "Dry Cell Weight (g/L)",
                 "Feed Delivered (kg)",
@@ -386,14 +420,15 @@
                 "Glycerol Delivered (kg)",
                 "Methanol (g/L)",
                 "Methanol Delivered (kg)",
+                "O2 (%)",
                 "OD 600",
                 "OUR (mmol/L*hr)",
                 "Product Concentration (g/L)",
                 "Productivity (g/L/h)",
+                "Sampled Volume (L)",
                 "Temperature (C)",
                 "Vessel Volume (L)",
                 "Vessel Weight (kg)",
-                "Yield (%)",
                 "pH"
               ],
               "ambiguous": {},
@@ -409,10 +444,10 @@
               "groups": [],
               "row_count": 0
             },
-            "rows_validated": 6535
+            "rows_validated": 8121
           },
           "curate": {
-            "rows_curated": 6535
+            "rows_curated": 8121
           }
         }
       }
@@ -421,30 +456,6 @@
   },
   "catalogue": {
     "seed": {
-      "glucose": {
-        "code": "glucose",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
-      "temperature": {
-        "code": "temperature",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
       "product_concentration": {
         "code": "product_concentration",
         "version": 1,
@@ -467,6 +478,30 @@
         "basis": null,
         "valid_range_min": "0.000000",
         "valid_range_max": "200.000000",
+        "quality_rules": []
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "temperature": {
+        "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": []
       }
     },
@@ -557,14 +592,14 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be/parser_column:Product Concentration (g/L)",
+        "id": "acquisition:source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0/parser_column:Product Concentration (g/L)",
         "run_id": "run:preview-0006",
         "source_kind": "timeseries",
         "identity_status": "recorded",
         "native_origin": {
           "schema_version": 1,
           "kind": "source_relative",
-          "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be"
+          "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
         },
         "instrument_label": null,
         "channel_label": null,
@@ -582,7 +617,7 @@
         "reason": null,
         "evidence": {}
       },
-      "selected_count": 34,
+      "selected_count": 18,
       "resolver_exclusions": {},
       "result": {
         "run_id": "run:preview-0006",
@@ -594,17 +629,17 @@
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 34
+          "included": 18
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.82550870110a1p+0"
+          "hexadecimal": "0x1.716872b020c4ap+0"
         },
         "reason": null,
         "origin_ids": [
           {
             "column_name": "Product Concentration (g/L)",
-            "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
+            "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
             "kind": "source_cell",
             "row_index": 32
           }
@@ -639,22 +674,22 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
-          "uploaded_file_id": "upload:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
           "role": "original_upload",
-          "sha256": "de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
-          "byte_length": 64678
+          "sha256": "9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
+          "byte_length": 55233,
+          "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
+          "uploaded_file_id": "upload:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
         },
         {
-          "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
-          "uploaded_file_id": "upload:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
           "role": "synthetic_truth",
-          "sha256": "6595b1b7c3eeb770d56b8557f8277cda2352f9e9a93ab9f214bbb945014ea9bc",
-          "byte_length": 2710
+          "sha256": "928e9548e9f9b8241f58b44fe6845d23f019b167e99772120f5db94cd46aa66c",
+          "byte_length": 6660,
+          "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
+          "uploaded_file_id": "upload:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
         }
       ],
-      "prepared_input_digest": "4b2f28febe8e1e0302ce6d3dffcc03783b33dfe2f4ffbe731c5f617f8e7ae294",
-      "prepared_input_count": 34
+      "prepared_input_digest": "0d307f9d9bae67ee113be90fd4d144fe0e2655dc024b10f039723eac3f0c95b5",
+      "prepared_input_count": 18
     },
     "product-mean": {
       "schema_version": 1,
@@ -734,14 +769,14 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be/parser_column:Product Concentration (g/L)",
+        "id": "acquisition:source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0/parser_column:Product Concentration (g/L)",
         "run_id": "run:preview-0006",
         "source_kind": "timeseries",
         "identity_status": "recorded",
         "native_origin": {
           "schema_version": 1,
           "kind": "source_relative",
-          "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be"
+          "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
         },
         "instrument_label": null,
         "channel_label": null,
@@ -759,7 +794,7 @@
         "reason": null,
         "evidence": {}
       },
-      "selected_count": 34,
+      "selected_count": 18,
       "resolver_exclusions": {},
       "result": {
         "run_id": "run:preview-0006",
@@ -771,11 +806,11 @@
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 34
+          "included": 18
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.3191e3cf54733p-1"
+          "hexadecimal": "0x1.7d0369d0369d0p-1"
         },
         "reason": null,
         "origin_ids": [],
@@ -809,22 +844,22 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
-          "uploaded_file_id": "upload:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
           "role": "original_upload",
-          "sha256": "de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
-          "byte_length": 64678
+          "sha256": "9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
+          "byte_length": 55233,
+          "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
+          "uploaded_file_id": "upload:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
         },
         {
-          "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
-          "uploaded_file_id": "upload:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
           "role": "synthetic_truth",
-          "sha256": "6595b1b7c3eeb770d56b8557f8277cda2352f9e9a93ab9f214bbb945014ea9bc",
-          "byte_length": 2710
+          "sha256": "928e9548e9f9b8241f58b44fe6845d23f019b167e99772120f5db94cd46aa66c",
+          "byte_length": 6660,
+          "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
+          "uploaded_file_id": "upload:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
         }
       ],
-      "prepared_input_digest": "4b2f28febe8e1e0302ce6d3dffcc03783b33dfe2f4ffbe731c5f617f8e7ae294",
-      "prepared_input_count": 34
+      "prepared_input_digest": "0d307f9d9bae67ee113be90fd4d144fe0e2655dc024b10f039723eac3f0c95b5",
+      "prepared_input_count": 18
     },
     "product-last": {
       "schema_version": 1,
@@ -904,14 +939,14 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be/parser_column:Product Concentration (g/L)",
+        "id": "acquisition:source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0/parser_column:Product Concentration (g/L)",
         "run_id": "run:preview-0006",
         "source_kind": "timeseries",
         "identity_status": "recorded",
         "native_origin": {
           "schema_version": 1,
           "kind": "source_relative",
-          "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be"
+          "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
         },
         "instrument_label": null,
         "channel_label": null,
@@ -929,7 +964,7 @@
         "reason": null,
         "evidence": {}
       },
-      "selected_count": 34,
+      "selected_count": 18,
       "resolver_exclusions": {},
       "result": {
         "run_id": "run:preview-0006",
@@ -941,19 +976,19 @@
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 34
+          "included": 18
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.7d6b65a9a8049p+0"
+          "hexadecimal": "0x1.716872b020c4ap+0"
         },
         "reason": null,
         "origin_ids": [
           {
             "column_name": "Product Concentration (g/L)",
-            "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
+            "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
             "kind": "source_cell",
-            "row_index": 33
+            "row_index": 32
           }
         ],
         "tie_count": 1,
@@ -989,22 +1024,22 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
-          "uploaded_file_id": "upload:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
           "role": "original_upload",
-          "sha256": "de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
-          "byte_length": 64678
+          "sha256": "9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
+          "byte_length": 55233,
+          "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
+          "uploaded_file_id": "upload:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
         },
         {
-          "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
-          "uploaded_file_id": "upload:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
           "role": "synthetic_truth",
-          "sha256": "6595b1b7c3eeb770d56b8557f8277cda2352f9e9a93ab9f214bbb945014ea9bc",
-          "byte_length": 2710
+          "sha256": "928e9548e9f9b8241f58b44fe6845d23f019b167e99772120f5db94cd46aa66c",
+          "byte_length": 6660,
+          "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
+          "uploaded_file_id": "upload:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0"
         }
       ],
-      "prepared_input_digest": "4b2f28febe8e1e0302ce6d3dffcc03783b33dfe2f4ffbe731c5f617f8e7ae294",
-      "prepared_input_count": 34
+      "prepared_input_digest": "0d307f9d9bae67ee113be90fd4d144fe0e2655dc024b10f039723eac3f0c95b5",
+      "prepared_input_count": 18
     }
   },
   "reads": {
@@ -1028,17 +1063,17 @@
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 34
+            "included": 18
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "0x1.82550870110a1p+0"
+            "hexadecimal": "0x1.716872b020c4ap+0"
           },
           "reason": null,
           "origin_ids": [
             {
               "column_name": "Product Concentration (g/L)",
-              "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
+              "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
               "kind": "source_cell",
               "row_index": 32
             }
@@ -1064,7 +1099,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be/parser_column:Product Concentration (g/L)",
+            "id": "acquisition:source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0/parser_column:Product Concentration (g/L)",
             "source_kind": "timeseries",
             "instrument_label": null,
             "channel_label": null,
@@ -1080,7 +1115,7 @@
             "reason": null,
             "evidence": {}
           },
-          "selected_count": 34,
+          "selected_count": 18,
           "resolver_exclusions": {}
         }
       },
@@ -1098,11 +1133,11 @@
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 34
+            "included": 18
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "0x1.3191e3cf54733p-1"
+            "hexadecimal": "0x1.7d0369d0369d0p-1"
           },
           "reason": null,
           "origin_ids": [],
@@ -1127,7 +1162,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be/parser_column:Product Concentration (g/L)",
+            "id": "acquisition:source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0/parser_column:Product Concentration (g/L)",
             "source_kind": "timeseries",
             "instrument_label": null,
             "channel_label": null,
@@ -1143,7 +1178,7 @@
             "reason": null,
             "evidence": {}
           },
-          "selected_count": 34,
+          "selected_count": 18,
           "resolver_exclusions": {}
         }
       },
@@ -1161,19 +1196,19 @@
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 34
+            "included": 18
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "0x1.7d6b65a9a8049p+0"
+            "hexadecimal": "0x1.716872b020c4ap+0"
           },
           "reason": null,
           "origin_ids": [
             {
               "column_name": "Product Concentration (g/L)",
-              "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
+              "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
               "kind": "source_cell",
-              "row_index": 33
+              "row_index": 32
             }
           ],
           "tie_count": 1,
@@ -1200,7 +1235,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be/parser_column:Product Concentration (g/L)",
+            "id": "acquisition:source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0/parser_column:Product Concentration (g/L)",
             "source_kind": "timeseries",
             "instrument_label": null,
             "channel_label": null,
@@ -1216,7 +1251,7 @@
             "reason": null,
             "evidence": {}
           },
-          "selected_count": 34,
+          "selected_count": 18,
           "resolver_exclusions": {}
         }
       }
@@ -1232,17 +1267,17 @@
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 34
+          "included": 18
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.82550870110a1p+0"
+          "hexadecimal": "0x1.716872b020c4ap+0"
         },
         "reason": null,
         "origin_ids": [
           {
             "column_name": "Product Concentration (g/L)",
-            "data_source_id": "source:preview-0006:de241fc71c4f822b9a68329920f9b786d6a88eda86fc07984f88447631f5b1be",
+            "data_source_id": "source:preview-0006:9d00f30248ed546dc78847af8364ecd56957f05a07275ab9b7668e284caf66f0",
             "kind": "source_cell",
             "row_index": 32
           }

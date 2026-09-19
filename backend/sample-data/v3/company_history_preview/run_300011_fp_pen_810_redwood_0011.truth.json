@@ -1,8 +1,40 @@
 {
   "anomaly_profile": "normal",
   "balance": {
+    "base_volume_l": 0.04986,
+    "carbon_biomass_mol": 1.12607,
     "carbon_closure_fraction": 0.0,
-    "gas_closure_fraction": 0.0
+    "carbon_co2_mol": 8.32046,
+    "carbon_input_mol": 12.88831,
+    "carbon_product_mol": 1.79089,
+    "carbon_residual_mol": {
+      "glucose": 0.00048,
+      "lactose": 0.42113,
+      "lysate": 0.29906,
+      "penicilloic_acid": 0.40345
+    },
+    "carbon_sampled_mol": 0.52677,
+    "clean_trajectory_carbon_audit": {
+      "accounted_carbon_mol": 12.888312,
+      "biomass_carbon_mol": 1.126066,
+      "byproduct_carbon_mol": 0.702513,
+      "closure_fraction": 0.0,
+      "input_carbon_mol": 12.888312,
+      "offgas_co2_carbon_mol": 8.320465,
+      "product_carbon_mol": 1.790894,
+      "residual_substrate_carbon_mol": 0.421606,
+      "sampled_carbon_mol": 0.526768
+    },
+    "evaporated_volume_l": 0.02737205112615282,
+    "evaporation_fraction_per_h": 0.0001,
+    "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
+    "gas_closure_fraction": 0.02189,
+    "initial_working_volume_l": 1.12,
+    "maximum_working_volume_l": 1.4564899669236062,
+    "sampled_volume_l": 0.224,
+    "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "vessel_capacity_l": 2.0,
+    "volume_closure_l": 0.0
   },
   "events": [
     {
@@ -13,12 +45,12 @@
     {
       "description": "Feed start",
       "event_type": "feed_start",
-      "time_hours": 30.464
+      "time_hours": 29.978
     },
     {
-      "description": "Production induction",
-      "event_type": "induction",
-      "time_hours": 71.28
+      "description": "Idiophase feed-program transition",
+      "event_type": "production_start",
+      "time_hours": 70.27
     },
     {
       "description": "Harvest",
@@ -31,30 +63,108 @@
   "operation_mode": "fed_batch",
   "organism": "Penicillium chrysogenum",
   "parameters": {
-    "literature_anchor": "IndPenSim-inspired long penicillin batch",
-    "target_penicillin_g_per_L": 24.331
+    "Ks_glucose_g_per_L": 0.03,
+    "Yps_g_per_g": 0.3,
+    "Yxs_g_per_g": 0.4535,
+    "clone_modifiers": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "death_base_1_per_h": 0.00073,
+    "death_crowding_1_per_h": 0.0038,
+    "death_starvation_1_per_h": 0.01,
+    "death_vacuolation_1_per_h": 0.0,
+    "feed_start_h": 29.978,
+    "hydrolysis_k_1_per_h": 0.00261,
+    "induction_h": 70.27,
+    "initial_glucose_g_per_L": 24.0,
+    "initial_lactose_g_per_L": 35.0,
+    "kla_max_1_per_h": 450.0,
+    "medium_modifiers": [
+      24.0,
+      35.0,
+      1.0
+    ],
+    "ms_g_per_g_per_h": 0.0246,
+    "mu_max_1_per_h": 0.0955,
+    "q_lactose_max_g_per_g_per_h": 0.00935,
+    "qp_max_g_per_g_per_h": 0.01418
   },
   "pathologies": [],
   "phases": [
     {
-      "end_time_hours": 30.464,
+      "end_time_hours": 29.978,
       "phase_type": "batch",
       "start_time_hours": 0.0
     },
     {
-      "end_time_hours": 71.28,
+      "end_time_hours": 70.27,
       "phase_type": "feed",
-      "start_time_hours": 30.464
+      "start_time_hours": 29.978
     },
     {
       "end_time_hours": 220.0,
       "phase_type": "production",
-      "start_time_hours": 71.28
+      "start_time_hours": 70.27
     }
   ],
+  "planned_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 30.0,
+    "feed_rate_g_l_h": 1.3,
+    "feed_start_h": 30.464,
+    "induction_h": 71.28,
+    "inoculum_density": 0.55,
+    "medium": "M1",
+    "ph_setpoint": 6.5,
+    "temperature_c": 25.0
+  },
   "product": "penicillin FP-810",
   "program": "FP-PEN-810",
   "recipe": "fp-pen-810_redwood_0011",
+  "recorded_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 34.8,
+    "feed_rate_g_l_h": 1.322,
+    "feed_start_h": 29.978,
+    "inoculum_density": 0.6173,
+    "medium": "M1",
+    "ph_setpoint": 6.496,
+    "production_start_h": 70.27,
+    "temperature_c": 25.0
+  },
+  "sample_times_h": [
+    0.0,
+    7.75,
+    14.05,
+    24.1,
+    31.9,
+    40.4,
+    47.45,
+    56.8,
+    63.9,
+    72.6,
+    80.2,
+    90.25,
+    95.85,
+    103.05,
+    111.9,
+    119.9,
+    128.5,
+    136.35,
+    143.65,
+    151.9,
+    163.7,
+    168.25,
+    175.65,
+    184.2,
+    191.65,
+    199.55,
+    207.5,
+    215.75,
+    220.0
+  ],
   "scale_l": 2.0,
   "seed": 300011,
   "series_groups": [
@@ -82,7 +192,8 @@
         "Temperature (C)",
         "Agitation (RPM)",
         "Base Weight (kg)",
-        "Vessel Volume (L)"
+        "Vessel Volume (L)",
+        "Sampled Volume (L)"
       ],
       "name": "process",
       "noise_fraction": 0.002,
@@ -103,6 +214,33 @@
       "time_column": "Time (h).2"
     }
   ],
+  "signatures": {
+    "dcw_at_harvest_g_per_L": 19.148,
+    "doubling_time_h": 8.035,
+    "exponential_phase_r2": 0.99968,
+    "exponential_window_h": [
+      3.0,
+      35.0
+    ],
+    "glucose_depletion_h": 35.93,
+    "hydrolysis_loss_g_per_L": 6.634,
+    "lactose_final_g_per_L": 8.293,
+    "lag_h": 2.089,
+    "max_co2_offgas_percent": 2.42,
+    "max_dcw_g_per_L": 21.766,
+    "max_viscosity_cP": 273.6,
+    "min_do_percent": 16.98,
+    "min_do_percent_late": 27.79,
+    "mu_max_fit_1_per_h": 0.0863,
+    "peak_our_mmol_per_l_h": 41.99,
+    "peak_penicillin_g_per_L": 25.84,
+    "penicillin_at_harvest_g_per_L": 25.84,
+    "penicillin_onset_h": 36.71,
+    "rq_mean_batch": 1.051,
+    "rq_mean_feed_phase": 1.056,
+    "rq_mean_production": 1.057,
+    "sample_count": 29
+  },
   "site": "Redwood City PD",
   "tags": [
     "company_history",
@@ -112,8 +250,14 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "final_product_g_per_L": 21.731,
-    "max_dcw_g_per_L": 34.698,
-    "max_viscosity_cP": 4.362
+    "final_lactose_g_per_L": 8.293,
+    "final_product_g_per_L": 25.84,
+    "hydrolysis_loss_g_per_L": 6.634,
+    "max_dcw_g_per_L": 21.766,
+    "max_penicillin_g_per_L": 25.84,
+    "max_viscosity_cP": 273.598,
+    "peak_OUR_mmol_per_L_per_h": 41.992,
+    "penicillin_at_harvest_g_per_L": 25.84,
+    "productivity_g_per_L_per_h": 0.1175
   }
 }

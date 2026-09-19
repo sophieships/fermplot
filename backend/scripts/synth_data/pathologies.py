@@ -74,6 +74,13 @@ def apply_pathologies(
                         end_h=candidates[-1].time_h,
                     )
                 )
+        elif spec.kind == "offset":
+            if spec.magnitude is None:
+                raise ValueError("offset pathology requires a magnitude")
+            end_h = spec.start_h + spec.duration_h
+            for point in points:
+                if spec.start_h <= point.time_h <= end_h and point.value is not None:
+                    point.value += spec.magnitude
         elif spec.kind == "dropout":
             end_h = spec.start_h + spec.duration_h
             for point in points:

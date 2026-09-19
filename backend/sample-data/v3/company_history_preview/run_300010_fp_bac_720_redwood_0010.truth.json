@@ -1,8 +1,42 @@
 {
   "anomaly_profile": "normal",
   "balance": {
+    "base_volume_l": 0.11252,
+    "carbon_biomass_mol": 1.17374,
     "carbon_closure_fraction": 0.0,
-    "gas_closure_fraction": 0.0
+    "carbon_co2_mol": 4.55026,
+    "carbon_input_mol": 7.15779,
+    "carbon_product_mol": 0.21343,
+    "carbon_residual_mol": {
+      "acetate": 0.06208,
+      "acetoin": 0.00565,
+      "glucose": 0.09677,
+      "lysate": 0.53334,
+      "peptides": 0.13468,
+      "protease": 0.01173
+    },
+    "carbon_sampled_mol": 0.37611,
+    "clean_trajectory_carbon_audit": {
+      "accounted_carbon_mol": 7.157785,
+      "biomass_carbon_mol": 1.173743,
+      "byproduct_carbon_mol": 0.685391,
+      "closure_fraction": 0.0,
+      "input_carbon_mol": 7.157785,
+      "offgas_co2_carbon_mol": 4.550256,
+      "product_carbon_mol": 0.213432,
+      "residual_substrate_carbon_mol": 0.158856,
+      "sampled_carbon_mol": 0.376108
+    },
+    "evaporated_volume_l": 0.010892118241691586,
+    "evaporation_fraction_per_h": 0.0001,
+    "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
+    "gas_closure_fraction": 0.02803,
+    "initial_working_volume_l": 1.2,
+    "maximum_working_volume_l": 1.3713702981411389,
+    "sampled_volume_l": 0.296,
+    "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "vessel_capacity_l": 2.0,
+    "volume_closure_l": 0.0
   },
   "events": [
     {
@@ -13,12 +47,12 @@
     {
       "description": "Feed start",
       "event_type": "feed_start",
-      "time_hours": 11.28
+      "time_hours": 11.332
     },
     {
-      "description": "Production induction",
-      "event_type": "induction",
-      "time_hours": 19.6
+      "description": "Nitrogen limitation production transition",
+      "event_type": "production_start",
+      "time_hours": 20.348
     },
     {
       "description": "Harvest",
@@ -31,30 +65,117 @@
   "operation_mode": "fed_batch",
   "organism": "Bacillus licheniformis",
   "parameters": {
-    "literature_anchor": "Bacillus fed-batch extracellular protein secretion",
-    "target_titer_g_per_L": 18.047
+    "Ks_g_per_L": 0.08,
+    "Yxs_g_per_g": 0.446,
+    "alpha_g_per_g": 0.02131,
+    "beta_g_per_g_per_h": 0.010552,
+    "beta_protease_g_per_g_per_h": 0.00012498,
+    "clone_modifiers": [
+      1.0,
+      1.0
+    ],
+    "degradation_per_au_per_h": 0.0055,
+    "feed_start_h": 11.332,
+    "initial_nitrogen_g_per_L": 3.0,
+    "kla_max_1_per_h": 700.0,
+    "lysis_protease_g_per_g": 0.009258,
+    "medium_modifiers": [
+      30.0,
+      3.0,
+      1.0,
+      1.0
+    ],
+    "ms_g_per_g_per_h": 0.04,
+    "mu_max_1_per_h": 0.6707,
+    "ph_modifiers": [
+      1.0,
+      1.0
+    ],
+    "qs_max_g_per_g_per_h": 1.96
   },
   "pathologies": [],
   "phases": [
     {
-      "end_time_hours": 11.28,
+      "end_time_hours": 11.332,
       "phase_type": "batch",
       "start_time_hours": 0.0
     },
     {
-      "end_time_hours": 19.6,
+      "end_time_hours": 20.348,
       "phase_type": "feed",
-      "start_time_hours": 11.28
+      "start_time_hours": 11.332
     },
     {
       "end_time_hours": 84.0,
       "phase_type": "production",
-      "start_time_hours": 19.6
+      "start_time_hours": 20.348
     }
   ],
+  "planned_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 30.0,
+    "feed_rate_g_l_h": 5.0,
+    "feed_start_h": 11.28,
+    "induction_h": 19.6,
+    "inoculum_density": 0.03,
+    "medium": "M1",
+    "ph_setpoint": 7.0,
+    "temperature_c": 37.0
+  },
   "product": "protease FP-720",
   "program": "FP-BAC-720",
   "recipe": "fp-bac-720_redwood_0010",
+  "recorded_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 32.7,
+    "feed_rate_g_l_h": 1.869,
+    "feed_start_h": 11.332,
+    "inoculum_density": 0.0322,
+    "medium": "M1",
+    "ph_setpoint": 6.997,
+    "production_start_h": 20.348,
+    "temperature_c": 37.0
+  },
+  "sample_times_h": [
+    0.0,
+    1.0,
+    1.95,
+    3.1,
+    3.85,
+    4.95,
+    6.0,
+    6.95,
+    8.0,
+    10.2,
+    11.95,
+    16.0,
+    19.85,
+    24.1,
+    26.05,
+    27.95,
+    30.05,
+    31.95,
+    34.0,
+    35.95,
+    39.95,
+    44.05,
+    48.0,
+    49.95,
+    52.1,
+    53.85,
+    56.0,
+    58.05,
+    60.05,
+    63.95,
+    68.0,
+    72.05,
+    74.0,
+    75.95,
+    77.95,
+    80.05,
+    82.1,
+    84.0
+  ],
   "scale_l": 2.0,
   "seed": 300010,
   "series_groups": [
@@ -82,7 +203,8 @@
         "Temperature (C)",
         "Agitation (RPM)",
         "Base Weight (kg)",
-        "Vessel Volume (L)"
+        "Vessel Volume (L)",
+        "Sampled Volume (L)"
       ],
       "name": "process",
       "noise_fraction": 0.002,
@@ -104,6 +226,32 @@
       "time_column": "Time (h).2"
     }
   ],
+  "signatures": {
+    "batch_glucose_depletion_h": 10.86,
+    "doubling_time_h": 1.12,
+    "exponential_phase_r2": 0.99969,
+    "exponential_window_h": [
+      2.6,
+      10.8
+    ],
+    "final_acetate_g_per_L": 1.367,
+    "lag_h": 1.791,
+    "max_acetate_g_per_L": 3.28,
+    "max_co2_offgas_percent": 4.08,
+    "max_dcw_g_per_L": 23.884,
+    "max_protease_au_per_ml": 2.8829,
+    "min_do_percent": 10.85,
+    "mu_max_fit_1_per_h": 0.6189,
+    "nitrogen_limitation_h": 20.35,
+    "peak_our_mmol_per_l_h": 156.85,
+    "rq_mean_batch": 1.126,
+    "rq_mean_feed": 1.012,
+    "rq_mean_production": 1.015,
+    "sample_count": 38,
+    "titer_loss_after_peak_fraction": 0.1378,
+    "titer_peak_g_per_L": 4.056,
+    "titer_peak_h": 58.65
+  },
   "site": "Redwood City PD",
   "tags": [
     "company_history",
@@ -113,9 +261,14 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "final_product_g_per_L": 15.402,
-    "max_dcw_g_per_L": 37.581,
-    "max_foam_proxy": 0.331,
-    "max_protease_AU_per_mL": 1.196
+    "Yxs_observed_g_per_g": 0.1362,
+    "final_product_g_per_L": 3.497,
+    "max_acetate_g_per_L": 3.28,
+    "max_dcw_g_per_L": 23.884,
+    "max_foam_proxy": 0.229,
+    "max_protease_AU_per_mL": 2.8829,
+    "nitrogen_limitation_h": 20.35,
+    "peak_product_g_per_L": 4.056,
+    "productivity_g_per_L_per_h": 0.0416
   }
 }

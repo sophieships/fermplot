@@ -1,8 +1,40 @@
 {
   "anomaly_profile": "normal",
   "balance": {
+    "base_volume_l": 0.04002,
+    "carbon_biomass_mol": 1.04729,
     "carbon_closure_fraction": 0.0,
-    "gas_closure_fraction": 0.0
+    "carbon_co2_mol": 7.08761,
+    "carbon_input_mol": 11.20862,
+    "carbon_product_mol": 1.49143,
+    "carbon_residual_mol": {
+      "glucose": 0.00048,
+      "lactose": 0.59171,
+      "lysate": 0.24716,
+      "penicilloic_acid": 0.28474
+    },
+    "carbon_sampled_mol": 0.45821,
+    "clean_trajectory_carbon_audit": {
+      "accounted_carbon_mol": 11.208619,
+      "biomass_carbon_mol": 1.047286,
+      "byproduct_carbon_mol": 0.531898,
+      "closure_fraction": 0.0,
+      "input_carbon_mol": 11.208619,
+      "offgas_co2_carbon_mol": 7.087613,
+      "product_carbon_mol": 1.491434,
+      "residual_substrate_carbon_mol": 0.592184,
+      "sampled_carbon_mol": 0.458205
+    },
+    "evaporated_volume_l": 0.02387402023598108,
+    "evaporation_fraction_per_h": 0.0001,
+    "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
+    "gas_closure_fraction": 0.02202,
+    "initial_working_volume_l": 1.12,
+    "maximum_working_volume_l": 1.3903837384003155,
+    "sampled_volume_l": 0.2,
+    "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "vessel_capacity_l": 2.0,
+    "volume_closure_l": 0.0
   },
   "events": [
     {
@@ -13,12 +45,12 @@
     {
       "description": "Feed start",
       "event_type": "feed_start",
-      "time_hours": 28.92
+      "time_hours": 27.867
     },
     {
-      "description": "Production induction",
-      "event_type": "induction",
-      "time_hours": 68.0
+      "description": "Idiophase feed-program transition",
+      "event_type": "production_start",
+      "time_hours": 67.371
     },
     {
       "description": "Harvest",
@@ -31,30 +63,105 @@
   "operation_mode": "fed_batch",
   "organism": "Penicillium rubens",
   "parameters": {
-    "literature_anchor": "IndPenSim-inspired long penicillin batch",
-    "target_penicillin_g_per_L": 23.103
+    "Ks_glucose_g_per_L": 0.03,
+    "Yps_g_per_g": 0.3,
+    "Yxs_g_per_g": 0.4588,
+    "clone_modifiers": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "death_base_1_per_h": 0.00078,
+    "death_crowding_1_per_h": 0.0038,
+    "death_starvation_1_per_h": 0.01,
+    "death_vacuolation_1_per_h": 0.0,
+    "feed_start_h": 27.867,
+    "hydrolysis_k_1_per_h": 0.00261,
+    "induction_h": 67.371,
+    "initial_glucose_g_per_L": 24.0,
+    "initial_lactose_g_per_L": 35.0,
+    "kla_max_1_per_h": 450.0,
+    "medium_modifiers": [
+      24.0,
+      35.0,
+      1.0
+    ],
+    "ms_g_per_g_per_h": 0.0262,
+    "mu_max_1_per_h": 0.0937,
+    "q_lactose_max_g_per_g_per_h": 0.0091,
+    "qp_max_g_per_g_per_h": 0.01393
   },
   "pathologies": [],
   "phases": [
     {
-      "end_time_hours": 28.92,
+      "end_time_hours": 27.867,
       "phase_type": "batch",
       "start_time_hours": 0.0
     },
     {
-      "end_time_hours": 68.0,
+      "end_time_hours": 67.371,
       "phase_type": "feed",
-      "start_time_hours": 28.92
+      "start_time_hours": 27.867
     },
     {
       "end_time_hours": 196.0,
       "phase_type": "production",
-      "start_time_hours": 68.0
+      "start_time_hours": 67.371
     }
   ],
+  "planned_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 30.0,
+    "feed_rate_g_l_h": 1.3,
+    "feed_start_h": 28.919999999999998,
+    "induction_h": 68.0,
+    "inoculum_density": 0.55,
+    "medium": "M1",
+    "ph_setpoint": 6.5,
+    "temperature_c": 25.0
+  },
   "product": "beta-lactam FP-820",
   "program": "FP-PEN-820",
   "recipe": "fp-pen-820_redwood_0012",
+  "recorded_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 37.0,
+    "feed_rate_g_l_h": 1.2881,
+    "feed_start_h": 27.867,
+    "inoculum_density": 0.4875,
+    "medium": "M1",
+    "ph_setpoint": 6.496,
+    "production_start_h": 67.371,
+    "temperature_c": 25.0
+  },
+  "sample_times_h": [
+    0.0,
+    8.05,
+    16.35,
+    23.65,
+    31.85,
+    42.35,
+    47.65,
+    56.95,
+    65.2,
+    71.45,
+    79.8,
+    88.0,
+    95.5,
+    104.55,
+    111.0,
+    119.75,
+    126.9,
+    137.4,
+    143.45,
+    152.6,
+    159.65,
+    168.2,
+    176.2,
+    185.1,
+    192.3,
+    196.0
+  ],
   "scale_l": 2.0,
   "seed": 300012,
   "series_groups": [
@@ -82,7 +189,8 @@
         "Temperature (C)",
         "Agitation (RPM)",
         "Base Weight (kg)",
-        "Vessel Volume (L)"
+        "Vessel Volume (L)",
+        "Sampled Volume (L)"
       ],
       "name": "process",
       "noise_fraction": 0.002,
@@ -103,6 +211,33 @@
       "time_column": "Time (h).2"
     }
   ],
+  "signatures": {
+    "dcw_at_harvest_g_per_L": 18.66,
+    "doubling_time_h": 8.4,
+    "exponential_phase_r2": 0.99935,
+    "exponential_window_h": [
+      3.0,
+      43.0
+    ],
+    "glucose_depletion_h": 43.94,
+    "hydrolysis_loss_g_per_L": 4.791,
+    "lactose_final_g_per_L": 12.21,
+    "lag_h": 2.438,
+    "max_co2_offgas_percent": 2.64,
+    "max_dcw_g_per_L": 21.354,
+    "max_viscosity_cP": 267.33,
+    "min_do_percent": 22.74,
+    "min_do_percent_late": 27.97,
+    "mu_max_fit_1_per_h": 0.0825,
+    "peak_our_mmol_per_l_h": 44.53,
+    "peak_penicillin_g_per_L": 22.548,
+    "penicillin_at_harvest_g_per_L": 22.548,
+    "penicillin_onset_h": 44.57,
+    "rq_mean_batch": 1.051,
+    "rq_mean_feed_phase": 1.053,
+    "rq_mean_production": 1.055,
+    "sample_count": 26
+  },
   "site": "Redwood City PD",
   "tags": [
     "company_history",
@@ -112,8 +247,14 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "final_product_g_per_L": 20.092,
-    "max_dcw_g_per_L": 36.018,
-    "max_viscosity_cP": 4.465
+    "final_lactose_g_per_L": 12.21,
+    "final_product_g_per_L": 22.548,
+    "hydrolysis_loss_g_per_L": 4.791,
+    "max_dcw_g_per_L": 21.354,
+    "max_penicillin_g_per_L": 22.548,
+    "max_viscosity_cP": 267.331,
+    "peak_OUR_mmol_per_L_per_h": 44.527,
+    "penicillin_at_harvest_g_per_L": 22.548,
+    "productivity_g_per_L_per_h": 0.115
   }
 }

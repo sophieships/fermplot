@@ -172,12 +172,12 @@ def test_candidate_generation_is_separate_and_requires_complete_inventory(monkey
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_CANDIDATE", str(tmp_path / "candidates"))
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "candidate-review")
     report.prepare()
-    case = load_profile().cases[0]
+    case = next(case for case in load_profile().cases if case.key == "quality-1001_clean")
     path = FIXTURES / f"{case.key}.json"
     original = path.read_bytes()
     actual = json.loads(original)
-    actual["ingestion"]["expected_measurements"] += 1
-    with pytest.raises(AssertionError, match="ingestion.expected_measurements"):
+    actual["ingestion"]["measurements"] += 1
+    with pytest.raises(AssertionError, match="ingestion.measurements"):
         report.compare(case, actual, {}, {"runtime_build_probe": "incidental"})
     assert path.read_bytes() == original
     assert (
@@ -194,13 +194,16 @@ def test_candidate_generation_is_separate_and_requires_complete_inventory(monkey
 
 def test_complete_drift_candidates_require_matching_detected_pipeline_proof(monkeypatch, tmp_path):
     import json
-    from tests.scientific_regression import report
+    from tests.scientific_regression import coverage, report
     from tests.scientific_regression.profile import FIXTURES
 
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_OUTPUT", str(tmp_path / "reports"))
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_CANDIDATE", str(tmp_path / "candidates"))
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "candidate-proof")
     directory = report.prepare()
+    # Historical records exercise report mechanics independently of live CSV sentinels.
+    # Integration and the failed-sentinel test retain independent scientific validation.
+    monkeypatch.setattr(coverage, "check_case", lambda case, actual: None)
     for index, case in enumerate(load_profile().cases):
         actual = json.loads((FIXTURES / f"{case.key}.json").read_text())
         if index == 0:
@@ -245,7 +248,7 @@ def test_completion_error_marks_an_already_compared_case_failed(monkeypatch, tmp
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "completion-error")
     monkeypatch.delenv("SCIENTIFIC_REGRESSION_CANDIDATE", raising=False)
     directory = report.prepare()
-    case = load_profile().cases[0]
+    case = next(case for case in load_profile().cases if case.key == "quality-1001_clean")
     actual = json.loads((FIXTURES / f"{case.key}.json").read_text())
     report.compare(case, actual, {}, {})
     error = ValueError("candidate destination invalid")

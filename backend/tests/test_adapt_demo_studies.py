@@ -1,6 +1,7 @@
 """Synthetic study mapping and interrupted command replay contracts."""
 
 import json
+import uuid
 
 import pytest
 
@@ -96,3 +97,409 @@ def test_journal_replays_original_precondition_after_ambiguous_commit(tmp_path):
     assert len(api.calls) == count
     with pytest.raises(ValueError, match="different deployment"):
         Journal(path, {**identity, "workspace_id": "other"})
+
+
+# ---------------------------------------------------------------------------------------
+# Designed studies from a studies.json sidecar
+# ---------------------------------------------------------------------------------------
+
+from app.db.adapt_demo_studies import (  # noqa: E402
+    apply_study_plan,
+    build_study_plan,
+    load_sidecar,
+    resolve_corpus_runs,
+)
+from app.db.corpus.studies import StudiesSidecar  # noqa: E402
+
+
+def _uuid(name: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
+
+
+METRIC_IDS = {
+    "product_concentration": "00000000-0000-0000-0000-00000000a001",
+    "acetate_conc": "00000000-0000-0000-0000-00000000a002",
+}
+UNIT_IDS = {
+    "g/L": "00000000-0000-0000-0000-00000000b001",
+    "C": "00000000-0000-0000-0000-00000000b002",
+}
+RUN_IDS = {
+    "demo:U01": "00000000-0000-0000-0000-00000000c001",
+    "demo:U02": "00000000-0000-0000-0000-00000000c002",
+    "history:X-0001": "00000000-0000-0000-0000-00000000c003",
+    "camp:B01": "00000000-0000-0000-0000-00000000c004",
+}
+
+
+def _sidecar() -> StudiesSidecar:
+    return StudiesSidecar.model_validate(
+        {
+            "schema_version": 1,
+            "corpus_name": "alpha_studies",
+            "generator_revision": "test",
+            "studies": [
+                {
+                    "key": "demo",
+                    "name": "Demo DoE",
+                    "experiment_type": "process_development",
+                    "program": "FP-ECP-101",
+                    "objective": "Test.",
+                    "factors": [
+                        {
+                            "name": "Temp",
+                            "kind": "numeric",
+                            "unit": "C",
+                            "position": 1,
+                            "levels": [25, 30],
+                        },
+                        {
+                            "name": "Block",
+                            "kind": "categorical",
+                            "dimensionless": True,
+                            "position": 2,
+                            "levels": ["1"],
+                        },
+                    ],
+                    "units": [
+                        {
+                            "label": "U01",
+                            "position": 1,
+                            "corpus_run_key": "demo:U01",
+                            "sample_role": "treatment",
+                            "design_role": "factorial",
+                            "replicate_kind": "biological",
+                            "replicate_group": "T25",
+                            "block_label": "1",
+                            "planned": {"Temp": 25, "Block": "1"},
+                            "recorded": {"Temp": 25.2, "Block": "1"},
+                            "recorded_provenance": "Simulator truth a.truth.json (demo:U01)",
+                        },
+                        {
+                            "label": "U02",
+                            "position": 2,
+                            "corpus_run_key": "demo:U02",
+                            "sample_role": "treatment",
+                            "design_role": "factorial",
+                            "replicate_kind": "biological",
+                            "replicate_group": "T30",
+                            "block_label": "1",
+                            "planned": {"Temp": 30, "Block": "1"},
+                        },
+                        {
+                            "label": "U03",
+                            "position": 3,
+                            "corpus_run_key": None,
+                            "sample_role": "blank",
+                            "planned": {"Temp": 30, "Block": "1"},
+                            "note": "Never executed.",
+                        },
+                    ],
+                    "references": [
+                        {"corpus_run_key": "history:X-0001", "label": "Reference", "position": 1}
+                    ],
+                    "responses": [
+                        {
+                            "label": "Titer",
+                            "position": 1,
+                            "objective": "maximize",
+                            "is_primary": True,
+                            "metric_code": "product_concentration",
+                            "unit": "g/L",
+                            "method": "last:v1",
+                        },
+                        {
+                            "label": "Max acetate",
+                            "position": 2,
+                            "objective": "within_range",
+                            "range_low": 0,
+                            "range_high": 2,
+                            "metric_code": "acetate_conc",
+                            "unit": "g/L",
+                            "method": "max:v1",
+                            "window": {"kind": "phase", "phase_type": "production"},
+                        },
+                    ],
+                    "lifecycle": {"status": "active"},
+                },
+                {
+                    "key": "camp",
+                    "name": "Campaign",
+                    "experiment_type": "characterization",
+                    "units": [
+                        {
+                            "label": "B01",
+                            "position": 1,
+                            "corpus_run_key": "camp:B01",
+                            "sample_role": "treatment",
+                        },
+                    ],
+                    "responses": [
+                        {
+                            "label": "Titer",
+                            "position": 1,
+                            "metric_code": "product_concentration",
+                            "unit": "g/L",
+                            "method": "last:v1",
+                            "is_primary": True,
+                        },
+                    ],
+                    "lifecycle": {"status": "completed", "conclusion": "All batches passed."},
+                },
+            ],
+        }
+    )
+
+
+class FakeStudyApi:
+    """Answer the adapter's reads and record every command it sends."""
+
+    def __init__(self, homes=None, existing_names=(), archived_names=()):
+        self.calls = []
+        self.pending_jobs = False
+        self.homes = homes or {}
+        self.existing_names = list(existing_names)
+        self.archived_names = list(archived_names)
+        self.status = {}
+        self.base_url = "http://fake"
+        self.workspace_id = "ws"
+        self.principal_id = "me"
+
+    def request(self, method, path, *, body=None, headers=None):
+        self.calls.append((method, path, body, headers))
+        if method == "GET":
+            return self._read(path)
+        if path == "/api/experiments":
+            experiment_id = "exp-" + body["name"].lower().replace(" ", "-")
+            self.status[experiment_id] = "planned"
+            return {"result": {"id": experiment_id}}
+        if path.endswith("/runs"):
+            self.status[path.split("/")[3]] = "active"
+        if path.endswith("/transitions"):
+            self.status[path.split("/")[3]] = (
+                "completed" if body["action"] == "complete" else "active"
+            )
+        if path.endswith("/responses/preview"):
+            return {"snapshot": {"result": {"value": 4.2, "accounting": {"included": 12}}}}
+        if path.endswith("/responses/recompute"):
+            return {"result": {"id": "batch-1"}}
+        return {"result": {"id": "receipt"}}
+
+    def _read(self, path):
+        if path.startswith("/api/runs/"):
+            run_id = path.rsplit("/", 1)[1]
+            key = next(k for k, v in RUN_IDS.items() if v == run_id)
+            return {"id": run_id, "metadata": {"corpus_run_key": key}}
+        if path.startswith("/api/runs"):
+            return {
+                "runs": [
+                    {
+                        "id": run_id,
+                        "name": key,
+                        "status": "completed",
+                        "experiment_id": self.homes.get(key),
+                    }
+                    for key, run_id in RUN_IDS.items()
+                ],
+                "total": len(RUN_IDS),
+            }
+        if path.startswith("/api/metrics"):
+            rows = [{"id": v, "code": k} for k, v in METRIC_IDS.items()]
+            return {"metrics": rows, "total": len(rows)}
+        if path == "/api/units":
+            return [{"id": v, "symbol": k} for k, v in UNIT_IDS.items()]
+        if path == "/api/experiments" or path.startswith("/api/experiments?"):
+            rows = [
+                {"name": name, "id": "old", "status": "planned"} for name in self.existing_names
+            ]
+            rows += [
+                {"name": name, "id": "gone", "status": "archived"} for name in self.archived_names
+            ]
+            return {"experiments": rows, "total": len(rows)}
+        experiment_id = path.split("/")[3]
+        if path.endswith("/factors"):
+            rows = [{"id": _uuid(f"factor-{n}"), "name": n} for n in ("Temp", "Block")]
+            return {"factors": rows, "total": len(rows)}
+        if path.endswith("/design-units"):
+            rows = [
+                {"id": _uuid(f"unit-{label}"), "label": label}
+                for label in ("U01", "U02", "U03", "B01")
+            ]
+            return {"units": rows, "total": len(rows)}
+        if path.endswith("/responses"):
+            rows = [
+                {"id": "resp-1", "retired_at": None, "active_spec": {"id": "spec-1"}},
+                {
+                    "id": "resp-2",
+                    "retired_at": "2026-01-01T00:00:00Z",
+                    "active_spec": {"id": "spec-old"},
+                },
+            ]
+            return {"responses": rows, "total": len(rows)}
+        return {"record_revision": "3", "status": self.status.get(experiment_id, "planned")}
+
+    def page(self, path, key):
+        page = self.request("GET", path)
+        return page[key]
+
+    def wait_batch(self, experiment_id, batch_id, expected):
+        self.pending_jobs = False
+        return [
+            {"id": f"job-{i}", "state": "succeeded", "failure_code": None} for i in range(expected)
+        ]
+
+
+def test_study_plan_resolves_catalog_identities_and_keeps_unexecuted_units():
+    api = FakeStudyApi()
+    sidecar = _sidecar()
+    runs = resolve_corpus_runs(api, sidecar)
+    assert set(runs) == {"demo:U01", "demo:U02", "history:X-0001", "camp:B01"}
+    catalog = {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    plan = build_study_plan(sidecar, runs, catalog)
+    demo = plan[0]
+    assert [u["label"] for u in demo["units"]] == ["U01", "U02", "U03"]
+    assert demo["units"][2]["sample_role"] == "blank"
+    assert [b["unit_label"] for b in demo["bindings"]] == ["U01", "U02"]
+    assert demo["factors"][0] == {
+        "name": "Temp",
+        "kind": "numeric",
+        "position": 1,
+        "dimensionless": False,
+        "levels": None,
+        "unit_id": UNIT_IDS["C"],
+    }
+    assert demo["factors"][1] == {
+        "name": "Block",
+        "kind": "categorical",
+        "position": 2,
+        "dimensionless": False,
+        "levels": ["1"],
+    }
+    kinds = [(c["unit_label"], c["kind"]) for c in demo["conditions"]]
+    assert kinds.count(("U01", "recorded")) == 2 and kinds.count(("U03", "planned")) == 2
+    recorded = next(c for c in demo["conditions"] if c["kind"] == "recorded")
+    assert recorded["value_numeric"] == "25.2" and "a.truth.json" in recorded["provenance"]
+    assert demo["references"] == [
+        {"run_id": RUN_IDS["history:X-0001"], "label": "Reference", "position": 1}
+    ]
+    spec = demo["responses"][1]["spec"]
+    assert spec["input"]["metric_id"] == METRIC_IDS["acetate_conc"]
+    assert spec["output"]["unit_id"] == UNIT_IDS["g/L"]
+    assert spec["selection"]["window"]["phase"]["phase_type"] == "production"
+    assert demo["responses"][1]["range_high"] == "2"
+    assert plan[1]["lifecycle"]["status"] == "completed"
+    with pytest.raises(ValueError, match="not in this deployment's catalog"):
+        build_study_plan(sidecar, runs, {"metrics": {}, "units": UNIT_IDS})
+    with pytest.raises(ValueError, match="not loaded"):
+        resolve_corpus_runs(
+            api, StudiesSidecar.model_validate({**sidecar.model_dump(), "corpus_name": "other"})
+        ) if False else _missing_run(api, sidecar)
+
+
+def _missing_run(api, sidecar):
+    del RUN_IDS["camp:B01"]
+    try:
+        resolve_corpus_runs(api, sidecar)
+    finally:
+        RUN_IDS["camp:B01"] = "00000000-0000-0000-0000-00000000c004"
+
+
+def test_apply_study_plan_authors_units_conditions_references_responses_and_lifecycle(tmp_path):
+    api = FakeStudyApi()
+    sidecar = _sidecar()
+    plan = build_study_plan(
+        sidecar, resolve_corpus_runs(api, sidecar), {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    )
+    journal = Journal(tmp_path / "journal.json", {"plan_digest": "d", "mode": "studies"})
+    results = apply_study_plan(api, plan, journal)
+    commands = [(m, p, b) for m, p, b, _ in api.calls if m != "GET"]
+    demo = [
+        c for c in commands if "/exp-demo-doe/" in c[1] or (c[2] or {}).get("name") == "Demo DoE"
+    ]
+    assert [c[1].split("/")[-1] for c in demo] == [
+        "experiments",
+        "factors",
+        "design-units",
+        "runs",
+        "conditions",
+        "reference-runs",
+        "preview",
+        "preview",
+        "responses",
+        "recompute",
+    ]
+    bind = next(c for c in demo if c[1].endswith("/runs"))[2]
+    assert bind == {
+        "bindings": [
+            {"run_id": RUN_IDS["demo:U01"], "unit_id": _uuid("unit-U01")},
+            {"run_id": RUN_IDS["demo:U02"], "unit_id": _uuid("unit-U02")},
+        ]
+    }
+    conditions = next(c for c in demo if c[1].endswith("/conditions"))[2]["assignments"]
+    assert {
+        "unit_id": _uuid("unit-U03"),
+        "factor_id": _uuid("factor-Temp"),
+        "kind": "planned",
+        "value_numeric": "30",
+    } in conditions
+    assert {
+        "unit_id": _uuid("unit-U01"),
+        "factor_id": _uuid("factor-Temp"),
+        "kind": "recorded",
+        "value_numeric": "25.2",
+        "provenance": "Simulator truth a.truth.json (demo:U01)",
+    } in conditions
+    recompute = next(c for c in demo if c[1].endswith("/recompute"))[2]
+    assert recompute == {
+        "run_ids": [RUN_IDS["demo:U01"], RUN_IDS["demo:U02"]],
+        "spec_version_ids": ["spec-1"],
+    }
+    camp = [c for c in commands if "/exp-campaign/" in c[1]]
+    assert camp[-1][2] == {
+        "action": "complete",
+        "conclusion": "All batches passed.",
+        "acknowledge_incomplete": False,
+    }
+    assert [r["status"] for r in results] == ["active", "completed"]
+    assert results[0]["units"] == 3 and results[0]["runs"] == 2 and results[0]["references"] == 1
+    steps = journal.data["steps"]
+    assert "study:demo:reference:1" in steps and "study:camp:complete" in steps
+    assert "study:demo:start" not in steps  # binding already activated the study
+    assert len(journal.data["previews"]["study:demo"]) == 2
+    if_match = steps["study:demo:factors"]["headers"]["If-Match"]
+    assert if_match == '"experiment:exp-demo-doe:3"'
+    # Replay sends no authored command again; only the session refresh before recompute.
+    count = len(api.calls)
+    apply_study_plan(api, plan, Journal(tmp_path / "journal.json", journal.data["identity"]))
+    replayed = [c for c in api.calls[count:] if c[0] != "GET"]
+    assert {c[1] for c in replayed} == {"/api/auth/refresh"}
+
+
+def test_apply_study_plan_refuses_foreign_homes_and_unjournaled_existing_studies(tmp_path):
+    sidecar = _sidecar()
+    catalog = {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    api = FakeStudyApi(homes={"demo:U02": "somebody-else"})
+    plan = build_study_plan(sidecar, resolve_corpus_runs(api, sidecar), catalog)
+    with pytest.raises(ValueError, match="another study"):
+        apply_study_plan(api, plan, Journal(tmp_path / "j1.json", {"plan_digest": "d"}))
+    assert all(call[0] == "GET" for call in api.calls)
+    api = FakeStudyApi(existing_names=["Demo DoE"])
+    plan = build_study_plan(sidecar, resolve_corpus_runs(api, sidecar), catalog)
+    with pytest.raises(ValueError, match="without this journal"):
+        apply_study_plan(api, plan, Journal(tmp_path / "j2.json", {"plan_digest": "d"}))
+    # An archived study with the same name is history and does not block re-authoring.
+    api = FakeStudyApi(archived_names=["Demo DoE"])
+    plan = build_study_plan(sidecar, resolve_corpus_runs(api, sidecar), catalog)
+    results = apply_study_plan(api, plan, Journal(tmp_path / "j3.json", {"plan_digest": "d"}))
+    assert [r["key"] for r in results] == ["demo", "camp"]
+
+
+def test_load_sidecar_validates_the_generated_document(tmp_path):
+    path = tmp_path / "studies.json"
+    path.write_text(_sidecar().model_dump_json())
+    assert [s.key for s in load_sidecar(path).studies] == ["demo", "camp"]
+    path.write_text(
+        '{"schema_version": 2, "corpus_name": "x", "generator_revision": "x", "studies": []}'
+    )
+    with pytest.raises(Exception):
+        load_sidecar(path)

@@ -28,7 +28,8 @@ from scripts.synth_data.models import (
 from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.pathologies import apply_pathologies
-from scripts.synth_data.sensors import sample_metric
+from scripts.synth_data.sensors import sample_offline, sample_online
+from scripts.synth_data.observations import DERIVED, derive_observations, observation_contract
 from scripts.synth_data.truth_writer import write_truth
 
 
@@ -43,8 +44,9 @@ def simulate_recipe(
     """Generate one observed CSV and truth JSON sidecar."""
     clean = get_simulator(recipe.model_key)(recipe)
     groups = _series_groups(clean)
-    series = _sample_series(clean.rows, recipe.seed, groups)
+    series = _sample_series(clean, recipe, groups)
     expected_flags = apply_pathologies(series, recipe.pathologies)
+    derive_observations(series, observation_contract(recipe.model_key))
     slug = _safe_slug(recipe.name)
     csv_path = out_dir / f"run_{recipe.seed}_{slug}.csv"
     truth_path = out_dir / f"run_{recipe.seed}_{slug}.truth.json"
@@ -65,6 +67,10 @@ def simulate_recipe(
         "parameters": clean.parameters,
         "truth_metrics": clean.truth_metrics,
         "balance": clean.balance,
+        "planned_conditions": clean.planned_conditions,
+        "recorded_conditions": clean.recorded_conditions,
+        "signatures": clean.signatures,
+        "sample_times_h": clean.sample_times_h,
         "phases": [phase.model_dump() for phase in phases],
         "events": [event.model_dump() for event in events],
         "series_groups": [group.model_dump() for group in groups],
@@ -119,13 +125,15 @@ def simulate_campaign(
 
 
 def _sample_series(
-    rows: list[dict[str, float]],
-    seed: int,
+    clean: CleanSimulation,
+    recipe: RunRecipe,
     groups: list[SeriesGroup],
 ) -> dict[str, list[SamplePoint]]:
+    rows = clean.rows
     if not rows:
         raise ValueError("simulator produced no rows to sample")
     series: dict[str, list[SamplePoint]] = {}
+    aliases = observation_contract(recipe.model_key)["aliases"]
     for group in groups:
         for metric in group.metrics:
             if metric not in rows[0]:
@@ -133,13 +141,33 @@ def _sample_series(
                     f"series group {group.name!r} declares metric {metric!r} "
                     "not produced by the simulator"
                 )
-            series[metric] = sample_metric(
-                rows,
-                metric,
-                group.interval_h,
-                seed=seed,
-                noise_fraction=group.noise_fraction,
-            )
+            if metric in aliases:
+                continue
+            if metric in DERIVED:
+                plan = clean.assay_plan.get(metric, {})
+                series[metric] = [SamplePoint(time_h=t, value=0.0 if t >= plan.get("from_h", 0.0) else None)
+                                  for t in clean.sample_times_h]
+            elif group.name == "process":
+                series[metric] = sample_online(
+                    rows,
+                    metric,
+                    seed=recipe.seed,
+                    scale_l=recipe.scale_l,
+                    interval_h=group.interval_h,
+                )
+            else:
+                plan = clean.assay_plan.get(metric, {})
+                series[metric] = sample_offline(
+                    rows,
+                    metric,
+                    clean.sample_times_h,
+                    seed=recipe.seed,
+                    from_h=plan.get("from_h", 0.0),
+                    every=plan.get("every"),
+                )
+    # A pathology targeting either name must change the same sampled assay.
+    for alias, measured in aliases.items():
+        series[alias] = series[measured]
     return series
 
 

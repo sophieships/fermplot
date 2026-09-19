@@ -8,12 +8,12 @@ from app.services.scientific_methods import Outcome
 from tests.scientific_regression.profile import BACKEND
 
 SENTINELS = {
-    "preview-0001": (7, "0x1.f578811b1d92bp+1", "0x1.7b98f7d1d80bep+0", "0x1.f578811b1d92bp+1"),
-    "preview-0003": (85, "0x1.7f2a5a469d734p+1", "0x1.507edac4d0726p+0", "0x1.7f2a5a469d734p+1"),
-    "preview-0005": (31, "0x1.8318fc504816fp+0", "0x1.2c6c45959d6fep-1", "0x1.8318fc504816fp+0"),
-    "preview-0007": (13, "0x1.08af8a0902de0p+7", "0x1.0f7c69159ede4p+6", "0x1.08af8a0902de0p+7"),
-    "preview-0009": (19, "0x1.b6b59ddc1e796p+3", "0x1.04756d04ad959p+3", "0x1.b39aaa3ad18d2p+3"),
-    "preview-0011": (56, "0x1.5c77b9e060fe4p+4", "0x1.5aee3150dae3ep+3", "0x1.5c77b9e060fe4p+4"),
+    "preview-0001": (12, "0x1.9b020c49ba5e3p+1", "0x1.af72015d867c4p+0", "0x1.999999999999ap+1"),
+    "preview-0003": (15, "0x1.0e76c8b439581p+2", "0x1.b4df5e5833563p+0", "0x1.0e76c8b439581p+2"),
+    "preview-0005": (16, "0x1.34189374bc6a8p+1", "0x1.456872b020c4ap+0", "0x1.34189374bc6a8p+1"),
+    "preview-0007": (23, "0x1.1e51eb851eb85p+6", "0x1.156c30155ed4dp+5", "0x1.1e51eb851eb85p+6"),
+    "preview-0009": (20, "0x1.19eb851eb851fp+2", "0x1.a182a9930be0ep+1", "0x1.b24dd2f1a9fbep+1"),
+    "preview-0011": (25, "0x1.9d22d0e560419p+4", "0x1.b0a38327674d1p+3", "0x1.6ffbe76c8b439p+4"),
 }
 
 
@@ -47,9 +47,9 @@ def check_case(case, actual):
         responses = actual["responses"]
         assert (
             responses["product-interval-mean"]["result"]["value"]["hexadecimal"]
-            == "0x1.26b5eac162c4ap-1"
+            == "0x1.828f5c28f5c29p-2"
         )
-        assert responses["product-interval-mean"]["result"]["accounting"]["included"] == 3
+        assert responses["product-interval-mean"]["result"]["accounting"]["included"] == 2
         assert (
             responses["product-event-nearest"]["result"]["reason"]
             == "native_time_frame_incompatible"
