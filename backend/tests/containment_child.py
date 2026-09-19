@@ -9,6 +9,7 @@ import os
 import resource
 import sys
 import time
+from pathlib import Path
 from time import monotonic
 
 from sqlalchemy import text
@@ -40,6 +41,8 @@ def scripted(claimed, *, database_url, storage_root, max_retained_bytes, stop):
             guard.register_backend(connection)
             connection.execute(text("SELECT 1"))
         guard.clear_backend()
+        if ready_path := os.environ.get("CONTAINMENT_EXTRACTION_READY_PATH"):
+            Path(ready_path).touch()
         if mode == "allocate_beyond_cap":
             limit = resource.getrlimit(resource.RLIMIT_AS)[0]
             if limit == resource.RLIM_INFINITY:
