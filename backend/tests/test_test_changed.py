@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "test_changed.py"
 SPEC = importlib.util.spec_from_file_location("test_changed_script", SCRIPT_PATH)
@@ -125,7 +127,8 @@ def test_an_unmapped_application_change_runs_the_owning_lane():
     ) == ([], True)
 
 
-def test_focused_integration_command_does_not_append_the_suite(monkeypatch):
+@pytest.mark.parametrize("integration_exit", [0, 1, 5])
+def test_focused_integration_command_does_not_append_the_suite(monkeypatch, integration_exit):
     import io
     import subprocess
 
@@ -134,10 +137,10 @@ def test_focused_integration_command_does_not_append_the_suite(monkeypatch):
 
     def capture(command, *, cwd, env):
         commands.append(command)
-        return 5 if command[:3] == ['uv', 'run', 'pytest'] else 0
+        return 5 if command[:3] == ['uv', 'run', 'pytest'] else integration_exit
 
     monkeypatch.setattr(test_changed, 'run', capture)
-    assert test_changed.main(['--paths-from-stdin']) == 0
+    assert test_changed.main(['--paths-from-stdin']) == integration_exit
     assert commands[-1] == [
         'make', 'test-integration', 'TEST_PATHS=tests/test_scientific_regression.py'
     ]
