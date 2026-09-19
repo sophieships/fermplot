@@ -1,8 +1,11 @@
 """Contract tests for the impact-selected inner loop (scripts/test_changed.py)."""
 
 import importlib.util
+import io
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "test_changed.py"
@@ -104,3 +107,51 @@ def test_real_frontend_graph_resolves_alias_and_relative_imports():
     assert fail_open is False
     assert "frontend/src/lib/__tests__/units.test.ts" in tests
     assert any(edge.startswith("frontend/src/") for edge in graph["frontend/src/lib/__tests__/units.test.ts"])
+
+
+def test_application_changes_reach_tests_through_shared_helpers():
+    graph = {
+        "app.services.selector": set(),
+        "tests.selector_fixtures": {"app.services.selector"},
+        "tests.test_selected": {"tests.selector_fixtures"},
+    }
+
+    tests, fail_open = test_changed.select_backend_tests(["backend/app/services/selector.py"], graph)
+
+    assert (tests, fail_open) == (["backend/tests/test_selected.py"], False)
+
+
+def test_relative_helper_imports_reach_the_application(tmp_path, monkeypatch):
+    package = tmp_path / "backend" / "tests"
+    package.mkdir(parents=True)
+    (package / "test_relative.py").write_text("from . import helper\n")
+    (package / "helper.py").write_text("from app.services import selector\n")
+    monkeypatch.setattr(test_changed, "BACKEND", tmp_path / "backend")
+
+    graph = test_changed.backend_graph()
+
+    assert "app.services.selector" in test_changed.closure(graph, "tests.test_relative")
+
+
+def test_an_unmapped_application_change_runs_the_owning_lane():
+    tests, fail_open = test_changed.select_backend_tests(
+        ["backend/app/services/unmapped.py", "backend/app/core/units.py"], GRAPH
+    )
+
+    assert (tests, fail_open) == ([], True)
+
+
+@pytest.mark.parametrize("integration_exit", [0, 2])
+def test_an_integration_only_selection_returns_the_integration_result(monkeypatch, integration_exit):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("backend/tests/test_scientific_regression.py\n"))
+    commands = []
+
+    def fake_run(command, *, cwd, env):
+        commands.append(command)
+        # pytest exits 5 when the unit selection is empty; make exits 2 when a recipe fails.
+        return 5 if command[:3] == ["uv", "run", "pytest"] else integration_exit
+
+    monkeypatch.setattr(test_changed, "run", fake_run)
+
+    assert test_changed.main(["--paths-from-stdin"]) == integration_exit
+    assert commands[-1] == ["make", "test-integration", "TEST_PATHS=tests/test_scientific_regression.py"]
