@@ -9,11 +9,14 @@ import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
+import type { AxisId } from '@/lib/validation/plot-layout.schema';
+import type { YAxisScale } from '../metric-panel-option';
 import {
   buildRunAssayScatterSeries,
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
   hasRunTimeSeriesPoints,
+  runTimeSeriesLogOmissions,
 } from '../run-time-series-options';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
@@ -479,5 +482,40 @@ describe('mixed-unit series', () => {
     });
     expect(hidden).toHaveLength(1);
     expect(hidden[0].data).toEqual([[0, 1]]);
+  });
+});
+
+describe('runTimeSeriesLogOmissions', () => {
+  it('counts each axis on its own, and reports only the logarithmic ones', () => {
+    const data: RunDataResponse = {
+      ...fourUnitRun,
+      variables: [
+        fourUnitRun.variables[0],
+        { ...fourUnitRun.variables[1], values: [7, 0, -1, 6.8] },
+      ],
+    };
+
+    expect(
+      runTimeSeriesLogOmissions(
+        data,
+        layoutFor(data),
+        new Map<AxisId, YAxisScale>([[2, 'log']])
+      )
+    ).toEqual([{ axisId: 2, omitted: 2, drawn: 2 }]);
+  });
+
+  it('reports a log axis with nothing positive on it', () => {
+    const data: RunDataResponse = {
+      ...fourUnitRun,
+      variables: [{ ...fourUnitRun.variables[1], values: [0, -1, -2, 0] }],
+    };
+
+    expect(
+      runTimeSeriesLogOmissions(
+        data,
+        layoutFor(data),
+        new Map<AxisId, YAxisScale>([[1, 'log']])
+      )
+    ).toEqual([{ axisId: 1, omitted: 4, drawn: 0 }]);
   });
 });

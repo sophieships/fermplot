@@ -5,6 +5,7 @@ import {
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
+import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
 import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import {
@@ -400,5 +401,39 @@ describe('acquisition panels', () => {
       'Acidity (pH) · online',
       'Acidity (pH) · assay',
     ]);
+  });
+});
+
+describe('run panel log omissions', () => {
+  it('counts flagged readings once without collapsing repeated measurements', () => {
+    const data = response({
+      variables: [
+        variable({
+          times: [0, 6, 6, 12],
+          values: [1, 0, 0, null],
+          qualities: ['suspect', 'suspect', 'bad', 'good'],
+          gap_after: [true, false, false, false],
+        }),
+      ],
+    });
+    const [panel] = buildRunMetricPanels(data, ['ph'], { series: [], excluded: [] }, 1000);
+
+    expect(
+      metricPanelLogOmissions({
+        metricName: panel.name,
+        points: panel.chartPoints,
+        assayPoints: panel.assayPoints,
+        flaggedPoints: panel.flaggedPoints,
+      })
+    ).toEqual({ omitted: 2, drawn: 1 });
+    expect(panel.flaggedPoints).toHaveLength(3);
+    expect(panel.chartPoints).toEqual([
+      [0, 1],
+      [6, null],
+      [6, 0],
+      [6, 0],
+      [12, null],
+    ]);
+    expect(data.variables[0].values).toEqual([1, 0, 0, null]);
   });
 });

@@ -22,6 +22,7 @@ function panel(assayPoints: MetricPanelSpec['assayPoints']): MetricPanelSpec {
     descriptor: fixtureDescriptor(),
     observationOrigins: assayPoints.map((_, index) => fixtureOrigin(index)),
     code: 'glucose',
+    metricCode: 'glucose',
     name: 'Glucose',
     unit: 'g/L',
     points: [],
