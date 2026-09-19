@@ -48,6 +48,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import (
+    MATRIX_CONTROL_FIELDS,
     PreparedCell,
     PreparedResponse,
     PreparedRun,
@@ -63,6 +64,7 @@ from app.services.artifact_canonical import (
     payload_digest,
     presentation_digest,
 )
+from app.services.prepared_study import _cohort
 from app.services.scientific_queries import build_prepared_study, build_series_result
 from app.services.study_summary import summarize_study, summary_exclusion
 
@@ -126,6 +128,7 @@ def _presentation(spec: ArtifactSpec) -> dict:
             "offset": spec.query.offset,
             "sort_response_id": spec.query.sort_response_id,
             "direction": spec.query.direction,
+            **spec.query.model_dump(mode="json", include=set(MATRIX_CONTROL_FIELDS)),
         }
     if isinstance(spec, KpiSpec):
         return {
@@ -271,13 +274,16 @@ def _prepare_timeseries(
 
 
 def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> dict[UUID, int]:
-    """Read the data revision of every resolved run, including the ones off this page.
+    """Read candidate revisions, including off-page and currently filtered-out runs.
 
-    ``resolved_run_ids`` is the whole cohort while ``rows`` is the page it was sliced to,
-    and the page's membership and order are derived from the whole cohort: an off-page
-    run whose scalar moves can change which runs the page shows. Pinning only the visible
-    rows would leave that change invisible to the fence and to freshness alike.
+    A candidate whose scalar changes can enter the filtered page. Its revision must
+    remain in the freshness fence even when no matching row is currently displayed.
     """
+    if study.selection.value_filter is not None:
+        query, _ = _cohort(db, workspace_id, study.experiment_id, study.selection)
+        return {run_id: int(revision) for run_id, revision in db.execute(
+            query.with_only_columns(Run.id, Run.data_revision).order_by(Run.id).limit(512)
+        ).all()}
     revisions = {row.id: int(row.data_revision) for row in study.rows}
     missing = [run_id for run_id in study.resolved_run_ids if run_id not in revisions]
     if missing:
@@ -319,7 +325,7 @@ def _prepared_edges(
             "data_revision": revisions[run_id],
             "catalogue_epoch": int(study.catalogue_epoch),
         }
-        for run_id in study.resolved_run_ids
+        for run_id in revisions
     )
     for row in study.rows:
         for cell in row.cells:

@@ -1125,3 +1125,66 @@ def test_table_frozen_projection_exports_original_counts_and_selection_without_m
     assert metadata["filtered_runs"] == "5"
     assert json.loads(metadata["selection"])["group_by"] == "treatment"
 
+def test_table_retained_artifact_spec_and_presentation_keep_original_hash_inputs():
+    from app.schemas.artifacts import ResponseTableSpec
+    from app.services.artifact_canonical import canonical_bytes
+    from app.services.artifact_kinds import _presentation
+
+    query = {"experiment_id": str(uuid4()), "response_ids": None, "run_ids": None,
+             "reference_run_ids": [], "limit": 50, "offset": 0, "kind": "table",
+             "sort_response_id": None, "direction": "asc"}
+    original = {"kind": "response_table:v1", "schema_version": 1, "title": "Results", "query": query}
+    parsed = ResponseTableSpec.model_validate(original)
+    assert canonical_bytes(parsed.model_dump(mode="json")) == canonical_bytes(original)
+    assert _presentation(parsed) == {"title": "Results", "limit": 50, "offset": 0,
+                                     "sort_response_id": None, "direction": "asc"}
+    new = ResponseTableSpec.model_validate({**original, "query": {
+        **query, "sort": {"kind": "run_name", "direction": "desc"},
+    }})
+    assert _presentation(new)["sort"] == {"kind": "run_name", "direction": "desc"}
+
+
+def test_table_artifact_pins_original_candidates_even_when_filter_matches_no_rows(monkeypatch):
+    from sqlalchemy import select
+    from app.models.domain import Run
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services import artifact_kinds
+
+    study = _table_study(3)
+    candidates = [(row.id, int(row.data_revision)) for row in study.rows]
+    study = study.model_copy(update={"rows": [], "resolved_run_ids": [], "selection": PreparedSelection(
+        value_filter={"kind": "response", "response_id": study.responses[0].id,
+                      "operator": "gt", "value": "1000"},
+    )})
+    workspace = uuid4()
+
+    def cohort(db, workspace_id, experiment_id, selection):
+        assert workspace_id == workspace and experiment_id == study.experiment_id
+        assert selection.value_filter is not None
+        return select(Run), {}
+
+    def execute(query):
+        assert query._limit_clause.value == 512
+        return SimpleNamespace(all=lambda: candidates)
+
+    monkeypatch.setattr(artifact_kinds, "_cohort", cohort)
+    edges = artifact_kinds._prepared_edges(SimpleNamespace(execute=execute), workspace,
+                                           study, response_ids=None)
+    assert {edge["run_id"] for edge in edges if "run_id" in edge} == {identity for identity, _ in candidates}
+
+
+@pytest.mark.parametrize("control", [
+    {"condition_kind": "planned"}, {"factor_version_ids": [], "condition_kind": "planned"},
+    {"group_by": "treatment", "condition_kind": "planned"},
+    {"sort": {"kind": "run_name", "direction": "asc"}},
+    {"value_filter": {"kind": "response", "response_id": uuid4(), "operator": "eq", "value": "1"}},
+])
+def test_table_controls_are_refused_by_kpi_summary_specs(control):
+    from app.schemas.artifacts import KpiSpec
+
+    query = {"kind": "table", "experiment_id": uuid4()}
+    values = {"kind": "kpi:v1", "title": "Summary", "query": query,
+              "response_id": uuid4(), "statistic": "candidate_count"}
+    assert KpiSpec(**values)
+    with pytest.raises(ValidationError, match="KPI summaries do not accept matrix controls"):
+        KpiSpec(**{**values, "query": {**query, **control}})
