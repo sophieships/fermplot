@@ -28,6 +28,7 @@ import {
 } from '@/lib/validation/prepared-study.schema';
 import type { ResponseDefinition } from '@/lib/validation/experiment-responses.schema';
 import type { ReferenceRun } from '@/lib/validation/experiment-actions.schema';
+import { factorUnitLabel, type FactorUnitLabels } from '../lib/factor-unit-label';
 import { designSelectClass } from '../lib/design-utils';
 import type { MatrixSelection } from '../hooks/use-study-results';
 import {
@@ -173,8 +174,12 @@ function ColumnHeading({
   selection,
   onSort,
   primary = false,
+  unitLabel,
+  identity,
 }: {
   label: string;
+  unitLabel?: string;
+  identity?: string;
   primary?: boolean;
   target: MatrixSort;
   selection: MatrixSelection;
@@ -197,8 +202,9 @@ function ColumnHeading({
         sorted ? (selection.sort?.direction === 'asc' ? 'ascending' : 'descending') : 'none'
       }
     >
-      <span className="block truncate" title={label}>
+      <span className="block truncate" title={identity ?? label}>
         {label}
+        {unitLabel && ` (${unitLabel})`}
         {primary && ' (primary)'}
       </span>
       {onSort && (
@@ -567,6 +573,7 @@ export function MatrixTable({
   study,
   selection,
   label = 'Response results',
+  factorUnits = {},
   selectedRunIds = [],
   onSort,
   onSelectRun,
@@ -575,6 +582,7 @@ export function MatrixTable({
 }: {
   study: PreparedStudy;
   selection: MatrixSelection;
+  factorUnits?: FactorUnitLabels;
   label?: string;
   selectedRunIds?: readonly string[];
   onSort?: (sort: MatrixSort) => void;
@@ -630,7 +638,11 @@ export function MatrixTable({
             {(study.factor_columns ?? []).map((column) => (
               <ColumnHeading
                 key={column.factor_version_id}
-                label={factorColumnLabel(column, study.factor_columns ?? [])}
+                label={column.factor_name}
+                unitLabel={
+                  column.kind === 'numeric' ? factorUnitLabel(column, factorUnits) : undefined
+                }
+                identity={`Version ${column.factor_version_id}${column.unit_id ? ` · unit ${column.unit_id}` : ''}`}
                 target={{
                   kind: 'factor',
                   factor_version_id: column.factor_version_id,

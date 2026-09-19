@@ -259,6 +259,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
               {study.rows.length ? (
                 <MatrixTable
                   study={study}
+                  factorUnits={factorUnits}
                   selection={selection}
                   selectedRunIds={selectedRunIds}
                   onSort={sortBy}

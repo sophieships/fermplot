@@ -47,7 +47,7 @@ vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
   experimentActionsAPI: { references: vi.fn() },
 }));
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { factors: vi.fn() },
+  experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
 }));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
@@ -965,6 +965,31 @@ describe('typed table controls', () => {
     });
     expect(lastParams().value_filter).toBeUndefined();
     expect(lastParams().factor_version_ids).toBeUndefined();
+  });
+
+  it('labels numeric factor headers with catalogue symbols or explicit unavailable units', () => {
+    const dimensional = { ...column, dimensionless: false, unit_id: ids.unit };
+    const projection = study({ factor_columns: [dimensional] });
+    const view = renderWithProviders(
+      <MatrixTable
+        study={projection}
+        selection={emptyMatrixSelection(50)}
+        factorUnits={{ [ids.unit]: 'mM' }}
+      />
+    );
+    expect(screen.getByRole('columnheader', { name: 'Feed (mM)' })).toBeInTheDocument();
+    expect(screen.getByTitle(`Version ${factorVersion} · unit ${ids.unit}`)).toBeInTheDocument();
+    view.rerender(<MatrixTable study={projection} selection={emptyMatrixSelection(50)} />);
+    expect(
+      screen.getByRole('columnheader', { name: 'Feed (Unit label unavailable)' })
+    ).toBeInTheDocument();
+    view.rerender(
+      <MatrixTable
+        study={study({ factor_columns: [column] })}
+        selection={emptyMatrixSelection(50)}
+      />
+    );
+    expect(screen.getByRole('columnheader', { name: 'Feed (dimensionless)' })).toBeInTheDocument();
   });
 
   it('renders exact selected-source values, declared replicates and continued treatment context', () => {
