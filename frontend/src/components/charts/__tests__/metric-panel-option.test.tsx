@@ -19,6 +19,7 @@ import { PANEL_Y_GUTTER_PX } from '../event-label-placement';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
+  metricPanelLogOmissions,
   PANEL_CHART_HEIGHT_PX,
   PANEL_PLOT_HEIGHT_PX,
   PANEL_WIDTH,
@@ -692,5 +693,107 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
 
     expect(annotation?.markArea).toBeUndefined();
     expect(annotation?.markLine?.data).toMatchObject([{ xAxis: 0, name: 'Induction' }]);
+  });
+});
+
+describe('buildMetricPanelOption — a logarithmic y axis (#803)', () => {
+  const mixed: [number, number | null][] = [
+    [0, 1],
+    [12, 0],
+    [24, null],
+    [36, -2],
+    [48, 4],
+  ];
+
+  it('keeps the linear value axis when no scale is asked for', () => {
+    expect(buildMetricPanelOption(input()).yAxis).toMatchObject({ type: 'value', scale: true });
+  });
+
+  it('draws base 10 on request', () => {
+    expect(buildMetricPanelOption(input({ yScale: 'log' })).yAxis).toMatchObject({
+      type: 'log',
+      logBase: 10,
+    });
+  });
+
+  it('breaks the curve at a nonpositive value and leaves the stored points alone', () => {
+    const points = mixed.map((point) => [...point]) as [number, number | null][];
+    const option = buildMetricPanelOption(input({ points, yScale: 'log' }));
+
+    expect(lineSeries(option).data).toEqual([
+      [0, 1],
+      [12, null],
+      [24, null],
+      [36, null],
+      [48, 4],
+    ]);
+    expect(points).toEqual(mixed);
+  });
+
+  it('drops nonpositive assay and flagged points instead of moving them', () => {
+    const option = buildMetricPanelOption(
+      input({
+        points: [],
+        assayPoints: [
+          { hours: 0, value: 2, quality: 'good' },
+          { hours: 24, value: 0, quality: 'good' },
+        ],
+        flaggedPoints: [
+          { hours: 12, value: 3, quality: 'suspect' },
+          { hours: 36, value: -1, quality: 'suspect' },
+        ],
+        yScale: 'log',
+      })
+    );
+    const scatters = seriesOf(option).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+
+    expect(scatters.map((entry) => entry.data)).toEqual([[[0, 2]], [[12, 3]]]);
+  });
+
+  it('gives a panel with nothing drawable a safe extent, and renders without a console error', () => {
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.join(' '));
+    });
+    const option = buildMetricPanelOption(
+      input({
+        points: [
+          [0, 0],
+          [12, -3],
+        ],
+        events: [],
+        productionBand: null,
+        yScale: 'log',
+      })
+    );
+
+    try {
+      expect(renderSvg(option)).toContain('<svg');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(option.yAxis).toMatchObject({ type: 'log', min: 1, max: 10 });
+    expect(errors).toEqual([]);
+  });
+
+  it('drops a nonpositive shared bound rather than clamping it', () => {
+    const option = buildMetricPanelOption(input({ yDomain: [0, 10], yScale: 'log' }));
+
+    expect(option.yAxis).not.toHaveProperty('min');
+    expect(option.yAxis).toMatchObject({ max: 10 });
+  });
+
+  it('counts what a log axis leaves out, across curve, assay and flagged points', () => {
+    expect(
+      metricPanelLogOmissions(
+        input({
+          points: mixed,
+          assayPoints: [{ hours: 0, value: 0, quality: 'good' }],
+          flaggedPoints: [{ hours: 12, value: 3, quality: 'suspect' }],
+        })
+      )
+    ).toEqual({ omitted: 3, drawn: 3 });
   });
 });

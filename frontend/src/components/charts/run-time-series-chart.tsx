@@ -15,10 +15,11 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useEffect, useRef, useState } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
-import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
+import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
+import type { YAxisScale } from './metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from './run-chart-height';
 import { drawnAxes } from './run-time-series-layout';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
@@ -48,6 +49,8 @@ interface RunTimeSeriesChartProps {
   samples?: SampleRead[];
   events?: readonly RunEventSummary[];
   onZoomChange?: (window: ChartWindow | null) => void;
+  /** Keyed by the layout axis `id`; an axis this omits is linear (#803). */
+  axisScales?: ReadonlyMap<AxisId, YAxisScale>;
 }
 
 export function RunTimeSeriesChart({
@@ -57,6 +60,7 @@ export function RunTimeSeriesChart({
   samples,
   events,
   onZoomChange,
+  axisScales,
 }: RunTimeSeriesChartProps) {
   const theme = useChartTheme();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -103,6 +107,7 @@ export function RunTimeSeriesChart({
         width,
         overlay,
         events,
+        axisScales,
       })
     : null;
 
