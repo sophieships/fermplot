@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, model_serializer, model_validator
 
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.experiment_design import ConditionKindInput, ReplicateKindInput
@@ -36,13 +36,26 @@ class SummaryOptions(ClosedStrict):
 
     factor_id: UUID | None = None
     condition_kind: ConditionKindInput | None = None
+    second_factor_id: UUID | None = None
 
     @model_validator(mode="after")
     def require_condition_source(self):
         """Prevent implicit planned-to-recorded fallback or inferred factor selection."""
         if (self.factor_id is None) != (self.condition_kind is None):
             raise ValueError("factor_id and condition_kind must be supplied together")
+        if self.second_factor_id is not None and (
+            self.factor_id is None or self.second_factor_id == self.factor_id
+        ):
+            raise ValueError("second_factor_id requires a distinct primary factor")
         return self
+
+    @model_serializer(mode="wrap")
+    def preserve_retained_field_presence(self, handler):
+        """Keep historical summary options unchanged when no second factor was stored."""
+        value = handler(self)
+        if "second_factor_id" not in self.model_fields_set:
+            value.pop("second_factor_id", None)
+        return value
 
 
 class RunStatistics(ClosedStrict):
@@ -116,6 +129,35 @@ class SummaryMember(ClosedStrict):
     score: str | None
 
 
+class SummaryPlotCondition(ClosedStrict):
+    """An exact consumed factor assignment for one plot axis or colour."""
+
+    factor_version_id: UUID
+    factor_name: str
+    value_numeric: str | None
+    value_categorical: str | None
+    unit_id: UUID | None
+    dimensionless: bool
+
+
+class SummaryPlotPoint(ClosedStrict):
+    """One eligible scalar with retained execution pins and selected conditions."""
+
+    run_id: UUID
+    value: float = Field(allow_inf_nan=False)
+    analysis_run_id: UUID
+    analysis_result_id: UUID
+    input_manifest_id: UUID
+    primary: SummaryPlotCondition | None
+    secondary: SummaryPlotCondition | None
+
+
+class SummaryPlot(ClosedStrict):
+    """The complete eligible point set, independent of member ranking and paging."""
+
+    points: list[SummaryPlotPoint]
+
+
 class ResponseSummary(ClosedStrict):
     """Complete denominators and block summaries with a paged eligible run display."""
 
@@ -127,6 +169,15 @@ class ResponseSummary(ClosedStrict):
     blocks: list[BlockSummary]
     factor: FactorSummary | None
     members: list[SummaryMember]
+    plot: SummaryPlot | None = None
+
+    @model_serializer(mode="wrap")
+    def preserve_retained_field_presence(self, handler):
+        """Preserve historical summary payloads that did not contain a plot."""
+        value = handler(self)
+        if "plot" not in self.model_fields_set:
+            value.pop("plot", None)
+        return value
 
 
 class SummaryRunContext(ClosedStrict):

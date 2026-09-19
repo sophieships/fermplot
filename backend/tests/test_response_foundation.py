@@ -670,7 +670,11 @@ def test_summary_exclusion_accounting_is_disjoint_and_keeps_empty_blocks_visible
         run = row(1.0)
         scalar = run.cells[0].scalar.model_copy(update={"outcome": outcome, "reason": reason, "value": None})
         excluded.append(run.model_copy(update={"cells": [run.cells[0].model_copy(update={"scalar": scalar})]}))
-    result = summarize_study(study(rows + excluded), SummaryOptions()).responses[0]
+    result = summarize_study(study(rows + excluded), SummaryOptions(
+        factor_id=uuid4(), condition_kind="recorded",
+    )).responses[0]
+    assert {point.run_id for point in result.plot.points} == {run.id for run in rows}
+    assert all(point.primary is None for point in result.plot.points)
     assert result.candidate_count == 17 and result.eligible_count == 6
     assert result.exclusions == {reason: 1 for reason in (
         "reference", "archived", "unplanned", "blank", "unclassified", "stale", "uncomputed",
@@ -715,17 +719,28 @@ def test_summary_factor_source_has_no_recorded_to_planned_fallback():
     from app.services.study_summary import summarize_study
 
     study, _, _, rows = _summary_fixture()
-    factor, version = uuid4(), uuid4()
+    factor, version, second = uuid4(), uuid4(), uuid4()
     base = dict(factor_id=factor, factor_version_id=version, factor_name="Feed", unit_id=None,
                 dimensionless=True, value_categorical=None, reason=None)
     for index, run in enumerate(rows[:2]):
         conditions = [PreparedCondition(id=uuid4(), kind="planned", value_numeric="1.00", provenance=None, **base)]
+        conditions.append(PreparedCondition(
+            id=uuid4(), kind="planned", value_numeric=None, provenance=None,
+            **{**base, "factor_id": second, "factor_name": "Shift", "value_categorical": "on"},
+        ))
         if index == 0:
             conditions.append(PreparedCondition(id=uuid4(), kind="recorded", value_numeric="2.00", provenance="Log", **base))
         rows[index] = run.model_copy(update={"unit": run.unit.model_copy(update={"conditions": conditions})})
     prepared = study(rows[:2])
-    planned = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="planned")).responses[0]
-    recorded = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="recorded")).responses[0]
+    planned = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="planned", second_factor_id=second)).responses[0]
+    recorded = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="recorded", second_factor_id=second)).responses[0]
+    assert len(planned.plot.points) == len(recorded.plot.points) == 2
+    assert all(point.primary.value_numeric == "1.00" for point in planned.plot.points)
+    assert all(point.secondary.value_categorical == "on" for point in planned.plot.points)
+    by_run = {point.run_id: point for point in recorded.plot.points}
+    assert by_run[rows[0].id].primary.value_numeric == "2.00"
+    assert by_run[rows[1].id].primary is None
+    assert all(point.secondary is None for point in recorded.plot.points)
     assert planned.factor.groups[0].statistics.run_count == 2
     assert planned.factor.groups[0].statistics.mean == 3
     assert recorded.factor.missing_condition_count == 1
@@ -734,6 +749,170 @@ def test_summary_factor_source_has_no_recorded_to_planned_fallback():
     assert [member.analysis_run_id for member in planned.members] == [member.analysis_run_id for member in recorded.members]
     with pytest.raises(ValidationError, match="supplied together"):
         SummaryOptions(factor_id=factor)
+    with pytest.raises(ValidationError, match="distinct primary"):
+        SummaryOptions(second_factor_id=second)
+    with pytest.raises(ValidationError, match="distinct primary"):
+        SummaryOptions(factor_id=factor, condition_kind="planned", second_factor_id=factor)
+
+
+def test_summary_plot_is_complete_pinned_and_independent_of_member_page_and_rank():
+    from app.models.domain import ResponseObjective
+    from app.schemas.prepared_study import PreparedSelection
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, definition, _ = _summary_fixture()
+    rows = [row(float(index)) for index in range(61)]
+    options = SummaryOptions(factor_id=uuid4(), condition_kind="planned")
+    prepared = study(rows, selection=PreparedSelection(limit=10, offset=50))
+    result = summarize_study(prepared, options).responses[0]
+    assert len(result.members) == 10
+    assert len(result.plot.points) == result.eligible_count == 61
+    assert [point.run_id for point in result.plot.points] == sorted(run.id for run in rows)
+    by_run = {run.id: run.cells[0] for run in rows}
+    for point in result.plot.points:
+        cell = by_run[point.run_id]
+        assert (point.value, point.analysis_run_id, point.analysis_result_id, point.input_manifest_id) == (
+            cell.scalar.value, cell.analysis_run_id, cell.analysis_result_id, cell.input_manifest_id,
+        )
+    alternate = prepared.model_copy(update={
+        "rows": list(reversed(rows)), "selection": PreparedSelection(limit=1),
+        "responses": [definition.model_copy(update={"objective": ResponseObjective.MINIMIZE})],
+    })
+    assert summarize_study(alternate, options).responses[0].plot == result.plot
+
+
+def test_summary_plot_keeps_block_level_means_versions_and_authored_limits():
+    from app.models.domain import ResponseObjective
+    from app.schemas.prepared_study import PreparedCondition
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, definition, _ = _summary_fixture()
+    factor, version, other_version, second = uuid4(), uuid4(), uuid4(), uuid4()
+    rows = []
+    for block, level, value, consumed_version in (
+        ("A", "2", 2, version), ("A", "2.00", 4, version), ("A", "10", 8, version),
+        ("B", "2", 10, version), ("B", "2", 14, version), ("A", "2", 100, other_version),
+    ):
+        run = row(value, block=block)
+        conditions = [PreparedCondition(
+            id=uuid4(), factor_id=factor, factor_version_id=consumed_version, factor_name="Feed",
+            kind="planned", value_numeric=level, value_categorical=None, unit_id=None,
+            dimensionless=True, provenance=None, reason=None,
+        ), PreparedCondition(
+            id=uuid4(), factor_id=second, factor_version_id=second, factor_name="Shift",
+            kind="planned", value_numeric=None, value_categorical="on" if value % 4 else "off",
+            unit_id=None, dimensionless=True, provenance=None, reason=None,
+        )]
+        rows.append(run.model_copy(update={
+            "unit": run.unit.model_copy(update={"conditions": conditions}),
+        }))
+    definition = definition.model_copy(update={
+        "objective": ResponseObjective.WITHIN_RANGE, "range_low": "2", "range_high": "4",
+    })
+    result = summarize_study(study(rows, definition), SummaryOptions(
+        factor_id=factor, condition_kind="planned", second_factor_id=second,
+    )).responses[0]
+    groups = {(g.block_label, g.factor_version_id, float(g.value_numeric)): g.statistics
+              for g in result.factor.groups}
+    assert {key: (stats.run_count, stats.mean) for key, stats in groups.items()} == {
+        ("A", version, 2): (2, 3), ("A", version, 10): (1, 8),
+        ("B", version, 2): (2, 12), ("A", other_version, 2): (1, 100),
+    }
+    assert {point.primary.factor_version_id for point in result.plot.points} == {version, other_version}
+    assert {point.secondary.value_categorical for point in result.plot.points} == {"on", "off"}
+    assert (result.response.range_low, result.response.range_high) == ("2", "4")
+    assert result.blocks[0].range_counts.model_dump() == {"below": 0, "within": 2, "above": 2}
+    assert result.blocks[1].range_counts.model_dump() == {"below": 0, "within": 0, "above": 2}
+
+
+def test_summary_plot_budget_and_historical_field_presence(monkeypatch):
+    import json
+    from fastapi import HTTPException
+    from app.schemas.study_summary import PreparedSummary, SummaryOptions
+    from app.services import study_summary
+
+    study, _, _, _ = _summary_fixture()
+    prepared = study()
+    plain = study_summary.summarize_study(prepared, SummaryOptions())
+    assert plain.responses[0].plot is None
+    historical = plain.model_dump(mode="json")
+    historical["options"].pop("second_factor_id", None)
+    historical["responses"][0].pop("plot")
+    encoded = json.dumps(historical, separators=(",", ":"))
+    assert PreparedSummary.model_validate_json(encoded).model_dump_json() == encoded
+    options = SummaryOptions(factor_id=uuid4(), condition_kind="planned")
+    plotted = study_summary.summarize_study(prepared, options)
+    baseline = plotted.model_dump(mode="json")
+    baseline["responses"][0]["plot"] = None
+    monkeypatch.setattr(study_summary, "PREPARED_BYTES", len(json.dumps(baseline).encode()))
+    with pytest.raises(HTTPException) as refused:
+        study_summary.summarize_study(prepared, options)
+    assert refused.value.status_code == 413
+    assert refused.value.detail == {"code": "prepared_payload_too_large"}
+
+
+def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypatch):
+    from app.schemas.artifacts import KpiSpec
+    from app.schemas.scientific_queries import TableQuery
+    from app.schemas.study_summary import ResponseSummary
+    from app.services import artifact_kinds
+    from app.services.artifact_canonical import canonical_bytes
+
+    study, _, definition, _ = _summary_fixture()
+    prepared = study()
+    workspace = uuid4()
+    monkeypatch.setattr(artifact_kinds, "active_workspace", lambda actor: SimpleNamespace(id=workspace))
+    monkeypatch.setattr(artifact_kinds, "build_prepared_study", lambda *args: prepared)
+    monkeypatch.setattr(artifact_kinds, "_cohort_revisions", lambda *args: {
+        run.id: int(run.data_revision) for run in prepared.rows
+    })
+    spec = KpiSpec(kind="kpi:v1", title="Mean", statistic="mean", block_label="A",
+                   response_id=definition.id,
+                   query=TableQuery(kind="table", experiment_id=prepared.experiment_id))
+    live = artifact_kinds._prepare_kpi(None, None, spec)
+    assert live[0]["value"] == 4.0 and live[0]["eligible_count"] == 3
+    assert [item["run_id"] for item in live[0]["contributors"]] == [
+        str(run.id) for run in prepared.rows[:3]
+    ]
+    summary, response = artifact_kinds._summary_for(prepared, definition.id)
+    historical = summary.model_dump(mode="json")
+    historical.pop("plot")
+    retained = ResponseSummary.model_validate_json(json.dumps(historical))
+    monkeypatch.setattr(artifact_kinds, "_summary_for", lambda *args: (retained, response))
+    frozen = artifact_kinds._prepare_kpi(None, None, spec)
+    assert canonical_bytes(frozen[0]) == canonical_bytes(live[0])
+    assert frozen[1:] == live[1:]
+
+
+def test_summary_second_factor_visibility_is_scoped_before_preparation(monkeypatch):
+    from fastapi import HTTPException
+    from app.schemas.prepared_study import PreparedSelection
+    from app.schemas.study_summary import SummaryOptions
+    from app.services import study_summary
+
+    primary, secondary, workspace, experiment = uuid4(), uuid4(), uuid4(), uuid4()
+    statements = []
+
+    class Read:
+        def scalar(self, statement):
+            statements.append(statement.compile().params)
+            return primary if len(statements) == 1 else None
+
+    def unexpected_prepare(*args):
+        pytest.fail("An unavailable factor must refuse before cohort preparation")
+
+    monkeypatch.setattr(study_summary, "prepare_study", unexpected_prepare)
+    with pytest.raises(HTTPException) as refused:
+        study_summary.read_study_summary(Read(), workspace, experiment, PreparedSelection(),
+                                        SummaryOptions(factor_id=primary, condition_kind="planned",
+                                                       second_factor_id=secondary))
+    assert refused.value.status_code == 404
+    assert statements == [
+        {"id_1": factor, "workspace_id_1": workspace, "experiment_id_1": experiment}
+        for factor in (primary, secondary)
+    ]
 
 
 def test_summary_refuses_incomplete_pages_and_keeps_large_finite_statistics_finite():

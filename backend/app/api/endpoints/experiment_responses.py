@@ -536,6 +536,7 @@ def get_experiment_summary(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     factor_id: UUID | None = None,
+    second_factor_id: UUID | None = None,
     condition_kind: ConditionKindInput | None = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
@@ -547,7 +548,9 @@ def get_experiment_summary(
             run_ids=run_ids, reference_run_ids=reference_run_ids or [],
             response_ids=response_ids, limit=limit, offset=offset,
         )
-        options = SummaryOptions(factor_id=factor_id, condition_kind=condition_kind)
+        options = SummaryOptions(
+            factor_id=factor_id, condition_kind=condition_kind, second_factor_id=second_factor_id,
+        )
     except ValidationError as exc:
         raise HTTPException(
             422, detail={"code": "invalid_summary_selection"},
