@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import {
+  acquisitionTitleSuffixes,
   assaySeriesForSnapshot,
   buildRunMetricPanels,
   runPanelGroups,
@@ -361,5 +362,43 @@ describe('acquisition panels', () => {
     second.descriptor.view.run_origin_ts_utc = '2026-01-01T00:00:00Z';
     first.descriptor.view.run_origin_ts_utc = '2026-01-01T00:00:00Z';
     expect(runPanelGroups(panels)).toHaveLength(1);
+  });
+
+  it('tells unlabelled acquisitions apart without the id: by source kind, then by order', () => {
+    const acquisition = (index: number, sourceKind: 'timeseries' | 'assay' = 'timeseries') => ({
+      ...fixtureDescriptor('run-1').acquisition,
+      id: `123e4567-e89b-42d3-a456-42661417400${index}`,
+      source_kind: sourceKind,
+    });
+    expect(acquisitionTitleSuffixes([acquisition(0), acquisition(1)])).toEqual([
+      'acquisition 1',
+      'acquisition 2',
+    ]);
+    expect(acquisitionTitleSuffixes([acquisition(0), acquisition(1, 'assay')])).toEqual([
+      'online',
+      'assay',
+    ]);
+    expect(
+      acquisitionTitleSuffixes([
+        { ...acquisition(0), channel_label: 'Probe A' },
+        acquisition(1),
+        acquisition(2),
+      ])
+    ).toEqual(['Probe A', 'acquisition 1', 'acquisition 2']);
+
+    const probe = variable({ series_id: 'probe' });
+    probe.descriptor = fixtureDescriptor('run-1', { acquisition: acquisition(0) });
+    const offline = variable({ series_id: 'offline' });
+    offline.descriptor = fixtureDescriptor('run-1', { acquisition: acquisition(1, 'assay') });
+    const panels = buildRunMetricPanels(
+      response({ variables: [probe, offline] }),
+      ['ph'],
+      { series: [], excluded: [] },
+      2000
+    );
+    expect(panels.map((panel) => panel.name)).toEqual([
+      'Acidity (pH) · online',
+      'Acidity (pH) · assay',
+    ]);
   });
 });

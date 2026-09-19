@@ -251,6 +251,37 @@ export function productionBand(
   return { from, to };
 }
 
+/**
+ * What tells two acquisitions of one metric apart in a panel title (#819). Recorded labels
+ * (instrument, channel, replicate) come first, but ingestion rarely records any, so the
+ * source kind separates an assay from an online series and unlabelled acquisitions of one
+ * kind are numbered in plot order. The acquisition id stays in the title tooltip only.
+ */
+export function acquisitionTitleSuffixes(
+  acquisitions: readonly SeriesDescriptor['acquisition'][]
+): string[] {
+  const kinds = new Set(acquisitions.map((acquisition) => acquisition.source_kind));
+  const bases = acquisitions.map((acquisition) =>
+    [
+      acquisition.instrument_label,
+      acquisition.channel_label,
+      acquisition.technical_replicate_label,
+      kinds.size > 1 ? (acquisition.source_kind === 'assay' ? 'assay' : 'online') : null,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  );
+  const shared = new Map<string, number>();
+  for (const base of bases) shared.set(base, (shared.get(base) ?? 0) + 1);
+  const ordinals = new Map<string, number>();
+  return bases.map((base) => {
+    if ((shared.get(base) ?? 0) < 2) return base;
+    const ordinal = (ordinals.get(base) ?? 0) + 1;
+    ordinals.set(base, ordinal);
+    return base ? `${base} ${ordinal}` : `acquisition ${ordinal}`;
+  });
+}
+
 export function buildRunMetricPanels(
   data: RunDataResponse,
   selectedCodes: readonly string[],
@@ -315,16 +346,9 @@ export function buildRunMetricPanels(
       });
     }
     if (new Set(panels.map((panel) => panel.descriptor.acquisition.id)).size > 1) {
-      for (const panel of panels) {
-        const acquisition = panel.descriptor.acquisition;
-        const label = [
-          acquisition.instrument_label,
-          acquisition.channel_label,
-          acquisition.technical_replicate_label,
-        ]
-          .filter(Boolean)
-          .join(' · ');
-        if (label) panel.name = `${panel.name} · ${label}`;
+      const suffixes = acquisitionTitleSuffixes(panels.map((panel) => panel.descriptor.acquisition));
+      for (const [index, panel] of panels.entries()) {
+        panel.name = `${panel.name} · ${suffixes[index]}`;
       }
     }
     return panels;
