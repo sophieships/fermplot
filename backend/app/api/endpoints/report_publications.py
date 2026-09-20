@@ -9,6 +9,7 @@ from app.api.command_routes import (
     artifact_command_errors,
     no_store_route,
     preparation_errors,
+    run_scoped_command,
     versioned_command_response,
 )
 from app.core.authorization import (
@@ -29,12 +30,8 @@ from app.schemas.reports import (
     ReportPublishRequest,
 )
 from app.services import report_publication as service
-from app.services.audit_context import AuditContext
 from app.services.boards import visible_board
-from app.services.command_receipts import (
-    CommandRequest,
-    execute_command,
-)
+from app.services.command_receipts import CommandRequest
 
 router = APIRouter(
     route_class=no_store_route("invalid_publication_request", refusals=preparation_errors)
@@ -61,25 +58,25 @@ def post_board_publish(
 ):
     """Freeze the reviewed pins of a document board as one immutable edition, or nothing."""
     service.assert_human_publisher(actor)
-    with artifact_command_errors():
-        outcome = execute_command(
-            db,
-            capability="reports",
-            actor=actor,
-            audit=AuditContext.from_request(request, actor),
-            minimum_role="scientist",
-            request=CommandRequest(
-                operation="reports.publish",
-                idempotency_key=idempotency_key,
-                path={"board_id": str(board_id)},
-                body=body.model_dump(mode="json"),
-                precondition=if_match,
-            ),
-            check_visibility=lambda: visible_board(db, active_workspace(actor).id, board_id),
-            handler=lambda context: service.publish(
-                db, context, board_id=board_id, precondition=if_match, body=body
-            ),
-        )
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation="reports.publish",
+            idempotency_key=idempotency_key,
+            path={"board_id": str(board_id)},
+            body=body.model_dump(mode="json"),
+            precondition=if_match,
+        ),
+        handler=lambda context: service.publish(
+            db, context, board_id=board_id, precondition=if_match, body=body
+        ),
+        check_visibility=lambda: visible_board(db, active_workspace(actor).id, board_id),
+        minimum_role="scientist",
+        capability="reports",
+        errors=artifact_command_errors,
+    )
     return versioned_command_response(
         response, outcome, ReportPublicationReceiptRead, ReportPublicationResultRead,
         location=f"/api/report-publications/{outcome.receipt.result_id}",

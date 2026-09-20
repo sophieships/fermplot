@@ -115,7 +115,7 @@ def test_runner_forwards_transaction_callbacks_and_request_attribution(monkeypat
         captured.update(kwargs)
         return outcome
 
-    monkeypatch.setattr(command_routes, "execute_command", execute)
+    monkeypatch.setattr(command_routes, "_execute_command", execute)
     assert command_routes.run_scoped_command(
         request, db, actor, command, handler=handler, check_visibility=visibility,
         minimum_role="technician", capability="artifacts",

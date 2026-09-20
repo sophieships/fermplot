@@ -187,40 +187,6 @@ def receipt_experiment_references(
     return references
 
 
-def execute_command(
-    db: Session,
-    *,
-    actor: Principal,
-    audit: AuditContext,
-    minimum_role: str,
-    capability: CapabilityName,
-    request: CommandRequest,
-    handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
-) -> CommandOutcome:
-    """Run ``handler`` exactly once per scoped key and commit it with its receipt.
-
-    ``handler`` stages every domain, history and audit row for the command and returns
-    the result reference. Any failure, including an unstaged audit, aborts publication.
-    The command is refused while ``capability`` is disabled.
-
-    Raises:
-        IdempotencyKeyMismatchError: The key was committed for a different request.
-        CommandBusyError: A lock or statement timeout ended the transaction.
-        HTTPException: Live authority no longer covers the command (403/404).
-    """
-    return _execute_scoped(
-        db,
-        actor=actor,
-        audit=audit,
-        minimum_role=minimum_role,
-        request=request,
-        handler=handler,
-        check_visibility=check_visibility,
-        gate=lambda: require_capability_enabled(capability),
-    )
-
-
 def _committed_receipt(
     db: Session, workspace_id: UUID, actor: Principal, request: CommandRequest
 ) -> CommandReceipt | None:
@@ -282,46 +248,33 @@ def replay_command(
     return CommandOutcome(receipt=existing, replayed=True, experiments=references)
 
 
-def execute_response_job_cancellation(
-    db: Session,
-    *,
-    actor: Principal,
-    audit: AuditContext,
-    request: CommandRequest,
-    handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
-) -> CommandOutcome:
-    """Run the one control command that stays available while responses are disabled.
-
-    Cancelling queued or running scalar work keeps every other gate: scoped key, live
-    scientist authority, visibility, receipt replay, precondition, deadline and the
-    final credential check. No other command may use this entry point.
-    """
-    if request.operation != "response_job.cancel":
-        raise ValueError("only response_job.cancel may run without its capability gate")
-    return _execute_scoped(
-        db,
-        actor=actor,
-        audit=audit,
-        minimum_role="scientist",
-        request=request,
-        handler=handler,
-        check_visibility=check_visibility,
-        gate=lambda: None,
-    )
-
-
-def _execute_scoped(
+def _execute_command(
     db: Session,
     *,
     actor: Principal,
     audit: AuditContext,
     minimum_role: str,
+    capability: CapabilityName | None,
     request: CommandRequest,
     handler: Callable[[CommandContext], CommandResult],
     check_visibility: Callable[[], None],
-    gate: Callable[[], None],
 ) -> CommandOutcome:
+    """Run ``handler`` exactly once per scoped key and commit it with its receipt.
+
+    ``handler`` stages every domain, history and audit row for the command and returns
+    the result reference. Any failure, including an unstaged audit, aborts publication.
+    The command is refused while ``capability`` is disabled. A null capability belongs
+    to ``response_job.cancel`` alone, the one control command that stays available while
+    responses are disabled; it keeps every other gate, including live scientist
+    authority, visibility, receipt replay, precondition and the final credential check.
+
+    Raises:
+        IdempotencyKeyMismatchError: The key was committed for a different request.
+        CommandBusyError: A lock or statement timeout ended the transaction.
+        HTTPException: Live authority no longer covers the command (403/404).
+    """
+    if capability is None and request.operation != "response_job.cancel":
+        raise ValueError("only response_job.cancel may run without its capability gate")
     workspace = active_workspace(actor)
     try:
         with transaction_budget(
@@ -339,7 +292,8 @@ def _execute_scoped(
             )
             assert_live_workspace_authority(db, actor, minimum_role)
             check_visibility()
-            gate()
+            if capability is not None:
+                require_capability_enabled(capability)
             existing = _committed_receipt(db, workspace.id, actor, request)
             if existing is not None:
                 references = receipt_experiment_references(db, existing)

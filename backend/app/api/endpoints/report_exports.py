@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import (
     artifact_command_errors,
     no_store_route,
+    run_scoped_command,
     versioned_command_response,
 )
 from app.core.authorization import (
@@ -27,11 +28,7 @@ from app.schemas.report_exports import (
     ReportExportResultRead,
 )
 from app.services import report_exports as service
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import (
-    CommandRequest,
-    execute_command,
-)
+from app.services.command_receipts import CommandRequest
 
 
 router = APIRouter(route_class=no_store_route(None))
@@ -66,19 +63,17 @@ def post_report_export(
         body=body.model_dump(mode="json"),
         precondition=if_match,
     )
-    with artifact_command_errors():
-        outcome = execute_command(
-            db,
-            capability="reports",
-            actor=actor,
-            audit=AuditContext.from_request(request, actor),
-            minimum_role="technician",
-            request=command,
-            check_visibility=lambda: service.visible_publication(db, workspace_id, publication_id),
-            handler=lambda context: service.enqueue_export(
-                db, context, manifest=manifest, body=body
-            ),
-        )
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        command,
+        handler=lambda context: service.enqueue_export(db, context, manifest=manifest, body=body),
+        check_visibility=lambda: service.visible_publication(db, workspace_id, publication_id),
+        minimum_role="technician",
+        capability="reports",
+        errors=artifact_command_errors,
+    )
     return versioned_command_response(
         response, outcome, ReportExportReceiptRead, ReportExportResultRead,
         location=f"/api/report-exports/{outcome.receipt.result_id}",

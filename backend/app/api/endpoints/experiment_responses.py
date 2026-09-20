@@ -53,12 +53,7 @@ from app.services.response_history import (
     check_history_visibility, read_response_history, read_response_diff,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import (
-    CommandOutcome,
-    CommandRequest,
-    execute_response_job_cancellation,
-)
+from app.services.command_receipts import CommandOutcome, CommandRequest
 
 
 from app.schemas.study_summary import PreparedSummary, SummaryOptions
@@ -453,21 +448,23 @@ def post_cancel(
     db: Session = Depends(get_db),
 ):
     """Cancel a job at its expected control revision; a terminal job is a successful no-op."""
-    with planning_command_errors():
-        outcome = execute_response_job_cancellation(
-            db,
-            actor=actor,
-            audit=AuditContext.from_request(request, actor),
-            request=CommandRequest(
-                operation="response_job.cancel",
-                idempotency_key=key,
-                path={"job_id": str(job_id)},
-                body={},
-                precondition=if_match,
-            ),
-            handler=lambda context: cancel_job(db, context, job_id),
-            check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
-        )
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation="response_job.cancel",
+            idempotency_key=key,
+            path={"job_id": str(job_id)},
+            body={},
+            precondition=if_match,
+        ),
+        handler=lambda context: cancel_job(db, context, job_id),
+        check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
+        minimum_role="scientist",
+        capability=None,
+        errors=planning_command_errors,
+    )
     return _job_receipt(response, outcome)
 
 

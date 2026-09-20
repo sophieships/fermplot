@@ -8,6 +8,7 @@ from app.api.command_routes import (
     artifact_command_errors,
     no_store_route,
     preparation_errors,
+    run_scoped_command,
     versioned_command_response,
 )
 from app.core.auth import require_auth
@@ -33,8 +34,7 @@ from app.services.artifact_templates import (
     preview_template,
     template_catalogue,
 )
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandRequest, execute_command, replay_command
+from app.services.command_receipts import CommandRequest, replay_command
 
 router = APIRouter(
     route_class=no_store_route("invalid_template_request", refusals=preparation_errors)
@@ -123,17 +123,18 @@ def post_template_instantiate(
         if outcome is None:
             prepared = prepare_template(actor, template, body.bindings)
             slot.release()
-            outcome = execute_command(
+            outcome = run_scoped_command(
+                request,
                 db,
-                capability="artifacts",
-                actor=actor,
-                audit=AuditContext.from_request(request, actor),
-                minimum_role="technician",
-                request=command,
-                check_visibility=lambda: None,
+                actor,
+                command,
                 handler=lambda context: instantiate_template(
                     db, context, prepared, body.bindings
                 ),
+                check_visibility=lambda: None,
+                minimum_role="technician",
+                capability="artifacts",
+                errors=artifact_command_errors,
             )
     return versioned_command_response(
         response, outcome, BoardReceiptRead, BoardResultRead,

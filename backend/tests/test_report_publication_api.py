@@ -603,7 +603,7 @@ def test_revoked_membership_after_route_authorization_prevents_publication(study
     artifact, head = _artifact(study, _timeseries_spec(study))
     items = [_pin("chart", artifact, head)]
     _place(study, items)
-    original = endpoint.execute_command
+    original = endpoint.run_scoped_command
 
     def revoke_then_execute(*args, **kwargs):
         with Session(study.engine) as db:
@@ -615,7 +615,7 @@ def test_revoked_membership_after_route_authorization_prevents_publication(study
             db.commit()
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(endpoint, "execute_command", revoke_then_execute)
+    monkeypatch.setattr(endpoint, "run_scoped_command", revoke_then_execute)
     refused = _publish(study, items)
     assert refused.status_code == 404, refused.text
     assert _counts(study.engine) == (0, 0, 0)
