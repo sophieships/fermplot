@@ -1,6 +1,7 @@
 """Fail when any mapped ORM model lacks a substantive class docstring.
 
-Shared by ``make ci-backend-docs-validate`` and the hosted backend job's "Validate model docstrings" step.
+Shared by ``make ci-backend-docs-validate`` and the hosted backend job's "Validate model
+docstrings" step.
 """
 
 from __future__ import annotations
@@ -12,7 +13,9 @@ from types import ModuleType
 MIN_DOCSTRING_LENGTH = 50
 
 
-def find_docstring_errors(modules: list[ModuleType], *, min_length: int = MIN_DOCSTRING_LENGTH) -> list[str]:
+def find_docstring_errors(
+    modules: list[ModuleType], *, min_length: int = MIN_DOCSTRING_LENGTH
+) -> list[str]:
     """Return one message per mapped model whose docstring is missing or too short."""
     errors: list[str] = []
     for module in modules:

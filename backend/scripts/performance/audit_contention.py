@@ -54,7 +54,9 @@ def _seed_sources(engine, directory: Path, *, rows: int, writers: int) -> list[U
     with Session(engine) as db:
         if db.query(IngestionJob).filter(IngestionJob.status.in_(["pending", "running"])).count():
             raise RuntimeError("Benchmark requires a database with no active ingestion jobs")
-        db.add(Workspace(id=workspace_id, slug=f"audit-bench-{workspace_id}", name="Audit benchmark"))
+        db.add(
+            Workspace(id=workspace_id, slug=f"audit-bench-{workspace_id}", name="Audit benchmark")
+        )
         db.flush()
         jobs = []
         for index in range(writers):
@@ -138,7 +140,8 @@ def measure_scenario(database_url: str, *, rows: int, writers: int) -> dict[str,
             return job.id, elapsed
 
     def sample_waiters():
-        dsn = make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
+        url = make_url(database_url).set(drivername="postgresql")
+        dsn = url.render_as_string(hide_password=False)
         samples = []
         with psycopg.connect(dsn) as connection:
             connection.read_only = True

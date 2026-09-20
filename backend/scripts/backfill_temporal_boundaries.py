@@ -114,7 +114,9 @@ def backfill_runs(
                         bump_run_data_revisions(
                             session, workspace_id=workspace_id, run_ids=[run_id],
                         )
-                    _record_outcome(session, workspace_id, run_id, "updated" if changed else "unchanged")
+                    _record_outcome(
+                        session, workspace_id, run_id, "updated" if changed else "unchanged"
+                    )
             if dry_run:
                 session.rollback()
             else:
