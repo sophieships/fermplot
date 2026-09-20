@@ -150,6 +150,16 @@ describe('saving a Compare view as an artifact', () => {
     );
   });
 
+  it('closes Save while the title is empty instead of printing a schema message', async () => {
+    const { user, dialog } = await openDialog();
+    await user.clear(within(dialog).getByLabelText('Title'));
+
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expect(dialog.textContent).not.toMatch(/character\(s\)|String must contain/);
+    expect(api.create).not.toHaveBeenCalled();
+  });
+
   it('does not create a second artifact when the saved link cannot be read', async () => {
     api.create.mockResolvedValue(receipt('artifact_request', ids.request));
     api.request.mockRejectedValue(new APIError(503, 'Unavailable'));

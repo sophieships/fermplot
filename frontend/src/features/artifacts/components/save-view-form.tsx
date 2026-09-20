@@ -71,6 +71,8 @@ export function SaveViewForm({
     kinds.data?.kinds.find((entry) => entry.kind === initial.kind)?.supports_async_preparation ??
     false;
 
+  const titled = title.trim().length > 0;
+
   const build = () => {
     const built = buildArtifactSpec({ ...initial, title });
     setErrors(built.valid ? [] : built.errors);
@@ -185,7 +187,7 @@ export function SaveViewForm({
               type="button"
               variant="outline"
               onClick={() => void runPreview()}
-              disabled={previewing}
+              disabled={previewing || !titled}
             >
               {previewing ? 'Preparing preview…' : 'Preview'}
             </Button>
@@ -200,7 +202,7 @@ export function SaveViewForm({
         <Button
           type="button"
           onClick={() => void save()}
-          disabled={command.busy || kinds.isPending || savedWithoutLink}
+          disabled={command.busy || kinds.isPending || savedWithoutLink || !titled}
         >
           {command.busy ? 'Saving…' : 'Save'}
         </Button>
