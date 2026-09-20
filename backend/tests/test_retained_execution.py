@@ -84,7 +84,7 @@ from tests.retained_execution_fixtures import (
     SyntheticAttemptGuard,
     prepare,
     publish,
-    scalar_fixture,
+    scalar_fixture as scalar_fixture,
 )
 from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import establish_scientific_read_fixture

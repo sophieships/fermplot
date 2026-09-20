@@ -4,7 +4,6 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
 
 from app.db.test_database import reset_test_database
 from tests.migration_fixtures import (
@@ -18,7 +17,7 @@ from tests.migration_fixtures import (
     _refused,
     _seed_domain,
     _write_graph,
-    migrated_engine,
+    migrated_engine as migrated_engine,
 )
 
 pytestmark = pytest.mark.integration

@@ -12,7 +12,7 @@ from app.models.domain import Experiment, ExperimentDesignUnit, Unit, Run
 from app.services import experiment_context, experiment_export
 
 from tests.planning_fixtures import (
-    planning,
+    planning as planning,
     _create,
     _design_edit,
     _design_seed,

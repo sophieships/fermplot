@@ -13,7 +13,7 @@ from app.services.scientific_catalog import scientific_catalog_fingerprint
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, insert, literal, select, text
+from sqlalchemy import create_engine, event, insert, select, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 

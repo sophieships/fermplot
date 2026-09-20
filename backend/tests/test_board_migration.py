@@ -16,7 +16,7 @@ from tests.migration_fixtures import (
     _seed_domain,
     _write_graph,
     _alembic,
-    migrated_engine,
+    migrated_engine as migrated_engine,
 )
 
 pytestmark = pytest.mark.integration

@@ -16,7 +16,7 @@ from app.services import completion_responses
 from app.services.scientific_catalog import CatalogueEpochChanged
 
 from tests.planning_fixtures import (
-    planning,
+    planning as planning,
     _create,
     _counts,
     _design_edit,

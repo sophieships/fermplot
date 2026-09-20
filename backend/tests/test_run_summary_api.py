@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
-from app.services.scientific_catalog import scientific_catalog_fingerprint
 
 import pytest
 from fastapi import HTTPException

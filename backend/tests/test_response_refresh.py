@@ -22,7 +22,7 @@ from tests.response_fixtures import (
     _put_responses,
     _spec,
     _versions,
-    responses,
+    responses as responses,
 )
 
 pytestmark = pytest.mark.integration

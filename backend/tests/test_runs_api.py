@@ -8,7 +8,7 @@ import pytest
 from types import SimpleNamespace
 from typing import get_args
 from unittest.mock import MagicMock, patch
-from uuid import UUID, uuid5, NAMESPACE_URL, uuid4
+from uuid import uuid5, NAMESPACE_URL, uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException, Response
 from fastapi.routing import APIRoute

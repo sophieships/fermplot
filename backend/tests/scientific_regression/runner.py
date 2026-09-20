@@ -4,7 +4,6 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from fractions import Fraction
-from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
 from uuid import uuid4

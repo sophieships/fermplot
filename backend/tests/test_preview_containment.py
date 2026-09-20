@@ -25,8 +25,6 @@ from app.workers.response_control import control_engine
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.response_fixtures import _spec, responses as responses
 from tests.preview_fixtures import (
-    _claim_with_backend,
-    _dead_pid,
     previewable as previewable,
 )
 from tests.containment_fixtures import _alive, _wait, linux_only as linux_only

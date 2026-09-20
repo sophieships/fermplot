@@ -36,7 +36,7 @@ from app.workers import response_child
 from app.workers.response_control import PUBLISHED, finalize_attempt
 from tests.response_fixtures import _claim, _etag, _put_responses, _versions
 from tests.planning_fixtures import _transition
-from tests.retained_execution_fixtures import scalar_fixture
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_foundation import _prepared_fixture
 
 
