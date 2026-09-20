@@ -153,10 +153,10 @@ function ExportSession({
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{snapshot ? 'Export retained design' : 'Export study design'}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className={snapshot ? undefined : 'sr-only'}>
               {snapshot
-                ? `Export the design recorded at completion revision ${snapshot.record_revision}.`
-                : 'Choose a page of planned units or select individual units. Each file records your selection and the study revision.'}
+                ? `The design recorded at completion revision ${snapshot.record_revision}.`
+                : 'Export study design'}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -246,15 +246,12 @@ function ExportSession({
                     </div>
                   </div>
                   <p className="text-muted-foreground text-sm">
-                    Downloads up to {limit} units on page {page || '—'}. Additional study units stay
-                    outside this selection.
+                    Downloads up to {limit} units on page {page || '—'}.
                   </p>
                 </>
               ) : snapshot ? (
                 <section aria-label="Select retained units" className="space-y-3">
-                  <p className="text-muted-foreground text-xs">
-                    {selectedIds.length} selected · names and roles retained at completion
-                  </p>
+                  <p className="text-muted-foreground text-xs">{selectedIds.length} selected</p>
                   <ul className="divide-y rounded-md border">
                     {frozenUnits.slice(unitOffset, unitOffset + 20).map((unit) => (
                       <li key={unit.id}>

@@ -74,13 +74,8 @@ function PublicationReview({
       ) : review ? (
         <>
           <p className="text-sm">
-            {review.data.board.title} · board revision {review.data.board.record_revision}. This
-            edition will use full-width items in a continuous document. Board grid spans are not
-            transferred.
-          </p>
-          <p className="text-muted-foreground text-sm">
-            Nothing is refreshed during publication. The server checks freshness and shared
-            revisions again before freezing the edition.
+            {review.data.board.title} · board revision {review.data.board.record_revision}. Board
+            grid spans are not transferred.
           </p>
           {review.data.items.length === 0 ? (
             <p role="alert">This board has no items to publish.</p>
@@ -148,9 +143,7 @@ function PublicationReview({
                 </dl>
                 {item.caption ? <p className="text-sm">Caption: {item.caption}</p> : null}
                 {item.kind === 'markdown:v1' && item.citations.length === 0 ? (
-                  <p className="text-sm">
-                    No evidence citations. This is authored text, not a calculated fact.
-                  </p>
+                  <p className="text-sm">No evidence citations.</p>
                 ) : null}
                 <ul className="space-y-1 break-all text-sm">
                   {item.citations.map((citation) => (
@@ -289,9 +282,7 @@ export function PublicationDialog({ boardId, disabled }: { boardId: string; disa
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Review frozen edition</DialogTitle>
-          <DialogDescription>
-            Review every item and acknowledge the evidence before publishing an immutable edition.
-          </DialogDescription>
+          <DialogDescription>A published edition is immutable.</DialogDescription>
         </DialogHeader>
         {open ? <PublicationReview key={scopeKey} boardId={boardId} command={command} /> : null}
       </DialogContent>

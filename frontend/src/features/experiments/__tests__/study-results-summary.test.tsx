@@ -270,7 +270,7 @@ describe('Descriptive study summary', () => {
     );
   });
 
-  it('states that a descriptive response is not ranked', async () => {
+  it('omits the rank column for a descriptive response', async () => {
     const base = summary();
     summaryRead.mockResolvedValue({
       ...base,
@@ -287,11 +287,10 @@ describe('Descriptive study summary', () => {
       ],
     });
     await openSummary();
-    expect(screen.getByText('A descriptive response is not ranked.')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Rank' })).toBeNull();
   });
 
-  it('reports inclusive range counts and names no best run for a within-range objective', async () => {
+  it('reports inclusive range counts for a within-range objective', async () => {
     const base = summary();
     summaryRead.mockResolvedValue({
       ...base,
@@ -317,8 +316,6 @@ describe('Descriptive study summary', () => {
     });
     await openSummary();
     expect(screen.getByText('Within range 2 · below 1 · above 0')).toBeInTheDocument();
-    expect(
-      screen.getByText('A within-range response counts membership; it names no best run.')
-    ).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Rank' })).toBeNull();
   });
 });

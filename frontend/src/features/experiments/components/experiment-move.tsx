@@ -137,7 +137,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
         </Button>
         {saved && (
           <p role="status" className="text-success text-sm">
-            Run moves saved. Original planned units and their conditions are retained.
+            Run moves saved.
           </p>
         )}
       </div>
@@ -149,8 +149,8 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
           <DialogHeader>
             <DialogTitle>Move runs between studies</DialogTitle>
             <DialogDescription>
-              Choose each run’s destination and explain the move. All selected moves save together;
-              the original planned units and their conditions remain in place.
+              All selected moves save together. The original planned units and their conditions
+              remain in place.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -412,10 +412,6 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                           </div>
                         ) : null;
                       })}
-                      <p className="text-muted-foreground text-xs">
-                        Source conditions remain with their original units. Each run takes the
-                        destination unit’s planned context.
-                      </p>
                     </>
                   )
                 )}

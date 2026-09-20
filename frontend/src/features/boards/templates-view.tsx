@@ -26,7 +26,7 @@ import type {
   TemplateRead,
   TemplateSlotRead,
 } from '@/lib/validation/artifact-templates.schema';
-import { MODE_DESCRIPTIONS, MODE_LABELS, SLOT_LABELS, refusalMessage } from './lib/board-display';
+import { MODE_LABELS, SLOT_LABELS, refusalMessage } from './lib/board-display';
 import {
   type SlotValues,
   buildBindings,
@@ -235,8 +235,8 @@ function TemplateBinder({ template }: { template: TemplateRead }) {
           <p className="text-muted-foreground text-xs">
             Prepared {preview.total_payload_bytes} bytes, {preview.total_retained_points} retained
             points and {preview.total_discovered_series} discovered series across the whole
-            template, under renderer {preview.renderer_profile} / {preview.renderer_build}. No
-            artifact, board or evidence row exists yet.
+            template, under renderer {preview.renderer_profile} / {preview.renderer_build}. Nothing
+            is saved yet.
           </p>
           {preview.items.map((item) => (
             <PreviewItem
@@ -265,7 +265,6 @@ function TemplateCard({ template }: { template: TemplateRead }) {
           </Badge>
           <Badge variant="outline">{MODE_LABELS[template.mode]}</Badge>
         </div>
-        <p className="text-muted-foreground text-xs">{MODE_DESCRIPTIONS[template.mode]}</p>
       </header>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -313,10 +312,7 @@ export default function TemplatesView() {
   return (
     <PageContainer>
       <div className="space-y-5">
-        <PageHeader
-          title="Starter templates"
-          description="Three code-owned starting points. A template carries no run, study or response of its own: every identity is a slot you bind, and the whole template is prepared under one budget."
-        />
+        <PageHeader title="Starter templates" />
 
         {query.error ? (
           <Alert variant="error" className="flex items-center gap-3">

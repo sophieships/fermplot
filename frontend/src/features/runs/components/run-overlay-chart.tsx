@@ -252,11 +252,11 @@ export function RunOverlayChart({
                 {logNotes.join(' ')}
               </p>
             )}
-            <p className="mt-1.5 text-xs text-muted-foreground">
-              Each acquisition stays separate. This coordinate group uses at most two y-axes.
-              {leftBehind.length > 0 &&
-                ` ${leftBehind.map((panel) => panel.name).join(', ')} remain in Panels view.`}
-            </p>
+            {leftBehind.length > 0 && (
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {`${leftBehind.map((panel) => panel.name).join(', ')} remain in Panels view.`}
+              </p>
+            )}
           </section>
         );
       })}

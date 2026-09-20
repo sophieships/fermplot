@@ -96,8 +96,8 @@ export function CreateCredentialDialog({
         <DialogHeader>
           <DialogTitle>New agent credential</DialogTitle>
           <DialogDescription>
-            The ceiling is fixed now and never widens. Every request still intersects it with your
-            live membership of {workspaceName}, so losing a role here lowers the credential too.
+            The ceiling is fixed now and never widens. It is also capped by your live membership of{' '}
+            {workspaceName}, so losing a role here lowers the credential too.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -170,7 +170,7 @@ export function CreateCredentialDialog({
               <p className="text-muted-foreground text-xs">
                 {mode === 'workspace'
                   ? 'Covers the workspace, including runs created later.'
-                  : `Fixes 1 to ${FIXED_RUN_MAX} runs. The list never grows with study membership, and the study reads stay closed.`}
+                  : `Fixes 1 to ${FIXED_RUN_MAX} runs. The list never grows later.`}
               </p>
             </div>
 
@@ -241,7 +241,7 @@ export function CreateCredentialDialog({
                 onChange={(event) => setDays(event.target.value)}
               />
               <p className="text-muted-foreground text-xs">
-                At most {MAXIMUM_TTL_DAYS} days. Expiry is checked on every request.
+                At most {MAXIMUM_TTL_DAYS} days.
               </p>
             </div>
           </fieldset>

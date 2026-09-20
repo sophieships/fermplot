@@ -206,8 +206,7 @@ export function ResponseHistory({
         <SheetHeader className="pr-12">
           <SheetTitle>Response history</SheetTitle>
           <SheetDescription>
-            {target.runName} · {target.responseLabel}. Immutable successful executions, newest
-            admitted first.
+            {target.runName} · {target.responseLabel}
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-4 pb-6">
@@ -245,8 +244,7 @@ export function ResponseHistory({
                 history.data && (
                   <>
                     <p className="text-muted-foreground text-sm">
-                      {history.data.total} retained executions. Failed refreshes keep the last
-                      successful result.
+                      {history.data.total} retained executions
                     </p>
                     {!entries.length && (
                       <p className="text-sm">No successful execution has been retained.</p>
@@ -322,10 +320,6 @@ export function ResponseHistory({
               {choices.length > 1 && (
                 <section aria-label="Compare executions" className="space-y-4 border-t pt-4">
                   <h3 className="text-sm font-medium">Compare exact results</h3>
-                  <p className="text-muted-foreground text-xs">
-                    Values, units, outcomes, exclusions, windows, origins and retained input
-                    evidence are compared exactly. No significance threshold is applied.
-                  </p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {(['from', 'to'] as const).map((side) => (
                       <label key={side} className="min-w-0 space-y-1 text-sm">

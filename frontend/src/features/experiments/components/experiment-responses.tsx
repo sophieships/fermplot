@@ -253,11 +253,7 @@ function ResponsesPanel({
   if (denied) return <DesignUnavailable />;
   return (
     <section aria-label="Responses" className="min-w-0 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-medium">Responses</h2>
-        </div>
-      </div>
+      <h2 className="text-base font-medium">Responses</h2>
       {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
       {Boolean(query.error || catalog.error || metrics.error) && (
         <DesignLoadError subject="responses" retry={reload} />

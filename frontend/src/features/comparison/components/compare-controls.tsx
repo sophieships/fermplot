@@ -101,17 +101,12 @@ export function CompareControls({
           data-testid="alignment-select"
         >
           <IconClock aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          {/* Explicit children: SelectValue otherwise renders the selected item's full children,
-              including its explanation line, into the trigger. */}
           <SelectValue>{compareAlignmentOption(alignment).label}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           {COMPARE_ALIGNMENTS.map((option) => (
             <SelectItem key={option.id} value={option.id}>
-              <span className="flex flex-col gap-px">
-                <span>{option.label}</span>
-                <span className="text-xs text-muted-foreground">{option.description}</span>
-              </span>
+              {option.label}
             </SelectItem>
           ))}
         </SelectContent>

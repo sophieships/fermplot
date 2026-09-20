@@ -21,12 +21,7 @@ import { cn } from '@/lib/utils';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
 import { BoardNarrativeComposer } from './components/board-narrative-composer';
-import {
-  authorshipLabel,
-  authorshipNote,
-  MODE_DESCRIPTIONS,
-  MODE_LABELS,
-} from './lib/board-display';
+import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
 import {
   type BoardDraft,
   type DraftItem,
@@ -214,10 +209,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
 
         {archived ? (
           <Alert variant="warning">
-            <AlertDescription>
-              This board is archived. Every item, artifact and citation pin is preserved, and it
-              takes no further edits.
-            </AlertDescription>
+            <AlertDescription>This board is archived and takes no further edits.</AlertDescription>
           </Alert>
         ) : null}
 
@@ -301,9 +293,6 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 </option>
               ))}
             </select>
-            <span className="text-muted-foreground mt-1 block text-xs">
-              {MODE_DESCRIPTIONS[draft.mode]}
-            </span>
           </label>
         </div>
 
@@ -366,10 +355,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
             Cancel
           </Button>
           {dirty ? (
-            <span className="text-muted-foreground text-xs">
-              Unsaved changes. Removing an item here never deletes its artifact or its history;
-              archiving waits until they are saved or cancelled.
-            </span>
+            <span className="text-muted-foreground text-xs">Unsaved changes.</span>
           ) : null}
         </div>
 

@@ -60,13 +60,12 @@ function FeatureErrorFallback({
             <IconAlertTriangle className="h-5 w-5 text-warning" />
             <CardTitle>{featureName} is temporarily unavailable</CardTitle>
           </div>
-          <CardDescription>
-            {staleChunk
-              ? 'Part of this page could not be downloaded, usually because the app was updated while this tab was open. Reloading picks up the new version.'
-              : canLeave
-                ? 'We encountered an issue loading this section. You can try refreshing or return to the dashboard.'
-                : 'We encountered an issue loading this section. You can try refreshing it.'}
-          </CardDescription>
+          {staleChunk ? (
+            <CardDescription>
+              The app was updated while this tab was open, so part of this page could not be
+              downloaded. Reloading picks up the new version.
+            </CardDescription>
+          ) : null}
         </CardHeader>
         <CardContent>
           <div className="rounded-lg bg-muted p-4 mb-4">

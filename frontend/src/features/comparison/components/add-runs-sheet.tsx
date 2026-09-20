@@ -96,9 +96,8 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
           <SheetTitle>Add runs to the cohort</SheetTitle>
           {/* No manual id / aria-describedby: Radix generates the pair, and setting one warned
               "Missing `Description`" on every open. */}
-          <SheetDescription>
-            A cohort holds up to <span className="font-mono tabular-nums">{cap}</span> runs. Each
-            added run takes the next colour slot.
+          <SheetDescription className="sr-only">
+            Choose the runs this comparison plots.
           </SheetDescription>
         </SheetHeader>
 

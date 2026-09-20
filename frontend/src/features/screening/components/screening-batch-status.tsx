@@ -19,15 +19,15 @@ const STATE_CLASS: Record<ScreeningBatch['state'], string> = {
 };
 
 const STATE_TEXT: Record<ScreeningBatch['state'], string> = {
-  previewed: 'Previewed. Nothing is written until it is committed.',
-  queued: 'Admitted and waiting for a worker. Nothing is written yet.',
+  previewed: 'Nothing is written until this batch is committed.',
+  queued: 'Waiting for a worker. Nothing is written yet.',
   running: 'Publishing in one transaction. A refusal leaves no partial study.',
-  published: 'Published. Its result manifest is permanent.',
-  failed: 'Failed. Nothing from this batch was written.',
+  published: 'The result manifest is permanent.',
+  failed: 'Nothing from this batch was written.',
 };
 
 function ResultManifest({ result }: { result: ScreeningResult }) {
-  const { counts, mode, study, items } = result.manifest;
+  const { counts, study, items } = result.manifest;
   return (
     <section aria-labelledby="screening-result-heading" className="space-y-3">
       <h3 id="screening-result-heading" className="text-sm font-medium">
@@ -41,12 +41,6 @@ function ResultManifest({ result }: { result: ScreeningResult }) {
         <Fact label="Acquisitions" value={counts.acquisitions.toLocaleString('en-GB')} />
         <Fact label="Assay results" value={counts.assay_results.toLocaleString('en-GB')} />
       </dl>
-      {mode === 'sample_assay:v1' && (
-        <p className="text-muted-foreground text-sm" data-testid="assay-no-runs">
-          A sample assay import creates no run and no condition: each row appended one
-          acquisition to a sample that already existed.
-        </p>
-      )}
       {study.record_revision && study.context_revision && (
         <p className="text-muted-foreground text-sm">
           The study advanced to record revision{' '}

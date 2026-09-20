@@ -26,7 +26,6 @@ export function RunsOnboarding() {
       className="bg-card gap-2 rounded-lg border border-dashed px-6 pt-[34px] pb-[30px]"
       icon={IconWaveSine}
       title="No runs yet"
-      description="A run is one bioreactor or AMBR CSV export, ingested and mapped to metrics. Three steps from a file to a plot."
       action={
         <Button variant="cta" asChild>
           <Link href="/upload">

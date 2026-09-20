@@ -260,9 +260,6 @@ export function UploadDestinationPicker({
       {selection.experimentId ? (
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Planned unit</legend>
-          <p className="text-muted-foreground text-xs">
-            Only an active unit without an execution can take an upload.
-          </p>
           <UnitChoices
             key={selection.experimentId}
             experimentId={selection.experimentId}

@@ -51,7 +51,7 @@ export function TimeseriesFields({
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="sm:col-span-2">
-        <Field label="Run IDs" hint="One selection, in the order the chart draws it.">
+        <Field label="Run IDs">
           <textarea
             className={designTextareaClass}
             value={draft.runIds}
@@ -83,7 +83,7 @@ export function TimeseriesFields({
           <option value="absolute">Wall-clock time</option>
         </select>
       </Field>
-      <Field label="Event anchor" hint="Re-zeroes each run at its own event.">
+      <Field label="Event anchor">
         <Input
           value={draft.eventAnchor}
           onChange={(event) => set({ eventAnchor: event.target.value })}
@@ -257,10 +257,7 @@ export function KpiFields({
       <Field label="Response ID">
         <Input value={draft.responseId} onChange={(event) => set({ responseId: event.target.value })} />
       </Field>
-      <Field
-        label="Statistic"
-        hint="One number the prepared study summary already publishes; there is no formula."
-      >
+      <Field label="Statistic">
         <select
           className={designSelectClass}
           value={draft.statistic}
@@ -320,10 +317,7 @@ function CiteEvidence({
 
   return (
     <>
-      <Field
-        label="Cited evidence"
-        hint="Uncited text stays the author's own; it is never labelled a calculated fact."
-      >
+      <Field label="Cited evidence">
         {evidence === null ? (
           <Input
             value={materializationId}
@@ -346,7 +340,7 @@ function CiteEvidence({
       </Field>
       <Field
         label="Citation label"
-        hint="Where two board items show one artifact, the label is what names the item, so use that item's key."
+        hint="Where two board items show one artifact, use that item's key."
       >
         <Input value={label} onChange={(event) => setLabel(event.target.value)} />
       </Field>

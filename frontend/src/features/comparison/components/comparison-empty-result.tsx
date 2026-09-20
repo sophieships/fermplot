@@ -23,7 +23,9 @@ export function ComparisonEmptyResult({ state }: { state: ComparisonEmptyState }
       <Icon className="h-10 w-10 text-muted-foreground opacity-40" aria-hidden />
       <div className="space-y-1.5">
         <p className="font-medium">{state.title}</p>
-        <p className="mx-auto max-w-lg text-sm text-muted-foreground">{state.description}</p>
+        {state.description ? (
+          <p className="mx-auto max-w-lg text-sm text-muted-foreground">{state.description}</p>
+        ) : null}
       </div>
 
       {state.causes.length > 0 && (

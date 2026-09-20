@@ -142,17 +142,15 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
 
   return (
     <section aria-label="Prepared results" className="min-w-0 space-y-4">
-      <div>
-        <h2 className="text-base font-medium">Prepared results</h2>
-      </div>
+      <h2 className="text-base font-medium">Prepared results</h2>
       {refresh.updated.size > 0 && (
         <p role="status" className="text-success text-sm">
-          Results updated. Open a cell’s history to inspect the exact changes.
+          Results updated.
         </p>
       )}
       {refresh.refreshing && (
         <p role="status" className="text-muted-foreground text-sm">
-          Refreshing this selection… Previous results remain visible.
+          Refreshing this selection…
         </p>
       )}
       {(refresh.failed || refresh.command.error) && refresh.editable && (
@@ -338,7 +336,6 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                   <Button
                     type="button"
                     disabled={command.busy || !selectedRunIds.length || !chosenRecompute.length}
-                    title="Queue all selected runs and responses together, or none."
                     onClick={() => void recompute()}
                   >
                     {command.busy

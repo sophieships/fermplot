@@ -36,7 +36,7 @@ import {
   buildArtifactSpec,
   emptyDraft,
 } from '../lib/artifact-drafts';
-import { KIND_DESCRIPTIONS, KIND_LABELS } from '../lib/artifact-display';
+import { KIND_LABELS } from '../lib/artifact-display';
 import { refusalMessage } from '../lib/artifact-refusals';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { useArtifactKinds } from '../hooks/use-artifacts';
@@ -185,27 +185,24 @@ export function ArtifactEditor({
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium">Kind</span>
-            <select
-              className={designSelectClass}
-              value={draft.kind}
-              onChange={(event) => {
-                setDraft(emptyDraft(event.target.value as ArtifactKindName));
-                setPreview(null);
-                setErrors([]);
-              }}
-            >
-              {(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((kind) => (
-                <option key={kind} value={kind}>
-                  {KIND_LABELS[kind]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="text-muted-foreground mt-1 text-xs">{KIND_DESCRIPTIONS[draft.kind]}</p>
-        </div>
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">Kind</span>
+          <select
+            className={designSelectClass}
+            value={draft.kind}
+            onChange={(event) => {
+              setDraft(emptyDraft(event.target.value as ArtifactKindName));
+              setPreview(null);
+              setErrors([]);
+            }}
+          >
+            {(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((kind) => (
+              <option key={kind} value={kind}>
+                {KIND_LABELS[kind]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Title</span>
           <Input
@@ -279,8 +276,7 @@ export function ArtifactEditor({
         <section aria-label="Preview" className="space-y-3 border-t pt-4">
           <p className="text-muted-foreground text-xs">
             Prepared {preview.read.payload_bytes} bytes under renderer{' '}
-            {preview.read.renderer_profile} / {preview.read.renderer_build}. No artifact,
-            version or materialization exists yet.
+            {preview.read.renderer_profile} / {preview.read.renderer_build}. Nothing is saved yet.
           </p>
           {preview.rendering ? (
             <ArtifactEvidence rendering={preview.rendering} render={PREVIEW_RENDER} />
@@ -306,8 +302,8 @@ export function ArtifactAuthoring() {
       <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>New artifact</DialogTitle>
-          <DialogDescription>
-            Every kind saves the exact evidence it was captured from. Preview before saving.
+          <DialogDescription className="sr-only">
+            Form to define and save a new artifact.
           </DialogDescription>
         </DialogHeader>
         <ArtifactEditor

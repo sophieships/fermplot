@@ -374,12 +374,6 @@ function BindingChooser({
           />
         </div>
       </div>
-      {kind === 'acquisition' && (
-        <p className="text-muted-foreground text-xs">
-          These are recorded acquisitions for the selected source. Scientific eligibility is checked
-          when the response is computed.
-        </p>
-      )}
       <Button
         type="button"
         size="sm"

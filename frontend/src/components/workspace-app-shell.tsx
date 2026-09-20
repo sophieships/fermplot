@@ -19,14 +19,14 @@ function WorkspaceStatus({
   onRetry,
 }: {
   title: string;
-  description: string;
+  description?: string;
   onRetry?: () => void;
 }): React.ReactElement {
   return (
     <div className="flex min-h-[50vh] items-center justify-center px-6">
       <div className="max-w-md text-center">
         <p className="text-base font-medium">{title}</p>
-        <p className="text-muted-foreground mt-2 text-sm">{description}</p>
+        {description ? <p className="text-muted-foreground mt-2 text-sm">{description}</p> : null}
         {onRetry && (
           <Button className="mt-4" variant="outline" onClick={onRetry}>
             Retry
@@ -44,31 +44,17 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
   let content: React.ReactNode = children;
   if (isLoading || isSwitching) {
     content = (
-      <WorkspaceStatus
-        title={isSwitching ? 'Switching workspace…' : 'Loading your workspace…'}
-        description="Preparing an isolated view of your fermPlot data."
-      />
+      <WorkspaceStatus title={isSwitching ? 'Switching workspace…' : 'Loading your workspace…'} />
     );
   } else if (error) {
-    content = (
-      <WorkspaceStatus
-        title="Identity unavailable"
-        description="fermPlot could not verify your current profile. Check your connection and try again."
-        onRetry={retry}
-      />
-    );
+    content = <WorkspaceStatus title="Identity unavailable" onRetry={retry} />;
   } else if (!isAuthenticated) {
-    content = (
-      <WorkspaceStatus
-        title="Not signed in"
-        description="An authenticated profile is required to view workspace data."
-      />
-    );
+    content = <WorkspaceStatus title="Not signed in" />;
   } else if (!isWorkspaceReady) {
     content = (
       <WorkspaceStatus
         title="Choose a workspace"
-        description="Select one from your profile menu before opening workspace data."
+        description="Select one from your profile menu."
       />
     );
   }

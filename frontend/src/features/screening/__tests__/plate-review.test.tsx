@@ -66,7 +66,7 @@ describe('CulturePlateReview', () => {
   it('carries the same positions and run identities in the linear table', () => {
     render(<CulturePlateReview format="96" cells={fourStates} />);
     const list = screen.getByRole('table', {
-      name: /every position this file names, as a table/i,
+      name: /every position this file names/i,
     });
     expect(within(list).getAllByRole('row')).toHaveLength(5);
     expect(within(list).getAllByText(ids.run)).toHaveLength(2);
@@ -105,9 +105,8 @@ describe('AssayPlateReview', () => {
     expect(cellText('AP1', 'A02')).toBe('sample S-1, technical replicate r2');
   });
 
-  it('says these wells create no run, and offers no run to navigate to', () => {
+  it('offers no run to navigate to', () => {
     render(<AssayPlateReview format="96" rows={rows} />);
-    expect(screen.getByText(/creates no run and no condition/i)).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
     const table = screen.getByRole('table', { name: /every acquisition this file declares/i });
     expect(within(table).queryByText(/run/i)).toBeNull();

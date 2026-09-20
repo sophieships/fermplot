@@ -41,10 +41,7 @@ export function BindingRunSelection({
   if (denied) return <DesignUnavailable />;
   return (
     <section aria-label="Choose unassigned runs" className="space-y-3">
-      <h3 className="text-sm font-medium">Choose runs</h3>
-      <p className="text-muted-foreground text-xs">
-        Only runs without an experiment are listed. Running runs can be assigned.
-      </p>
+      <h3 className="text-sm font-medium">Choose unassigned runs</h3>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-0 flex-1 space-y-1">
           <Label htmlFor="binding-run-search">Search unassigned runs</Label>

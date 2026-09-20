@@ -84,7 +84,7 @@ export function ApproveDialog({
               <Label htmlFor="approve-grant-demo" className="leading-tight">
                 Add to Demo Lab workspace
                 <span className="text-muted-foreground block text-xs font-normal">
-                  Scientist access to the seeded demo runs, so there is data to look at on day one.
+                  Scientist access to the seeded demo runs.
                 </span>
               </Label>
             </div>
@@ -98,7 +98,7 @@ export function ApproveDialog({
               <Label htmlFor="approve-platform-admin" className="leading-tight">
                 Also grant platform admin
                 <span className="text-muted-foreground block text-xs font-normal">
-                  Lets them see every account and approve requests. Leave off for testers.
+                  Lets them see every account and approve requests.
                 </span>
               </Label>
             </div>

@@ -135,9 +135,6 @@ export function CompletionEvidence({
         <h3 className="text-sm font-medium">
           Design retained as {evidenceText(snapshot.context.experiment.name)}
         </h3>
-        <p className="text-muted-foreground text-xs">
-          Names, values and identities below come from this completion milestone.
-        </p>
         <RetainedTable
           label="Planned units"
           rows={snapshot.context.design_units}
@@ -225,9 +222,7 @@ function SnapshotDialog({
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Completion milestone</DialogTitle>
-          <DialogDescription>
-            Immutable evidence retained when this study was completed.
-          </DialogDescription>
+          <DialogDescription className="sr-only">Completion milestone evidence</DialogDescription>
         </DialogHeader>
         {isAccessRefusal(query.error) ? (
           <DesignUnavailable />

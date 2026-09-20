@@ -25,11 +25,12 @@ export function CapabilityUnavailable({
   return (
     <PageContainer>
       <Alert variant="warning" data-testid="capability-unavailable">
-        <AlertTitle>{CAPABILITY_SURFACES[capability]} are not available in this workspace</AlertTitle>
+        <AlertTitle>
+          {CAPABILITY_SURFACES[capability]} are not available in this workspace
+        </AlertTitle>
         <AlertDescription>
           <p>
-            This server has the capability switched off, so nothing here can be read or saved
-            until an operator enables it.
+            An operator must switch the capability on before anything here can be read or saved.
           </p>
           <p className="font-mono text-xs">capability_unavailable · {capability}</p>
         </AlertDescription>
@@ -57,6 +58,7 @@ export function CapabilityGate({
       </PageContainer>
     );
   }
-  if (capabilities.error || !capabilities.enabled(capability)) return <CapabilityUnavailable capability={capability} />;
+  if (capabilities.error || !capabilities.enabled(capability))
+    return <CapabilityUnavailable capability={capability} />;
   return <>{children}</>;
 }

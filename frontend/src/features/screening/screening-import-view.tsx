@@ -122,8 +122,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
         <PageHeader title="Screening import" />
         <Alert variant="info">
           <AlertDescription data-testid="screening-unavailable">
-            Screening imports are not available in this workspace. Existing study records remain
-            readable.
+            Screening imports are not available in this workspace.
             {importer.failure && !importer.preview && (
               <p data-testid="screening-preview-failure">{previewFailureMessage(importer.failure)}</p>
             )}
@@ -139,15 +138,15 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
         title="Screening import"
         description={
           <>
-            Import a reviewed plate file into{' '}
+            Into{' '}
             <Link
               href={`/experiments/${encodeURIComponent(experimentId)}`}
               className="text-primary underline underline-offset-4"
             >
               {experiment.data?.name ?? 'this study'}
             </Link>
-            . A file names at most {SCREENING_MAX_ROWS.toLocaleString('en-GB')} rows and is
-            committed all at once or not at all.
+            . At most {SCREENING_MAX_ROWS.toLocaleString('en-GB')} rows, committed all at once or
+            not at all.
           </>
         }
       />

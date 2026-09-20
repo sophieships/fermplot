@@ -103,9 +103,8 @@ export function BoardAddItem({
       <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add a saved artifact</DialogTitle>
-          <DialogDescription>
-            A board holds arrangement, not evidence. Placing an artifact shows what it already
-            holds; removing it later never deletes it.
+          <DialogDescription className="sr-only">
+            The saved artifacts you can place on this board.
           </DialogDescription>
         </DialogHeader>
 

@@ -3,13 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -161,14 +155,14 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      {/* aria-describedby={undefined}: the form needs no description, and Radix warns unless
+          the absence is declared. */}
+      <DialogContent
+        className="max-w-2xl max-h-[90vh] overflow-y-auto"
+        aria-describedby={undefined}
+      >
         <DialogHeader>
           <DialogTitle>{isEditing ? 'Edit Metric' : 'Create Metric'}</DialogTitle>
-          <DialogDescription>
-            {isEditing
-              ? 'Update the metric details below.'
-              : 'Fill in the details to create a new metric.'}
-          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -252,17 +246,12 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
           <div className="space-y-2">
             <Label>Alternative Names</Label>
             <AlternativeNamesEditor value={alternativeNames} onChange={setAlternativeNames} />
-            <p className="text-xs text-muted-foreground">
-              Add alternative names or synonyms for this metric
-            </p>
           </div>
 
           <div className="space-y-2">
             <Label>Sub-metrics</Label>
             <SubMetricsEditor value={subMetrics} onChange={setSubMetrics} />
-            <p className="text-xs text-muted-foreground">
-              Add related sub-metrics and drag to reorder by priority
-            </p>
+            <p className="text-xs text-muted-foreground">Drag to reorder by priority.</p>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

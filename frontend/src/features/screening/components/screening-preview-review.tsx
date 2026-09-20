@@ -120,10 +120,6 @@ export function ScreeningPreviewReview({
         <h2 id="screening-preview-heading" className="text-sm font-medium">
           Preview
         </h2>
-        {preview.state === 'previewed' && <p className="text-muted-foreground text-sm">
-          Nothing has been written. A preview retains the file and reports everything that
-          blocks a commit; the commit itself is all or nothing.
-        </p>}
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Fact label="Mode" value={SCREENING_MODE_LABEL[preview.mode]} />
           <Fact label="Plate format" value={`${preview.plate_format} wells`} />
@@ -155,8 +151,7 @@ export function ScreeningPreviewReview({
       {preview.mode === 'sample_assay:v1' && !aligned && (
         <p className="text-muted-foreground text-sm" data-testid="assay-plate-unavailable">
           The per-well lineage is shown once the file has no problems and this reading of it
-          agrees with the parser&apos;s. Until then the problem list is the only account of the
-          file.
+          agrees with the parser&apos;s.
         </p>
       )}
 

@@ -106,8 +106,7 @@ export function CulturePlateReview({
         Culture plate map
       </h3>
       <p className="text-muted-foreground text-sm">
-        Only a planned, unexecuted well can take an import. Positions this file does not name
-        are shown as {NOT_IN_FILE}.
+        Only a planned, unexecuted well can take an import.
       </p>
       <WellStateLegend counts={countWellStates(cells)} />
       {byPlate(cells).map(([plateKey, plateCells]) => {
@@ -131,7 +130,7 @@ export function CulturePlateReview({
               emptyText={NOT_IN_FILE}
             />
             <PlateList
-              caption={`Plate ${plateKey}: every position this file names, as a table.`}
+              caption={`Plate ${plateKey}: every position this file names.`}
               columns={['Well', 'State', 'Planned unit', 'Execution']}
               rows={[...plateCells]
                 .sort((a, b) => a.well.localeCompare(b.well))
@@ -178,10 +177,6 @@ export function AssayPlateReview({
       <h3 id="assay-plate-heading" className="text-sm font-medium">
         Assay plate map
       </h3>
-      <p className="text-muted-foreground text-sm">
-        Each well is one technical acquisition of an existing sample. Committing this file
-        creates no run and no condition, and these wells are not executions of the study.
-      </p>
       {byPlate(rows).map(([plateKey, plateRowsForKey]) => {
         const entries = new Map<string, PlateEntry>();
         for (const row of plateRowsForKey) {
@@ -203,7 +198,7 @@ export function AssayPlateReview({
               emptyText={NOT_IN_FILE}
             />
             <PlateList
-              caption={`Plate ${plateKey}: every acquisition this file declares, as a table.`}
+              caption={`Plate ${plateKey}: every acquisition this file declares.`}
               columns={['Row', 'Well', 'Sample', 'Technical replicate']}
               rows={plateRowsForKey.map((row) => ({
                 key: `${row.line}`,

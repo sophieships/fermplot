@@ -18,11 +18,6 @@ export const MODE_LABELS: Record<BoardMode, string> = {
   document: 'Document',
 };
 
-export const MODE_DESCRIPTIONS: Record<BoardMode, string> = {
-  grid: 'Items sit side by side across twelve columns.',
-  document: 'Items read top to bottom in one column.',
-};
-
 export const BINDING_LABELS: Record<BoardItemBinding, string> = {
   current: 'Follows the artifact',
   pinned: 'Pinned evidence',

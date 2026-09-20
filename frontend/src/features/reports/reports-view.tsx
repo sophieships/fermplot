@@ -22,7 +22,7 @@ export default function ReportsView() {
   return (
     <PageContainer>
       <div className="space-y-5">
-        <PageHeader title="Reports" description="Frozen editions published from document boards." />
+        <PageHeader title="Reports" />
         {query.isPending ? <Skeleton className="h-64 w-full" /> : null}
         {query.error ? (
           <div role="alert" className="space-y-2">
@@ -40,9 +40,7 @@ export default function ReportsView() {
         {!query.isPending && !query.error && items.length === 0 ? (
           <div className="space-y-3">
             <p>No report has been published in this workspace yet.</p>
-            <p className="text-muted-foreground text-sm">
-              Publish a reviewed document board to preserve its evidence as an immutable edition.
-            </p>
+            <p className="text-muted-foreground text-sm">Publish a document board to create one.</p>
             <Link className="text-primary underline" href="/boards">
               Open boards
             </Link>

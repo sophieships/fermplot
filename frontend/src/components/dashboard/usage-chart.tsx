@@ -14,7 +14,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   USAGE_WINDOW_DAYS,
@@ -160,8 +160,7 @@ export function UsageChart(): React.ReactElement {
   return (
     <Card className="col-span-full lg:col-span-4">
       <CardHeader>
-        <CardTitle>Activity, last {USAGE_WINDOW_DAYS} days</CardTitle>
-        <CardDescription>Ingestion jobs and runs created per day, in UTC</CardDescription>
+        <CardTitle>Activity per day, last {USAGE_WINDOW_DAYS} days (UTC)</CardTitle>
       </CardHeader>
       <CardContent>{body}</CardContent>
     </Card>

@@ -254,7 +254,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
               <Alert variant="warning">
                 <AlertDescription>
                   This artifact has no saved evidence yet. A background preparation may still be
-                  running; the Preparation tab lists every request.
+                  running.
                 </AlertDescription>
               </Alert>
             ) : (

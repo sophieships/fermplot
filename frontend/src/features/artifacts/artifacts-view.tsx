@@ -115,7 +115,6 @@ export default function ArtifactsView() {
           className="shrink-0"
           title="Artifacts"
           actions={<ArtifactAuthoring />}
-          description="Saved evidence: every artifact keeps the exact numbers it was captured from."
         />
 
         {query.error ? (
@@ -191,15 +190,12 @@ export default function ArtifactsView() {
 
         {capture !== '' ? (
           <p className="text-muted-foreground text-xs">
-            Definition and rendering are not stored columns, so this narrows the{' '}
-            {loaded.length} artifacts loaded so far rather than the whole workspace. Load more
-            pages to widen it.
+            This narrows the {loaded.length} artifacts loaded so far, not the whole workspace.
           </p>
         ) : null}
         {freshness !== '' ? (
           <p className="text-muted-foreground text-xs">
-            Freshness is computed per artifact, so the server examines a bounded window per
-            request: a short page that still offers more is a scan in progress, not the end.
+            A short page that still offers more is a scan in progress, not the end.
           </p>
         ) : null}
 

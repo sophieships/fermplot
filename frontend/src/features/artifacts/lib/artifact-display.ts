@@ -16,17 +16,6 @@ export const KIND_LABELS: Record<ArtifactKindName, string> = {
   'markdown:v1': 'Narrative',
 };
 
-export const KIND_DESCRIPTIONS: Record<ArtifactKindName, string> = {
-  'timeseries:v1':
-    'A bounded selection of runs and metrics, saved with its exact retained points, gaps and counts.',
-  'response_table:v1':
-    'One page of a prepared study matrix, saved with its cohort totals and scalar pins.',
-  'kpi:v1':
-    'One approved summary statistic of one response, saved with the scalars that produced it.',
-  'markdown:v1':
-    'A sanitized narrative whose citations name exact saved evidence.',
-};
-
 export const DATA_STATE_LABELS: Record<DataState, string> = {
   fresh: 'Fresh',
   stale: 'Stale',

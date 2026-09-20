@@ -112,12 +112,7 @@ export function UploadDestinationReview({
         <Alert variant="warning">
           <AlertDescription>{block}</AlertDescription>
         </Alert>
-      ) : (
-        <p className="text-muted-foreground text-xs">
-          The file becomes a new run in this unit only when ingestion succeeds against this study
-          revision. The study revision then moves on.
-        </p>
-      )}
+      ) : null}
     </section>
   );
 }

@@ -116,7 +116,7 @@ describe('Response job control', () => {
     expect(screen.queryByText(/Cancellation requested/)).toBeNull();
   });
 
-  it('shows a succeeded job without claiming the cell is current', async () => {
+  it('shows a succeeded job with its execution identifiers and no cancel action', async () => {
     const succeeded = job({
       state: 'succeeded',
       finished_at: '2026-09-05T01:00:00Z',
@@ -128,9 +128,6 @@ describe('Response job control', () => {
     expect(screen.queryByRole('button', { name: 'Cancel job for Run A' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Inspect job for Run A' }));
     const detail = await screen.findByLabelText('Job detail');
-    expect(detail).toHaveTextContent(
-      'A succeeded job does not make a cell current. The matrix cell owns freshness.'
-    );
     expect(detail).toHaveTextContent(ids.analysisResult);
   });
 });

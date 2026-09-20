@@ -58,8 +58,8 @@ export function RequestAccessForm(): React.ReactElement {
         <CardHeader>
           <CardTitle>Thanks — request received</CardTitle>
           <CardDescription>
-            We&apos;ll email you at {email} when you&apos;re approved. The email will carry a link
-            to set your password.
+            We&apos;ll email you at {email} when you&apos;re approved, with a link to set your
+            password.
           </CardDescription>
         </CardHeader>
         <CardFooter>
@@ -75,9 +75,7 @@ export function RequestAccessForm(): React.ReactElement {
     <Card>
       <CardHeader>
         <CardTitle>Request access</CardTitle>
-        <CardDescription>
-          fermPlot is in a closed beta. Tell us who you are and we&apos;ll set up an account.
-        </CardDescription>
+        <CardDescription>fermPlot is in a closed beta.</CardDescription>
       </CardHeader>
       <form onSubmit={handleSubmit} noValidate>
         <CardContent className="flex flex-col gap-4">

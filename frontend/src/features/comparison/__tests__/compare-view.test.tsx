@@ -232,9 +232,7 @@ describe('CompareView', () => {
 
     await screen.findByTestId('cohort-strip');
     expect(screen.getAllByTestId('cohort-chip')).toHaveLength(2);
-    expect(screen.getByTestId('cohort-strip')).toHaveTextContent(
-      '2 of 12 runs · colour is the run'
-    );
+    expect(screen.getByTestId('cohort-strip')).toHaveTextContent('2 of 12 runs');
   });
 
   it('removes a run from the URL when its chip is dismissed', async () => {

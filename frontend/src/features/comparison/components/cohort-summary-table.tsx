@@ -247,8 +247,7 @@ export function CohortSummaryTable({
         <h2 className="shrink-0 text-sm font-medium">Cohort summary</h2>
         <span className="truncate text-xs text-muted-foreground max-sm:hidden">
           · <span className="font-mono tabular-nums">{cohort.length}</span>{' '}
-          {cohort.length === 1 ? 'run' : 'runs'} · summaries require one full, eligible series per
-          run
+          {cohort.length === 1 ? 'run' : 'runs'}
         </span>
         <span className="flex-1" />
         <AddColumnPopover

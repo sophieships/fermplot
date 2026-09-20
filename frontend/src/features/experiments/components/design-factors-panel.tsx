@@ -172,13 +172,7 @@ export function DesignFactorsPanel({
   return (
     <section aria-label="Study factors" className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-medium">Factors</h3>
-          <p className="text-muted-foreground mt-1 text-xs">
-            Define what varies between planned units. Existing values keep the definition version
-            they were recorded against.
-          </p>
-        </div>
+        <h3 className="text-sm font-medium">Factors</h3>
         {activeCount !== undefined && (
           <p className="text-muted-foreground font-mono text-xs">
             {activeCount} / {FACTOR_CAPACITY} active
@@ -280,7 +274,7 @@ export function DesignFactorsPanel({
             ))}
           {atCapacity && !readOnlyReason && !command.pending && (
             <p className="text-muted-foreground text-xs">
-              Active factor capacity is {FACTOR_CAPACITY}. You can edit or retire existing factors.
+              Active factor capacity is {FACTOR_CAPACITY}.
             </p>
           )}
           {editing && drafts && (

@@ -142,8 +142,8 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Export bundle</DialogTitle>
-          <DialogDescription>
-            Download a ZIP of everything selected for &ldquo;{run.name}&rdquo;.
+          <DialogDescription className="sr-only">
+            Download a bundle for &ldquo;{run.name}&rdquo;.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">

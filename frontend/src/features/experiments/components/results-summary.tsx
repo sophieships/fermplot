@@ -266,14 +266,6 @@ function ResponsePanel({
           {unit ? ` · ${unit}` : ''} · {response.eligible_count} eligible of{' '}
           {response.candidate_count} candidates
         </p>
-        {objective.objective === 'descriptive' && (
-          <p className="text-muted-foreground text-xs">A descriptive response is not ranked.</p>
-        )}
-        {objective.objective === 'within_range' && (
-          <p className="text-muted-foreground text-xs">
-            A within-range response counts membership; it names no best run.
-          </p>
-        )}
       </header>
       <Exclusions exclusions={response.exclusions} candidateCount={response.candidate_count} />
       {response.plot ? (
@@ -386,9 +378,6 @@ export function SummaryFactorControls({
             ))}
         </select>
       </div>
-      <p className="text-muted-foreground max-w-md text-xs">
-        A missing recorded value stays missing. It never falls back to the planned value.
-      </p>
     </div>
   );
 }
@@ -403,8 +392,7 @@ export function SummaryView({
   return (
     <div className="min-w-0 space-y-4">
       <p className="text-muted-foreground text-sm">
-        Every statistic below describes the recorded eligible runs of this study. None of it is a
-        causal or statistical claim.
+        None of this is a causal or statistical claim.
       </p>
       {summary.responses.length ? (
         summary.responses.map((response) => (

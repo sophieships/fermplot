@@ -88,7 +88,7 @@ export function AddColumnPicker({ metrics, columns, onToggle }: AddColumnPickerP
             onSelect={(aggregation) =>
               onToggle({ code: chosen.code, aggregation: aggregation as RunSummaryAggregation })
             }
-            footnote="Tick to add the column, untick to take it away. last is the value at the end of the run, not the largest one."
+            footnote="last is the value at the end of the run, not the largest one."
           />
         ) : (
           <PickerList
@@ -100,7 +100,6 @@ export function AddColumnPicker({ metrics, columns, onToggle }: AddColumnPickerP
               const metric = metrics.find((entry) => entry.code === code);
               if (metric) setChosen(metric);
             }}
-            footnote="A numeric metric adds one column with an aggregate — last, max, mean or min. Units come from the mapping."
           />
         )}
       </PopoverContent>

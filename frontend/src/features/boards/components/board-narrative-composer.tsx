@@ -120,9 +120,8 @@ export function BoardNarrativeComposer({
       <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add narrative</DialogTitle>
-          <DialogDescription>
-            A citation pins the exact evidence its item shows now. Uncited text stays the author’s
-            own and is never labelled a calculated fact.
+          <DialogDescription className="sr-only">
+            Form to write a narrative and place it on this board.
           </DialogDescription>
         </DialogHeader>
 

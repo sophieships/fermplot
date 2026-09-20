@@ -57,8 +57,7 @@ export function CredentialSecretDialog({
         <DialogHeader>
           <DialogTitle>{minted?.credential.name} is ready</DialogTitle>
           <DialogDescription>
-            Fingerprint {minted?.credential.fingerprint}. The fingerprint is all fermPlot keeps;
-            the secret itself is stored only as a hash.
+            Fingerprint {minted?.credential.fingerprint}.
           </DialogDescription>
         </DialogHeader>
         {secret ? (
@@ -66,9 +65,8 @@ export function CredentialSecretDialog({
             <Alert variant="warning">
               <AlertTitle>You will not see this again</AlertTitle>
               <AlertDescription>
-                Copy it into the agent&apos;s configuration now. Closing this dialog discards it,
-                and there is no way to read it back — a lost secret is recovered by revoking this
-                credential and minting another.
+                Copy it now. Closing this dialog discards it, and a lost secret can only be
+                replaced by revoking this credential and minting another.
               </AlertDescription>
             </Alert>
             <div className="flex flex-col gap-2">

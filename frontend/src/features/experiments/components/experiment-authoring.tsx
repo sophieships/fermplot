@@ -316,7 +316,6 @@ function MetadataForm({
             maxLength={10000}
             value={draft.objective ?? ''}
             onChange={(event) => field('objective', event.target.value)}
-            placeholder="What question will this study answer?"
           />
         </div>
         <div className="space-y-1.5">
@@ -337,9 +336,6 @@ function MetadataForm({
             value={draft.program ?? ''}
             onChange={(event) => field('program', event.target.value)}
           />
-          <p className="text-muted-foreground text-xs">
-            Enter a program name or choose an existing one.
-          </p>
           <ExperimentReferencePicker
             kind="program"
             value={draft.program || null}
@@ -489,10 +485,8 @@ function AuthoringSession({
       >
         <DialogHeader>
           <DialogTitle>{experiment ? 'Edit experiment metadata' : 'New experiment'}</DialogTitle>
-          <DialogDescription>
-            {experiment
-              ? 'Save a complete metadata change to the experiment history.'
-              : 'Create a planned study. Name and experiment type are required.'}
+          <DialogDescription className="sr-only">
+            {experiment ? 'Edit experiment metadata' : 'Create a planned experiment'}
           </DialogDescription>
         </DialogHeader>
         {open && (

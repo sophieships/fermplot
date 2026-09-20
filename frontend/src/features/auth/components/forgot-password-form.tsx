@@ -72,9 +72,6 @@ export function ForgotPasswordForm(): React.ReactElement {
     <Card>
       <CardHeader>
         <CardTitle>Forgot your password?</CardTitle>
-        <CardDescription>
-          Enter the email for your fermPlot account and we&apos;ll send a link to choose a new one.
-        </CardDescription>
       </CardHeader>
       <form onSubmit={handleSubmit} noValidate>
         <CardContent className="flex flex-col gap-4">

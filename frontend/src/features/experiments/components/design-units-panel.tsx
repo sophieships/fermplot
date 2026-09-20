@@ -222,14 +222,7 @@ export function DesignUnitsPanel({
   return (
     <section aria-label="Planned units" className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-medium">Planned units</h3>
-          <p className="text-muted-foreground mt-1 max-w-prose text-xs">
-            A unit is a planned execution slot. Sample role, design role, block and replicate
-            declarations are independent fields. Declared biological replication does not establish
-            statistical independence.
-          </p>
-        </div>
+        <h3 className="text-sm font-medium">Planned units</h3>
         {activeCount !== undefined && (
           <p className="text-muted-foreground font-mono text-xs">
             {activeCount} / {UNIT_CAPACITY} active
@@ -333,8 +326,7 @@ export function DesignUnitsPanel({
             ))}
           {atCapacity && !readOnlyReason && !command.pending && (
             <p className="text-muted-foreground text-xs">
-              Active capacity is {UNIT_CAPACITY} planned units. Existing units can still be edited
-              or retired.
+              Active capacity is {UNIT_CAPACITY} planned units.
             </p>
           )}
           {editing && drafts && (

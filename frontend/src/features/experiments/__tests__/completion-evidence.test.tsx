@@ -207,9 +207,7 @@ describe('Frozen completion evidence', () => {
       new APIError(409, 'Conflict', { detail: { code: 'completion_responses_unavailable' } })
     );
     const user = await open();
-    expect(
-      await screen.findByText(/refuses this export with completion_responses_unavailable/)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/so this export is refused/)).toBeInTheDocument();
     await user.click(
       screen.getByRole('button', { name: 'Export the matrix frozen at completion' })
     );

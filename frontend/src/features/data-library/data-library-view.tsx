@@ -151,7 +151,6 @@ function DataLibraryContent(): React.ReactElement {
       <EmptyState
         icon={IconDatabase}
         title={`Page ${page} is past the end of this listing`}
-        description="This workspace has ingested files; this page just holds none of them."
         action={
           <Button variant="outline" size="sm" onClick={recoverToFirstPage}>
             Back to the first page
@@ -164,7 +163,6 @@ function DataLibraryContent(): React.ReactElement {
       <EmptyState
         icon={IconDatabase}
         title="Nothing ingested yet"
-        description="Every CSV you upload appears here with the run it landed in."
         action={
           <Button asChild size="sm">
             <Link href="/upload">
@@ -194,7 +192,6 @@ function DataLibraryContent(): React.ReactElement {
     <PageContainer className="space-y-6">
       <PageHeader
         title="Data Library"
-        description="The files this workspace has ingested, and the metric vocabulary they are mapped onto."
         actions={
           <>
             <Button asChild variant="outline" size="sm">
@@ -216,11 +213,11 @@ function DataLibraryContent(): React.ReactElement {
       <Card>
         <CardHeader>
           <CardTitle>Data sources</CardTitle>
-          <CardDescription>
-            {total > 0
-              ? `${NUMBER.format(total)} ${total === 1 ? 'ingestion' : 'ingestions'}, newest first`
-              : 'Newest ingestions first'}
-          </CardDescription>
+          {total > 0 && (
+            <CardDescription>
+              {`${NUMBER.format(total)} ${total === 1 ? 'ingestion' : 'ingestions'}, newest first`}
+            </CardDescription>
+          )}
         </CardHeader>
         <CardContent className="space-y-3">
           {isError && (

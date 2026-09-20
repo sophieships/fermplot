@@ -309,10 +309,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
         ) : (
           items.length === 0 &&
           !facetsQuery.isError && (
-            <PaletteMessage>
-              {needle ? `No matches for “${query.trim()}”. ` : ''}
-              Search matches run names and descriptions.
-            </PaletteMessage>
+            <PaletteMessage>{`No matches for “${query.trim()}”.`}</PaletteMessage>
           )
         )}
         <div aria-label="Command palette results" id="palette-results" role="listbox">

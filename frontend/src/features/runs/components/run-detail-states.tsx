@@ -21,10 +21,7 @@ export function RunDetailSkeleton() {
 export function RunNotFound() {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
-      <h2 className="text-xl font-semibold mb-2">Run not found</h2>
-      <p className="text-muted-foreground mb-4">
-        The run you&apos;re looking for doesn&apos;t exist or has been removed.
-      </p>
+      <h2 className="text-xl font-semibold mb-4">Run not found</h2>
       <Link href="/runs" className="text-primary underline underline-offset-4 hover:text-primary/80">
         Back to Runs
       </Link>

@@ -173,9 +173,6 @@ export function BoardItemCard({
               </option>
             ))}
           </select>
-          <span className="text-muted-foreground mt-1 block text-xs">
-            {BINDING_DESCRIPTIONS[item.binding]}
-          </span>
         </label>
       </div>
 

@@ -3,14 +3,7 @@
 import { IconAlertCircle } from '@tabler/icons-react';
 import React from 'react';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -70,10 +63,6 @@ function DefaultErrorFallback({ error, reset }: { error: Error; reset: () => voi
             <IconAlertCircle className="h-5 w-5 text-destructive" />
             <CardTitle>Something went wrong</CardTitle>
           </div>
-          <CardDescription>
-            An unexpected error occurred. Please try again or contact support if the problem
-            persists.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           <details className="text-sm text-muted-foreground">

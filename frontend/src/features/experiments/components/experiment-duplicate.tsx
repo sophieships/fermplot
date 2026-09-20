@@ -258,7 +258,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                 <section aria-label="Classify copied units" className="space-y-3">
                   <h3 className="text-sm font-medium">Classify unclassified source units</h3>
                   <p className="text-muted-foreground text-xs">
-                    Choose a role for each copied unit. The source classification remains unchanged.
+                    The source classification remains unchanged.
                   </p>
                   {unclassified.slice(roleOffset, roleOffset + 20).map((unit) => (
                     <div key={unit.id} className="space-y-1">
@@ -312,9 +312,6 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                     setOwnerLabel(label);
                   }}
                 />
-                <p className="text-muted-foreground text-xs">
-                  The follow-up starts unassigned unless you choose an owner.
-                </p>
               </div>
             </fieldset>
             <ExperimentActionFeedback

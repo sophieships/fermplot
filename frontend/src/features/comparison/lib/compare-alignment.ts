@@ -8,29 +8,13 @@ export const DEFAULT_COMPARE_ALIGNMENT: CompareAlignment = 'inoculation';
 export interface CompareAlignmentOption {
   id: CompareAlignment;
   label: string;
-  description: string;
   eventAnchor: string | null;
 }
 
 export const COMPARE_ALIGNMENTS: readonly CompareAlignmentOption[] = [
-  {
-    id: 'inoculation',
-    label: 'Align to inoculation',
-    description: 'Elapsed hours from each run’s own inoculation.',
-    eventAnchor: 'inoculation',
-  },
-  {
-    id: 'induction',
-    label: 'Align to induction',
-    description: 'Re-zeroes each run at its own induction, so t = 0 is the same act.',
-    eventAnchor: 'induction',
-  },
-  {
-    id: 'clock',
-    label: 'Clock time',
-    description: 'Real timestamps, so runs sit where they happened.',
-    eventAnchor: null,
-  },
+  { id: 'inoculation', label: 'Align to inoculation', eventAnchor: 'inoculation' },
+  { id: 'induction', label: 'Align to induction', eventAnchor: 'induction' },
+  { id: 'clock', label: 'Clock time', eventAnchor: null },
 ];
 
 export function compareAlignmentOption(id: CompareAlignment): CompareAlignmentOption {

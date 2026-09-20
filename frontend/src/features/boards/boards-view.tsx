@@ -28,12 +28,7 @@ import {
 } from '@/components/ui/table';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import type { BoardMode, BoardRead, BoardState } from '@/lib/validation/boards.schema';
-import {
-  authorshipLabel,
-  authorshipNote,
-  MODE_DESCRIPTIONS,
-  MODE_LABELS,
-} from './lib/board-display';
+import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
 import { useBoardPages } from './hooks/use-boards';
 import { useBoardCommand } from './hooks/use-board-command';
 
@@ -60,9 +55,7 @@ function NewBoard() {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New board</DialogTitle>
-          <DialogDescription>
-            A board arranges evidence that is already saved. Place artifacts on it once it exists.
-          </DialogDescription>
+          <DialogDescription className="sr-only">Form to create a board.</DialogDescription>
         </DialogHeader>
         <label className="block text-sm">
           <span className="text-muted-foreground mb-1 block text-xs">Title</span>
@@ -81,9 +74,6 @@ function NewBoard() {
               </option>
             ))}
           </select>
-          <span className="text-muted-foreground mt-1 block text-xs">
-            {MODE_DESCRIPTIONS[mode]}
-          </span>
         </label>
         {command.error ? (
           <Alert variant="error">
@@ -145,7 +135,6 @@ export default function BoardsView() {
         <PageHeader
           className="shrink-0"
           title="Boards"
-          description="Arrangements of saved evidence. A board holds the order, captions and citation pins; the numbers stay in the artifacts."
           actions={
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" asChild>

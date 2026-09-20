@@ -58,7 +58,7 @@ export type ComparisonEmptyState = {
    */
   kind: 'no-data' | 'filtered' | 'no-match';
   title: string;
-  description: string;
+  description?: string;
   causes: ComparisonEmptyCause[];
 };
 
@@ -107,9 +107,6 @@ export function comparisonEmptyState(
       title: everyRun
         ? 'These runs have no measurements yet'
         : 'Some of these runs have no measurements yet',
-      description:
-        'Their uploads finished without mapping any CSV column to a metric, so there is ' +
-        'nothing to plot. Check the upload in the Data Library and review its column mapping.',
       causes: emptyRunWarnings.map((warning) => toCause(warning, runNames, alignment)),
     };
   }
@@ -118,9 +115,6 @@ export function comparisonEmptyState(
     return {
       kind: 'filtered',
       title: 'Every point was dropped by the current view',
-      description:
-        'The selected runs hold data, but the alignment or a Context filter excluded all ' +
-        'of it. Change the setting named below and the points come back.',
       causes: droppingWarnings.map((warning) => toCause(warning, runNames, alignment)),
     };
   }
@@ -130,11 +124,8 @@ export function comparisonEmptyState(
     title: 'Nothing to plot for this selection',
     description:
       comparison.metrics.length === 0
-        ? 'The selected runs returned no numeric metrics. Try different runs, or clear the ' +
-          'metric filter.'
-        : 'The selected runs and metrics returned no points. Comparison plots good and ' +
-          'suspect points only; points curation marked invalid are never included. Try a ' +
-          'different metric.',
+        ? 'These runs returned no numeric metrics.'
+        : 'Points curation marked invalid are never plotted. Try a different metric.',
     causes: emptyRunWarnings.map((warning) => toCause(warning, runNames, alignment)),
   };
 }

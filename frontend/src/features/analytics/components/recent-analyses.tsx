@@ -3,7 +3,7 @@
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -13,10 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  RECENT_ANALYSES_LIMIT,
-  useRecentAnalyses,
-} from '@/features/analytics/hooks/use-recent-analyses';
+import { useRecentAnalyses } from '@/features/analytics/hooks/use-recent-analyses';
 import { getApiErrorMessage } from '@/lib/error-utils';
 
 export function RecentAnalyses(): React.ReactElement {
@@ -45,9 +42,7 @@ export function RecentAnalyses(): React.ReactElement {
   } else if (analyses.length === 0) {
     body = (
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">
-          No analyses in this workspace yet — every analysis you run lands here.
-        </p>
+        <p className="text-sm text-muted-foreground">No analyses in this workspace yet.</p>
         <Button asChild variant="outline" size="sm">
           <Link href="/runs">Browse runs</Link>
         </Button>
@@ -114,9 +109,6 @@ export function RecentAnalyses(): React.ReactElement {
     <Card>
       <CardHeader>
         <CardTitle>Recent analyses</CardTitle>
-        <CardDescription>
-          The {RECENT_ANALYSES_LIMIT} newest analysis runs in this workspace
-        </CardDescription>
       </CardHeader>
       <CardContent>{body}</CardContent>
     </Card>

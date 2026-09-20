@@ -106,7 +106,7 @@ function ReferenceEditor({
             <DialogDescription>
               {reference
                 ? 'The reference interval remains in history. The run and its home study stay unchanged.'
-                : 'Add labeled evidence without moving the run, borrowing its conditions or treating it as a control.'}
+                : 'The run is not moved, and it is not treated as a control.'}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -248,10 +248,6 @@ function ReferenceSession({
           </Button>
         )}
       </div>
-      <p className="text-muted-foreground text-xs">
-        Separately labeled evidence. References do not change home membership or contribute
-        automatically to treatment/control summaries.
-      </p>
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"

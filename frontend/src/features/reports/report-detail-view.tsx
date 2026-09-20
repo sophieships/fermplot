@@ -78,10 +78,6 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
             · revision {manifest.board_revision}
           </p>
           <SourceStatus status={publication.source_status} />
-          <p className="text-muted-foreground">
-            This comparison describes changes since publication. The edition below preserves the
-            evidence exactly as frozen.
-          </p>
         </div>
         <ReportExport
           key={`${scopeKey}:${publicationId}`}

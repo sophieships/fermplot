@@ -74,8 +74,8 @@ export function ArtifactVersionDialog({
       <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>New definition</DialogTitle>
-          <DialogDescription>
-            Every earlier payload, hash and pin stays exactly as it was.
+          <DialogDescription className="sr-only">
+            Form to add a new version of this artifact.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

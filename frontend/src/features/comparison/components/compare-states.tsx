@@ -66,7 +66,6 @@ export function CompareEmptyState({
         className="rounded-lg border border-dashed bg-card"
         icon={IconChartLine}
         title={`Pick 2–${MAX_COMPARISON_RUNS} runs to compare`}
-        description="Every run keeps one colour across its chip, every panel and the summary table, so a cohort reads the same everywhere."
         action={
           <Button onClick={onAddRuns}>
             <IconPlus aria-hidden="true" />
@@ -78,9 +77,6 @@ export function CompareEmptyState({
         <section className="rounded-lg border bg-card" aria-label="Recent cohorts">
           <header className="flex h-10 items-center gap-2 border-b px-3">
             <h2 className="text-sm font-medium">Recent cohorts</h2>
-            <span className="text-xs text-muted-foreground">
-              · reopening one restores its runs, metrics and alignment
-            </span>
           </header>
           <div className="flex flex-col">
             {recent.map((cohort) => (

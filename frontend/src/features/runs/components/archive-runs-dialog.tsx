@@ -52,8 +52,7 @@ export function ArchiveRunsDialog({
             Archive {count} {count === 1 ? 'run' : 'runs'}?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            These runs leave the list. Nothing is deleted — filter by the archived status to
-            find them again and restore them.
+            Nothing is deleted — filter by the archived status to find and restore them.
           </AlertDialogDescription>
         </AlertDialogHeader>
 

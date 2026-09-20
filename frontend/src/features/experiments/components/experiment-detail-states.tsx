@@ -19,10 +19,7 @@ export function ExperimentDetailSkeleton() {
 export function ExperimentNotFound() {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
-      <h2 className="mb-2 text-xl font-semibold">Experiment not found</h2>
-      <p className="text-muted-foreground mb-4">
-        The experiment you&apos;re looking for doesn&apos;t exist or has been removed.
-      </p>
+      <h2 className="mb-4 text-xl font-semibold">Experiment not found</h2>
       <Link
         href="/experiments"
         className="text-primary underline underline-offset-4 hover:text-primary/80"

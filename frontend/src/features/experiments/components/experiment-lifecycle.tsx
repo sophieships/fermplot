@@ -36,15 +36,11 @@ import {
   ExperimentWriteAvailability,
 } from './experiment-action-feedback';
 
-const descriptions: Record<TransitionAction, string> = {
-  start: 'Start this planned study.',
-  complete: 'Save your conclusion with a fixed record of this study.',
-  reopen:
-    'Reopen this study for editing. Existing conclusions and completion milestones remain unchanged.',
-  archive: 'Archive this study with its design, runs and history retained.',
-  restore: 'Restore this study to its recorded previous state.',
-  classify_legacy:
-    'Declare the historical state explicitly. This does not invent start times, results or a completion milestone.',
+const descriptions: Partial<Record<TransitionAction, string>> = {
+  complete: 'Completing fixes a record of this study.',
+  reopen: 'Existing conclusions and completion milestones remain unchanged.',
+  archive: 'The design, runs and history are retained.',
+  classify_legacy: 'This does not invent start times, results or a completion milestone.',
 };
 function TransitionDialog({
   experiment,
@@ -132,7 +128,9 @@ function TransitionDialog({
         >
           <DialogHeader>
             <DialogTitle>{transitionLabels[action]}</DialogTitle>
-            <DialogDescription>{descriptions[action]}</DialogDescription>
+            <DialogDescription className={descriptions[action] ? undefined : 'sr-only'}>
+              {descriptions[action] ?? transitionLabels[action]}
+            </DialogDescription>
           </DialogHeader>
           <form
             className="space-y-4"
@@ -216,7 +214,7 @@ function TransitionDialog({
                   <div className="space-y-1">
                     <Label htmlFor="study-restore-state">Restore as</Label>
                     <p className="text-muted-foreground text-xs">
-                      The original archive has no recorded prior state. Choose explicitly.
+                      The original archive has no recorded prior state.
                     </p>
                     <select
                       id="study-restore-state"
