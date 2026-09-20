@@ -23,6 +23,7 @@ function preparationLine(
   requests: ReturnType<typeof useArtifactRequests>
 ): string {
   if (saved.requestId === null) return 'Saved and prepared.';
+  if (requests.isError) return 'Saved. The preparation could not be checked.';
   const request = requests.data?.items.find((item) => item.id === saved.requestId);
   if (!request || OPEN_REQUEST_STATES.includes(request.state)) {
     return 'Saved. Preparation is still running.';

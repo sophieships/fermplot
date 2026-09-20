@@ -8,6 +8,7 @@ import {
 } from '@/features/comparison/lib/compare-alignment';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { APIError } from '@/lib/api/errors';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
@@ -143,6 +144,24 @@ describe('saving a Compare view as an artifact', () => {
 
     expect(await within(dialog).findByText(/Preparation is still running/)).toBeInTheDocument();
     expect(api.create.mock.calls[0][1]).toBe('async');
+    expect(within(dialog).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
+      'href',
+      `/artifacts/${ids.artifact}`
+    );
+  });
+
+  it('says the preparation could not be checked when the status read fails', async () => {
+    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
+    api.request.mockResolvedValue(requestRead({ state: 'queued' }));
+    api.requests.mockRejectedValue(new APIError(503, 'Unavailable'));
+    const { user, dialog } = await openDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        'Saved. The preparation could not be checked.'
+      )
+    );
     expect(within(dialog).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
       'href',
       `/artifacts/${ids.artifact}`

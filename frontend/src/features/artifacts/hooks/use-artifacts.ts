@@ -2,6 +2,7 @@
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { isAccessRefusal } from '@/lib/api/errors';
 import type {
   ArtifactKindName,
   ArtifactPage,
@@ -82,12 +83,15 @@ const JOB_POLL_MS = 4000;
 /**
  * How long until the next poll, or `false` to stop. It reads the query's own status rather
  * than its last successful page: polling driven by stale data keeps asking a route that has
- * started answering 403.
+ * started answering 403. A failure that is not a refusal is asked again, so one lost status
+ * check does not leave a preparation that never resolves.
  */
 export function requestPollInterval(
   status: 'pending' | 'error' | 'success',
-  items: readonly ArtifactRequestRead[] | undefined
+  items: readonly ArtifactRequestRead[] | undefined,
+  error: unknown
 ): number | false {
+  if (status === 'error') return isAccessRefusal(error) ? false : JOB_POLL_MS;
   if (status !== 'success') return false;
   return (items ?? []).some((item) => OPEN_REQUEST_STATES.includes(item.state))
     ? JOB_POLL_MS
@@ -104,7 +108,8 @@ export function useArtifactRequests(artifactId: string, enabled: boolean) {
     queryKey: ['artifact', scopeKey, artifactId, 'requests'],
     enabled,
     queryFn: ({ signal }) => artifactsAPI.requests({ artifact_id: artifactId }, { signal }),
-    refetchInterval: (query) => requestPollInterval(query.state.status, query.state.data?.items),
+    refetchInterval: (query) =>
+      requestPollInterval(query.state.status, query.state.data?.items, query.state.error),
     staleTime: 0,
     gcTime: 0,
   });
