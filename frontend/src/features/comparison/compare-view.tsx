@@ -214,14 +214,13 @@ export default function CompareView() {
               ? compareEvidenceDraft({
                   runIds: selectedRunIds,
                   comparison,
-                  request: {
-                    ...alignmentRequestFields(alignment),
-                    alignment: alignmentRequestFields(alignment).alignment ?? 'relative',
-                  },
+                  alignment,
+                  runNames,
+                  metricNames: plottedMetrics.map((metric) => metric.name),
+                  xDomain,
                   showInvalidated,
                   units,
                   eventBands,
-                  title: `Compare: ${plottedMetrics.map((metric) => metric.name).join(', ')}`,
                 })
               : null
           }

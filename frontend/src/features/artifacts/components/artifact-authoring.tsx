@@ -15,21 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
-import { useChartTheme } from '@/lib/chart-theme';
-import { renderStoredPayload } from '@/lib/render/render-artifact';
-import {
-  type ArtifactRendering,
-  DEFAULT_RENDER_TIME_ZONE,
-  type EvidenceRenderOptions,
-} from '@/lib/render/artifact-rendering';
-import {
-  type ArtifactKindName,
-  type ArtifactPreviewRead,
-  type PreparationMode,
-  RENDERER_PROFILE,
-} from '@/lib/validation/artifacts.schema';
+import type { ArtifactKindName, PreparationMode } from '@/lib/validation/artifacts.schema';
 import { ArtifactEvidence } from './artifact-evidence';
 import {
   type ArtifactDraft,
@@ -37,18 +23,10 @@ import {
   emptyDraft,
 } from '../lib/artifact-drafts';
 import { KIND_LABELS } from '../lib/artifact-display';
-import { refusalMessage } from '../lib/artifact-refusals';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
+import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { useArtifactKinds } from '../hooks/use-artifacts';
 import { KpiFields, MarkdownFields, ResponseTableFields, TimeseriesFields } from './artifact-form-fields';
-
-const PREVIEW_RENDER: EvidenceRenderOptions = {
-  width: 640,
-  height: PANEL_CHART_HEIGHT_PX,
-  locale: 'en-US',
-  timeZone: DEFAULT_RENDER_TIME_ZONE,
-  profile: RENDERER_PROFILE,
-};
 
 /**
  * Preparation mode for one kind. Only a kind whose catalogue entry says so may be prepared
@@ -124,52 +102,22 @@ export function ArtifactEditor({
   onSaved: (artifactId: string) => void;
   onCancel: () => void;
 }) {
-  const theme = useChartTheme();
   const [draft, setDraft] = useState<ArtifactDraft>(initial);
   const [preparation, setPreparation] = useState<PreparationMode>('inline');
   const [errors, setErrors] = useState<string[]>([]);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewing, setPreviewing] = useState(false);
-  const [preview, setPreview] = useState<
-    { read: ArtifactPreviewRead; rendering: ArtifactRendering | null; reason: string | null } | null
-  >(null);
+  const { preview, error: previewError, busy: previewing, run, clear } = useArtifactPreview();
   const command = useArtifactCommand(null);
 
   const runPreview = useCallback(async () => {
     const built = buildArtifactSpec(draft);
     if (!built.valid) {
       setErrors(built.errors);
-      setPreview(null);
+      clear();
       return;
     }
     setErrors([]);
-    setPreviewError(null);
-    setPreviewing(true);
-    try {
-      const read = await artifactsAPI.preview(built.spec);
-      const result = renderStoredPayload(
-        read.payload,
-        draft.title.trim(),
-        { ...PREVIEW_RENDER, theme },
-        { profile: read.renderer_profile, build: read.renderer_build }
-      );
-      setPreview({
-        read,
-        rendering: result.supported ? result.rendering : null,
-        reason: result.supported ? null : result.reason,
-      });
-    } catch (failure) {
-      setPreview(null);
-      setPreviewError(
-        refusalMessage(
-          failure,
-          'This definition was refused: nothing was prepared. Check the selection and its budgets.'
-        ) ?? 'The preview could not be prepared. Nothing was saved.'
-      );
-    } finally {
-      setPreviewing(false);
-    }
-  }, [draft, theme]);
+    await run(built.spec, draft.title.trim());
+  }, [clear, draft, run]);
 
   const save = useCallback(async () => {
     const built = buildArtifactSpec(draft);
@@ -183,7 +131,7 @@ export function ArtifactEditor({
   }, [command, draft, onSaved, preparation]);
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Kind</span>
@@ -192,7 +140,7 @@ export function ArtifactEditor({
             value={draft.kind}
             onChange={(event) => {
               setDraft(emptyDraft(event.target.value as ArtifactKindName));
-              setPreview(null);
+              clear();
               setErrors([]);
             }}
           >
@@ -274,10 +222,7 @@ export function ArtifactEditor({
 
       {preview ? (
         <section aria-label="Preview" className="space-y-3 border-t pt-4">
-          <p className="text-muted-foreground text-xs">
-            Prepared {preview.read.payload_bytes} bytes under renderer{' '}
-            {preview.read.renderer_profile} / {preview.read.renderer_build}. Nothing is saved yet.
-          </p>
+          <p className="text-muted-foreground text-xs">Nothing is saved yet.</p>
           {preview.rendering ? (
             <ArtifactEvidence rendering={preview.rendering} render={PREVIEW_RENDER} />
           ) : (

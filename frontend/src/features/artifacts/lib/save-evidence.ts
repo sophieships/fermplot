@@ -1,8 +1,15 @@
 import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
+import {
+  alignmentRequestFields,
+  alignmentWindowLabel,
+  type CompareAlignment,
+  compareAlignmentOption,
+} from '@/features/comparison/lib/compare-alignment';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import { humanizeCode } from '@/lib/status';
 import {
   SERIES_MAX_POINT_BUDGET,
   SERIES_MIN_POINT_BUDGET,
@@ -10,8 +17,18 @@ import {
 import type { ArtifactDraft, ResponseTableDraft, TimeseriesDraft } from './artifact-drafts';
 import { emptyDraft } from './artifact-drafts';
 
+/** What a view is about to save, in the words the view itself uses. */
+export interface EvidenceSummary {
+  runs: string[];
+  metrics: string[];
+  alignment: string;
+  window: string | null;
+}
+
 export interface EvidenceHandoff {
   draft: ArtifactDraft;
+  /** Null when the source view has no summary and the definition is edited as fields. */
+  summary: EvidenceSummary | null;
   /** Policies the source view is using that a saved definition cannot express. */
   refusals: string[];
 }
@@ -19,13 +36,31 @@ export interface EvidenceHandoff {
 export interface CompareSelection {
   runIds: readonly string[];
   comparison: RunComparisonResponse;
-  /** The `alignment`/`event_anchor` pair the comparison was actually requested with. */
-  request: { alignment: 'relative' | 'absolute'; event_anchor?: string | null };
+  /** Compare's own alignment control; the saved frame and the summary both derive from it. */
+  alignment: CompareAlignment;
+  runNames: ReadonlyMap<string, string>;
+  metricNames: readonly string[];
+  xDomain: readonly [number, number] | null;
   showInvalidated: boolean;
   units: 'strict' | 'warn';
   /** The event spans Compare is drawing; an empty list means no overlay is on screen. */
   eventBands: readonly MetricPanelEventBand[];
-  title: string;
+}
+
+/**
+ * What the dialog calls a run. A run the run library has not named yet is still being saved,
+ * so it takes its place in the cohort: the summary lists every run in the selection, and an
+ * id is never shown.
+ */
+function compareRunLabel(selection: CompareSelection, runId: string): string {
+  return selection.runNames.get(runId) ?? `Run ${selection.runIds.indexOf(runId) + 1}`;
+}
+
+export function compareEvidenceTitle(metricNames: readonly string[], runCount: number): string {
+  const runs = `${runCount} ${runCount === 1 ? 'run' : 'runs'}`;
+  const [first, ...rest] = metricNames;
+  if (first === undefined) return runs;
+  return `${rest.length > 0 ? `${first} +${rest.length}` : first} · ${runs}`;
 }
 
 /**
@@ -55,8 +90,11 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   }
   for (const missing of comparison.missing_series) {
     if (missing.descriptor === null) {
+      const metric = comparison.metrics.find(
+        (entry) => entry.variable_name === missing.variable_name
+      );
       refusals.push(
-        `${missing.variable_name} on run ${missing.run_id} has no resolved metric identity in this comparison, so it cannot be named in a saved selection.`
+        `${metric?.variable_display_name ?? humanizeCode(missing.variable_name)} on ${compareRunLabel(selection, missing.run_id)} has no resolved metric identity in this comparison, so it cannot be named in a saved selection.`
       );
     }
   }
@@ -75,19 +113,26 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
     );
   }
 
+  const request = alignmentRequestFields(selection.alignment);
   const draft: TimeseriesDraft = {
     ...empty,
-    title: selection.title,
+    title: compareEvidenceTitle(selection.metricNames, selection.runIds.length),
     runIds: [...selection.runIds].join('\n'),
     metricIds: metricIds.join('\n'),
     acquisitionIds: acquisitionIds.join('\n'),
-    alignment: selection.request.alignment,
-    eventAnchor: selection.request.event_anchor ?? '',
+    alignment: request.alignment ?? 'relative',
+    eventAnchor: request.event_anchor ?? '',
     quality: [...quality],
     pointBudget: expressible ? String(budget) : empty.pointBudget,
     includeEvents: selection.eventBands.length > 0,
   };
-  return { draft, refusals };
+  const summary: EvidenceSummary = {
+    runs: selection.runIds.map((runId) => compareRunLabel(selection, runId)),
+    metrics: [...selection.metricNames],
+    alignment: compareAlignmentOption(selection.alignment).label,
+    window: selection.xDomain ? alignmentWindowLabel(selection.alignment, selection.xDomain) : null,
+  };
+  return { draft, summary, refusals };
 }
 
 export interface ResultsSelection {
@@ -131,5 +176,5 @@ export function resultsEvidenceDraft(selection: ResultsSelection): EvidenceHando
     direction: matrix.selection.direction,
     matrixControls: MatrixControlsSchema.parse(matrix.selection),
   };
-  return { draft, refusals };
+  return { draft, summary: null, refusals };
 }
