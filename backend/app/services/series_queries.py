@@ -68,6 +68,10 @@ class SeriesSelection:
     qualities: tuple[str, ...]
     point_budget: int
     metric_codes: tuple[str, ...] | None = None
+    # Present the metrics in the order `metric_codes` names them. Off by default: the run-data
+    # endpoint's selector is a filter that may not reorder its variables
+    # (docs/contracts/run-data.md), while a series query is a reader's chosen plotting order.
+    order_by_requested_metrics: bool = False
     acquisition_ids: tuple[UUID, ...] | None = None
     alignment: SeriesAlignment = "relative"
     event_anchor: str | None = None
@@ -685,11 +689,13 @@ def prepare_series(
 
     series: list[PreparedSeries] = []
     excluded_series: dict[tuple, RunComparisonMissingReason] = {}
-    # A request that names its metrics gets them back in that order: a saved comparison is
+    # A series query that names its metrics gets them back in that order: a saved comparison is
     # drawn in the order the reader chose, not in alphabetical order of the stored codes.
-    metric_order = {
-        code: index for index, code in enumerate(selection.metric_codes or ())
-    }
+    metric_order = (
+        {code: index for index, code in enumerate(selection.metric_codes or ())}
+        if selection.order_by_requested_metrics
+        else {}
+    )
     for key, variable_rows in sorted(
         grouped_rows.items(),
         key=lambda item: (

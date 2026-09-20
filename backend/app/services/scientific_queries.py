@@ -217,6 +217,7 @@ def _series_selection(query: SeriesQuery, metric_codes: list[str] | None) -> Ser
         qualities=tuple(normalize_quality_filter(query.quality, default=DEFAULT_QUALITY_FILTER)),
         point_budget=query.point_budget,
         metric_codes=tuple(metric_codes) if metric_codes is not None else None,
+        order_by_requested_metrics=True,
         acquisition_ids=tuple(query.acquisition_ids)
         if query.acquisition_ids is not None
         else None,
