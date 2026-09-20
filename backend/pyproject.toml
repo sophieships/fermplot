@@ -48,7 +48,7 @@ dev = [
     { include-group = "docs" },
 ]
 lint = [
-    "ruff>=0.12",
+    "ruff>=0.16",
 ]
 mcp = [
     "mcp==2.1.1",
