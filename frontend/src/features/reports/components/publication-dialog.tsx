@@ -258,7 +258,13 @@ function PublicationReview({
       </>
     );
 
-  const blockers = problemsByItem.flat().filter((problem) => problem.blocks).length;
+  const blockers = new Set(
+    problemsByItem.flatMap((problems, index) =>
+      problems
+        .filter((problem) => problem.blocks)
+        .map((problem) => (problem.shared ? problem.text : `${index} ${problem.text}`))
+    )
+  ).size;
   const boardProblem = !review
     ? null
     : review.data.board.state !== 'active'

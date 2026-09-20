@@ -272,7 +272,7 @@ describe('publication dialog', () => {
     expect(
       screen.getAllByText('Uses a different revision of a run than another item on this board.')
     ).toHaveLength(2);
-    expect(screen.getByText('5 problems block publishing.')).toBeVisible();
+    expect(screen.getByText('4 problems block publishing.')).toBeVisible();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(publishButton()).toBeDisabled();
     expect(visibleText(screen.getByRole('dialog'))).not.toMatch(/stale|older_version|run_changed/);

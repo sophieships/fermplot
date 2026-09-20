@@ -53,6 +53,8 @@ export function coherenceByItem(
 
 export interface PublicationProblem {
   blocks: boolean;
+  /** One problem of the whole board, listed under every item it involves and counted once. */
+  shared?: boolean;
   text: string;
 }
 
@@ -118,6 +120,7 @@ export function itemProblems(
   if (conflicts.length)
     problems.push({
       blocks: true,
+      shared: true,
       text: `Uses a different revision of ${conflicts
         .map((kind) => SHARED_INPUT_WORDS[kind])
         .join(', ')} than another item on this board.`,
