@@ -656,20 +656,19 @@ def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[tuple[
 
 
 def _keyset_rows(query, identity):
+    ordered = query.order_by(None).order_by(identity)
     last_id = None
     while True:
-        page = query.order_by(None).order_by(identity).limit(ROW_BATCH)
-        if last_id is not None:
-            page = page.filter(identity > last_id)
-        rows = page.all()
+        page = ordered if last_id is None else ordered.filter(identity > last_id)
+        rows = page.limit(ROW_BATCH).all()
         if not rows:
             return
         for row in rows:
             yield row
         if len(rows) < ROW_BATCH:
             return
-        first = rows[-1][0] if hasattr(rows[-1], "_mapping") else rows[-1]
-        last_id = first.id
+        last = rows[-1][0] if hasattr(rows[-1], "_mapping") else rows[-1]
+        last_id = last.id
 
 
 def _assay_projection():
