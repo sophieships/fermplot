@@ -161,7 +161,10 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
             <Input
               className="pl-7"
               value={library.search}
-              onChange={(event) => library.setSearch(event.target.value)}
+              onChange={(event) => {
+                setLeftOut(0);
+                library.setSearch(event.target.value);
+              }}
               placeholder="Search runs by name"
               aria-label="Search runs"
               data-testid="add-runs-search"
