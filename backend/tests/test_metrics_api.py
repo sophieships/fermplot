@@ -644,6 +644,11 @@ class TestMetricsEndpointsWithMocks:
             valid_range_min=0.0,
             valid_range_max=10.0,
             molar_mass=180.16,
+            method="HPLC",
+            basis="dry_weight",
+            wavelength=600.0,
+            assay_type="offline",
+            metadata_schema={"type": "object"},
             is_timeseries=True,
             alternative_names=["Dextrose"],
             measurement_category="offline_assay",
@@ -678,6 +683,7 @@ class TestMetricsEndpointsWithMocks:
                 metric_data=MetricUpdate(
                     display_name="Glucose Feed",
                     description="Updated description",
+                    method="LC-MS",
                 ),
                 actor=actor,
                 db=mock_db,
@@ -689,9 +695,15 @@ class TestMetricsEndpointsWithMocks:
         assert revision.snapshot["name"] == "Glucose"
         assert revision.snapshot["description"] == "Original description"
         assert revision.snapshot["analysis_role"] == "substrate"
+        assert revision.snapshot["method"] == "HPLC"
+        assert revision.snapshot["basis"] == "dry_weight"
+        assert revision.snapshot["wavelength"] == 600.0
+        assert revision.snapshot["assay_type"] == "offline"
+        assert revision.snapshot["metadata_schema"] == {"type": "object"}
         assert metric.current_version == 2
         assert metric.name == "Glucose Feed"
         assert metric.description == "Updated description"
+        assert metric.method == "LC-MS"
         assert response.version == 2
 
     def test_quality_rule_endpoints_round_trip_config(self):
