@@ -258,15 +258,17 @@ describe('CompareView', () => {
     expect(screen.queryByText(/out of date/i)).not.toBeInTheDocument();
   });
 
-  it('offers a retry when rereading the inputs fails', async () => {
+  it('keeps the chart and offers a retry when rereading the inputs fails', async () => {
     renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     vi.mocked(runsAPI.compare).mockRejectedValue(new Error('Network unreachable'));
 
     await act(async () => window.dispatchEvent(new Event('focus')));
 
-    await screen.findByText('Network unreachable');
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    const notice = await screen.findByTestId('comparison-refresh-error');
+    expect(notice).toHaveTextContent('Network unreachable');
+    expect(within(notice).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByTestId('cohort-panel-grid')).toBeInTheDocument();
   });
 
   it('removes a run from the URL when its chip is dismissed', async () => {
