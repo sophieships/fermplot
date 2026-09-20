@@ -244,7 +244,7 @@ export function ArtifactAuthoring() {
       <DialogTrigger asChild>
         <Button variant="cta">New artifact</Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>New artifact</DialogTitle>
           <DialogDescription className="sr-only">
