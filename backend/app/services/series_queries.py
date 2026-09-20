@@ -685,10 +685,16 @@ def prepare_series(
 
     series: list[PreparedSeries] = []
     excluded_series: dict[tuple, RunComparisonMissingReason] = {}
+    # A request that names its metrics gets them back in that order: a saved comparison is
+    # drawn in the order the reader chose, not in alphabetical order of the stored codes.
+    metric_order = {
+        code: index for index, code in enumerate(selection.metric_codes or ())
+    }
     for key, variable_rows in sorted(
         grouped_rows.items(),
         key=lambda item: (
             run_index[item[0][0]],
+            metric_order.get(item[1][0].variable_name, len(metric_order)),
             item[1][0].variable_name,
             _series_sort_key(item[0]),
         ),

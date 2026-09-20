@@ -73,12 +73,29 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   const { comparison } = selection;
   // A metric Compare resolved but got no points for is still part of the selection; taking
   // identities from `series` alone would drop it from the saved definition without a word.
-  const resolved = [
-    ...comparison.series.map((series) => series.descriptor),
-    ...comparison.missing_series
-      .map((missing) => missing.descriptor)
-      .filter((descriptor) => descriptor !== null),
+  const named = [
+    ...comparison.series.map((series) => ({
+      variableName: series.variable_name,
+      descriptor: series.descriptor,
+    })),
+    ...comparison.missing_series.flatMap((missing) =>
+      missing.descriptor === null
+        ? []
+        : [{ variableName: missing.variable_name, descriptor: missing.descriptor }]
+    ),
   ];
+  // The order Compare plotted the metrics in, which is the order its title names them in and
+  // the order the saved charts are drawn in.
+  const requested = comparison.request.metrics ?? [];
+  const plotted = new Map(requested.map((name, index) => [name, index]));
+  const resolved = named
+    .map((entry, index) => ({ ...entry, index }))
+    .sort(
+      (left, right) =>
+        (plotted.get(left.variableName) ?? requested.length) -
+          (plotted.get(right.variableName) ?? requested.length) || left.index - right.index
+    )
+    .map((entry) => entry.descriptor);
   const metricIds = [...new Set(resolved.map((descriptor) => descriptor.metric_id))];
   const acquisitionIds = [...new Set(resolved.map((descriptor) => descriptor.acquisition.id))];
   const quality = selection.showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER;

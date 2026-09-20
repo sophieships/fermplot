@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
@@ -7,7 +8,6 @@ import {
   TooltipComponent,
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
-import { z } from 'zod';
 import { SVGRenderer } from 'echarts/renderers';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';

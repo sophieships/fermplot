@@ -10,8 +10,8 @@ import {
   SeriesPayloadSchema,
 } from '@/lib/validation/artifacts.schema';
 import { artifactChartOption } from '../artifact-chart-option';
-import type { RenderOptions } from '../artifact-rendering';
 import { renderArtifact, renderStoredPayload } from '../render-artifact';
+import type { RenderOptions } from '../artifact-rendering';
 
 const options: RenderOptions = {
   width: 1024,
