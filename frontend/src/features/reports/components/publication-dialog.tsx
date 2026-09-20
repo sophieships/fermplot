@@ -52,7 +52,7 @@ function PublicationReview({
     await query.refetch();
   };
   const [reviewedAgain, setReviewedAgain] = useState(false);
-  const needsReview = command.reviewRequired && !reviewedAgain;
+  const needsReview = command.conflict && !reviewedAgain;
   if (command.receipt?.result.kind === 'report_publication')
     return (
       <div role="status" className="space-y-3">
