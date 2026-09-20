@@ -1,87 +1,31 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useState } from 'react';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
-import { commandSignature, useCommandReplay } from '@/hooks/use-command-replay';
+import { commandSignature } from '@/hooks/use-command-replay';
+import { useReceiptCommand, type CommandRefusal } from '@/hooks/use-receipt-command';
 import type { ArtifactReceipt } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { refusalMessage } from '../lib/artifact-refusals';
 
-type ArtifactCommandState = {
-  busy: boolean;
-  error: string | null;
-  receipt: ArtifactReceipt | null;
-};
+function refusal(failure: unknown): CommandRefusal | null {
+  const error =
+    isAPIError(failure) && failure.status === 412
+      ? 'This artifact changed since it was loaded. Nothing was saved. Review the current state before running the command again.'
+      : refusalMessage(failure, 'The command was refused and nothing was saved.');
+  return error === null ? null : { error };
+}
 
-/**
- * Runs a artifact command with its revision precondition. A lost-response retry reuses
- * the key only for the same route, target, revision and body; a refusal clears that key.
- */
+/** Runs an artifact command with its revision precondition. */
 export function useArtifactCommand(artifactId: string | null) {
   const { scopeKey } = useCurrentUser();
-  const client = useQueryClient();
-  const replay = useCommandReplay();
-  const [state, setState] = useState<ArtifactCommandState>({
-    busy: false,
-    error: null,
-    receipt: null,
+  const { run, ...command } = useReceiptCommand<ArtifactReceipt>({
+    invalidate: [['artifacts', scopeKey], ...(artifactId ? [['artifact', scopeKey, artifactId]] : [])],
+    refusal,
   });
-  const invalidate = useCallback(async () => {
-    await client.invalidateQueries({ queryKey: ['artifacts', scopeKey] });
-    if (artifactId) {
-      await client.invalidateQueries({ queryKey: ['artifact', scopeKey, artifactId] });
-    }
-  }, [artifactId, client, scopeKey]);
-
-  const run = useCallback(
-    async (
-      signature: string,
-      send: (key: string) => Promise<ArtifactReceipt>
-    ): Promise<ArtifactReceipt | null> => {
-      const attempt = replay.begin(signature);
-      if (!attempt) return null;
-      setState({ busy: true, error: null, receipt: null });
-      try {
-        const receipt = await send(attempt.key);
-        replay.confirm(attempt);
-        if (replay.isMounted()) setState({ busy: false, error: null, receipt });
-        await invalidate();
-        return receipt;
-      } catch (failure) {
-        if (!replay.isMounted()) return null;
-        const refused =
-          isAPIError(failure) && failure.status === 412
-            ? 'This artifact changed since it was loaded. Nothing was saved. Review the current state before running the command again.'
-            : refusalMessage(failure, 'The command was refused and nothing was saved.');
-        if (refused !== null) {
-          replay.confirm(attempt);
-          setState({ busy: false, receipt: null, error: refused });
-          await invalidate();
-          return null;
-        }
-        replay.retain(attempt);
-        setState({
-          busy: false,
-          receipt: null,
-          error:
-            'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.',
-        });
-        return null;
-      } finally {
-        replay.finish();
-      }
-    },
-    [invalidate, replay]
-  );
 
   return {
-    ...state,
-    reset: () => {
-      replay.reset();
-      setState({ busy: false, error: null, receipt: null });
-    },
+    ...command,
     create: (
       spec: Parameters<typeof artifactsAPI.create>[0],
       preparation: Parameters<typeof artifactsAPI.create>[1]

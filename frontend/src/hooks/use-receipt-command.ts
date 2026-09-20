@@ -1,0 +1,85 @@
+'use client';
+
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { useState } from 'react';
+import { isUnsentRequest } from '@/lib/api/errors';
+import { useCommandReplay } from './use-command-replay';
+
+/** A failure the server (or the client, before sending) is known not to have applied. */
+export type CommandRefusal = {
+  error: string;
+  /** The target changed since it was read, so the user has to review it again. */
+  conflict?: boolean;
+  /** Keep the idempotency key: the same command may still be running. */
+  retain?: boolean;
+};
+
+type CommandState<R> = {
+  busy: boolean;
+  error: string | null;
+  conflict: boolean;
+  receipt: R | null;
+};
+const IDLE = { busy: false, error: null, conflict: false, receipt: null };
+
+/**
+ * Runs receipt-returning commands one at a time. A lost-response retry reuses the key
+ * only for the same signature; a refusal clears that key unless it asks to retain it.
+ * `refusal` returns null when the failure may have committed.
+ */
+export function useReceiptCommand<R>({
+  invalidate,
+  refusal,
+}: {
+  invalidate: QueryKey[];
+  refusal: (failure: unknown) => CommandRefusal | null;
+}) {
+  const client = useQueryClient();
+  const replay = useCommandReplay();
+  const [state, setState] = useState<CommandState<R>>(IDLE);
+
+  async function refetch() {
+    for (const queryKey of invalidate) await client.invalidateQueries({ queryKey });
+  }
+
+  async function run<T extends R>(
+    signature: string,
+    send: (key: string) => Promise<T>
+  ): Promise<T | null> {
+    const attempt = replay.begin(signature);
+    if (!attempt) return null;
+    setState({ ...IDLE, busy: true });
+    try {
+      const receipt = await send(attempt.key);
+      replay.confirm(attempt);
+      if (replay.isMounted()) setState({ ...IDLE, receipt });
+      await refetch();
+      return receipt;
+    } catch (failure) {
+      if (!replay.isMounted()) return null;
+      const refused = refusal(failure);
+      if (refused === null || refused.retain) replay.retain(attempt);
+      else replay.confirm(attempt);
+      setState({
+        ...IDLE,
+        conflict: refused?.conflict ?? false,
+        error:
+          refused?.error ??
+          'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.',
+      });
+      if (refused !== null && !isUnsentRequest(failure)) await refetch();
+      return null;
+    } finally {
+      replay.finish();
+    }
+  }
+
+  return {
+    ...state,
+    run,
+    reset: () => {
+      replay.reset();
+      setState(IDLE);
+    },
+  };
+}
