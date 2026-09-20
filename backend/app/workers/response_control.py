@@ -20,7 +20,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.clock import utc_now
 from app.core.authorization import assert_command_credential_current
-from app.core.capabilities import require_capability_enabled
+from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.models.domain import (
     AuditAction,
     Experiment,
@@ -161,8 +161,11 @@ def claim_next_attempt(
 ) -> ClaimedAttempt | None:
     """Claim the oldest queued job of a workspace with a free slot and commit the claim.
 
-    The deadlines are absolute from the claim and are never renewed.
+    The deadlines are absolute from the claim and are never renewed. A disabled
+    ``responses`` capability yields no claim, so queued jobs wait instead of failing.
     """
+    if not configured_capabilities()["responses"]:
+        return None
     workspaces = db.execute(
         select(ResponseJob.workspace_id)
         .where(ResponseJob.state == "queued", ResponseJob.cancel_requested_at.is_(None))

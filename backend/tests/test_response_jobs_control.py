@@ -53,6 +53,11 @@ def test_claims_respect_slots_fence_heartbeats_and_route_failures_to_retry_or_te
     client, engine, actor, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=3)
     monkeypatch.setattr(scientific_admission, "ACTIVE_LIMIT_PER_WORKSPACE", 2)
+    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
+    with Session(engine) as db:
+        assert _claim(db) is None
+        assert db.query(ResponseJob).filter_by(state="queued").count() == 3
+    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     with Session(engine) as db:
         first, second = _claim(db, lease_seconds=60), _claim(db, lease_seconds=60)
         assert first is not None and second is not None and first.job_id != second.job_id
