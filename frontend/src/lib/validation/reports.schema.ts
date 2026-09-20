@@ -33,7 +33,7 @@ const TITLE_MAX = 200;
 const REQUEST_ITEM_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const MANIFEST_ITEM_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
-export const ACKNOWLEDGEMENT_SUBJECTS = [
+const ACKNOWLEDGEMENT_SUBJECTS = [
   'narrative',
   'sources_and_quality',
   'warnings',
@@ -333,7 +333,6 @@ export const ReportPublicationReceiptSchema = z
   })
   .strict();
 
-export type AcknowledgementSubject = z.infer<typeof AcknowledgementSubjectSchema>;
 export type ReportPublishRequest = z.infer<typeof ReportPublishRequestSchema>;
 export type PublicationItem = z.infer<typeof PublicationItemSchema>;
 export type PublicationManifest = z.infer<typeof PublicationManifestSchema>;

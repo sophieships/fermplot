@@ -409,6 +409,7 @@ describe('publication dialog', () => {
     await waitFor(() => expect(boardsAPI.get).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('checkbox', { name: /I have reviewed/ })).not.toBeChecked();
     expect(publishButton()).toBeDisabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('replays the same idempotency key after an unconfirmed response', async () => {

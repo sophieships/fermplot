@@ -229,7 +229,8 @@ function PublicationReview({
   const needsReload = command.conflict && !reviewedAgain;
   const reload = async () => {
     setConfirmed(false);
-    await query.refetch();
+    const reloaded = await query.refetch();
+    if (!reloaded.error) command.reset();
   };
 
   const problemsByItem = useMemo(() => {
@@ -318,7 +319,7 @@ function PublicationReview({
             {command.error}
           </p>
         ) : null}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           {reason ? (
             <p className="text-sm">{reason}</p>
           ) : ready ? (
@@ -332,10 +333,8 @@ function PublicationReview({
               />
               I have reviewed the text, citations, sources and warnings of every item.
             </label>
-          ) : (
-            <span />
-          )}
-          <div className="flex shrink-0 justify-end gap-2">
+          ) : null}
+          <div className="flex shrink-0 justify-end gap-2 sm:ml-auto">
             {needsReload && !loading ? (
               <Button
                 variant="outline"
