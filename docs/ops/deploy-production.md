@@ -701,7 +701,8 @@ Rehearse at least quarterly, and before any migration that is not trivially reve
 ```bash
 # on the box, with the stack stopped except the database
 cd /srv/fermplot/deploy
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml stop backend frontend nginx
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
+  stop backend worker response-runtime export-worker frontend nginx
 # copy the chosen dump up from the Mac (the box cannot fetch it):
 #   scp <dump>.sql.gz fermPlot_11.29.23:/tmp/
 gzip -dc /tmp/<dump>.sql.gz | docker compose --env-file .env.prod \
