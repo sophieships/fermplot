@@ -30,6 +30,7 @@ import {
   itemProblems,
   publicationRequest,
   sizeProblem,
+  sourceSummary,
   type PublicationProblem,
 } from '../lib/publication-review';
 
@@ -154,6 +155,7 @@ function ReviewItems({
         const materialization = review.materials[index];
         const author = review.narrativeVersions[index]?.author;
         const problems = problemsByItem[index];
+        const sources = sourceSummary(materialization);
         return (
           <li
             key={item.item_key}
@@ -176,6 +178,7 @@ function ReviewItems({
               </div>
             ) : null}
             {item.caption ? <p className="text-muted-foreground text-sm">{item.caption}</p> : null}
+            {sources ? <p className="text-muted-foreground text-sm">{sources}</p> : null}
             {problems.length ? (
               <ul
                 className="list-disc space-y-1 pl-5 text-sm"

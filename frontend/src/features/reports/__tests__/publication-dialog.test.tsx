@@ -338,6 +338,29 @@ describe('publication dialog', () => {
     expect(publishButton()).toBeDisabled();
   });
 
+  it('summarises the source files of an item outside the collapsed sections', async () => {
+    const chart = chartMaterialization();
+    chart.input_manifest.dependencies = [
+      ArtifactDependencyReadSchema.parse({
+        edge_kind: 'data_source',
+        data_source_id: boardIds.chartArtifact,
+        source_sha256: 'a'.repeat(64),
+      }),
+      ArtifactDependencyReadSchema.parse({
+        edge_kind: 'data_source',
+        data_source_id: boardIds.narrativeArtifact,
+        source_sha256: 'b'.repeat(64),
+      }),
+    ];
+    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
+      id === boardIds.chart ? chart : narrativeMaterialization()
+    );
+    await openReview();
+    expect(visibleText(screen.getByRole('dialog'))).toContain(
+      '2 source files, all with verified checksums.'
+    );
+  });
+
   it('lists captured warnings without blocking', async () => {
     const chart = chartMaterialization();
     chart.warnings = [

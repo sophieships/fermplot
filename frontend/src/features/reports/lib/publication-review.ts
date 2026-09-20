@@ -155,6 +155,22 @@ export function itemProblems(
   return problems;
 }
 
+/** What an item's source files are, in one line, or nothing when it has none. */
+export function sourceSummary(materialization: ArtifactMaterializationRead): string | null {
+  const sources = materialization.input_manifest.dependencies.filter(
+    (edge) => edge.edge_kind === 'data_source'
+  );
+  if (!sources.length) return null;
+  const unverified = sources.filter((edge) => edge.source_sha256 === null).length;
+  if (unverified)
+    return sources.length === 1
+      ? '1 source file, without a checksum.'
+      : `${sources.length} source files, ${unverified} without a checksum.`;
+  return sources.length === 1
+    ? '1 source file, with a verified checksum.'
+    : `${sources.length} source files, all with verified checksums.`;
+}
+
 export function publicationRequest(
   board: BoardDetail,
   materials: readonly ArtifactMaterializationRead[]
