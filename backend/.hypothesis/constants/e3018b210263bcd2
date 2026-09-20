@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/schemas/metrics.py
-# hypothesis_version: 6.138.15
-
-[100, 'SubMetricInput', 'after', 'calculated', 'current_version', 'derived', 'error', 'info', 'molar_mass', 'name', 'offline_assay', 'process_variable', 'quality_rules', 'sub_metrics', 'valid_range_max', 'valid_range_min', 'warn']

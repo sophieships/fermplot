@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/derived_metrics.py
-# hypothesis_version: 6.138.15
-
-['*', ',', '/', '1/h', ':', 'analysis_run_id', 'attempt', 'begin_nested', 'big', 'dialect', 'get_bind', 'growth_rate', 'id', 'lock_key', 'measurement_type_id', 'name', 'postgresql', 'product', 'productivity', 'quality', 'result_type', 'role', 'rollback', 'run_id', 'scalar_outputs', 'series_outputs', 'substrate', 'time_hours', 'type', 'unit', 'value_json', 'value_numeric', 'value_text', 'warnings', 'window_outputs', 'workspace_id', 'yield']

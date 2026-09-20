@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/core/auth.py
-# hypothesis_version: 6.138.15
-
-[', ', 'API_KEY_HASH', 'AUTH_MODE', 'Bearer', 'Bearer ', 'DEV_API_KEY', 'ENV', 'Invalid API key', 'Missing API key', 'WWW-Authenticate', 'X-API-Key', 'X-Dev-Persona', 'X-Workspace-ID', 'active', 'active_workspace', 'admin', 'anonymous', 'api_key', 'code', 'context_required', 'dev', 'developer', 'development', 'disabled', 'false', 'fermplot_access', 'fermplot_dev_persona', 'invalid_dev_persona', 'invalid_workspace_id', 'jwt', 'production', 'service', 'true', 'unknown', 'user', 'workspace_not_found', 'workspaces']

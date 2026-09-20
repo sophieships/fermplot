@@ -33,7 +33,7 @@ root prints the same target list with one-line descriptions.
 | Docs | root | `make ci-docs` | ER diagram and Sphinx HTML |
 | Compose | root | `make ci-compose` | Production API/worker service definitions and DB budget |
 | Acceptance | root | `make acceptance` | Guarded workspace/persona profile, run twice, with baseline restoration checks; needs Bun and both test DSNs (`workspace-demo-runbook.md`) |
-| Gate timings | root | `make ci-benchmark RUNS=5`, `make ci-timing-report` | Timed full gates (`LABEL=cold` clears caches); p50/p95 per lane from `.ci-timings/lanes.ndjson`; budgets in `ci-budgets.json` are report-only |
+| Gate timings | root | `make ci-benchmark RUNS=5`, `make ci-timing-report` | Timed full gates (`LABEL=cold` clears caches); p50/p95 per lane from `.ci-timings/lanes.ndjson` |
 | Test DSNs | root | `make test-db-check`, `test-db-create`, `test-db-reset`, `test-db-migrate` | Validate, create, recreate, migrate the disposable test database |
 | Dev database | root | `make dev-db-rebuild`, `db-inventory`, `db-backup` | Guarded rebuild; read-only inventory; `pg_dump` under ignored `backend/backups/` |
 

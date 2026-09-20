@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/api/endpoints/users.py
-# hypothesis_version: 6.138.15
-
-['/users', '/users/{user_id}', 'Created user %s', 'admin_create', 'code', 'email_already_exists', 'membership_assigned', 'membership_not_found', 'membership_revoked', 'message', 'unknown_role', 'user_inactive', 'user_not_found', 'workspace_not_found']

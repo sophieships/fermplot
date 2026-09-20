@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/api/endpoints/docs.py
-# hypothesis_version: 6.138.15
-
-[403, 404, 408, 500, 503, 4000, '-b', '-d', '/build', '/database', '/database/', '/schema', '/schema/tables', 'Access denied', 'PostgreSQL', '[path]', '[redacted]', '_build', 'column_count', 'column_names', 'columns', 'constrained_columns', 'database_type', 'default', 'docs', 'doctrees', 'error', 'foreign_keys', 'from_columns', 'from_table', 'href="database/', 'html', 'index.html', 'indexes', 'message', 'metadata', 'name', 'nullable', 'output', 'primary_key', 'r', 'referred_columns', 'referred_table', 'relationships', 'row_count', 'schema_version', 'sphinx', 'sphinx-build', 'src="_static/', 'status', 'success', 'tables', 'to_columns', 'to_table', 'type', 'unique', 'utf-8']

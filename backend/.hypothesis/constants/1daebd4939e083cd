@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/synth_data/organisms/ecoli_recombinant.py
-# hypothesis_version: 6.138.15
-
-[0.0, 0.04, 0.05, 0.8, 1.4, 1.5, 2.0, 2.5, 5.5, 8.0, 45.0, 'Acetate (g/L)', 'DO (%)', 'Glucose (g/L)', 'OUR (mmol/L*hr)', 'Time (h)', 'max_acetate_g_per_L']

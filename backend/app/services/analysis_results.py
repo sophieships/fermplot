@@ -51,7 +51,6 @@ class AnalysisExecution:
     """Result of running and persisting a file analysis."""
 
     analysis_run: AnalysisRun
-    legacy_response: dict[str, JsonValue]
 
 
 class AnalysisService:
@@ -134,7 +133,6 @@ class AnalysisService:
         selected_variables: dict[str, AnalysisVariableSnapshot] = {}
         warnings: list[AnalysisWarning] = []
         calculator = BioprocessCalculator()
-        analyses: dict[str, JsonValue] = {}
         result_specs: list[AnalysisResultSpec] = []
 
         biomass_codes = self._variable_codes_by_role(db, "biomass")
@@ -159,20 +157,10 @@ class AnalysisService:
             PeakMethod(calculator),
         ):
             method_result = method.run(available_roles)
-            if method_result.legacy_key and method_result.legacy_payload is not None:
-                analyses[method_result.legacy_key] = method_result.legacy_payload
             selected_variables.update(method_result.selected_variables)
             result_specs.extend(method_result.result_specs)
             warnings.extend(method_result.warnings)
 
-        legacy_response: dict[str, JsonValue] = {
-            "analyses": analyses,
-        }
-        if file_record is not None:
-            legacy_response["file_id"] = str(file_record.id)
-            legacy_response["filename"] = str(file_record.filename)
-        if run_id is not None:
-            legacy_response["run_id"] = str(run_id)
         analysis_run = self._persist(
             db,
             file_record=file_record,
@@ -187,11 +175,7 @@ class AnalysisService:
             ctx=ctx,
             commit=commit,
         )
-        legacy_response["analysis_run_id"] = str(analysis_run.id)
-        return AnalysisExecution(
-            analysis_run=analysis_run,
-            legacy_response=legacy_response,
-        )
+        return AnalysisExecution(analysis_run=analysis_run)
 
     def _measurement_rows(
         self,

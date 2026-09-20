@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/assay_csv.py
-# hypothesis_version: 6.138.15
-
-['actual_checksum', 'analyte', 'assay', 'assay_csv_invalid', 'assay_header_empty', 'bad', 'byte_offset', 'deviation_note', 'dilution_factor', 'duplicate_position', 'expected_checksum', 'first_position', 'good', 'method', 'normalized_name', 'original_columns', 'phase_label', 'position', 'preparation', 'quality', 'rb', 'result_count', 'row', 'sample_code', 'sample_count', 'sample_name', 'sample_time_hours', 'sample_timestamp', 'suspect', 'total_rows', 'unit', 'utf-8-sig', 'value', '\ufeff']

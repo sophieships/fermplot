@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/synth_data/models.py
-# hypothesis_version: 6.138.15
-
-[0.0, 0.004, 0.025, 0.05, 0.5, 0.72, 2.0, 8.0, 12.0, 48.0, 'AnomalyProfile', 'Artifact', 'CampaignRecipe', 'CampaignRun', 'E. coli K-12', 'Event', 'EventType', 'ExpectedFlag', 'GENERATOR_REVISION', 'OperationMode', 'PathologySpec', 'Phase', 'PhaseType', 'RunRecipe', 'SHA256_PATTERN', 'SamplePoint', 'SamplingProfile', 'SeriesGroup', 'SyntheticRunManifest', 'company_history', 'dropout', 'ecoli_glucose', 'fed_batch', 'flatline', 'forbid', 'impossible', 'normal', 'range_excursion', 'recombinant protein', 'spike', 'standard', 'v3-corpus-2', 'warmup']

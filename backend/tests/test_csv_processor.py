@@ -2,178 +2,10 @@ import logging
 from unittest.mock import MagicMock
 
 import pandas as pd
-import numpy as np
 import pytest
 
 from app.core.csv_processor import CSVProcessor
 from app.services.metric_resolver import ResolveResult
-
-
-def run_processor_on_df(df: pd.DataFrame):
-    """Run CSVProcessor on an in-memory DataFrame through the file-path API."""
-    import tempfile
-    from pathlib import Path
-
-    processor = CSVProcessor(db=None, require_db=False)
-    with tempfile.TemporaryDirectory() as tmpdir:
-        p = Path(tmpdir) / "test.csv"
-        df.to_csv(p, index=False)
-        return processor.process_file(str(p))
-
-
-def test_align_when_time_has_nans():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [0.0, np.nan, 2.0],
-            "OD 600": [0.1, 0.5, 1.0],
-        }
-    )
-
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-    od_series = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
-    assert od_series["times"] == [0.0, 2.0]
-    assert od_series["values"] == [0.1, 1.0]
-
-
-def test_align_when_value_has_nans():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [0.0, 1.0, 2.0],
-            "OD 600": [0.1, np.nan, 1.0],
-        }
-    )
-
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-    od_series = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
-    assert od_series["times"] == [0.0, 2.0]
-    assert od_series["values"] == [0.1, 1.0]
-
-
-def test_multiple_time_groups_and_assignment():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [0.0, 1.0, np.nan, np.nan],
-            "A": [10.0, np.nan, np.nan, np.nan],
-            "Time (h).1": [np.nan, np.nan, 0.2, 0.4],
-            "B": [np.nan, np.nan, 5.0, 7.0],
-        }
-    )
-
-    df.columns = ["Time (h)", "A", "Time (h)", "B"]
-
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-
-    assert set(result["unified_time"]) == {0.0, 0.2, 0.4}
-
-    a_series = [v for v in result["variables"] if v["variable_name"] == "a"][0]
-    b_series = [v for v in result["variables"] if v["variable_name"] == "b"][0]
-
-    assert a_series["times"] == [0.0]
-    assert a_series["values"] == [10.0]
-    assert b_series["times"] == [0.2, 0.4]
-    assert b_series["values"] == [5.0, 7.0]
-
-
-def test_units_and_standardized_names():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [0.0, 1.0],
-            "Product (kg)": [0.0, 0.5],
-            "DO (%)": [100.0, 98.0],
-        }
-    )
-
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-
-    product = [v for v in result["variables"] if v["variable_name"] == "product"][0]
-    assert product["unit"] == "kg"
-
-    do_series = [v for v in result["variables"] if v["variable_name"] == "do"][0]
-    assert do_series["unit"] == "%"
-
-
-def test_single_point_time_group():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [3.0],
-            "Glucose (g/L)": [7.5],
-        }
-    )
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-    glucose = [v for v in result["variables"] if v["variable_name"] == "glucose"][0]
-    assert glucose["times"] == [3.0]
-    assert glucose["values"] == [7.5]
-
-
-def test_no_time_columns_yields_empty_measurements():
-    df = pd.DataFrame(
-        {
-            "A": [1, 2, 3],
-            "B": [4, 5, 6],
-        }
-    )
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-    assert result["measurements"] == []
-    assert result["variables"] == []
-    assert result["unified_time"] == []
-
-
-def test_time_header_case_insensitive_and_numeric_strings():
-    df = pd.DataFrame(
-        {
-            "tImE (H)": ["0", "2"],
-            "Dry Cell Weight (g/L)": ["0.1", "0.5"],
-        }
-    )
-    df.columns = ["tImE (H)", "Dry Cell Weight (g/L)"]
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-    dcv = [v for v in result["variables"] if v["variable_name"] == "dry_cell_weight"][0]
-    assert dcv["times"] == [0.0, 2.0]
-    assert dcv["values"] == [0.1, 0.5]
-
-
-def test_all_nan_variable_is_ignored():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [0.0, 1.0, 2.0],
-            "Glucose (g/L)": [np.nan, np.nan, np.nan],
-        }
-    )
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-    assert result["variables"] == []
-
-
-def test_grouping_sorts_times():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [2.0, 0.0, 1.0],
-            "OD 600": [2.0, 0.5, 1.2],
-        }
-    )
-    result = run_processor_on_df(df)
-    od = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
-    assert od["times"] == [0.0, 1.0, 2.0]
-    assert od["values"] == [0.5, 1.2, 2.0]
-
-
-def test_resolution_status_fallback_without_db():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [0.0, 1.0],
-            "OD 600": [0.1, 0.5],
-        }
-    )
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-    assert set(result["resolution_status"]["fallback"]) == {"OD 600"}
 
 
 def test_auto_create_adds_alternative_names():
@@ -307,67 +139,6 @@ def test_integrity_error_recovery_on_concurrent_create():
     assert status == "resolved"
     assert code == "temperature"
     processor.db.begin_nested.assert_called_once()
-
-
-def test_sparse_like_example_multi_time_blocks():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [0.0, 4.0, 8.0, np.nan, np.nan],
-            "OD 600": [0.13, 0.45, 1.54, np.nan, np.nan],
-            "Time (h).1": [np.nan, np.nan, np.nan, 0.28, 0.30],
-            "DO (%)": [np.nan, np.nan, np.nan, 99.31, 99.22],
-        }
-    )
-    df.columns = ["Time (h)", "OD 600", "Time (h)", "DO (%)"]
-
-    result = run_processor_on_df(df)
-    od = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
-    do = [v for v in result["variables"] if v["variable_name"] == "do"][0]
-
-    assert od["times"] == [0.0, 4.0, 8.0]
-    assert od["values"] == [0.13, 0.45, 1.54]
-    assert do["times"] == [0.28, 0.3]
-    assert do["values"] == [99.31, 99.22]
-
-
-def test_timestamp_columns_basic():
-    df = pd.DataFrame(
-        {
-            "Timestamp": [
-                "2025-01-01T08:00:00Z",
-                "2025-01-01T10:00:00Z",
-                "2025-01-01T12:30:00Z",
-            ],
-            "Glucose (g/L)": [13.0, 15.0, 18.0],
-        }
-    )
-
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-    glucose = [v for v in result["variables"] if v["variable_name"] == "glucose"][0]
-    assert glucose["times"] == [0.0, 2.0, 4.5]
-    assert glucose["values"] == [13.0, 15.0, 18.0]
-
-
-def test_mixed_time_and_timestamp_columns():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [0.0, 4.0],
-            "OD 600": [0.2, 0.8],
-            "Timestamp": ["2025-01-01T08:00:00Z", "2025-01-01T09:00:00Z"],
-            "DO (%)": [100.0, 98.5],
-        }
-    )
-
-    result = run_processor_on_df(df)
-    assert result["success"] is True
-    od = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
-    do = [v for v in result["variables"] if v["variable_name"] == "do"][0]
-
-    assert od["times"] == [0.0, 4.0]
-    assert od["values"] == [0.2, 0.8]
-    assert do["times"] == [0.0, 1.0]
-    assert do["values"] == [100.0, 98.5]
 
 
 def test_validate_csv_detects_missing_time():
@@ -555,16 +326,6 @@ def test_parse_to_raw_rejects_non_finite_time(tmp_path, bad_time):
     assert result["error_context"]["row"] == 2
 
 
-def test_process_file_rejects_non_finite_value(tmp_path):
-    path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,inf\n")
-
-    result = CSVProcessor(db=None, require_db=False).process_file(path)
-
-    assert result["success"] is False
-    assert result["error_code"] == "non_finite_value"
-    assert result["measurements"] == []
-
-
 def test_parse_to_raw_treats_nan_text_as_a_missing_cell(tmp_path):
     """pandas reads `nan` as NA before numeric parsing, so it is dropped, not a file failure."""
     path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,nan\n2.0,0.3\n")
@@ -585,11 +346,10 @@ def test_parse_to_raw_still_skips_unparseable_text(tmp_path):
     assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
 
 
-@pytest.mark.parametrize("method", ["parse_to_raw", "process_file"])
 @pytest.mark.parametrize("origin_kind", [None, "derived", "declared"])
 @pytest.mark.parametrize("mixed", [False, True])
 def test_relative_projection_requires_a_declared_entirely_relative_source(
-    tmp_path, method, origin_kind, mixed
+    tmp_path, origin_kind, mixed
 ):
     from datetime import UTC, datetime
 
@@ -604,20 +364,17 @@ def test_relative_projection_requires_a_declared_entirely_relative_source(
         db=None, require_db=False, origin_ts_utc=origin if origin_kind else None,
         origin_kind=origin_kind,
     )
-    result = getattr(processor, method)(str(path))
+    result = processor.parse_to_raw(str(path))
     assert result["success"] is True
-    rows = result["raw_records" if method == "parse_to_raw" else "measurements"]
-    relative = next(row for row in rows if row["time_hours"] == 0.5)
+    relative = next(row for row in result["raw_records"] if row["time_hours"] == 0.5)
     projected = origin_kind == "declared" and not mixed
     assert relative["ts_utc"] == (datetime(2025, 1, 1, 0, 30, tzinfo=UTC) if projected else None)
     assert relative.get("time_source", "export") == ("projected" if projected else "export")
-    if method == "parse_to_raw":
-        assert relative["coordinate_frame"] == "source_relative"
-        assert result["metadata"]["origin_provenance"] == (None if mixed else "relative_frame")
+    assert relative["coordinate_frame"] == "source_relative"
+    assert result["metadata"]["origin_provenance"] == (None if mixed else "relative_frame")
 
 
-@pytest.mark.parametrize("method", ["parse_to_raw", "process_file"])
-def test_relative_projection_uses_elapsed_utc_across_dst(tmp_path, method):
+def test_relative_projection_uses_elapsed_utc_across_dst(tmp_path):
     from datetime import UTC, datetime
     from zoneinfo import ZoneInfo
 
@@ -627,7 +384,6 @@ def test_relative_projection_uses_elapsed_utc_across_dst(tmp_path, method):
         db=None, require_db=False, origin_kind="declared",
         origin_ts_utc=datetime(2025, 11, 2, 0, 30, tzinfo=ZoneInfo("America/Los_Angeles")),
     )
-    result = getattr(processor, method)(str(path))
+    result = processor.parse_to_raw(str(path))
     assert result["success"] is True
-    rows = result["raw_records" if method == "parse_to_raw" else "measurements"]
-    assert rows[0]["ts_utc"] == datetime(2025, 11, 2, 9, 30, tzinfo=UTC)
+    assert result["raw_records"][0]["ts_utc"] == datetime(2025, 11, 2, 9, 30, tzinfo=UTC)

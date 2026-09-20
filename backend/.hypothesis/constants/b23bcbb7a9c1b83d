@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/db/development_database.py
-# hypothesis_version: 6.138.15
-
-[5432, ', ', '--actor', '--profile', '--workspace', '-m', '/app/storage/uploads', '127.0.0.1', '::1', 'DATABASE_URL', 'DEV_DATA_PROFILE', 'ENV', 'PGDATABASE', 'PGHOST', 'PGHOSTADDR', 'PGPASSFILE', 'PGPASSWORD', 'PGPORT', 'PGSERVICE', 'PGSERVICEFILE', 'PGUSER', 'UPLOAD_STORAGE_DIR', '^true$', '__main__', 'action', 'alembic', 'app.db.app_role', 'app.db.database', 'app.db.seeds.runner', 'bootstrap', 'check', 'company-full', 'company-preview', 'database', 'db', 'dbname', 'demo', 'development', 'development-sandbox', 'engine', 'fermplot', 'head', 'host', 'hostaddr', 'local-dev-db-rebuild', 'localhost', 'metrics', 'minimal', 'none', 'port', 'postgres', 'postgresql', 'postgresql+', 'rebuild', 'sandbox', 'scale', 'service', 'storage', 'true', 'upgrade', 'uploads']

@@ -28,7 +28,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
-from app.core.auth import get_current_actor, resolve_workspace_context
+from app.core.auth import require_auth, resolve_workspace_context
 from app.core.tokens import issue_access_token
 from app.db import retained_backup, retained_storage
 from app.db.retained_linux import ROOT, run_linux, translated_url
@@ -120,7 +120,7 @@ def authenticated_actor(engine, token, workspace=WORKSPACE):
     """Resolve a current session token into the requested workspace principal."""
     request = Request({"type": "http", "headers": [], "client": ("127.0.0.1", 1)})
     with Session(engine) as db:
-        actor = get_current_actor(request, x_api_key=None, authorization=f"Bearer {token}", db=db)
+        actor = require_auth(request, x_api_key=None, authorization=f"Bearer {token}", db=db)
         assert actor.credential_type == "session" and actor.session_id is not None
         return resolve_workspace_context(db, actor, str(workspace))
 

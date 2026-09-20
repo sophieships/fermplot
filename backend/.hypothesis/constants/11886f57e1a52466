@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/core/source_interpretation.py
-# hypothesis_version: 6.138.15
-
-['assay', 'fermplot_csv_v2', 'fingerprint', 'kind', 'parser_version', 'source_kind', 'strict_iso8601_v1', 'timeseries', 'timestamp_policy', 'timezone', 'utf-8']

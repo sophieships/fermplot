@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/synth_data/demo_data.py
-# hypothesis_version: 6.138.15
-
-['--actor', '--confirm', '--dry-run', '--profile', '--timezone', '--workspace', 'America/Los_Angeles', 'ENV', '__main__', 'active', 'bootstrap', 'command', 'company-full', 'company-preview', 'development', 'loaded', 'reset', 'sandbox', 'store_true', 'validated', 'would reset']

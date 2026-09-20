@@ -4,7 +4,6 @@ import hashlib
 import logging
 import math
 import re
-from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Optional
 
@@ -142,215 +141,6 @@ class CSVProcessor:
         )
         self.timestamp_pattern = re.compile(r"^\s*timestamp(?:\.\d+)?\s*$", re.IGNORECASE)
 
-    def process_file(self, file_path: str) -> dict[str, Any]:
-        """Parse CSV and return measurements, variables, and metadata."""
-        try:
-            if not self.interpretation.is_current:
-                return self._unsupported_interpretation_result(raw=False)
-            # utf-8-sig strips a BOM from the first header.
-            df = pd.read_csv(file_path, encoding="utf-8-sig")
-
-            time_groups = self._identify_time_groups(df)
-            relative_origin = self._declared_relative_origin(time_groups)
-
-            all_measurements = []
-            unified_time_points: set[float] = set()
-            all_measurements_raw: list[dict[str, Any]] = []
-            global_ts_base = self.origin_ts_utc
-
-            resolution_cache: dict[str, tuple[str, str, list[str] | None]] = {}
-            resolution_status: dict[str, Any] = {
-                "resolved": [],
-                "auto_created": [],
-                "ambiguous": {},
-                "fallback": [],
-                "unresolved": [],
-            }
-
-            skipped_non_numeric = 0
-            skipped_time_parsing = 0
-
-            for time_col_idx, group in time_groups.items():
-                variable_cols = group["variables"]
-                kind = group["kind"]
-                for var_col_idx in variable_cols:
-                    var_col_name = df.columns[var_col_idx]
-                    unit = self._extract_unit(var_col_name)
-
-                    if var_col_name not in resolution_cache:
-                        var_name, status, candidates = self._resolve_variable(var_col_name)
-                        resolution_cache[var_col_name] = (var_name, status, candidates)
-
-                        if status == "resolved":
-                            resolution_status["resolved"].append(var_col_name)
-                        elif status == "auto_created":
-                            resolution_status["auto_created"].append(var_col_name)
-                        elif status == "ambiguous" and candidates:
-                            resolution_status["ambiguous"][var_col_name] = {
-                                "selected": var_name,
-                                "candidates": candidates,
-                            }
-                        elif status == "fallback":
-                            resolution_status["fallback"].append(var_col_name)
-                        elif status == "unresolved":
-                            resolution_status["unresolved"].append(var_col_name)
-                    else:
-                        var_name, _, _ = resolution_cache[var_col_name]
-
-                    # iloc, not label indexing: the CSV can carry duplicate column labels.
-                    subset = df.iloc[:, [time_col_idx, var_col_idx]].dropna()
-
-                    for row_idx, row in subset.iterrows():
-                        time_cell = row.iloc[0]
-                        val_cell = row.iloc[1]
-                        var_val = _parse_finite(
-                            val_cell,
-                            row_index=int(row_idx),
-                            column_name=str(var_col_name),
-                            field="value",
-                        )
-                        if var_val is None:
-                            skipped_non_numeric += 1
-                            continue
-
-                        if kind == "hours":
-                            time_hours = _parse_finite(
-                                time_cell,
-                                row_index=int(row_idx),
-                                column_name=str(df.columns[time_col_idx]),
-                                field="time_hours",
-                            )
-                            if time_hours is None:
-                                skipped_time_parsing += 1
-                                continue
-                            unified_time_points.add(time_hours)
-                            all_measurements_raw.append(
-                                {
-                                    "kind": "hours",
-                                    "time_hours": time_hours,
-                                    "variable_name": var_name,
-                                    "variable_display_name": var_col_name,
-                                    "value": var_val,
-                                    "unit": unit,
-                                    "ts_raw": None,
-                                    "ts_utc": (
-                                        _project_relative_timestamp(relative_origin, time_hours)
-                                        if relative_origin is not None
-                                        else None
-                                    ),
-                                }
-                            )
-                        else:
-                            ts_raw_str = str(time_cell) if time_cell is not None else None
-                            parsed_ts = parse_timestamp(
-                                time_cell,
-                                self.interpretation,
-                                row_number=int(row_idx) + 2,
-                                column_name=str(df.columns[time_col_idx]),
-                            )
-                            ts_py = parsed_ts.utc
-                            if self.origin_kind != "declared" and (
-                                global_ts_base is None or ts_py < global_ts_base
-                            ):
-                                global_ts_base = ts_py
-                            all_measurements_raw.append(
-                                {
-                                    "kind": "timestamp",
-                                    "timestamp": ts_py,
-                                    "variable_name": var_name,
-                                    "variable_display_name": var_col_name,
-                                    "value": var_val,
-                                    "unit": unit,
-                                    "ts_raw": ts_raw_str,
-                                    "ts_utc": ts_py,
-                                    "timezone": parsed_ts.timezone,
-                                    "source_offset": parsed_ts.source_offset,
-                                }
-                            )
-
-            all_measurements = []
-            for m in all_measurements_raw:
-                m2 = m.copy()
-                if m["kind"] == "timestamp" and global_ts_base is not None:
-                    hours = (m["timestamp"] - global_ts_base).total_seconds() / 3600.0
-                    m2["time_hours"] = hours
-                    del m2["timestamp"]
-                elif m["kind"] != "hours":
-                    continue
-                del m2["kind"]
-                m2["time_source"] = (
-                    "projected" if relative_origin is not None else "export"
-                )
-                all_measurements.append(m2)
-                unified_time_points.add(m2["time_hours"])
-
-            unified_time = sorted(list(unified_time_points))
-            variables_data = self._group_by_variable(all_measurements)
-
-            metadata = {
-                "total_rows": len(df),
-                "original_columns": list(df.columns),
-                "time_columns_found": len(time_groups),
-                "variables_found": len(variables_data),
-                "time_range": [min(unified_time), max(unified_time)] if unified_time else [0, 0],
-                "unified_time_points": len(unified_time),
-                "skipped_non_numeric": skipped_non_numeric,
-                "skipped_time_parsing": skipped_time_parsing,
-                "origin_candidate_ts_utc": min(
-                    (
-                        measurement["ts_utc"]
-                        for measurement in all_measurements_raw
-                        if measurement["kind"] == "timestamp"
-                    ),
-                    default=None,
-                ),
-                "origin_ts_utc": global_ts_base,
-            }
-
-            return {
-                "success": True,
-                "measurements": all_measurements,
-                "unified_time": unified_time,
-                "variables": variables_data,
-                "metadata": metadata,
-                "resolution_status": resolution_status,
-            }
-
-        except TimestampParseError as e:
-            logger.error("CSV processing rejected a timestamp: %s", e)
-            return {
-                "success": False,
-                "error": str(e),
-                "error_code": e.code,
-                "error_context": e.context,
-                "measurements": [],
-                "metadata": {},
-                "resolution_status": self._empty_resolution_status(),
-            }
-
-        except NonFiniteValueError as e:
-            logger.error(f"CSV processing rejected a non-finite cell: {e}")
-            return {
-                "success": False,
-                "error": str(e),
-                "error_code": e.code,
-                "error_context": e.context,
-                "measurements": [],
-                "metadata": {},
-                "resolution_status": self._empty_resolution_status(),
-            }
-
-        except (ValueError, pd.errors.ParserError, KeyError) as e:
-            logger.error(f"CSV processing failed: {e}", exc_info=True)
-            return {
-                "success": False,
-                "error": str(e),
-                "error_code": "csv_parse_invalid",
-                "measurements": [],
-                "metadata": {},
-                "resolution_status": self._empty_resolution_status(),
-            }
-
     def parse_to_raw(self, file_path: str) -> dict[str, Any]:
         """Parse CSV into raw measurement dicts without metric resolution.
 
@@ -361,7 +151,7 @@ class CSVProcessor:
         """
         try:
             if not self.interpretation.is_current:
-                return self._unsupported_interpretation_result(raw=True)
+                return self._unsupported_interpretation_result()
             df = pd.read_csv(file_path, encoding="utf-8-sig")
             source_text_df = pd.read_csv(
                 file_path,
@@ -555,19 +345,9 @@ class CSVProcessor:
                 "metadata": {},
             }
 
-    @staticmethod
-    def _empty_resolution_status() -> dict[str, list[Any] | dict[str, Any]]:
-        """Return the stable empty resolution payload used by parse failures."""
-        return {
-            "resolved": [],
-            "auto_created": [],
-            "ambiguous": {},
-            "fallback": [],
-        }
-
-    def _unsupported_interpretation_result(self, *, raw: bool) -> dict[str, Any]:
+    def _unsupported_interpretation_result(self) -> dict[str, Any]:
         """Reject a stored parser profile this runtime cannot reproduce."""
-        result: dict[str, Any] = {
+        return {
             "success": False,
             "error": (
                 "Stored source interpretation requires unavailable parser profile "
@@ -580,13 +360,8 @@ class CSVProcessor:
                 "timestamp_policy": self.interpretation.timestamp_policy,
             },
             "metadata": {},
+            "raw_records": [],
         }
-        if raw:
-            result["raw_records"] = []
-        else:
-            result["measurements"] = []
-            result["resolution_status"] = self._empty_resolution_status()
-        return result
 
     def _identify_time_groups(self, df: pd.DataFrame) -> dict[int, dict[str, Any]]:
         """Map time columns to their dependent measurement columns."""
@@ -734,34 +509,6 @@ class CSVProcessor:
                     f"Data integrity issue: metric {new_code} not found after IntegrityError"
                 )
                 return (new_code, "fallback", None)
-
-    def _group_by_variable(self, measurements: list[dict]) -> list[dict]:
-        """Group flat measurements into per-variable time series."""
-        grouped = defaultdict(lambda: {"times": [], "values": [], "display_name": "", "unit": None})
-
-        for m in measurements:
-            var_name = m["variable_name"]
-            grouped[var_name]["times"].append(m["time_hours"])
-            grouped[var_name]["values"].append(m["value"])
-            grouped[var_name]["display_name"] = m["variable_display_name"]
-            grouped[var_name]["unit"] = m["unit"]
-
-        result = []
-        for var_name, data in grouped.items():
-            sorted_pairs = sorted(zip(data["times"], data["values"]))
-            times, values = zip(*sorted_pairs) if sorted_pairs else ([], [])
-
-            result.append(
-                {
-                    "variable_name": var_name,
-                    "variable_display_name": data["display_name"],
-                    "unit": data["unit"],
-                    "times": list(times),
-                    "values": list(values),
-                }
-            )
-
-        return result
 
     def _is_time_column(self, name: str) -> bool:
         """Return True if the column name matches a supported time header."""

@@ -17,7 +17,6 @@ from app.core.auth import (
     _resolve_disabled_principal,
     dev_persona_selection_enabled,
     get_auth_mode,
-    get_current_actor,
     require_auth,
     resolve_workspace_context,
     workspace_enforcement_enabled,
@@ -214,10 +213,8 @@ def test_reserved_seed_id_drift_fails_closed(
     assert getattr(record, natural_field.key) != natural_value
 
 
-@pytest.mark.parametrize("dependency", [require_auth, get_current_actor])
-def test_auth_dependencies_resolve_the_same_seeded_persona(
+def test_require_auth_resolves_the_seeded_persona(
     monkeypatch: pytest.MonkeyPatch,
-    dependency,
 ):
     user = User(
         id=COMPANY_SCIENTIST_USER_ID,
@@ -229,7 +226,7 @@ def test_auth_dependencies_resolve_the_same_seeded_persona(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
-    principal = dependency(
+    principal = require_auth(
         request=_request("company-scientist"),
         x_api_key=None,
         authorization=None,

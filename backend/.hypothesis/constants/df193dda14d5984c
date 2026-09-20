@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/api/endpoints/upload.py
-# hypothesis_version: 6.138.15
-
-[400, 404, 413, 415, 422, 500, 1024, 2048, '.csv', '.csv.tmp', '/upload', '/upload/limits', 'Filename is required', 'Upload failed', 'Upload failed for %s', 'ambiguous', 'application/csv', 'assay', 'auto_created', 'candidates', 'checksum', 'column_name', 'completed', 'constraint_name', 'csv_upload', 'data_source_id', 'diag', 'draft', 'failed', 'fallback', 'file_kind', 'filename', 'hashlib._Hash', 'id', 'ingestion_error', 'interpretation', 'job_id', 'metadata', 'name', 'original_columns', 'pending', 'processing', 'raw_records', 'resolution_status', 'resolved', 'run_id', 'running', 'selected', 'source_file', 'status', 'text/csv', 'text/plain', 'time_hours', 'time_range', 'time_ranges', 'timeseries', 'timezone', 'total_rows', 'unresolved', 'upload', 'upload_id', 'variables']

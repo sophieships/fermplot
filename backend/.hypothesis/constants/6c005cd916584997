@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/db/backfill_corpus_timestamps.py
-# hypothesis_version: 6.138.15
-
-[3600.0, '--dry-run', '--manifest', '--rebase-starts', '--workspace', '__main__', 'corpus_fingerprint', 'corpus_name', 'corpus_run_key', 'feed', 'induction', 'production', 'repaired', 'store_true', 'would repair']

@@ -274,7 +274,6 @@ def test_analysis_service_persists_run_inputs_and_results():
         ctx=AuditContext(actor_name="tester", source="test"),
     )
 
-    assert execution.legacy_response["analysis_run_id"] == str(execution.analysis_run.id)
     assert execution.analysis_run.method_version == "bioprocess-calculator:v2"
     assert execution.analysis_run.workspace_id == workspace_id
     assert execution.analysis_run.quality_filter == ["good"]
@@ -550,7 +549,6 @@ def test_analysis_service_can_run_against_run_input():
     assert execution.analysis_run.workspace_id == workspace_id
     assert execution.analysis_run.uploaded_file_id is None
     assert execution.analysis_run.input_query["source"] == "run"
-    assert execution.legacy_response["run_id"] == str(run_id)
 
 
 def test_derived_metric_service_materializes_append_only_versions():

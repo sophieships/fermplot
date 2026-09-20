@@ -14,13 +14,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.requests import Request
 
 from app.core.auth import (
-    ANONYMOUS_PRINCIPAL_ID,
     DEV_PRINCIPAL_ID,
     INVALID_SESSION_TOKEN_DETAIL,
     JWT_ACCESS_COOKIE,
     MISSING_SESSION_TOKEN_DETAIL,
     PRINCIPAL_DEACTIVATED_DETAIL,
-    get_current_actor,
     require_auth,
     _resolve_service_principal,
 )
@@ -311,101 +309,6 @@ def test_require_auth_returns_dev_principal_when_disabled(
     assert principal.id == DEV_PRINCIPAL_ID
     assert principal.display_name == "dev"
     assert principal.roles == ["admin"]
-
-
-def test_get_current_actor_returns_anonymous_when_unauthenticated(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(b"correct-key").hexdigest())
-
-    principal = get_current_actor(
-        request=_make_request(),
-        x_api_key=None,
-        authorization=None,
-        db=MagicMock(),
-    )
-
-    assert principal.id == ANONYMOUS_PRINCIPAL_ID
-    assert principal.display_name == "anonymous"
-    assert principal.roles == []
-
-
-def test_get_current_actor_returns_authenticated_principal(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    api_key = "service-key"
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    service_principal = ServicePrincipal(
-        id=uuid4(),
-        name="Automation Worker",
-        api_key_hash=api_key_hash,
-        is_active=True,
-    )
-
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-
-    principal = get_current_actor(
-        request=_make_request(),
-        x_api_key=api_key,
-        authorization=None,
-        db=_make_db(service_principal=service_principal, roles=["viewer"]),
-    )
-
-    assert principal.id == service_principal.id
-    assert principal.display_name == "Automation Worker"
-    assert principal.roles == ["viewer"]
-
-
-def test_get_current_actor_warns_and_returns_anonymous_for_invalid_key(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(b"correct-key").hexdigest())
-
-    with caplog.at_level("WARNING"):
-        principal = get_current_actor(
-            request=_make_request(),
-            x_api_key="wrong-key",
-            authorization=None,
-            db=MagicMock(),
-        )
-
-    assert principal.id == ANONYMOUS_PRINCIPAL_ID
-    assert "Authentication downgraded to anonymous: invalid API key" in caplog.text
-
-
-def test_get_current_actor_rejects_inactive_service_principal(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    api_key = "service-key"
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    inactive_principal = ServicePrincipal(
-        id=uuid4(),
-        name="Disabled Worker",
-        api_key_hash=api_key_hash,
-        is_active=False,
-    )
-
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-
-    with pytest.raises(HTTPException) as exc_info:
-        get_current_actor(
-            request=_make_request(),
-            x_api_key=api_key,
-            authorization=None,
-            db=_make_db(service_principal=inactive_principal),
-        )
-
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == "Principal deactivated"
 
 
 def test_get_auth_me_returns_resolved_principal(
@@ -703,79 +606,6 @@ def test_require_auth_reports_an_unreadable_identity_store(jwt_mode):
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
-            x_api_key=None,
-            authorization=None,
-            db=db,
-        )
-
-    assert exc_info.value.status_code == 503
-
-
-def test_get_current_actor_resolves_a_session_token(jwt_mode):
-    user = _make_user()
-    session_id = uuid4()
-
-    principal = get_current_actor(
-        request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id, session_id=session_id)}),
-        x_api_key=None,
-        authorization=None,
-        db=_user_db(user, roles=["viewer"]),
-    )
-
-    assert principal.id == user.id
-    assert principal.roles == ["viewer"]
-
-    assert principal.credential_type == "session"
-    assert principal.session_id == session_id
-    assert principal.credential_expires_at > datetime.now(UTC)
-    assert "credential_expires_at" not in principal.model_dump()
-    assert "session_id" not in principal.model_dump()
-    assert "credential_type" not in principal.model_dump()
-
-def test_get_current_actor_downgrades_an_unusable_session_token(jwt_mode):
-    principal = get_current_actor(
-        request=_make_request(cookies={JWT_ACCESS_COOKIE: "not-a-token"}),
-        x_api_key=None,
-        authorization=None,
-        db=MagicMock(),
-    )
-
-    assert principal.id == ANONYMOUS_PRINCIPAL_ID
-
-
-def test_get_current_actor_is_anonymous_without_a_session_token(jwt_mode):
-    principal = get_current_actor(
-        request=_make_request(),
-        x_api_key=None,
-        authorization=None,
-        db=MagicMock(),
-    )
-
-    assert principal.id == ANONYMOUS_PRINCIPAL_ID
-
-
-def test_get_current_actor_rejects_a_deactivated_user(jwt_mode):
-    user = _make_user(is_active=False)
-
-    with pytest.raises(HTTPException) as exc_info:
-        get_current_actor(
-            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
-            x_api_key=None,
-            authorization=None,
-            db=_user_db(user),
-        )
-
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == PRINCIPAL_DEACTIVATED_DETAIL
-
-
-def test_get_current_actor_reports_an_unreadable_identity_store(jwt_mode):
-    db = MagicMock()
-    db.query.side_effect = SQLAlchemyError("connection lost")
-
-    with pytest.raises(HTTPException) as exc_info:
-        get_current_actor(
             request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
             x_api_key=None,
             authorization=None,
