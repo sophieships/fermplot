@@ -1,9 +1,9 @@
 'use client';
 
 import { IconFlask, IconSearch, IconX } from '@tabler/icons-react';
-import Link from 'next/link';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
+import { ExperimentAuthoring } from './experiment-authoring';
 
 export function ExperimentsOnboarding() {
   return (
@@ -11,11 +11,7 @@ export function ExperimentsOnboarding() {
       className="bg-card rounded-lg border border-dashed"
       icon={IconFlask}
       title="No experiments yet"
-      action={
-        <Button variant="secondary" asChild>
-          <Link href="/runs">Go to Runs</Link>
-        </Button>
-      }
+      action={<ExperimentAuthoring />}
       data-testid="experiments-onboarding"
     />
   );

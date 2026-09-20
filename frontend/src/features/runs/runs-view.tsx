@@ -488,9 +488,7 @@ function RunsViewContent() {
         <p className="text-muted-foreground mt-[7px] flex flex-wrap items-baseline gap-x-2 text-xs">
           {firstLoad && workspaceTotal === undefined ? (
             <span className="bg-muted block h-3 w-40 rounded" aria-hidden="true" />
-          ) : onboarding ? (
-            <span>No runs yet in this workspace</span>
-          ) : (
+          ) : onboarding ? null : (
             <>
               <span>
                 <span className="font-mono tabular-nums">

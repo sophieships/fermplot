@@ -623,6 +623,7 @@ describe('RunsView empty and failed states', () => {
     renderWithProviders(<RunsView />);
 
     expect(await screen.findByText('No runs yet')).toBeInTheDocument();
+    expect(screen.queryByText('No runs yet in this workspace')).not.toBeInTheDocument();
     expect(screen.queryByTestId('runs-filter-chips')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();

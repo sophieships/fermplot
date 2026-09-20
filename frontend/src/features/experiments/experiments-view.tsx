@@ -68,7 +68,7 @@ function ExperimentsViewContent() {
       <PageHeader
         className="shrink-0"
         title="Experiments"
-        actions={<ExperimentAuthoring />}
+        actions={onboarding ? null : <ExperimentAuthoring />}
         titleProps={{
           className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]',
         }}
@@ -76,9 +76,7 @@ function ExperimentsViewContent() {
         <p className="text-muted-foreground mt-[7px] text-xs">
           {firstLoad ? (
             <span className="bg-muted block h-3 w-40 rounded" aria-hidden="true" />
-          ) : !response ? null : onboarding ? (
-            'No experiments yet in this workspace'
-          ) : hasActiveFilters ? (
+          ) : !response || onboarding ? null : hasActiveFilters ? (
             <>
               <span className="font-mono tabular-nums">{total.toLocaleString('en-GB')}</span>{' '}
               {pluralize(total, 'experiment matches', 'experiments match')} these filters
