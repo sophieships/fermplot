@@ -2,9 +2,9 @@
 
 Decision: 2026-09-06. This contract covers the two declared screening modes, the CSV and
 mapping the parser accepts, the preview that retains a file, the all-or-nothing commit and
-the fenced publication. It does not activate a screening UI: the `screening` capability
-stays outside `IMPLEMENTED_CAPABILITIES`, so `FEATURE_SCREENING_ENABLED` cannot be turned
-on in this build and every route answers `404 capability_unavailable`.
+the fenced publication. The routes are gated by the default-off `screening` capability:
+while `FEATURE_SCREENING_ENABLED` is `false` every route answers
+`404 capability_unavailable`.
 
 ## Two declared modes
 

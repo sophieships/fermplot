@@ -6,7 +6,6 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core import capabilities
 from app.core.authorization import get_authorization_context
 from app.core.capabilities import configured_capabilities, session_capabilities
 from app.main import app
@@ -64,28 +63,29 @@ def test_context_selection_withholds_operations_and_limits(configured):
     ("technician", []),
     ("scientist", ["agent_access.list", "agent_access.mint", "agent_access.revoke"]),
 ])
-def test_agent_access_projects_credential_management_only_once_accepted(
+def test_agent_access_projects_credential_management_only_once_enabled(
     configured, role, operations
 ):
     closed = session_capabilities(_principal(role)).capabilities["agent_access"]
     assert closed == CapabilityState(enabled=False, operations=[])
     configured.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
-    configured.setattr(
-        capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "responses", "agent_access"})
-    )
-    accepted = session_capabilities(_principal(role)).capabilities["agent_access"]
-    assert accepted == CapabilityState(enabled=True, operations=operations)
+    enabled = session_capabilities(_principal(role)).capabilities["agent_access"]
+    assert enabled == CapabilityState(enabled=True, operations=operations)
 
 
-@pytest.mark.parametrize("invalid", ["workspace", "unimplemented", "agent_access", "value"])
+def test_every_capability_can_be_enabled(configured):
+    for name in get_args(CapabilityName):
+        configured.setenv(f"FEATURE_{name.upper()}_ENABLED", "true")
+    assert set(configured_capabilities().values()) == {True}
+    with TestClient(app):
+        pass
+
+
+@pytest.mark.parametrize("invalid", ["workspace", "value"])
 def test_invalid_enablement_refuses_startup(configured, invalid):
     if invalid == "workspace":
         configured.setenv("FEATURE_PLANNING_ENABLED", "true")
         configured.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-    elif invalid == "unimplemented":
-        configured.setenv("FEATURE_REPORTS_ENABLED", "true")
-    elif invalid == "agent_access":
-        configured.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
     else:
         configured.setenv("FEATURE_PLANNING_ENABLED", "yes")
     with pytest.raises(RuntimeError):

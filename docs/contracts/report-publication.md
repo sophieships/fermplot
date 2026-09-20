@@ -148,8 +148,7 @@ has moved past the edition; it never changes what the edition shows.
 | `GET /api/report-publications` | viewer | `board_id`, `limit`, `cursor` |
 | `GET /api/report-publications/{publication_id}` | viewer | Stored manifest plus separate source status |
 
-The command is gated by the `reports` capability, which stays default-off and is not in
-`IMPLEMENTED_CAPABILITIES`. The reads are available without it. `reports.read` and, for
+The command is gated by the `reports` capability, which is default-off. The reads are available without it. `reports.read` and, for
 a human scientist, `reports.publish` are projected in session capability discovery with
 the `reports.*` limits.
 

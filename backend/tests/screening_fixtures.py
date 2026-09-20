@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.core import capabilities
 from app.core.auth import require_auth
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
@@ -38,9 +37,6 @@ def screening(guarded_database, monkeypatch, tmp_path):
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_SCREENING_ENABLED", "true")
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    monkeypatch.setattr(
-        capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "screening"})
-    )
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "500")
     monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "5000")
     import app.services.upload_storage as upload_storage

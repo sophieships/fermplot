@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.core import capabilities
 from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
@@ -34,7 +33,6 @@ def responses(guarded_database, monkeypatch):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
-    monkeypatch.setattr(capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "responses"}))
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "500")
     monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "5000")
     engine = create_engine(guarded_database.database_url)

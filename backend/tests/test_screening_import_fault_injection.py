@@ -10,7 +10,6 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.core import capabilities
 from app.models.domain import Experiment, Run, ScreeningImportAttempt, ScreeningImportBatch
 from app.services import screening_publish
 from app.services.screening_csv import canonical_digest
@@ -33,7 +32,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.fault_injection]
 
 
 def _publish_at_row_192(database_url: str, worker_id: str, control: Connection) -> None:
-    capabilities.IMPLEMENTED_CAPABILITIES = frozenset({"planning", "screening"})
     screening_worker.LEASE_SECONDS = 9
     screening_worker.HEARTBEAT_SECONDS = 1
     screening_worker.RETRY_BACKOFF_SECONDS = 0

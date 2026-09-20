@@ -23,8 +23,7 @@ the September 11 assessment are superseded by the accepted direction below.
   current authority and the existing command protocol.
 - Completed experiment snapshots, published evidence and narrative pins remain fixed.
   This wave does not reopen completed studies or silently update historical citations.
-- Initial scope is planning and responses. Saved artifacts, reports, screening and
-  delegated access remain outside capability enablement in this wave.
+- This wave changes planning and responses only.
 - Preserve history under existing retained-storage quotas and capacity controls.
   Quota exhaustion refuses new work without deleting or replacing old evidence.
   Cold storage and automatic history deletion are deferred until measured need.
@@ -185,7 +184,6 @@ alongside validation rather than creating a separate approval system.
 | Release owner, acceptable interruption and timing constraints | Production migration window, service restart and capability enablement | Build/test mergeable code and prepare upgrade/restore procedures |
 | Longer-lived job delegation | Only future long-running/unattended jobs beyond current signed expiry | Preserve current expiry and implement clear explicit resubmission |
 | Cold-storage tier or deletion/retention cutoff | Only future archival automation or evidence deletion | Preserve history under current limits and measure growth |
-| Additional capabilities beyond planning/responses | Their individual pilot scope and enablement | Complete the selected response workflow with other gates unchanged |
 
 These release choices do not block the development wave. No real data permission,
 scientific approval, spending increase or maintenance allowance is inferred from

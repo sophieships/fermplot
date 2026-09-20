@@ -217,7 +217,7 @@ plan/context and 403 revoked authority.
 `POST /api/experiments/{id}/imports/preview`, `POST /api/imports/{batch_id}/commit`
 (technician; commit uses `Idempotency-Key` and both expected experiment revisions,
 returning 202), and viewer reads `GET /api/imports/{batch_id}` and `/{batch_id}/result`.
-All four require the screening capability, which cannot be enabled in this build.
+All four require the default-off `screening` capability.
 The contract owns file validation, atomic publication, retained evidence and worker fencing.
 
 ### Samples and assay results
@@ -332,8 +332,7 @@ is `app/core/delegated_policy.py`; operations are default-denied.
 | `POST` | `/api/api-tokens` | Human scientist session; `Idempotency-Key`; 201 show-once secret |
 | `POST` | `/api/api-tokens/{id}/revoke` | Human scientist session; idempotent revocation |
 
-Management requires the `agent_access` capability, which cannot be enabled in this
-build. A disabled gate returns 404 `capability_unavailable` after authorization.
+Management requires the default-off `agent_access` capability. A disabled gate returns 404 `capability_unavailable` after authorization.
 Present `Authorization: Bearer fp_…` (or `X-API-Key`) with `X-Workspace-ID`; a delegated
 credential never falls back to a cookie. Unusable credentials return 401 `invalid_token`
 with `WWW-Authenticate: Bearer`; workspace enforcement off returns 503
@@ -421,7 +420,7 @@ freshness and preparation. Responses are private/no-store; hidden objects return
 Create returns 201; async preparation returns 202. Command headers include
 `Command-Receipt-ID` and `Command-Replayed: true` on replay. Missing/stale preconditions
 return 428/412; changed input, mismatched idempotency key and busy commands return 409.
-The artifacts capability cannot be enabled in this build; reads and preview remain
+Commands require the default-off `artifacts` capability; reads and preview remain
 available without it.
 
 ### Editable boards
@@ -468,7 +467,7 @@ Responses are private/no-store; receipts carry `Command-Receipt-ID`, `Location` 
 `Command-Replayed: true` on replay. Service/delegated publication returns 403
 `human_publisher_required`; missing/stale preconditions return 428/412; pin, freshness,
 coherence and input conflicts return 409; publication budgets return 413. Hidden
-editions return generic 404. Reports cannot be enabled in this build. The contract's
+editions return generic 404. Publishing requires the default-off `reports` capability. The contract's
 unresolved layout and source-digest restrictions still apply.
 
 ### Prepared study exports

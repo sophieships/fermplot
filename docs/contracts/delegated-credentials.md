@@ -250,9 +250,8 @@ stored digest or the fixed run identifiers.
 
 ## Capability gate amendment (2026-09-06)
 
-The whole delegated surface is a workbench capability, `agent_access`, and follows the
-delivery rule the other capabilities follow: unreachable on every deployment until a
-scientist accepts it, and absent from `IMPLEMENTED_CAPABILITIES` until the build ships it.
+The whole delegated surface is a workbench capability, `agent_access`, default-off like
+the others and unreachable on a deployment until `FEATURE_AGENT_ACCESS_ENABLED=true`.
 
 Management — `GET /api/api-tokens`, `POST /api/api-tokens` and
 `POST /api/api-tokens/{token_id}/revoke` — checks the capability after authorization, in

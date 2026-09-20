@@ -94,10 +94,8 @@ before starting the stack.
    Inventory historical evidence with [scientific readiness](scientific-readiness.md)
    and apply only reviewed batches while source jobs remain drained.
 5. Restart the services with explicitly reviewed [capability flags](workbench-capabilities.md).
-   Only planning and responses are implemented capability gates. Keep responses off
-   until catalogue approval, retained-storage allowance, browser/pilot acceptance and
-   applicable restore evidence are recorded for the target deployment. Artifact,
-   report, agent-access and screening flags cannot be enabled in this build.
+   Responses refuse uploads and recomputes until a retained-storage allowance is applied
+   and a pilot catalogue plan is active on the target deployment.
 6. Run the deployment health checks, verify the schema stamp and session capability
    projection, and exercise the enabled workflow through the browser. For responses,
    verify a small recompute reaches terminal success and the prepared matrix, preview,

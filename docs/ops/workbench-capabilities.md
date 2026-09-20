@@ -8,11 +8,11 @@ same six values to `backend`, `worker` and `response-runtime`. The optional
 `export-worker` receives the reports flag. Restart every affected service after
 changing deployment flags.
 
-This build implements the planning and responses gates. Artifacts, reports,
-agent access and screening remain outside `IMPLEMENTED_CAPABILITIES`; their flags
-are wired through Compose but setting any of them to `true` refuses startup.
-Enabling an unimplemented capability or
-any capability without workspace enforcement refuses API startup and discovery.
+All six capabilities are implemented and any of them can be enabled. A value other
+than `true` or `false`, or any enabled capability without workspace enforcement,
+refuses API startup and discovery. Reports publish with the flag alone; PDF and HTML
+export also needs the Compose `exports` profile
+([export contract](../contracts/report-export.md)).
 Flags permit new work; they do not grant a workspace role or bypass object visibility.
 Planning commands recheck the flag after live authority and visibility checks,
 before either a new transaction result or an idempotent receipt replay is returned.
@@ -26,8 +26,8 @@ changes. A displayed capability is a UI hint: the command always checks current 
 Workspace role determines operations; platform administrator status alone grants none.
 Without a resolved active workspace, discovery withholds all operations and limits.
 
-Keep every flag off until the corresponding release evidence is complete. Planning
-preview environments may explicitly enable their gate on isolated synthetic data.
-A flag change is not a scientific catalogue approval, storage allowance, restore proof
-or authorization to perform a production rollout. Later capability implementations
-extend this same discovery and admission service.
+The alpha deployment enables all six on synthetic data
+([deploy-alpha.md](deploy-alpha.md)). Enabling responses also requires an applied
+retained-storage plan and an active pilot catalogue plan; without them uploads and
+recomputes refuse. A flag change is not a scientific catalogue approval, storage
+allowance or restore proof.

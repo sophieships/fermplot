@@ -200,7 +200,6 @@ does not by itself establish which changed dependency caused it.
 History remains subject to current retained-storage quotas and capacity admission.
 Exhaustion refuses new writes without deleting existing evidence. Cold storage,
 automatic deletion, longer-lived job authority and unattended principals remain
-deferred. Initial pilot scope is planning and responses; other capabilities remain
-disabled pending separate scope and readiness evidence. Development and synthetic
+deferred. Development and synthetic
 verification are authorized; real-pilot scientific approval and production activation
 retain their release gates in the [implementation plan](../response-refresh-history-plan.md).

@@ -26,7 +26,6 @@ from app.schemas.capabilities import (
     SessionCapabilities,
 )
 
-IMPLEMENTED_CAPABILITIES = frozenset({"planning", "responses"})
 PLANNING_LIMITS = {
     "home_runs": 500,
     "planned_units": 500,
@@ -110,7 +109,7 @@ REPORT_OPERATIONS = {"reports.publish": "scientist"}
 
 
 def configured_capabilities() -> dict[CapabilityName, bool]:
-    """Read closed feature flags and reject unsupported or unscoped enablement."""
+    """Read closed feature flags and reject malformed or unscoped enablement."""
     configured = {}
     for name in get_args(CapabilityName):
         variable = f"FEATURE_{name.upper()}_ENABLED"
@@ -121,10 +120,6 @@ def configured_capabilities() -> dict[CapabilityName, bool]:
     enabled = {name for name, value in configured.items() if value}
     if enabled and not workspace_enforcement_enabled():
         raise RuntimeError("Workbench capabilities require workspace enforcement")
-    unsupported = enabled - IMPLEMENTED_CAPABILITIES
-    if unsupported:
-        names = ", ".join(sorted(unsupported))
-        raise RuntimeError(f"Capabilities are unavailable in this build: {names}")
     return configured
 
 

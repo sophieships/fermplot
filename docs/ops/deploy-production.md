@@ -62,8 +62,8 @@ differences and fresh-database steps are in `docs/ops/deploy-alpha.md`.
 
 The default stack has six services. The optional `exports` profile adds the
 `export-worker` service (`ghcr.io/sophieships/fermplot-export`); it requires its own
-compatible image and measured host capacity. The profile does not enable reports,
-whose capability remains unavailable in this build. See the
+compatible image and measured host capacity. The profile does not enable reports;
+`FEATURE_REPORTS_ENABLED` does. See the
 [export contract](../contracts/report-export.md) and [capability gates](workbench-capabilities.md).
 
 Images are built on the Mac and pushed to GHCR; the box only pulls. GitHub Actions

@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.core import capabilities
 from app.core.auth import require_auth
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
@@ -257,11 +256,6 @@ def study(guarded_database, monkeypatch, tmp_path):
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
-    monkeypatch.setattr(
-        capabilities,
-        "IMPLEMENTED_CAPABILITIES",
-        frozenset({"planning", "responses", "artifacts"}),
-    )
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
         seed_development(db)

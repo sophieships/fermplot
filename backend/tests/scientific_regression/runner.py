@@ -297,11 +297,6 @@ def fixture_setup(engine, root, case, monkeypatch):
             quality_setup=case.quality_setup,
         )
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
-    from app.core import capabilities
-
-    monkeypatch.setattr(
-        capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "responses"})
-    )
     return result
 
 
