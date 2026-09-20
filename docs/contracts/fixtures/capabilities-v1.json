@@ -52,7 +52,7 @@
     "reports.chart_panels": 24,
     "reports.items": 24,
     "reports.list_page": 100,
-    "reports.manifest_bytes": 16777216,
+    "reports.manifest_bytes": 25165824,
     "reports.retained_points": 96000,
     "responses.active_jobs": 2,
     "responses.queued_jobs": 500,
@@ -65,7 +65,7 @@
     "screening.reported_problems": 100,
     "screening.rows": 500
   },
-  "schema_digest": "fbdd584c56ac0822948e4036d2360f683a589589b72e5478af4f9e7760935d36",
+  "schema_digest": "30dc869fbd5f3987fcc66a4ded7ffbe8a6b9fb66b317d31c64226c5c9b059670",
   "schema_version": 1,
   "workspace_id": "bbbbbbbb-1111-4222-8333-444444444444"
 }
