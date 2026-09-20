@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
-import { QUALITY_LABELS } from '@/lib/quality';
+import { QUALITY_META } from '@/lib/status';
 import { QualitySchema, type Quality } from '@/lib/validation/common.schema';
 import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
 import { KPI_STATISTIC_LABELS } from '@/lib/render/kpi-rendering';
@@ -133,7 +133,7 @@ export function TimeseriesFields({
                   })
                 }
               />
-              {QUALITY_LABELS[quality]}
+              {QUALITY_META[quality].label}
             </label>
           ))}
         </div>
