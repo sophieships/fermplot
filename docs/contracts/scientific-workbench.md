@@ -202,4 +202,4 @@ Exhaustion refuses new writes without deleting existing evidence. Cold storage,
 automatic deletion, longer-lived job authority and unattended principals remain
 deferred. Development and synthetic
 verification are authorized; real-pilot scientific approval and production activation
-retain their release gates in the [implementation plan](../response-refresh-history-plan.md).
+retain their release gates in [#934](https://github.com/sophieships/fermplot-redesign/issues/934).
