@@ -167,34 +167,6 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
 
 
 @router.post(
-    "/analyze/{file_id}",
-)
-@limiter.limit(QUERY_LIMIT)
-def analyze_data(
-    request: Request,
-    file_id: str,
-    quality: str | None = Query(None, description="Comma-separated quality values."),
-    actor: Principal = Depends(require_workspace_scientist),
-    db: Session = Depends(get_db),
-):
-    """Run growth, yield, and peak analyses for an uploaded file."""
-    try:
-        file_record = _get_file_or_raise(db, file_id, actor)
-        quality_filter = _parse_quality(quality)
-        ctx = AuditContext.from_request(request, actor)
-        execution = analysis_service.run_file_analysis(
-            db,
-            file_record=file_record,
-            quality_filter=quality_filter,
-            parameters={"compatibility_endpoint": "/api/analyze/{file_id}"},
-            ctx=ctx,
-        )
-    except AnalysisError as exc:
-        raise _analysis_http_error(exc) from exc
-    return execution.legacy_response
-
-
-@router.post(
     "/analysis-runs",
     response_model=AnalysisRunRead,
 )

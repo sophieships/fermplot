@@ -91,7 +91,6 @@
   "GET /api/analysis-runs": "workspace_viewer",
   "GET /api/analysis-runs/{analysis_run_id}": "workspace_viewer",
   "POST /api/analysis-runs": "workspace_scientist",
-  "POST /api/analyze/{file_id}": "workspace_scientist",
   "GET /api/runs/{run_id}/derived-metrics": "workspace_viewer",
   "POST /api/runs/{run_id}/derived-metrics/recompute": "workspace_scientist",
   "GET /api/runs/{run_id}/curation-actions": "workspace_viewer",

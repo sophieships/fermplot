@@ -24,8 +24,6 @@ from app.services.audit_snapshots import (
 class AnalysisMethodResult:
     """Computed payloads and diagnostics from one analysis method."""
 
-    legacy_key: str | None = None
-    legacy_payload: JsonValue | None = None
     selected_variables: dict[str, AnalysisVariableSnapshot] = field(default_factory=dict)
     result_specs: list[AnalysisResultSpec] = field(default_factory=list)
     warnings: list[AnalysisWarning] = field(default_factory=list)
@@ -226,8 +224,6 @@ class GrowthMethod:
             ),
         ]
         return AnalysisMethodResult(
-            legacy_key="growth_rate",
-            legacy_payload=growth,
             selected_variables={"biomass": analysis_variable_snapshot(biomass)},
             result_specs=[
                 {
@@ -297,8 +293,6 @@ class YieldMethod:
         if error_warning is not None:
             warnings.append(error_warning)
         return AnalysisMethodResult(
-            legacy_key="yield",
-            legacy_payload=yield_result,
             selected_variables={
                 "product": analysis_variable_snapshot(product),
                 "substrate": analysis_variable_snapshot(substrate),
@@ -352,8 +346,6 @@ class ProductivityMethod:
         if error_warning is not None:
             warnings.append(error_warning)
         return AnalysisMethodResult(
-            legacy_key="productivity",
-            legacy_payload=productivity,
             selected_variables={"product": analysis_variable_snapshot(product)},
             result_specs=[
                 {
@@ -381,7 +373,6 @@ class PeakMethod:
         if peak is None:
             return AnalysisMethodResult(warnings=[_missing_role("peak")])
 
-        peaks_analysis: dict[str, JsonValue] = {}
         specs: list[AnalysisResultSpec] = []
         warnings: list[AnalysisWarning] = []
         peaks = _json_object(self.calculator.detect_peaks(peak["times"], peak["values"]))
@@ -395,7 +386,6 @@ class PeakMethod:
         if sparse_warning is not None:
             warnings.append(sparse_warning)
         if peaks["peak_times"]:
-            peaks_analysis[peak["display_name"]] = peaks
             specs.append(
                 {
                     "result_type": "peaks",
@@ -408,8 +398,6 @@ class PeakMethod:
             )
 
         return AnalysisMethodResult(
-            legacy_key="peaks" if peaks_analysis else None,
-            legacy_payload=peaks_analysis or None,
             result_specs=specs,
             warnings=warnings,
         )

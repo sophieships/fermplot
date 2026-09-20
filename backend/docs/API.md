@@ -107,7 +107,7 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/accept-invite`, `/password-reset` |
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
 | `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |
-| `RATE_LIMIT_QUERY` | `20/minute` | `POST /api/analyze/{file_id}`, `/analysis-runs`, `/derived-metrics/recompute`, `/metrics/resolve` |
+| `RATE_LIMIT_QUERY` | `20/minute` | `POST /api/analysis-runs`, `/derived-metrics/recompute`, `/metrics/resolve` |
 | `RATE_LIMIT_VERIFY` | `2/minute` | `GET /api/audit-logs/verify` |
 
 ## Errors
@@ -264,8 +264,6 @@ data source. Rules: `docs/contracts/measurement-rw.md`.
 `POST /api/analysis-runs` (for a `run_id` or `file_id`), `GET /api/analysis-runs`
 (filter by `file_id`, `run_id`), `GET /api/analysis-runs/{id}`,
 `GET /api/runs/{run_id}/derived-metrics`, `POST /api/runs/{run_id}/derived-metrics/recompute`.
-`POST /api/analyze/{file_id}` is the older wrapper and returns the same result plus
-`analysis_run_id`.
 
 An analysis run stores method version, parameters, input query and measurement ids,
 quality filter (default excludes `bad`), selected variables, warnings and
@@ -499,5 +497,4 @@ curl -X POST http://localhost:8100/api/upload -H "X-API-Key: <key>" \
   -F "file=@backend/sample-data/synthetic_data_01.csv"
 export FILE_ID=<file_id from the response>
 curl -H "X-API-Key: <key>" "http://localhost:8100/api/data/$FILE_ID"
-curl -X POST -H "X-API-Key: <key>" "http://localhost:8100/api/analyze/$FILE_ID"
 ```
