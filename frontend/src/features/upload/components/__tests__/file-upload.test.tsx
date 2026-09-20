@@ -259,7 +259,6 @@ describe('FileUpload durable ingestion progress', () => {
     await act(async () => vi.advanceTimersByTimeAsync(2000));
     expect(screen.getByText('Processing upload')).toBeInTheDocument();
     expect(screen.getByText(/Too many status requests/)).toBeInTheDocument();
-    expect(ingestionMocks.get.mock.calls[0][1].retry).toEqual({ times: 1 });
     await act(async () => vi.advanceTimersByTimeAsync(1599));
     expect(ingestionMocks.get).toHaveBeenCalledTimes(2);
     ingestionMocks.get.mockResolvedValue(job('completed'));

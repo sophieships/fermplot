@@ -33,15 +33,13 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 }
 
 // `workspaceId: null`: a sign-in or refresh must not carry a stale `X-Workspace-ID`.
-// `retry: { times: 1 }`: the default retries 429/5xx three times, which burns the login limit.
 // If `NEXT_PUBLIC_API_URL` ever points at another origin these calls need
 // `credentials: 'include'` and the backend's ALLOWED_ORIGINS must list this origin.
-const noWorkspace = { workspaceId: null, retry: { times: 1 } } as const;
+const noWorkspace = { workspaceId: null } as const;
 
 export const authAPI = {
   me: (workspaceId: string | null = null, config: RequestConfig = {}) =>
     apiClient.get<Principal>('/auth/me', {
-      retry: { times: 1 },
       ...config,
       workspaceId,
       schema: PrincipalSchema,

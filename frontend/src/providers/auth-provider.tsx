@@ -279,10 +279,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const remembered = readRememberedSession();
     if (remembered) {
       try {
-        const rememberedPrincipal = await authAPI.me(remembered.workspaceId, {
-          signal,
-          retry: { times: 1 },
-        });
+        const rememberedPrincipal = await authAPI.me(remembered.workspaceId, { signal });
         if (
           isValidatedWorkspace(rememberedPrincipal, remembered.principalId, remembered.workspaceId)
         ) {
@@ -303,7 +300,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         forgetRememberedWorkspace(remembered.principalId);
       }
     }
-    return authAPI.me(null, { signal, retry: { times: 1 } });
+    return authAPI.me(null, { signal });
   }, []);
 
   useEffect(() => {
@@ -400,7 +397,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const validatedPrincipal = await authAPI.me(workspaceId, {
           signal: controller.signal,
-          retry: { times: 1 },
         });
         throwIfTransitionAborted(controller.signal);
         if (!isValidatedWorkspace(validatedPrincipal, principal.id, workspaceId)) {

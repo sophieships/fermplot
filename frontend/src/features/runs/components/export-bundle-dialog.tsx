@@ -36,8 +36,6 @@ type BundleComponentId = (typeof BUNDLE_COMPONENTS)[number]['id'];
 
 // A bundle streams from live queries over a whole run and outlasts the client's 30s default.
 const BUNDLE_TIMEOUT_MS = 120_000;
-// One attempt: a retry re-runs the whole server-side build.
-const BUNDLE_RETRY = { times: 1 } as const;
 
 // `APIError`'s own message is `API Error: 403 Forbidden`, and the workspace read gate's
 // detail is a dict, so the generic extractor would show the status line.
@@ -107,7 +105,6 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
           // and `buildURL` would append it once per array member.
           params: { include: included.map(({ id }) => id).join(',') },
           timeout: BUNDLE_TIMEOUT_MS,
-          retry: BUNDLE_RETRY,
           signal: controller.signal,
         }
       );

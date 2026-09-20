@@ -298,7 +298,7 @@ class APIClient {
       method === 'GET' || method === 'HEAD' || requestHeaders.has('Idempotency-Key');
 
     const {
-      times = 3,
+      times = 1,
       delay = 1000,
       shouldRetry = (error, attempt) => {
         if (!replayable) {
