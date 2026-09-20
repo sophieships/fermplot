@@ -721,38 +721,13 @@ volume.
 
 ---
 
-## (j) Audit partition maintenance
+## (j) Audit partitions
 
-`audit_logs` is partitioned monthly. A missing partition is not an outage: rows go to
-`audit_logs_default` and the table degrades without an error, so this is a scheduled
-task, not an alert. Create each month's partition before the month starts, one per
-month. The DDL is in `docs/ops/audit-partitions.md`; on the box, for `YYYY_MM`:
-
-```bash
-ssh fermPlot_11.29.23
-cd /srv/fermplot/deploy
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
-  exec -T db psql -U fermplot -d fermplot -v ON_ERROR_STOP=1 -c "
-CREATE TABLE IF NOT EXISTS public.audit_logs_2026_10
-    PARTITION OF public.audit_logs
-    FOR VALUES FROM ('2026-10-01 00:00:00+00') TO ('2026-11-01 00:00:00+00');"
-
-# Coverage, and that nothing recent fell into the default partition.
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
-  exec -T db psql -U fermplot -d fermplot -c "
-SELECT child.relname, pg_get_expr(child.relpartbound, child.oid)
-FROM pg_inherits
-JOIN pg_class parent ON pg_inherits.inhparent = parent.oid
-JOIN pg_class child  ON pg_inherits.inhrelid  = child.oid
-WHERE parent.relname = 'audit_logs' ORDER BY 1;"
-
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
-  exec -T db psql -U fermplot -d fermplot -c \
-  "SELECT count(*) AS rows_in_default FROM public.audit_logs_default;"
-```
-
-If `rows_in_default` is non-zero, create the missing partition and move the rows during
-a maintenance window (`docs/ops/audit-partitions.md`).
+`audit_logs` is partitioned by `event_time`, with the monthly partitions the frozen
+baseline attaches (2026-05 through 2026-08) plus `audit_logs_default`. Nothing creates
+later months, so every row from 2026-09 onwards is stored in the default partition and
+read through the parent table as usual. There is no per-month task to run here; the
+shape and what changing it would take are in `docs/ops/audit-partitions.md`.
 
 ---
 
