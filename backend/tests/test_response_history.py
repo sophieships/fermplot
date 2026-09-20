@@ -20,7 +20,9 @@ from app.models.domain import (
     Measurement,
     MeasurementNormalized,
     ResponseJob,
+    RetainedStorageCapacity,
     Run,
+    ScientificStorageBudget,
 )
 from app.schemas.response_history import (
     ResponseHistoryEntry,
@@ -29,6 +31,7 @@ from app.schemas.response_history import (
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.services import prepared_study, response_history, retained_execution
 from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.retained_storage import RetainedStorageError
 from app.workers import response_child
 from app.workers.response_control import PUBLISHED, finalize_attempt
 from tests.response_fixtures import _claim, _etag, _put_responses, _versions
@@ -332,3 +335,25 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(histor
     assert refused.status_code == 409
     with Session(fixture.engine) as db:
         assert db.query(ResponseJob).count() == 3
+
+
+@pytest.mark.integration
+def test_attempt_that_fails_before_any_chunk_releases_its_reserve(history_fixture, monkeypatch):
+    fixture = history_fixture
+
+    def reserved():
+        with Session(fixture.engine) as db:
+            return (
+                db.get(RetainedStorageCapacity, 1).reserved_bytes,
+                db.scalar(select(ScientificStorageBudget.reserved_bytes)),
+            )
+
+    def refuse(*args, **kwargs):
+        raise RetainedStorageError("retained_snapshot_timeout")
+
+    before = reserved()
+    monkeypatch.setattr(response_child, "prepare_retained_scalar", refuse)
+    _admit(fixture)
+    outcome, _ = _execute(fixture)
+    assert outcome["code"] == "storage_refused"
+    assert reserved() == before

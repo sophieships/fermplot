@@ -35,6 +35,9 @@ if TYPE_CHECKING:
 
 MAX_RETAINED_BYTES = 2 * 1024**3
 LOCK_WAIT_SECONDS = 0.250
+# Reservations whose chunk install began in this process. A failed install or ledger
+# commit can leave a file that no ScientificBlob row names, so these stay charged.
+_chunk_install_started: set[UUID] = set()
 
 
 class RetainedStorageError(Exception):
@@ -322,6 +325,7 @@ def store_scientific_chunk(
         )
         if existing is None and reservation.remaining_bytes < len(payload):
             raise RetainedStorageError("retained_reservation_exhausted")
+        _chunk_install_started.add(reservation_id)
         proof = install_retained_chunk(storage_root, workspace_id, payload, checkpoint=checkpoint)
         if existing is not None:
             if (
@@ -365,10 +369,15 @@ def _upload_reservation(
     return capacity, reservation
 
 
-def _release_upload(
-    capacity: RetainedStorageCapacity, reservation: ScientificStorageReservation, state: str
+def _release_reserve(
+    capacity: RetainedStorageCapacity,
+    reservation: ScientificStorageReservation,
+    state: str,
+    budget: ScientificStorageBudget | None = None,
 ) -> None:
     capacity.reserved_bytes -= reservation.remaining_bytes
+    if budget is not None:
+        budget.reserved_bytes -= reservation.remaining_bytes
     reservation.remaining_bytes = 0
     reservation.state = state
     reservation.finished_at = datetime.now(timezone.utc)
@@ -422,7 +431,7 @@ def finish_retained_upload(
                 return
             if reservation.state != "active":
                 raise RetainedStorageError("retained_reservation_mismatch")
-            _release_upload(capacity, reservation, "published")
+            _release_reserve(capacity, reservation, "published")
 
 
 def abandon_retained_upload(
@@ -473,7 +482,37 @@ def abandon_retained_upload(
                 is not None
             ):
                 raise RetainedStorageError("retained_cleanup_referenced")
-            _release_upload(capacity, reservation, "abandoned")
+            _release_reserve(capacity, reservation, "abandoned")
+
+
+def abandon_scientific_reservation(
+    bind: Engine,
+    workspace_id: UUID,
+    reservation_id: UUID,
+    *,
+    storage_root: Path,
+) -> None:
+    """Release a failed scalar attempt's reserve only when the attempt wrote nothing.
+
+    Call it from the process that ran the attempt, after its publication exclusion has
+    ended. It takes the locks ``store_scientific_chunk`` holds, so it cannot interleave
+    with a chunk write, and a later write finds the reservation inactive. A reservation
+    that any ``ScientificBlob`` names, or whose chunk install began, keeps its charge.
+    """
+    if reservation_id in _chunk_install_started:
+        return
+    namespace = storage_root / ".scientific-inputs"
+    with retained_file_exclusion(storage_root, (namespace,)), storage_transaction(bind) as db:
+        capacity, budget, reservation = lock_scientific_reservation(
+            db, workspace_id, reservation_id, storage_root=storage_root
+        )
+        written = db.scalar(
+            select(ScientificBlob.id)
+            .where(ScientificBlob.creating_reservation_id == reservation_id)
+            .limit(1)
+        )
+        if written is None:
+            _release_reserve(capacity, reservation, "abandoned", budget)
 
 
 def assert_retained_paths_unpinned(

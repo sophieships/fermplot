@@ -43,6 +43,7 @@ from app.services.retained_execution import (
 )
 from app.services.retained_storage import (
     RetainedStorageError,
+    abandon_scientific_reservation,
     reserve_scientific_storage,
     retained_file_exclusion,
 )
@@ -103,6 +104,8 @@ def run_attempt(
         wall_deadline_monotonic=started + remaining,
         sql_deadline_monotonic=started + (claimed.sql_deadline_at - now).total_seconds(),
     )
+    reservation_id = None
+    committed = False
     try:
         actor, spec, plan, dependencies = _resolve_attempt(control, claimed)
         guard.check_active()
@@ -165,6 +168,7 @@ def run_attempt(
                         actor,
                     )
                     db.commit()
+                    committed = True
         return {"outcome": "published", "pointer_advanced": advanced}
     except AttemptRefused as exc:
         return _failure(exc.code)
@@ -190,6 +194,17 @@ def run_attempt(
         logger.exception("Attempt %s failed", claimed.attempt_id)
         return _failure("internal_error")
     finally:
+        if reservation_id is not None and not committed:
+            try:
+                abandon_scientific_reservation(
+                    science, claimed.workspace_id, reservation_id, storage_root=storage_root
+                )
+            except Exception:
+                logger.warning(
+                    "Failed attempt reservation %s requires reconciliation",
+                    reservation_id,
+                    exc_info=True,
+                )
         science.dispose()
         control.dispose()
 
