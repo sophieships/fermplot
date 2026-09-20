@@ -62,29 +62,77 @@ def _pages(db, statement):
         offset += PAGE_SIZE
 
 
-def capture_experiment_context(db: Session, experiment: Experiment) -> dict:
-    """Freeze context and native unit definitions under the caller's experiment lock.
+def context_reader(db):
+    """Return a statement reader that charges every row to one cumulative context budget."""
+    byte_count = 0
 
-    Runs are locked in UUID order before reading their status and revision. Every SQL
-    page participates in the caller's transaction budget. The caller must fence the
-    captured catalogue epoch after acquiring every remaining publication lock.
+    def read(statement):
+        nonlocal byte_count
+        output = []
+        for page in _pages(db, statement):
+            for row in page:
+                value = {key: _field_value(key, item) for key, item in row.items()}
+                byte_count += len(json.dumps(value, default=context_json_value).encode()) + 2
+                if byte_count > CONTEXT_BYTES:
+                    raise HTTPException(413, detail={"code": "context_snapshot_too_large"})
+                output.append(value)
+        return output
+
+    return read
+
+
+def study_context(db, experiment: Experiment, read, runs, units=None) -> dict:
+    """Assemble authored context for the whole study, or for ``units`` in display order.
+
+    The whole study is read in identity order with every factor. A selection keeps the
+    caller's unit order, its active conditions, and the factors that are current or pinned.
     """
     epoch = read_catalog_epoch(db)
     scope = {"experiment_id": experiment.id, "workspace_id": experiment.workspace_id}
-    reference_ids = select(ExperimentReferenceRun.run_id).where(
-        ExperimentReferenceRun.experiment_id == experiment.id,
-        ExperimentReferenceRun.workspace_id == experiment.workspace_id,
-        ExperimentReferenceRun.removed_at.is_(None),
+    conditions = (
+        select(ConditionAssignment.__table__)
+        .filter_by(**scope)
+        .where(ConditionAssignment.superseded_at.is_(None))
     )
-    run_statement = (
-        select(Run.__table__)
-        .where(
-            Run.workspace_id == experiment.workspace_id,
-            or_(Run.experiment_id == experiment.id, Run.id.in_(reference_ids)),
+    factors = select(FactorDefinition.__table__).filter_by(**scope)
+    if units is None:
+        units = read(
+            select(ExperimentDesignUnit.__table__)
+            .filter_by(**scope)
+            .order_by(ExperimentDesignUnit.id)
         )
-        .order_by(Run.id)
-        .with_for_update()
+        conditions = conditions.order_by(ConditionAssignment.id)
+        factors = factors.order_by(FactorDefinition.id)
+        version_order = (FactorDefinitionVersion.id,)
+    else:
+        conditions = conditions.where(ConditionAssignment.unit_id.in_([row["id"] for row in units]))
+        factors = factors.where(
+            or_(
+                FactorDefinition.retired_at.is_(None),
+                FactorDefinition.id.in_(
+                    conditions.with_only_columns(ConditionAssignment.factor_id)
+                ),
+            )
+        ).order_by(FactorDefinition.position, FactorDefinition.id)
+        conditions = conditions.order_by(
+            ConditionAssignment.unit_id,
+            ConditionAssignment.factor_id,
+            ConditionAssignment.kind,
+            ConditionAssignment.id,
+        )
+        version_order = (FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version)
+    latest = (
+        select(FactorDefinitionVersion.id)
+        .join(FactorDefinition, FactorDefinition.id == FactorDefinitionVersion.factor_id)
+        .where(
+            FactorDefinition.experiment_id == experiment.id,
+            FactorDefinition.workspace_id == experiment.workspace_id,
+            FactorDefinition.retired_at.is_(None),
+        )
+        .distinct(FactorDefinitionVersion.factor_id)
+        .order_by(FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version.desc())
     )
+    pinned = conditions.with_only_columns(ConditionAssignment.factor_version_id).order_by(None)
     context = {
         "schema_version": 1,
         "catalogue_epoch": str(epoch),
@@ -97,65 +145,24 @@ def capture_experiment_context(db: Session, experiment: Experiment) -> dict:
             )
             for column in Experiment.__table__.columns
         },
+        "design_units": units,
+        "conditions": read(conditions),
+        "factors": read(factors),
+        "factor_versions": read(
+            select(FactorDefinitionVersion.__table__)
+            .where(
+                or_(
+                    FactorDefinitionVersion.id.in_(latest),
+                    FactorDefinitionVersion.id.in_(pinned),
+                )
+            )
+            .order_by(*version_order)
+        ),
+        "runs": runs,
     }
-    byte_count = len(encoded_context(context))
-
-    def append_pages(name, statement):
-        nonlocal byte_count
-        output = []
-        context[name] = output
-        for page in _pages(db, statement):
-            for row in page:
-                value = {key: _field_value(key, item) for key, item in row.items()}
-                byte_count += len(json.dumps(value, default=context_json_value).encode()) + 2
-                if byte_count > CONTEXT_BYTES:
-                    raise HTTPException(413, detail={"code": "context_snapshot_too_large"})
-                output.append(value)
-        return output
-
-    runs = append_pages("runs", run_statement)
-    if not any(
-        row["experiment_id"] == str(experiment.id) and row["status"] != "archived" for row in runs
-    ):
-        raise HTTPException(409, detail={"code": "completion_requires_home_execution"})
-
-    for key, model, predicate in (
-        ("design_units", ExperimentDesignUnit, None),
-        ("factors", FactorDefinition, None),
-        ("conditions", ConditionAssignment, ConditionAssignment.superseded_at.is_(None)),
-        ("bindings", ExperimentUnitBinding, ExperimentUnitBinding.unbound_at.is_(None)),
-        ("references", ExperimentReferenceRun, ExperimentReferenceRun.removed_at.is_(None)),
-    ):
-        statement = select(model.__table__).filter_by(**scope).order_by(model.id)
-        if predicate is not None:
-            statement = statement.where(predicate)
-        append_pages(key, statement)
-
-    latest = (
-        select(FactorDefinitionVersion.id)
-        .join(FactorDefinition, FactorDefinition.id == FactorDefinitionVersion.factor_id)
-        .where(
-            FactorDefinition.experiment_id == experiment.id,
-            FactorDefinition.workspace_id == experiment.workspace_id,
-            FactorDefinition.retired_at.is_(None),
-        )
-        .distinct(FactorDefinitionVersion.factor_id)
-        .order_by(FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version.desc())
-    )
-    pinned = select(ConditionAssignment.factor_version_id).where(
-        ConditionAssignment.experiment_id == experiment.id,
-        ConditionAssignment.workspace_id == experiment.workspace_id,
-        ConditionAssignment.superseded_at.is_(None),
-    )
-    versions = append_pages(
-        "factor_versions",
-        select(FactorDefinitionVersion.__table__)
-        .where(or_(FactorDefinitionVersion.id.in_(latest), FactorDefinitionVersion.id.in_(pinned)))
-        .order_by(FactorDefinitionVersion.id),
-    )
-    remaining = {row["unit_id"] for row in versions if row["unit_id"] is not None}
+    remaining = {row["unit_id"] for row in context["factor_versions"] if row["unit_id"] is not None}
     seen = set()
-    units = []
+    catalogue_units = []
     while remaining:
         selected = sorted(remaining - seen)
         if not selected:
@@ -163,14 +170,50 @@ def capture_experiment_context(db: Session, experiment: Experiment) -> dict:
         seen.update(selected)
         for start in range(0, len(selected), PAGE_SIZE):
             chunk = selected[start : start + PAGE_SIZE]
-            units.extend(
-                append_pages(
-                    "catalogue_units_page",
-                    select(Unit.__table__).where(Unit.id.in_(chunk)).order_by(Unit.id),
-                )
+            catalogue_units.extend(
+                read(select(Unit.__table__).where(Unit.id.in_(chunk)).order_by(Unit.id))
             )
-        remaining = {row["base_unit_id"] for row in units if row["base_unit_id"] is not None} - seen
-    context.pop("catalogue_units_page", None)
-    context["catalogue_units"] = sorted(units, key=lambda row: row["id"])
+        remaining = {
+            row["base_unit_id"] for row in catalogue_units if row["base_unit_id"] is not None
+        } - seen
+    context["catalogue_units"] = sorted(catalogue_units, key=lambda row: row["id"])
+    return context
+
+
+def capture_experiment_context(db: Session, experiment: Experiment) -> dict:
+    """Freeze context and native unit definitions under the caller's experiment lock.
+
+    Runs are locked in UUID order before reading their status and revision. Every SQL
+    page participates in the caller's transaction budget. The caller must fence the
+    captured catalogue epoch after acquiring every remaining publication lock.
+    """
+    scope = {"experiment_id": experiment.id, "workspace_id": experiment.workspace_id}
+    reference_ids = select(ExperimentReferenceRun.run_id).where(
+        ExperimentReferenceRun.experiment_id == experiment.id,
+        ExperimentReferenceRun.workspace_id == experiment.workspace_id,
+        ExperimentReferenceRun.removed_at.is_(None),
+    )
+    read = context_reader(db)
+    runs = read(
+        select(Run.__table__)
+        .where(
+            Run.workspace_id == experiment.workspace_id,
+            or_(Run.experiment_id == experiment.id, Run.id.in_(reference_ids)),
+        )
+        .order_by(Run.id)
+        .with_for_update()
+    )
+    if not any(
+        row["experiment_id"] == str(experiment.id) and row["status"] != "archived" for row in runs
+    ):
+        raise HTTPException(409, detail={"code": "completion_requires_home_execution"})
+    context = study_context(db, experiment, read, runs)
+    for key, model, predicate in (
+        ("bindings", ExperimentUnitBinding, ExperimentUnitBinding.unbound_at.is_(None)),
+        ("references", ExperimentReferenceRun, ExperimentReferenceRun.removed_at.is_(None)),
+    ):
+        context[key] = read(
+            select(model.__table__).filter_by(**scope).where(predicate).order_by(model.id)
+        )
     encoded_context(context)
     return context
