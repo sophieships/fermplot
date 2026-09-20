@@ -158,7 +158,7 @@ export function UsageChart(): React.ReactElement {
   }
 
   return (
-    <Card className="col-span-full lg:col-span-4">
+    <Card>
       <CardHeader>
         <CardTitle>Activity per day, last {USAGE_WINDOW_DAYS} days (UTC)</CardTitle>
       </CardHeader>

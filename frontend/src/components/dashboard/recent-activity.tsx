@@ -136,7 +136,7 @@ export function RecentActivity(): React.ReactElement {
   }
 
   return (
-    <Card className="col-span-full lg:col-span-3">
+    <Card>
       <CardHeader>
         <CardTitle>Recent activity</CardTitle>
       </CardHeader>

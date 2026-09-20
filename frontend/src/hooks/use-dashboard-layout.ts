@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   DEFAULT_LAYOUT,
@@ -27,6 +27,8 @@ function reconcileLayout(stored: unknown): WidgetId[] | null {
 export function useDashboardLayout() {
   const [layout, setLayout] = useState<WidgetId[]>(DEFAULT_LAYOUT);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const layoutOnEntry = useRef<WidgetId[] | null>(null);
 
   useEffect(() => {
     const reconciled = reconcileLayout(readStoredJson(STORAGE_KEY));
@@ -43,5 +45,31 @@ export function useDashboardLayout() {
     updateLayout(DEFAULT_LAYOUT);
   }, [updateLayout]);
 
-  return { layout, updateLayout, resetLayout, isLoaded };
+  const beginEditing = useCallback(() => {
+    layoutOnEntry.current = layout;
+    setIsEditing(true);
+  }, [layout]);
+
+  const cancelEditing = useCallback(() => {
+    const entry = layoutOnEntry.current;
+    layoutOnEntry.current = null;
+    setIsEditing(false);
+    if (entry) updateLayout(entry);
+  }, [updateLayout]);
+
+  const finishEditing = useCallback(() => {
+    layoutOnEntry.current = null;
+    setIsEditing(false);
+  }, []);
+
+  return {
+    layout,
+    updateLayout,
+    resetLayout,
+    isLoaded,
+    isEditing,
+    beginEditing,
+    cancelEditing,
+    finishEditing,
+  };
 }
