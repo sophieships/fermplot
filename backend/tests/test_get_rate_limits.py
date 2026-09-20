@@ -34,8 +34,6 @@ PATHS = [
     "/api/settings/timezone/default",
     "/api/docs/schema",
     "/api/docs/schema/tables",
-    "/api/docs/database",
-    "/api/docs/database/_static/app.css",
     "/api/runs/run-1/ingestions",
     "/api/ingestions/job-1",
     f"/api/runs/{RUN_ID}/curation-actions",
@@ -72,12 +70,9 @@ def probe():
 
 @pytest.mark.parametrize("path", PATHS)
 def test_get_route_rejects_the_request_after_its_budget(
-    path, probe, monkeypatch, tmp_path, principal_factory
+    path, probe, monkeypatch, principal_factory
 ):
     monkeypatch.setattr(docs, "engine", probe.state.docs_engine)
-    (tmp_path / "_static").mkdir()
-    (tmp_path / "_static/app.css").write_text("body {}")
-    monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", tmp_path)
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
     monkeypatch.setattr(limiter, "enabled", True)
     database = MagicMock()

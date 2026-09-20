@@ -1,11 +1,10 @@
-"""Documentation endpoints for serving generated database schema docs."""
+"""Documentation endpoints for the live database schema and Sphinx builds."""
 
 import re
 import subprocess
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
@@ -160,63 +159,6 @@ def get_table_summary(
         raise HTTPException(status_code=503, detail="Database temporarily unavailable")
     except SQLAlchemyError as e:
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
-
-
-@router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
-@router.get("/database/", response_class=HTMLResponse, summary="Serve database documentation")
-@limiter.limit(DATA_LIMIT)
-def get_database_docs(
-    request: Request,
-    actor: Principal = Depends(require_auth),
-):
-    """Serve generated Sphinx HTML documentation for the database schema."""
-    index_file = SPHINX_BUILD_DIR / "index.html"
-
-    if not index_file.exists():
-        return HTMLResponse("""
-        <html>
-        <head><title>Database Documentation - Not Built</title></head>
-        <body style="font-family: Arial, sans-serif; margin: 40px;">
-            <h1>Database Documentation</h1>
-            <p><strong>Documentation not yet built.</strong></p>
-            <p>To build the database documentation:</p>
-            <pre style="background: #f5f5f5; padding: 15px; border-radius: 5px;">
-cd backend/docs/sphinx
-make html
-            </pre>
-            <p>Then refresh this page to view the generated documentation.</p>
-            <hr>
-            <p><a href="/api/docs/schema">View live schema API →</a></p>
-        </body>
-        </html>
-        """)
-
-    with open(index_file, "r", encoding="utf-8") as f:
-        content = f.read()
-        content = content.replace('href="database/', 'href="/api/docs/database/database/')
-        content = content.replace('src="_static/', 'src="/api/docs/database/_static/')
-
-    return HTMLResponse(content)
-
-
-@router.get("/database/{path:path}", summary="Serve database documentation assets")
-@limiter.limit(DATA_LIMIT)
-def get_database_docs_assets(
-    request: Request,
-    path: str,
-    actor: Principal = Depends(require_auth),
-):
-    """Serve static assets for database documentation."""
-    build_dir = SPHINX_BUILD_DIR.resolve()
-    file_path = (SPHINX_BUILD_DIR / path).resolve()
-
-    if not file_path.is_relative_to(build_dir):
-        raise HTTPException(status_code=403, detail="Access denied")
-
-    if not file_path.exists() or not file_path.is_file():
-        raise HTTPException(status_code=404, detail="Documentation file not found")
-
-    return FileResponse(file_path)
 
 
 @router.post(
