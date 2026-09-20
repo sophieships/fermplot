@@ -84,4 +84,6 @@ ignore = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D"]
+"tests/**" = ["D", "E501"]
+# Merged revisions are never edited, so their existing long lines cannot be wrapped.
+"alembic/**" = ["D", "E501"]

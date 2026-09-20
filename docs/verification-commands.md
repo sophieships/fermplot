@@ -98,7 +98,7 @@ GitHub-hosted runners with
 | Job | Runs when the diff touches | Commands |
 | --- | --- | --- |
 | Backend (unit, integration, security, docs) | `backend/**`, `docker/backend/**` | `uv run pytest tests -m "not integration"`, guarded integration pytest, `uvx pip-audit` |
-| Backend step: Docstring style (ruff) | `backend/app/**`, `backend/pyproject.toml` | `uvx ruff check app/` |
+| Backend step: Docstring style (ruff) | `backend/app/**`, `backend/tests/**`, `backend/scripts/**`, `backend/alembic/versions/**`, `backend/pyproject.toml` | `uv run ruff check app/ tests/ scripts/ alembic/` from the locked `lint` group |
 | Backend step: Validate model docstrings | `backend/app/models/**` | `uv run python -m scripts.validate_model_docstrings` |
 | Backend steps: Sphinx documentation | `backend/docs/**`, `backend/app/models/**`, `backend/app/db/**`, `backend/alembic/versions/**`, `backend/pyproject.toml`, `backend/uv.lock` | `python generate_diagram.py`, `make html` (both via `uv run --project ../..`) |
 | Scientific regression (focused) | Backend job not selected | `make ci-scientific CI_ENV_READY=1` |

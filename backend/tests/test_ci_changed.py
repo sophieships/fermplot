@@ -78,6 +78,21 @@ def test_database_change_selects_backend_style_and_docs_lanes():
     )
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/tests/test_runs_api.py",
+        "backend/scripts/validate_model_docstrings.py",
+        "backend/alembic/versions/0019_scientific_catalog_epoch.py",
+    ],
+)
+def test_linted_python_outside_app_selects_the_style_lane(path):
+    lanes, unknown = ci_changed.classify_paths([path])
+
+    assert unknown == []
+    assert "ci-backend-docstyle" in lanes.make_targets().split()
+
+
 def test_unknown_path_fails_open_to_full_gate():
     lanes, unknown = ci_changed.classify_paths(["new-toolchain.toml"])
 

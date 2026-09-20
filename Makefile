@@ -150,7 +150,7 @@ ci-backend-unit:
 # ruff from the locked `lint` group, not `uvx`, so the enforced version cannot drift from uv.lock.
 ci-backend-docstyle:
 	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run ruff check app/
+	cd backend && UV_NO_SYNC=1 uv run ruff check app/ tests/ scripts/ alembic/
 
 ci-backend-docs-validate:
 	$(BACKEND_SYNC)
