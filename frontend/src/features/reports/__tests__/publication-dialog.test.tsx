@@ -200,8 +200,31 @@ describe('publication dialog', () => {
     });
     renderDialog();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The board could not be loaded.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The reviewed narrative version is unavailable.'
+    );
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(publishButton()).toBeDisabled();
+  });
+
+  it('names the item whose saved evidence cannot be read', async () => {
+    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) => {
+      if (id === boardIds.chart) throw new APIError(404, 'Not Found');
+      return narrativeMaterialization();
+    });
+    renderDialog();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The saved evidence of Synthetic titer is unavailable.'
+    );
+    expect(publishButton()).toBeDisabled();
+  });
+
+  it('says the board could not be loaded when the board request fails', async () => {
+    vi.mocked(boardsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable'));
+    renderDialog();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The board could not be loaded.');
     expect(publishButton()).toBeDisabled();
   });
 

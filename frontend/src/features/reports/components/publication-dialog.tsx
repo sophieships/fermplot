@@ -19,6 +19,7 @@ import { authorshipLabel, authorshipNote } from '@/features/boards/lib/board-dis
 import { BoardItemEvidence } from '@/features/boards/components/board-item-evidence';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
+import { isValidationError } from '@/lib/api/errors';
 import type { StatusMeta } from '@/lib/status';
 import { PUBLICATION_RENDER_OPTIONS } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -52,6 +53,10 @@ const BLOCKED: StatusMeta = {
   bgClass: 'bg-error-bg',
   border: 'solid',
 };
+
+function loadFailure(error: unknown): string {
+  return isValidationError(error) ? error.message : 'The board could not be loaded.';
+}
 
 function statusOf(problems: readonly PublicationProblem[]): StatusMeta {
   if (problems.some((problem) => problem.blocks)) return BLOCKED;
@@ -260,10 +265,11 @@ function PublicationReview({
         : review.data.items.length === 0
           ? 'This board has no items to publish.'
           : sizeProblem(review.materials);
+  const failure = query.error ? loadFailure(query.error) : null;
   const reason = loading
     ? null
-    : query.error
-      ? 'The board could not be loaded.'
+    : failure
+      ? failure
       : !allowed
         ? 'You do not have permission to publish in this workspace.'
         : boardProblem
@@ -282,9 +288,9 @@ function PublicationReview({
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
         {loading ? (
           <Skeleton className="h-40 w-full" />
-        ) : query.error ? (
+        ) : failure ? (
           <div role="alert" className="space-y-3">
-            <p>The board could not be loaded.</p>
+            <p>{failure}</p>
             <Button variant="outline" onClick={() => void reload()}>
               Retry
             </Button>
