@@ -40,7 +40,8 @@ export function coherenceByItem(
   const conflicts = materializations.map(() => new Set<SharedInput>());
   for (const { kind, versions } of observations.values()) {
     if (versions.size > 1)
-      for (const indices of versions.values()) for (const index of indices) conflicts[index].add(kind);
+      for (const indices of versions.values())
+        for (const index of indices) conflicts[index].add(kind);
   }
   return conflicts.map((kinds) => [...kinds]);
 }
@@ -64,7 +65,10 @@ export function itemProblems(
   if (freshness.data_state === 'stale')
     problems.push({ blocks: true, text: `Data has changed since this item was saved${because}.` });
   if (freshness.data_state === 'unavailable')
-    problems.push({ blocks: true, text: `The data behind this item is no longer available${because}.` });
+    problems.push({
+      blocks: true,
+      text: `The data behind this item is no longer available${because}.`,
+    });
   if (freshness.definition_state === 'older_version')
     problems.push({ blocks: true, text: 'This item was saved from an older definition.' });
   if (freshness.render_state === 'unsupported')

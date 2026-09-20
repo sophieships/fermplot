@@ -249,7 +249,7 @@ describe('publication dialog', () => {
     expect(
       screen.getAllByText('Uses a different revision of a run than another item on this board.')
     ).toHaveLength(2);
-    expect(screen.getByText('Fix the 5 problems marked “Blocks publishing” first.')).toBeVisible();
+    expect(screen.getByText('5 problems block publishing.')).toBeVisible();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(publishButton()).toBeDisabled();
     expect(visibleText(screen.getByRole('dialog'))).not.toMatch(/stale|older_version|run_changed/);
@@ -339,7 +339,9 @@ describe('publication dialog', () => {
     await confirm(user);
     await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
-    expect(screen.queryByRole('link', { name: 'Open the published report' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Open the published report' })
+    ).not.toBeInTheDocument();
   });
 
   it('starts a new review after closing a published receipt', async () => {
@@ -351,7 +353,9 @@ describe('publication dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByRole('checkbox', { name: /I have reviewed/ })).not.toBeChecked();
     expect(publishButton()).toBeDisabled();
-    expect(screen.queryByRole('link', { name: 'Open the published report' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Open the published report' })
+    ).not.toBeInTheDocument();
   });
 
   it('opens from the keyboard, reaches the confirmation and restores focus on Escape', async () => {

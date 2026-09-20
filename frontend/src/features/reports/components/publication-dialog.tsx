@@ -33,7 +33,6 @@ import {
 
 type PublicationReviewData = NonNullable<ReturnType<typeof usePublicationReview>['data']>;
 
-
 const READY: StatusMeta = {
   label: 'Ready to publish',
   textClass: 'text-success',
@@ -100,27 +99,33 @@ function TechnicalDetails({ review }: { review: PublicationReviewData }) {
                 ))}
               </dl>
               {item.citations.length ? (
-                <ul className="mt-2 space-y-1 font-mono break-all" aria-label="Citations">
-                  {item.citations.map((citation) => (
-                    <li key={citation.evidence_item_key}>
-                      {citation.evidence_item_key} · {citation.materialization_id}
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <h5 className="text-muted-foreground mt-2">Citations</h5>
+                  <ul className="mt-1 space-y-1 font-mono break-all" aria-label="Citations">
+                    {item.citations.map((citation) => (
+                      <li key={citation.evidence_item_key}>
+                        {citation.evidence_item_key} · {citation.materialization_id}
+                      </li>
+                    ))}
+                  </ul>
+                </>
               ) : null}
               {sources.length ? (
-                <ul className="mt-2 space-y-1 font-mono" aria-label="Sources">
-                  {sources.map((source, sourceIndex) => (
-                    <li key={sourceIndex}>
-                      {source.data_source_id} ·{' '}
-                      {source.source_sha256 ? (
-                        <Digest value={source.source_sha256} />
-                      ) : (
-                        <span className="font-sans">no checksum</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <h5 className="text-muted-foreground mt-2">Source files</h5>
+                  <ul className="mt-1 space-y-1 font-mono" aria-label="Source files">
+                    {sources.map((source, sourceIndex) => (
+                      <li key={sourceIndex}>
+                        {source.data_source_id} ·{' '}
+                        {source.source_sha256 ? (
+                          <Digest value={source.source_sha256} />
+                        ) : (
+                          <span className="font-sans">no checksum</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
               ) : null}
             </section>
           );
@@ -166,9 +171,15 @@ function ReviewItems({
             ) : null}
             {item.caption ? <p className="text-muted-foreground text-sm">{item.caption}</p> : null}
             {problems.length ? (
-              <ul className="list-disc space-y-1 pl-5 text-sm" aria-label={`Problems with ${item.title}`}>
+              <ul
+                className="list-disc space-y-1 pl-5 text-sm"
+                aria-label={`Problems with ${item.title}`}
+              >
                 {problems.map((problem, problemIndex) => (
-                  <li key={problemIndex} className={problem.blocks ? 'text-error' : 'text-warning'}>
+                  <li
+                    key={problemIndex}
+                    className={problem.blocks ? 'text-error font-medium' : 'text-warning'}
+                  >
                     {problem.text}
                   </li>
                 ))}
@@ -258,8 +269,8 @@ function PublicationReview({
           ? boardProblem
           : blockers
             ? blockers === 1
-              ? 'Fix the problem marked “Blocks publishing” first.'
-              : `Fix the ${blockers} problems marked “Blocks publishing” first.`
+              ? '1 problem blocks publishing.'
+              : `${blockers} problems block publishing.`
             : needsReload
               ? 'The board changed. Reload it to continue.'
               : null;
