@@ -25,10 +25,10 @@ import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
 
-export type BoardListParams = { limit?: number; cursor?: string; state?: BoardState };
+type BoardListParams = { limit?: number; cursor?: string; state?: BoardState };
 
 /** One board read with the revision `If-Match` must name on its next command. */
-export type VersionedBoard = { data: BoardDetail; etag: string };
+type VersionedBoard = { data: BoardDetail; etag: string };
 
 const ETAG = /^"board:[0-9a-f-]{36}:(0|[1-9][0-9]*)"$/;
 

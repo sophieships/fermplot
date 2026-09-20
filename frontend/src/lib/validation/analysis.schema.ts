@@ -5,13 +5,13 @@ import { QualitySchema } from './common.schema';
  * `detail` stays nullable and optional for rows older than `analysis_warning_snapshot`
  * (`backend/app/services/audit_snapshots.py`), which always writes `code` and `message`.
  */
-export const AnalysisWarningSchema = z.object({
+const AnalysisWarningSchema = z.object({
   code: z.string().min(1),
   message: z.string().min(1),
   detail: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
-export const AnalysisRunListItemSchema = z.object({
+const AnalysisRunListItemSchema = z.object({
   id: z.string().min(1),
   run_id: z.string().min(1).nullable().optional(),
   analysis_type: z.string().min(1),
@@ -51,7 +51,7 @@ export const DerivedMetricRecomputeRequestSchema = z.object({
  * `value_numeric` is null for series-only result types (`peaks`, payload in `value_json`) and
  * for a scalar the calculation could not produce; `metricValue` in `analysis-tab.tsx` tells them apart.
  */
-export const DerivedMetricReadSchema = z.object({
+const DerivedMetricReadSchema = z.object({
   id: z.string().min(1),
   run_id: z.string().min(1),
   result_type: z.string().min(1),

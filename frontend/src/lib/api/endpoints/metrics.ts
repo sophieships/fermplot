@@ -19,7 +19,7 @@ export interface MetricsListParams {
   offset?: number;
 }
 
-export interface SubMetricDTO {
+interface SubMetricDTO {
   code: string;
   display_name: string;
   priority: number;

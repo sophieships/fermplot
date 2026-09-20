@@ -20,7 +20,7 @@ export interface BlobDownload {
   filename: string | null;
 }
 
-export type ConditionalGetResult<T> =
+type ConditionalGetResult<T> =
   | { notModified: true; etag: string | null }
   | { notModified: false; data: T; etag: string | null };
 

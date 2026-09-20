@@ -14,11 +14,11 @@ import {
  * every field is read from it and nothing is recovered from a current artifact.
  */
 export const PUBLICATION_ITEM_MAX = 24;
-export const CHART_PANEL_MAX = 24;
-export const RETAINED_POINT_MAX = 96_000;
-export const PAYLOAD_BYTES_MAX = 16 * 1024 * 1024;
+const CHART_PANEL_MAX = 24;
+const RETAINED_POINT_MAX = 96_000;
+const PAYLOAD_BYTES_MAX = 16 * 1024 * 1024;
 export const PUBLICATION_PAGE_DEFAULT = 25;
-export const PUBLICATION_RENDERER_PROFILE = 'publication-v1';
+const PUBLICATION_RENDERER_PROFILE = 'publication-v1';
 export const PUBLICATION_RENDER_OPTIONS = {
   width: 1024,
   height: 320,
@@ -26,7 +26,7 @@ export const PUBLICATION_RENDER_OPTIONS = {
   timeZone: 'UTC',
   profile: PUBLICATION_RENDERER_PROFILE,
 } as const;
-export const CAPTION_MAX = 500;
+const CAPTION_MAX = 500;
 const TITLE_MAX = 200;
 
 /** The request's key pattern is the board's; the frozen manifest admits the wider one. */
@@ -41,24 +41,24 @@ export const ACKNOWLEDGEMENT_SUBJECTS = [
 ] as const;
 
 const AcknowledgementSubjectSchema = z.enum(ACKNOWLEDGEMENT_SUBJECTS);
-export const SourceStateSchema = z.enum(['current', 'newer', 'unavailable']);
-export const PinStateSchema = z.enum(['current', 'newer']);
+const SourceStateSchema = z.enum(['current', 'newer', 'unavailable']);
+const PinStateSchema = z.enum(['current', 'newer']);
 
-export const PublicationLayoutSchema = z
+const PublicationLayoutSchema = z
   .object({
     width: z.enum(['full', 'half']).default('full'),
     page_break_before: z.boolean().default(false),
   })
   .strict();
 
-export const PublicationCitationPinSchema = z
+const PublicationCitationPinSchema = z
   .object({
     evidence_item_key: z.string().regex(REQUEST_ITEM_KEY),
     materialization_id: UuidSchema,
   })
   .strict();
 
-export const PublicationItemPinSchema = z
+const PublicationItemPinSchema = z
   .object({
     item_key: z.string().regex(REQUEST_ITEM_KEY),
     artifact_id: UuidSchema,
@@ -87,7 +87,7 @@ export const PublicationItemPinSchema = z
     }
   });
 
-export const PublicationAcknowledgementsSchema = z
+const PublicationAcknowledgementsSchema = z
   .object({
     narrative: z.literal(true),
     sources_and_quality: z.literal(true),
@@ -127,7 +127,7 @@ export const ReportPublishRequestSchema = z
     }
   });
 
-export const ManifestWarningSchema = z
+const ManifestWarningSchema = z
   .object({
     code: z.string().min(1).max(64),
     message: z.string().min(1).max(500),
@@ -136,7 +136,7 @@ export const ManifestWarningSchema = z
   })
   .strict();
 
-export const ManifestCitationSchema = z
+const ManifestCitationSchema = z
   .object({
     evidence_item_key: z.string().regex(MANIFEST_ITEM_KEY),
     artifact_id: UuidSchema,
@@ -147,7 +147,7 @@ export const ManifestCitationSchema = z
   })
   .strict();
 
-export const ManifestCoverageSchema = z
+const ManifestCoverageSchema = z
   .object({
     cells: z.number().int().nonnegative(),
     cells_with_result: z.number().int().nonnegative(),
@@ -270,7 +270,7 @@ export const PublicationManifestSchema = z
   })
   .strict();
 
-export const PublicationSourceStatusSchema = z
+const PublicationSourceStatusSchema = z
   .object({
     source_state: SourceStateSchema,
     definition_state: PinStateSchema,
@@ -279,7 +279,7 @@ export const PublicationSourceStatusSchema = z
   })
   .strict();
 
-export const ReportPublicationReadSchema = z
+const ReportPublicationReadSchema = z
   .object({
     id: UuidSchema,
     board_id: UuidSchema,
@@ -334,22 +334,10 @@ export const ReportPublicationReceiptSchema = z
   .strict();
 
 export type AcknowledgementSubject = z.infer<typeof AcknowledgementSubjectSchema>;
-export type SourceState = z.infer<typeof SourceStateSchema>;
-export type PinState = z.infer<typeof PinStateSchema>;
-export type PublicationLayout = z.infer<typeof PublicationLayoutSchema>;
-export type PublicationCitationPin = z.infer<typeof PublicationCitationPinSchema>;
-export type PublicationItemPin = z.infer<typeof PublicationItemPinSchema>;
-export type PublicationAcknowledgements = z.infer<typeof PublicationAcknowledgementsSchema>;
 export type ReportPublishRequest = z.infer<typeof ReportPublishRequestSchema>;
-export type ManifestWarning = z.infer<typeof ManifestWarningSchema>;
-export type ManifestCitation = z.infer<typeof ManifestCitationSchema>;
-export type ManifestCoverage = z.infer<typeof ManifestCoverageSchema>;
 export type PublicationItem = z.infer<typeof PublicationItemSchema>;
-export type PublicationEvidence = z.infer<typeof PublicationEvidenceSchema>;
-export type PublicationCounts = z.infer<typeof PublicationCountsSchema>;
 export type PublicationManifest = z.infer<typeof PublicationManifestSchema>;
 export type PublicationSourceStatus = z.infer<typeof PublicationSourceStatusSchema>;
-export type ReportPublicationRead = z.infer<typeof ReportPublicationReadSchema>;
 export type ReportPublicationDetail = z.infer<typeof ReportPublicationDetailSchema>;
 export type ReportPublicationPage = z.infer<typeof ReportPublicationPageSchema>;
 export type ReportPublicationReceipt = z.infer<typeof ReportPublicationReceiptSchema>;

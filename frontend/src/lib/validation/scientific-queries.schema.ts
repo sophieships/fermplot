@@ -9,15 +9,14 @@ import { SeriesRepresentationSchema } from './series.schema';
  * the server would refuse rather than send it and read the 422 back.
  */
 export const SELECTION_MAX_RUNS = 512;
-export const SELECTION_MAX_METRICS = 64;
-export const SELECTION_MAX_RESPONSES = 64;
+const SELECTION_MAX_METRICS = 64;
+const SELECTION_MAX_RESPONSES = 64;
 export const SERIES_MIN_POINT_BUDGET = 4;
 export const SERIES_MAX_POINT_BUDGET = 2_000;
 export const SERIES_DEFAULT_POINT_BUDGET = 1_000;
 export const SERIES_RUN_LIMIT = 12;
-export const SERIES_METRIC_LIMIT = 8;
 export const PREPARED_PAGE_DEFAULT = 50;
-export const PREPARED_PAGE_MAX = 200;
+const PREPARED_PAGE_MAX = 200;
 
 const unique = <T>(values: readonly T[] | null | undefined) =>
   values === null || values === undefined || new Set(values).size === values.length;
@@ -105,6 +104,3 @@ export const TableQuerySchema = z
     refinePrepared(query, ctx);
     refineMatrixControls(query, ctx);
   });
-
-export type SeriesQuery = z.infer<typeof SeriesQuerySchema>;
-export type TableQuery = z.infer<typeof TableQuerySchema>;

@@ -31,7 +31,7 @@ export type SummaryParams = Pick<
   condition_kind?: ConditionKind;
 };
 /** A matrix export names either the live selection or one frozen completion milestone. */
-export type MatrixExportParams = { format: 'csv' | 'json' } & (
+type MatrixExportParams = { format: 'csv' | 'json' } & (
   | MatrixParams
   | { completion_snapshot_id: string }
 );

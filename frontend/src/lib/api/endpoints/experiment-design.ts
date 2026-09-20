@@ -16,11 +16,11 @@ import {
 } from '@/lib/validation/experiment-design.schema';
 import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
 
-export type DesignResource = 'factors' | 'design-units' | 'conditions';
-export type VersionedResource = DesignResource | 'responses';
+type DesignResource = 'factors' | 'design-units' | 'conditions';
+type VersionedResource = DesignResource | 'responses';
 export type VersionedDesign<T> = { data: T; etag: string };
-export type DesignPageParams = { offset?: number; limit?: number; include_retired?: boolean };
-export type DesignUnitPageParams = DesignPageParams & {
+type DesignPageParams = { offset?: number; limit?: number; include_retired?: boolean };
+type DesignUnitPageParams = DesignPageParams & {
   unit_id?: string;
   unit_ids?: readonly string[];
 };

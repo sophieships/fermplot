@@ -13,7 +13,7 @@ import {
   type SelectedMetricsRead,
 } from '@/lib/validation/response-input-discovery.schema';
 
-export type DiscoverySelection = { ids?: readonly string[]; limit?: number; offset?: number };
+type DiscoverySelection = { ids?: readonly string[]; limit?: number; offset?: number };
 export type InputRunParams = DiscoverySelection & {
   include_references?: boolean;
   include_archived?: boolean;

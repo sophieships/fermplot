@@ -16,7 +16,7 @@ export const ExperimentTypeSchema = z.enum([
   'comparison',
   'other',
 ]);
-export const ExperimentSchema = z.object({
+const ExperimentSchema = z.object({
   id: UuidSchema,
   name: z.string(),
   description: z.string().nullable().optional(),

@@ -26,9 +26,7 @@ export const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 import { JsonValueSchema } from './common.schema';
 
-export { JsonValueSchema, type JsonValue } from './common.schema';
-
-export const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
+const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
 export const ReasonCodeSchema = z.enum([
   'output_unit_incompatible',
   'acquisition_none_eligible',
@@ -78,7 +76,7 @@ export const ResolverReasonSchema = z.enum([
 
 const Count = z.number().int().nonnegative();
 
-export const RetainedAccountingSchema = z
+const RetainedAccountingSchema = z
   .object({
     quality_excluded: Count,
     missing_value: Count,
@@ -90,7 +88,7 @@ export const RetainedAccountingSchema = z
   })
   .strict();
 
-export const RetainedRateFitSchema = z
+const RetainedRateFitSchema = z
   .object({
     n: Count,
     r_squared: z.number().finite().min(0).max(1).nullable(),
@@ -159,8 +157,8 @@ export const RetainedWindowSchema = z
   .strict();
 
 export const PreparedSampleRoleSchema = z.enum(['treatment', 'control', 'blank', 'unclassified']);
-export const FreshnessSchema = z.enum(['current', 'stale', 'uncomputed', 'unavailable']);
-export const FreshnessReasonSchema = z.enum([
+const FreshnessSchema = z.enum(['current', 'stale', 'uncomputed', 'unavailable']);
+const FreshnessReasonSchema = z.enum([
   'spec_changed',
   'method_changed',
   'resolver_changed',
@@ -169,9 +167,9 @@ export const FreshnessReasonSchema = z.enum([
   'plan_changed',
 ]);
 export const MembershipSchema = z.enum(['home', 'reference']);
-export const SortDirectionSchema = z.enum(['asc', 'desc']);
+const SortDirectionSchema = z.enum(['asc', 'desc']);
 
-export const MatrixSortSchema = z.discriminatedUnion('kind', [
+const MatrixSortSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('run_name'), direction: SortDirectionSchema }).strict(),
   z.object({ kind: z.literal('sample_role'), direction: SortDirectionSchema }).strict(),
   z.object({ kind: z.literal('block'), direction: SortDirectionSchema }).strict(),
@@ -252,10 +250,9 @@ export function refineMatrixControls(
 export type MatrixSort = z.infer<typeof MatrixSortSchema>;
 export type MatrixValueFilter = z.infer<typeof MatrixValueFilterSchema>;
 
-export const MATRIX_DEFAULT_COLUMNS = 4;
 export const MATRIX_MAX_COLUMNS = 12;
 export const MATRIX_MAX_REFERENCES = 12;
-export const MATRIX_MAX_RUNS = 512;
+const MATRIX_MAX_RUNS = 512;
 export const MATRIX_PAGE_SIZE = 50;
 export const MATRIX_MAX_PAGE_SIZE = 200;
 
@@ -297,7 +294,7 @@ export const PreparedResponseSchema = z
   })
   .strict();
 
-export const PreparedConditionSchema = z
+const PreparedConditionSchema = z
   .object({
     id: UuidSchema,
     factor_id: UuidSchema,
@@ -313,7 +310,7 @@ export const PreparedConditionSchema = z
   })
   .strict();
 
-export const PreparedUnitSchema = z
+const PreparedUnitSchema = z
   .object({
     id: UuidSchema,
     label: z.string().nullable(),
@@ -328,7 +325,7 @@ export const PreparedUnitSchema = z
   })
   .strict();
 
-export const PreparedJobSchema = z
+const PreparedJobSchema = z
   .object({
     id: UuidSchema,
     spec_version_id: UuidSchema,
@@ -339,7 +336,7 @@ export const PreparedJobSchema = z
   })
   .strict();
 
-export const PreparedAcquisitionSchema = z
+const PreparedAcquisitionSchema = z
   .object({
     id: UuidSchema,
     source_kind: z.enum(['timeseries', 'assay']),
@@ -396,7 +393,7 @@ export const PreparedCellSchema = z
   })
   .strict();
 
-export const PreparedRunSchema = z
+const PreparedRunSchema = z
   .object({
     id: UuidSchema,
     name: z.string(),
@@ -410,7 +407,7 @@ export const PreparedRunSchema = z
   })
   .strict();
 
-export const PreparedGroupCountSchema = z
+const PreparedGroupCountSchema = z
   .object({
     membership: MembershipSchema,
     archived: z.boolean(),
@@ -431,7 +428,7 @@ export const PreparedTotalsSchema = z
   })
   .strict();
 
-export const PreparedFactorColumnSchema = z
+const PreparedFactorColumnSchema = z
   .object({
     factor_id: UuidSchema,
     factor_version_id: UuidSchema,
@@ -441,7 +438,7 @@ export const PreparedFactorColumnSchema = z
     dimensionless: z.boolean(),
   })
   .strict();
-export const PreparedTreatmentGroupSchema = z
+const PreparedTreatmentGroupSchema = z
   .object({
     id: DigestSchema,
     run_ids: z.array(UuidSchema),
@@ -480,7 +477,6 @@ export const PreparedStudySchema = z
 
 export type Outcome = z.infer<typeof OutcomeSchema>;
 export type ReasonCode = z.infer<typeof ReasonCodeSchema>;
-export type ResolverReason = z.infer<typeof ResolverReasonSchema>;
 export type Freshness = z.infer<typeof FreshnessSchema>;
 export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;
 export type PreparedSampleRole = z.infer<typeof PreparedSampleRoleSchema>;
@@ -488,15 +484,7 @@ export type SortDirection = z.infer<typeof SortDirectionSchema>;
 export type RetainedScalarResult = z.infer<typeof RetainedScalarResultSchema>;
 export type RetainedUnit = z.infer<typeof RetainedUnitSchema>;
 export type RetainedWindow = z.infer<typeof RetainedWindowSchema>;
-export type PreparedSelection = z.infer<typeof PreparedSelectionSchema>;
 export type PreparedResponse = z.infer<typeof PreparedResponseSchema>;
-export type PreparedSpec = z.infer<typeof PreparedSpecSchema>;
-export type PreparedUnit = z.infer<typeof PreparedUnitSchema>;
-export type PreparedCondition = z.infer<typeof PreparedConditionSchema>;
-export type PreparedJob = z.infer<typeof PreparedJobSchema>;
-export type PreparedEvidence = z.infer<typeof PreparedEvidenceSchema>;
 export type PreparedCell = z.infer<typeof PreparedCellSchema>;
 export type PreparedRun = z.infer<typeof PreparedRunSchema>;
-export type PreparedGroupCount = z.infer<typeof PreparedGroupCountSchema>;
-export type PreparedTotals = z.infer<typeof PreparedTotalsSchema>;
 export type PreparedStudy = z.infer<typeof PreparedStudySchema>;

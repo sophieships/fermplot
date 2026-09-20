@@ -3,7 +3,7 @@ import { DataRevisionSchema } from './common.schema';
 import { ResolutionStatusSchema } from './file-upload.schema';
 import { BoundUploadDestinationSchema } from './upload-destination.schema';
 
-export const IngestionResultSchema = z.object({
+const IngestionResultSchema = z.object({
   file_id: z.string().nullable().optional(),
   run_id: z.string().min(1),
   data_revision: DataRevisionSchema,
@@ -50,7 +50,7 @@ export const IngestionAcceptedResponseSchema = z.object({
   completed_at: z.string().nullable().optional(),
 });
 
-export const IngestionJobListItemSchema = z.object({
+const IngestionJobListItemSchema = z.object({
   id: z.string().min(1),
   data_source_id: z.string().min(1),
   status: z.string().min(1),
@@ -81,5 +81,4 @@ export const IngestionJobListResponseSchema = z.object({
 export type IngestionJobListItem = z.infer<typeof IngestionJobListItemSchema>;
 export type IngestionJobListResponse = z.infer<typeof IngestionJobListResponseSchema>;
 export type IngestionJobDetail = z.infer<typeof IngestionJobDetailSchema>;
-export type IngestionResult = z.infer<typeof IngestionResultSchema>;
 export type IngestionAcceptedResponse = z.infer<typeof IngestionAcceptedResponseSchema>;

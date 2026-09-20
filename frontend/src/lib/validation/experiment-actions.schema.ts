@@ -53,7 +53,7 @@ const PageSchema = z.object({
   limit: z.number().int().min(1).max(200),
   offset: z.number().int().nonnegative(),
 });
-export const ReferenceRunSchema = z
+const ReferenceRunSchema = z
   .object({
     id: UuidSchema,
     run_id: UuidSchema,
@@ -71,7 +71,7 @@ export const ReferenceRunSchema = z
 export const ReferenceRunPageSchema = PageSchema.extend({
   references: z.array(ReferenceRunSchema),
 });
-export const CompletionSnapshotSchema = z.object({
+const CompletionSnapshotSchema = z.object({
   id: UuidSchema,
   experiment_id: UuidSchema,
   record_revision: RevisionSchema,
@@ -89,7 +89,7 @@ export const CompletionSnapshotPageSchema = PageSchema.extend({
   snapshots: z.array(CompletionSnapshotSchema),
 });
 const EvidenceRowSchema = z.record(z.string(), z.unknown());
-export const ExperimentContextSchema = z
+const ExperimentContextSchema = z
   .object({
     schema_version: z.literal(1),
     catalogue_epoch: RevisionSchema,
@@ -141,7 +141,7 @@ export const ExperimentContextSchema = z
     ),
   })
   .passthrough();
-export const UnavailableResponseManifestSchema = z
+const UnavailableResponseManifestSchema = z
   .object({
     schema_version: z.literal(1),
     availability: z.literal('responses_unavailable'),
@@ -210,7 +210,7 @@ const MoveFields = {
   experiment_id: UuidSchema,
   acknowledge_reference_removal: z.boolean(),
 };
-export const ExecutionMoveSchema = z.union([
+const ExecutionMoveSchema = z.union([
   z.object({ ...MoveFields, unit_id: UuidSchema }).strict(),
   z.object({ ...MoveFields, unit: BoundUnitCreateSchema }).strict(),
 ]);
@@ -297,8 +297,6 @@ export type ExperimentTransition = z.infer<typeof ExperimentTransitionSchema>;
 export type TransitionAction = ExperimentTransition['action'];
 export type ReferenceRunAdd = z.infer<typeof ReferenceRunAddSchema>;
 export type ReferenceRun = z.infer<typeof ReferenceRunSchema>;
-export type ReferenceRunPage = z.infer<typeof ReferenceRunPageSchema>;
-export type CompletionSnapshot = z.infer<typeof CompletionSnapshotSchema>;
 export type CompletionSnapshotDetail = z.infer<typeof CompletionSnapshotDetailSchema>;
 export type CompletionAcknowledgmentReason = z.infer<
   typeof CompletionAcknowledgmentDetailSchema

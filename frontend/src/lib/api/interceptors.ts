@@ -1,13 +1,13 @@
-export type RequestInterceptor = (
+type RequestInterceptor = (
   config: RequestInit & { url: string }
 ) => (RequestInit & { url: string }) | Promise<RequestInit & { url: string }>;
 
-export type ResponseInterceptor = (
+type ResponseInterceptor = (
   response: Response,
   request: RequestInit & { url: string }
 ) => Response | Promise<Response>;
 
-export type ErrorInterceptor = (
+type ErrorInterceptor = (
   error: Error,
   request: RequestInit & { url: string }
 ) => Error | Promise<Error>;

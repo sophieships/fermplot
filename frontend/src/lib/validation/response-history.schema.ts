@@ -24,7 +24,7 @@ export const RefreshRequestSchema = RecomputeRequestSchema.innerType()
 export type RefreshRequest = z.infer<typeof RefreshRequestSchema>;
 
 const Count = z.number().int().nonnegative();
-export const ResponseHistoryEntrySchema = z
+const ResponseHistoryEntrySchema = z
   .object({
     job_id: UuidSchema,
     spec_version_id: UuidSchema,
@@ -80,7 +80,7 @@ export const ResponseHistorySchema = z
     offset: Count,
   })
   .strict();
-export const ResponseFieldChangeSchema = z
+const ResponseFieldChangeSchema = z
   .object({
     path: z.string(),
     before: JsonValueSchema,

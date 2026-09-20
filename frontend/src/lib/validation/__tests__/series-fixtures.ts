@@ -1,9 +1,9 @@
 import type { ObservationOrigin, SeriesDescriptor } from '../series.schema';
 
-export const FIXTURE_RUN_ID = '123e4567-e89b-42d3-a456-426614174000';
+const FIXTURE_RUN_ID = '123e4567-e89b-42d3-a456-426614174000';
 export const FIXTURE_ACQUISITION_ID = '123e4567-e89b-42d3-a456-426614174001';
 export const FIXTURE_SOURCE_ID = '123e4567-e89b-42d3-a456-426614174002';
-export const FIXTURE_METRIC_ID = '123e4567-e89b-42d3-a456-426614174003';
+const FIXTURE_METRIC_ID = '123e4567-e89b-42d3-a456-426614174003';
 export const FIXTURE_SERIES_ID = `acquisition-v1:${'1'.repeat(64)}`;
 
 export function fixtureOrigin(rowIndex = 0): ObservationOrigin {

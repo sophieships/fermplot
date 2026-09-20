@@ -30,19 +30,19 @@ import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
 
-export type ArtifactPageParams = {
+type ArtifactPageParams = {
   limit?: number;
   cursor?: string;
 };
 
 /** `state` and `kind` narrow the statement; `freshness` narrows the computed data state. */
-export type ArtifactListParams = ArtifactPageParams & {
+type ArtifactListParams = ArtifactPageParams & {
   state?: ArtifactState;
   kind?: ArtifactKindName;
   freshness?: DataState;
 };
 
-export type ArtifactRequestListParams = {
+type ArtifactRequestListParams = {
   limit?: number;
   cursor?: string;
   artifact_id?: string;
@@ -50,7 +50,7 @@ export type ArtifactRequestListParams = {
 };
 
 /** One artifact read with the revision `If-Match` must name on its next command. */
-export type VersionedArtifact = { data: ArtifactDetail; etag: string };
+type VersionedArtifact = { data: ArtifactDetail; etag: string };
 
 const ETAG = /^"artifact:[0-9a-f-]{36}:(0|[1-9][0-9]*)"$/;
 

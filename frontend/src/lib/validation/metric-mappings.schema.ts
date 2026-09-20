@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { UuidSchema } from './common.schema';
 
-export const MappingResolutionMethodSchema = z.enum([
+const MappingResolutionMethodSchema = z.enum([
   'exact',
   'fuzzy',
   'auto_created',
@@ -10,16 +10,14 @@ export const MappingResolutionMethodSchema = z.enum([
   'unresolved',
 ]);
 
-export const MappingUnitResolutionSchema = z.enum([
+const MappingUnitResolutionSchema = z.enum([
   'absent',
   'absent_default',
   'resolved',
   'explicit_unresolved',
 ]);
 
-export const MappingConfirmationStateSchema = z.enum(['all', 'confirmed', 'unconfirmed']);
-
-export const MetricMappingMetricSummarySchema = z.object({
+const MetricMappingMetricSummarySchema = z.object({
   id: UuidSchema,
   code: z.string().min(1),
   display_name: z.string().min(1),
@@ -27,21 +25,21 @@ export const MetricMappingMetricSummarySchema = z.object({
   is_reviewed: z.boolean(),
 });
 
-export const MetricMappingUnitSummarySchema = z.object({
+const MetricMappingUnitSummarySchema = z.object({
   id: UuidSchema,
   symbol: z.string().min(1),
   name: z.string().min(1),
   unit_type: z.string().min(1),
 });
 
-export const MetricMappingCandidateSchema = z.object({
+const MetricMappingCandidateSchema = z.object({
   code: z.string().min(1),
   measurement_type_id: UuidSchema.nullable().optional(),
   display_name: z.string().nullable().optional(),
   is_reviewed: z.boolean().nullable().optional(),
 });
 
-export const MetricMappingDataSourceSummarySchema = z.object({
+const MetricMappingDataSourceSummarySchema = z.object({
   id: UuidSchema,
   run_id: UuidSchema,
   source_type: z.string().min(1),
@@ -52,7 +50,7 @@ export const MetricMappingDataSourceSummarySchema = z.object({
   ingested_at: z.string().nullable().optional(),
 });
 
-export const MetricMappingSampleValueSchema = z.object({
+const MetricMappingSampleValueSchema = z.object({
   row_index: z.number().int().nonnegative(),
   time_hours: z.number().nullable().optional(),
   value_raw: z.string().nullable().optional(),
@@ -60,7 +58,7 @@ export const MetricMappingSampleValueSchema = z.object({
   unit_raw: z.string().nullable().optional(),
 });
 
-export const MetricMappingSourceContextSchema = z.object({
+const MetricMappingSourceContextSchema = z.object({
   raw_count: z.number().int().nonnegative(),
   unit_raw_values: z.array(z.string()),
   time_hours_min: z.number().nullable().optional(),
@@ -97,7 +95,7 @@ export const MetricMappingListResponseSchema = z.object({
   has_more: z.boolean(),
 });
 
-export type MappingConfirmationState = z.infer<typeof MappingConfirmationStateSchema>;
+export type MappingConfirmationState = 'all' | 'confirmed' | 'unconfirmed';
 export type MappingResolutionMethod = z.infer<typeof MappingResolutionMethodSchema>;
 export type MetricMapping = z.infer<typeof MetricMappingSchema>;
 export type MetricMappingListResponse = z.infer<typeof MetricMappingListResponseSchema>;

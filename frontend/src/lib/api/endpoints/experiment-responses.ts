@@ -25,8 +25,8 @@ import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 import { readVersionedPage } from './experiment-design';
 
-export type ResponsePageParams = { offset?: number; limit?: number; include_retired?: boolean };
-export type JobPageParams = {
+type ResponsePageParams = { offset?: number; limit?: number; include_retired?: boolean };
+type JobPageParams = {
   offset: number;
   limit: number;
   batch_id?: string;

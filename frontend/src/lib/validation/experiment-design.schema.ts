@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { UuidSchema } from './common.schema';
 
-export const FactorKindSchema = z.enum(['numeric', 'categorical']);
+const FactorKindSchema = z.enum(['numeric', 'categorical']);
 export const SampleRoleSchema = z.enum(['treatment', 'control', 'blank']);
 export const DesignRoleSchema = z.enum(['factorial', 'center_point', 'validation', 'unspecified']);
 export const ReplicateKindSchema = z.enum(['biological', 'technical', 'unspecified']);
@@ -14,7 +14,7 @@ const PageSchema = z.object({
   offset: z.number().int().nonnegative(),
 });
 
-export function isConditionDecimal(value: string): boolean {
+function isConditionDecimal(value: string): boolean {
   const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(value);
   if (!match || value.length > 80) return false;
   const fraction = match[3] ?? match[4] ?? '';
@@ -35,7 +35,7 @@ export const ConditionDecimalSchema = z
     isConditionDecimal,
     'Use a finite decimal with at most 38 total digits and 18 decimal places.'
   );
-export const FactorVersionSchema = z.object({
+const FactorVersionSchema = z.object({
   id: UuidSchema,
   version: z.number().int().positive(),
   name: z.string(),
@@ -44,7 +44,7 @@ export const FactorVersionSchema = z.object({
   dimensionless: z.boolean(),
   levels: z.array(z.string()).nullable(),
 });
-export const FactorSchema = z.object({
+const FactorSchema = z.object({
   id: UuidSchema,
   name: z.string(),
   kind: FactorKindSchema,
@@ -66,7 +66,7 @@ export const PlannedUnitSchema = z.object({
   note: z.string().nullable(),
   retired_at: z.string().nullable(),
 });
-export const ConditionSchema = z
+const ConditionSchema = z
   .object({
     id: UuidSchema,
     unit_id: UuidSchema,
@@ -88,7 +88,7 @@ export const ConditionSchema = z
 export const FactorPageSchema = PageSchema.extend({ factors: z.array(FactorSchema) });
 export const PlannedUnitPageSchema = PageSchema.extend({ units: z.array(PlannedUnitSchema) });
 export const ConditionPageSchema = PageSchema.extend({ assignments: z.array(ConditionSchema) });
-export const DesignCatalogUnitSchema = z.object({
+const DesignCatalogUnitSchema = z.object({
   id: UuidSchema,
   name: z.string(),
   symbol: z.string(),
@@ -98,7 +98,7 @@ export const DesignCatalogUnitSchema = z.object({
 export const DesignCatalogSchema = z.array(DesignCatalogUnitSchema);
 
 const RetirementSchema = z.object({ id: UuidSchema, retire: z.literal(true) }).strict();
-export const FactorUpsertSchema = z
+const FactorUpsertSchema = z
   .object({
     id: UuidSchema.optional(),
     name: z.string().trim().min(1).max(120).optional(),
@@ -129,7 +129,7 @@ export const FactorBatchSchema = z
       .max(20),
   })
   .strict();
-export const UnitUpsertSchema = z
+const UnitUpsertSchema = z
   .object({
     id: UuidSchema.optional(),
     label: ShortTextSchema.optional(),

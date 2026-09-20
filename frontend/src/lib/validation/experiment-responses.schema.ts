@@ -18,7 +18,7 @@ export const MethodNameSchema = z.enum([
 ]);
 export const SourceKindSchema = z.enum(['measurements', 'assay_results']);
 export const EventSelectionSchema = z.enum(['exact', 'prior', 'next', 'nearest']);
-export const SelectableQualitySchema = z.enum(['good', 'suspect']);
+const SelectableQualitySchema = z.enum(['good', 'suspect']);
 const FiniteHours = z.number().finite();
 const Label = z.string().trim().min(1);
 
@@ -27,17 +27,13 @@ function uniqueRuns<T extends { run_id: string }>(bindings: T[], context: z.Refi
     context.addIssue({ code: 'custom', message: 'A run is bound more than once.' });
 }
 
-export const RunAcquisitionBindingSchema = z
+const RunAcquisitionBindingSchema = z
   .object({ run_id: UuidSchema, acquisition_id: UuidSchema })
   .strict();
-export const RunPhaseBindingSchema = z
-  .object({ run_id: UuidSchema, phase_id: UuidSchema })
-  .strict();
-export const RunEventBindingSchema = z
-  .object({ run_id: UuidSchema, event_id: UuidSchema })
-  .strict();
+const RunPhaseBindingSchema = z.object({ run_id: UuidSchema, phase_id: UuidSchema }).strict();
+const RunEventBindingSchema = z.object({ run_id: UuidSchema, event_id: UuidSchema }).strict();
 
-export const AcquisitionSelectionSchema = z.discriminatedUnion('policy', [
+const AcquisitionSelectionSchema = z.discriminatedUnion('policy', [
   z.object({ policy: z.literal('unique_eligible_acquisition:v1') }).strict(),
   z
     .object({
@@ -46,7 +42,7 @@ export const AcquisitionSelectionSchema = z.discriminatedUnion('policy', [
     })
     .strict(),
 ]);
-export const PhaseSelectorSchema = z.discriminatedUnion('policy', [
+const PhaseSelectorSchema = z.discriminatedUnion('policy', [
   z.object({ policy: z.literal('unique_phase_type:v1'), phase_type: Label }).strict(),
   z
     .object({
@@ -55,7 +51,7 @@ export const PhaseSelectorSchema = z.discriminatedUnion('policy', [
     })
     .strict(),
 ]);
-export const EventSelectorSchema = z.discriminatedUnion('policy', [
+const EventSelectorSchema = z.discriminatedUnion('policy', [
   z.object({ policy: z.literal('unique_event_type:v1'), event_type: Label }).strict(),
   z
     .object({
@@ -65,7 +61,7 @@ export const EventSelectorSchema = z.discriminatedUnion('policy', [
     .strict(),
 ]);
 
-export const WindowSchema = z.discriminatedUnion('kind', [
+const WindowSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('all') }).strict(),
   z
     .object({ kind: z.literal('interval'), start_hours: FiniteHours, end_hours: FiniteHours })
@@ -74,7 +70,7 @@ export const WindowSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('event'), event: EventSelectorSchema }).strict(),
 ]);
 
-export const SpecInputSchema = z
+const SpecInputSchema = z
   .object({
     metric_id: UuidSchema,
     source_kind: SourceKindSchema,
@@ -87,7 +83,7 @@ export const SpecInputSchema = z
     path: ['assay_method'],
   });
 
-export const SpecSelectionSchema = z
+const SpecSelectionSchema = z
   .object({
     window: WindowSchema,
     quality: z
@@ -105,7 +101,7 @@ export const SpecSelectionSchema = z
     { message: 'The window start must not exceed its end.', path: ['window', 'end_hours'] }
   );
 
-export const EventValueParametersSchema = z
+const EventValueParametersSchema = z
   .object({ selection: EventSelectionSchema, tolerance_hours: FiniteHours })
   .strict()
   .refine(
@@ -124,8 +120,8 @@ export const SpecOutputSchema = z
     path: ['unit_id'],
   });
 
-export const RateFitSchema = z.enum(['linear', 'log_linear']);
-export const RateParametersSchema = z
+const RateFitSchema = z.enum(['linear', 'log_linear']);
+const RateParametersSchema = z
   .object({
     fit: RateFitSchema,
     input_basis: SpecOutputSchema,
@@ -139,7 +135,7 @@ export const RateApprovalSchema = z
     rationale: z.string().trim().min(1),
   })
   .strict();
-export const RateUnitPinSchema = z
+const RateUnitPinSchema = z
   .object({
     output_unit_id: UuidSchema,
     numerator_unit_id: UuidSchema.nullable(),
@@ -153,7 +149,7 @@ export const RetainedRateContextSchema = z
   .strict();
 export type RateChoice = z.infer<typeof RetainedRateContextSchema>;
 
-export const CalculationSchema = z.discriminatedUnion('method', [
+const CalculationSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('rate:v1'), parameters: RateParametersSchema }).strict(),
   z
     .object({
@@ -194,7 +190,7 @@ export const ResponseObjectiveSchema = z.enum([
 ]);
 export const ResponseDecimalSchema = ConditionDecimalSchema;
 
-export const SpecVersionReadSchema = z
+const SpecVersionReadSchema = z
   .object({
     id: UuidSchema,
     version: z.number().int().positive(),
@@ -235,7 +231,7 @@ export const ResponsePageSchema = z
 const RetirementSchema = z.object({ id: UuidSchema, retire: z.literal(true) }).strict();
 // Omitted keeps the stored value, explicit null clears a target or range; the required
 // fields may be omitted on an edit but never sent as null.
-export const ResponseUpsertSchema = z
+const ResponseUpsertSchema = z
   .object({
     id: UuidSchema.optional(),
     label: z.string().trim().min(1).max(120).optional(),
@@ -271,15 +267,9 @@ export type MethodName = z.infer<typeof MethodNameSchema>;
 export type SourceKind = z.infer<typeof SourceKindSchema>;
 export type EventSelection = z.infer<typeof EventSelectionSchema>;
 export type ScientificSpecV1 = z.infer<typeof ScientificSpecV1Schema>;
-export type SpecWindow = z.infer<typeof WindowSchema>;
-export type AcquisitionSelection = z.infer<typeof AcquisitionSelectionSchema>;
-export type PhaseSelector = z.infer<typeof PhaseSelectorSchema>;
-export type EventSelector = z.infer<typeof EventSelectorSchema>;
 export type ResponseObjective = z.infer<typeof ResponseObjectiveSchema>;
-export type SpecVersionRead = z.infer<typeof SpecVersionReadSchema>;
 export type ResponseDefinition = z.infer<typeof ResponseDefinitionSchema>;
 export type ResponsePage = z.infer<typeof ResponsePageSchema>;
-export type ResponseUpsert = z.infer<typeof ResponseUpsertSchema>;
 export type ResponseBatch = z.infer<typeof ResponseBatchSchema>;
 
 export const ResponseJobStateSchema = z.enum([
@@ -294,14 +284,14 @@ export const TERMINAL_JOB_STATES: readonly ResponseJobState[] = [
   'failed',
   'cancelled',
 ];
-export const RECOMPUTE_MAX_RUNS = 512;
-export const RECOMPUTE_MAX_VERSIONS = 12;
-export const RECOMPUTE_MAX_PAIRS = 6144;
+const RECOMPUTE_MAX_RUNS = 512;
+const RECOMPUTE_MAX_VERSIONS = 12;
+const RECOMPUTE_MAX_PAIRS = 6144;
 export const JOB_PAGE_SIZE = 50;
 
 // `job_etag` in `backend/app/services/response_jobs.py`; cancellation sends it back as
 // If-Match, so a value that is not a job control ETag must never reach that header.
-export const JobEtagSchema = z.string().regex(/^"response_job:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
+const JobEtagSchema = z.string().regex(/^"response_job:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
 
 export const ResponseJobSchema = z
   .object({

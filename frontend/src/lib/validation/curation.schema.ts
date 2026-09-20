@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { RunDataRevisionSchema, UuidSchema } from './common.schema';
 
-export { RunDataRevisionSchema } from './common.schema';
-
-export const CurationActionTypeSchema = z.enum([
+const CurationActionTypeSchema = z.enum([
   'mark_invalid',
   'mark_suspect',
   'restore_quality',
@@ -13,7 +11,7 @@ export const CurationActionTypeSchema = z.enum([
   'reverse_action',
 ]);
 
-export const CurationActionStatusSchema = z.enum(['applied', 'reversed', 'failed']);
+const CurationActionStatusSchema = z.enum(['applied', 'reversed', 'failed']);
 
 export const CurationActionSchema = z.object({
   id: UuidSchema,

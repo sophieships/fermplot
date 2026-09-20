@@ -15,26 +15,26 @@ import {
  */
 export const BOARD_ITEM_LIMIT = 24;
 export const BOARD_PAGE_DEFAULT = 25;
-export const CAPTION_MAX = 500;
+const CAPTION_MAX = 500;
 const ITEM_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export const BoardModeSchema = z.enum(['grid', 'document']);
 const BoardStateSchema = z.enum(['active', 'archived']);
-export const BoardItemBindingSchema = z.enum(['current', 'pinned']);
+const BoardItemBindingSchema = z.enum(['current', 'pinned']);
 const BoardItemOriginSchema = z.enum(['manual', 'template', 'detached']);
 const CitationStateSchema = z.enum(['current', 'older']);
 const AuthorshipSchema = z.enum(['human', 'agent']);
 
 const ItemKeySchema = z.string().regex(ITEM_KEY);
 
-export const BoardItemLayoutSchema = z
+const BoardItemLayoutSchema = z
   .object({
     column_span: z.number().int().min(1).max(12).default(12),
     row_span: z.number().int().min(1).max(4).default(1),
   })
   .strict();
 
-export const BoardCitationWriteSchema = z
+const BoardCitationWriteSchema = z
   .object({ evidence_item_key: ItemKeySchema, materialization_id: UuidSchema })
   .strict();
 
@@ -106,7 +106,7 @@ const BoardCitationReadSchema = z
   })
   .strict();
 
-export const BoardItemReadSchema = z
+const BoardItemReadSchema = z
   .object({
     id: UuidSchema,
     item_key: z.string(),
@@ -181,12 +181,8 @@ export type BoardItemBinding = z.infer<typeof BoardItemBindingSchema>;
 export type BoardItemOrigin = z.infer<typeof BoardItemOriginSchema>;
 export type CitationState = z.infer<typeof CitationStateSchema>;
 export type Authorship = z.infer<typeof AuthorshipSchema>;
-export type BoardItemLayout = z.infer<typeof BoardItemLayoutSchema>;
 export type BoardCitationWrite = z.infer<typeof BoardCitationWriteSchema>;
-export type BoardItemWrite = z.infer<typeof BoardItemWriteSchema>;
 export type BoardDocument = z.infer<typeof BoardDocumentSchema>;
-export type BoardTemplateProvenance = z.infer<typeof BoardTemplateProvenanceSchema>;
-export type BoardCitationRead = z.infer<typeof BoardCitationReadSchema>;
 export type BoardItemRead = z.infer<typeof BoardItemReadSchema>;
 export type BoardRead = z.infer<typeof BoardReadSchema>;
 export type BoardDetail = z.infer<typeof BoardDetailSchema>;

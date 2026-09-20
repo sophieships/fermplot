@@ -22,7 +22,7 @@ import { checked } from '../checked';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
-export type PublicationListParams = { limit?: number; cursor?: string; board_id?: string };
+type PublicationListParams = { limit?: number; cursor?: string; board_id?: string };
 
 export const reportsAPI = {
   list: (params: PublicationListParams = {}, config: RequestConfig = {}) =>
