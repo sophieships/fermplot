@@ -106,12 +106,6 @@ def _verify_api_key(api_key: str) -> bool:
     """Verify API key against stored hash."""
     expected_hash = os.getenv("API_KEY_HASH")
     if not expected_hash:
-        dev_key = os.getenv("DEV_API_KEY")
-        if dev_key:
-            logger.warning(
-                "Using DEV_API_KEY for development — this should never be deployed to production"
-            )
-            return hmac.compare_digest(api_key, dev_key)
         if os.getenv("AUTH_MODE", AuthMode.API_KEY.value) == AuthMode.API_KEY.value:
             logger.error(
                 "API_KEY_HASH is not configured while AUTH_MODE=api_key; "

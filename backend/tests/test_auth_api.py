@@ -408,29 +408,6 @@ def test_get_current_actor_rejects_inactive_service_principal(
     assert exc_info.value.detail == "Principal deactivated"
 
 
-def test_require_auth_logs_dev_api_key_fallback(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-):
-    api_key = "dev-key"
-
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.delenv("API_KEY_HASH", raising=False)
-    monkeypatch.setenv("DEV_API_KEY", api_key)
-
-    with caplog.at_level("WARNING"):
-        principal = require_auth(
-            request=_make_request(),
-            x_api_key=api_key,
-            authorization=None,
-            db=_make_db(),
-        )
-
-    assert principal.principal_type == "service"
-    assert "Using DEV_API_KEY for development" in caplog.text
-
-
 def test_get_auth_me_returns_resolved_principal(
     auth_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
