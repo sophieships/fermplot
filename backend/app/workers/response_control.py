@@ -42,7 +42,12 @@ from app.services.scientific_admission import (
     lock_workspace_control,
     occupied_slot_count,
 )
-from app.workers.attempt_updates import update_unfinished_attempt
+from app.workers.attempt_updates import (
+    bound_control_session,
+    clear_attempt_backend,
+    register_attempt_backend,
+    update_unfinished_attempt,
+)
 from app.workers.process_identity import HostIdentity, process_start_ticks
 
 DEFAULT_LEASE_SECONDS = 120
@@ -55,8 +60,6 @@ TRANSIENT_FAILURES = frozenset(
 )
 PUBLISHED = "published"
 SQL_DEADLINE_EXCEEDED = "sql_deadline_exceeded"
-CONTROL_LOCK_TIMEOUT_MS = 2_000
-CONTROL_STATEMENT_TIMEOUT_MS = 5_000
 BACKEND_TERMINATE_WAIT_MS = 1_000
 
 
@@ -141,12 +144,6 @@ def control_engine(database_url: str, application_name: str) -> Engine:
         hide_parameters=True,
         connect_args={"application_name": application_name},
     )
-
-
-def bound_control_session(db: Session) -> None:
-    """Apply the short control-write timeouts to one transaction."""
-    db.execute(text(f"SET LOCAL lock_timeout = {CONTROL_LOCK_TIMEOUT_MS}"))
-    db.execute(text(f"SET LOCAL statement_timeout = {CONTROL_STATEMENT_TIMEOUT_MS}"))
 
 
 def claim_next_attempt(
@@ -493,31 +490,14 @@ class ResponseAttemptGuard:
 
     def register_backend(self, connection: Connection) -> None:
         """Name the scientific connection and record its PID and start time."""
-        application_name = f"fermplot-response:{self.claimed.attempt_id}"
-        connection.execute(
-            text("SELECT set_config('application_name', :name, false)"),
-            {"name": application_name},
-        )
-        pid, backend_start = connection.execute(
-            text(
-                "SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()"
-            )
-        ).one()
-        with Session(self._control) as db:
-            bound_control_session(db)
-            matched = update_unfinished_attempt(
-                db,
-                ResponseJobAttempt,
-                self.claimed.attempt_id,
-                self.claimed.token,
-                {
-                    "backend_pid": pid,
-                    "backend_start": backend_start,
-                    "backend_application_name": application_name,
-                },
-            )
-            db.commit()
-        if not matched:
+        if not register_attempt_backend(
+            self._control,
+            connection,
+            ResponseJobAttempt,
+            self.claimed.attempt_id,
+            self.claimed.token,
+            f"fermplot-response:{self.claimed.attempt_id}",
+        ):
             raise AttemptRefused("lease_lost")
         self._backend_registered = True
         self.check_active()
@@ -525,16 +505,9 @@ class ResponseAttemptGuard:
     def clear_backend(self) -> None:
         """Forget the backend identity after its snapshot connection has closed."""
         self._backend_registered = False
-        with Session(self._control) as db:
-            bound_control_session(db)
-            update_unfinished_attempt(
-                db,
-                ResponseJobAttempt,
-                self.claimed.attempt_id,
-                self.claimed.token,
-                {"backend_pid": None, "backend_start": None, "backend_application_name": None},
-            )
-            db.commit()
+        clear_attempt_backend(
+            self._control, ResponseJobAttempt, self.claimed.attempt_id, self.claimed.token
+        )
 
     def fence_publication(self, db: Session) -> None:
         """Lock response, job, attempt, pointer and plan; refuse a stale or refused attempt."""
