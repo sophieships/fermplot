@@ -432,7 +432,7 @@ export function MatrixControls({
                     : `response:${selection.valueFilter?.response_id}`)
               )?.label
             }{' '}
-            {selection.valueFilter.operator} {selection.valueFilter.value}. Summary is unchanged.
+            {selection.valueFilter.operator} {selection.valueFilter.value}
           </p>
         )}
       </form>
@@ -530,10 +530,7 @@ export function MatrixReferenceChooser({
   if (!references.length) return null;
   return (
     <fieldset className="space-y-2" disabled={disabled}>
-      <legend
-        className="text-sm font-medium"
-        title="References are evidence, not study members, and do not rank."
-      >
+      <legend className="text-sm font-medium">
         Include reference runs ({chosen.length} of maximum {MATRIX_MAX_REFERENCES})
       </legend>
       <ul className="flex flex-wrap gap-x-4 gap-y-2">
@@ -811,9 +808,8 @@ export function CohortRefusal({ study }: { study: PreparedStudy }) {
     <Alert variant="error">
       <AlertDescription>
         <p>
-          This study exceeds the prepared cohort capacity. The server returns a bounded page of run
-          identities and refuses value sorting and complete-cohort operations until the selection is
-          narrowed.
+          This study exceeds the prepared cohort capacity. Value sorting and complete-cohort
+          operations are refused until the selection is narrowed.
         </p>
         <p className="mt-2">
           {study.totals.home_runs} study runs and {study.totals.references} references are in scope;

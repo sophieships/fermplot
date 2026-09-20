@@ -150,9 +150,6 @@ function JobDetail({ jobId, enabled }: { jobId: string; enabled: boolean }) {
           </dd>
         </div>
       )}
-      <p className="text-muted-foreground col-span-2 text-xs sm:col-span-3">
-        A succeeded job does not make a cell current. The matrix cell owns freshness.
-      </p>
     </dl>
   );
 }

@@ -32,8 +32,7 @@ export function CohortStrip({ runs, cap, slotColor, onRemove, onAddRuns }: Cohor
       <AddRunsButton onClick={onAddRuns} />
       <span className="text-xs whitespace-nowrap text-muted-foreground">
         <span className="font-mono tabular-nums">{runs.length}</span> of{' '}
-        <span className="font-mono tabular-nums">{cap}</span> {runs.length === 1 ? 'run' : 'runs'} ·
-        colour is the run
+        <span className="font-mono tabular-nums">{cap}</span> {runs.length === 1 ? 'run' : 'runs'}
       </span>
     </div>
   );

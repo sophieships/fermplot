@@ -161,7 +161,7 @@ describe('comparisonEmptyState', () => {
     );
 
     expect(state?.kind).toBe('no-match');
-    expect(state?.description).toContain('good and suspect points only');
+    expect(state?.description).toContain('curation marked invalid are never plotted');
     expect(state?.description).not.toContain('quality filter');
   });
 
@@ -169,7 +169,7 @@ describe('comparisonEmptyState', () => {
     const state = comparisonEmptyState(buildComparison());
 
     expect(state?.kind).toBe('no-match');
-    expect(state?.description).toContain('no numeric metrics');
+    expect(state?.description).toContain('returned no numeric metrics');
     expect(state?.causes).toEqual([]);
   });
 });

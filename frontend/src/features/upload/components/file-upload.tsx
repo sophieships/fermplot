@@ -359,9 +359,6 @@ export default function FileUpload({
                 </option>
               ))}
             </select>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Choose how this file is ingested: continuous time-series or offline assay results
-            </p>
           </div>
           <div>
             <label
@@ -376,7 +373,11 @@ export default function FileUpload({
               onChange={(e) => setSelectedTimezone(e.target.value)}
               disabled={timezoneStatus === 'loading' || destinationLocked}
               aria-describedby={
-                timezoneStatus === 'error' ? 'timezone-help timezone-status' : 'timezone-help'
+                timezoneStatus === 'loading'
+                  ? 'timezone-help'
+                  : timezoneStatus === 'error'
+                    ? 'timezone-status'
+                    : undefined
               }
               className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             >
@@ -391,11 +392,11 @@ export default function FileUpload({
                 </option>
               ))}
             </select>
-            <p id="timezone-help" className="mt-1 text-xs text-muted-foreground">
-              {timezoneStatus === 'loading'
-                ? 'Loading the workspace default timezone...'
-                : 'Select the timezone for datetime values in your data'}
-            </p>
+            {timezoneStatus === 'loading' && (
+              <p id="timezone-help" className="mt-1 text-xs text-muted-foreground">
+                Loading the workspace default timezone...
+              </p>
+            )}
             {timezoneStatus === 'error' && (
               <Alert
                 id="timezone-status"

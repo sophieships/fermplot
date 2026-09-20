@@ -178,9 +178,6 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-sm text-muted-foreground">
-          Mapping edits do not change existing data or plots. Confirm the mapping, then reprocess its source to apply the changes.
-        </p>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
         {emptyCatalog && (

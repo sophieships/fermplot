@@ -184,17 +184,12 @@ export function CompareOverlay({
           style={{ height: '100%', width: '100%' }}
         />
       </div>
-      <p className="mt-1.5 text-xs text-muted-foreground">
-        Overlay plots one axis group — two y-axes maximum. Line style separates the metric; colour
-        stays the run.
-        {leftBehind.length > 0 && (
-          <>
-            {' '}
-            {leftBehind.map((panel) => panel.name).join(', ')}{' '}
-            {leftBehind.length === 1 ? 'stays' : 'stay'} in Grid view.
-          </>
-        )}
-      </p>
+      {leftBehind.length > 0 && (
+        <p className="mt-1.5 text-xs text-muted-foreground">
+          {leftBehind.map((panel) => panel.name).join(', ')}{' '}
+          {leftBehind.length === 1 ? 'stays' : 'stay'} in Grid view.
+        </p>
+      )}
       {cursorHours !== null && pointer && rows.length > 0 && (
         <MetricHoverCard
           hours={cursorHours}

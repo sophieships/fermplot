@@ -1,7 +1,7 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
 
 import { RunStatus } from '@/features/runs/types';
 import type {
@@ -373,13 +373,11 @@ describe('SearchModal command palette', () => {
     ]);
   });
 
-  it('explains what the server search covers when nothing matches', async () => {
+  it('says so when nothing matches', async () => {
     const input = renderPalette();
 
     type(input, 'zzz');
 
-    expect(
-      await screen.findByText(/No matches for “zzz”\. Search matches run names and descriptions\./)
-    ).toBeInTheDocument();
+    expect(await screen.findByText('No matches for “zzz”.')).toBeInTheDocument();
   });
 });

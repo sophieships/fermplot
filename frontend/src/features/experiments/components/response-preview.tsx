@@ -152,13 +152,7 @@ export function ResponsePreviewControl({
   const showing = mine && !stale;
   return (
     <section aria-label="Preview on a run" className="space-y-3 rounded-md border p-3">
-      <div>
-        <h3 className="text-sm font-medium">Preview on run…</h3>
-        <p className="text-muted-foreground text-xs">
-          Evaluates this unsaved definition against one run. Nothing is saved or published, and the
-          value never becomes a result.
-        </p>
-      </div>
+      <h3 className="text-sm font-medium">Preview on a run</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm">
           Search runs
@@ -288,8 +282,7 @@ export function ResponsePreviewControl({
           <div>
             <h3 className="text-sm font-medium">Preview, not saved</h3>
             <p className="text-muted-foreground text-xs">
-              Computed from current data for {run ? runLabel(run) : 'the chosen run'}. Save the
-              response definition separately; saving does not compute anything.
+              Computed from current data for {run ? runLabel(run) : 'the chosen run'}.
             </p>
           </div>
           <PreviewFacts preview={preview.preview} />

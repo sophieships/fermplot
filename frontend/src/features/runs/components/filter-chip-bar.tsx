@@ -202,11 +202,6 @@ export function FilterChipBar({
                 selected: filters.status.includes(status),
               }))}
               onSelect={(value) => chooseValue(step.attribute, step.operator, value)}
-              footnote={
-                step.operator === 'is-any-of'
-                  ? 'Pick as many as you need; the chip lists them all.'
-                  : undefined
-              }
             />
           ) : null}
 
@@ -233,7 +228,7 @@ export function FilterChipBar({
                     : 'Reading experiments…'
               }
               onSelect={(value) => apply({ experimentId: value })}
-              footnote="The 200 newest experiments; the count is how many runs each holds."
+              footnote="The 200 newest experiments."
             />
           ) : null}
 

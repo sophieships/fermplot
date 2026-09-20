@@ -6,12 +6,12 @@ import { cn } from '@/lib/utils';
 interface EmptyStateProps extends React.ComponentProps<'div'> {
   icon?: Icon;
   title: string;
-  description: React.ReactNode;
+  description?: React.ReactNode;
   action?: React.ReactNode;
   children?: React.ReactNode;
 }
 
-/** Empty surface: an icon, a title, one sentence, at most one action. */
+/** Empty surface: an icon, a title, at most one line of supporting copy, at most one action. */
 export function EmptyState({
   icon: IconComponent,
   title,
@@ -35,7 +35,11 @@ export function EmptyState({
       ) : null}
       <div className="space-y-1">
         <h3 className="text-base font-semibold">{title}</h3>
-        <p className="text-muted-foreground mx-auto max-w-md text-sm text-balance">{description}</p>
+        {description ? (
+          <p className="text-muted-foreground mx-auto max-w-md text-sm text-balance">
+            {description}
+          </p>
+        ) : null}
       </div>
       {children}
       {action ? <div className="mt-1">{action}</div> : null}

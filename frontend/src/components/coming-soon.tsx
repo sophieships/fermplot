@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 
 interface ComingSoonProps {
   title: string;
-  description: string;
+  description?: string;
   icon?: Icon;
   relatedLink?: {
     label: string;
@@ -27,7 +27,7 @@ export function ComingSoon({
 
       <div className="space-y-2">
         <h2 className="text-2xl font-semibold">{title}</h2>
-        <p className="text-muted-foreground max-w-md">{description}</p>
+        {description ? <p className="text-muted-foreground max-w-md">{description}</p> : null}
       </div>
 
       <div className="flex items-center gap-2 text-sm text-muted-foreground">

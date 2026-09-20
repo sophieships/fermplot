@@ -2,7 +2,7 @@ import { IconChartBar, IconRoute2, IconUpload } from '@tabler/icons-react';
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface QuickAction {
   href: string;
@@ -21,7 +21,6 @@ export function QuickActions(): React.ReactElement {
     <Card className="col-span-full lg:col-span-2">
       <CardHeader>
         <CardTitle>Quick Actions</CardTitle>
-        <CardDescription>Common tasks and operations</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-3">
         {ACTIONS.map(({ href, icon: Icon, label }) => (

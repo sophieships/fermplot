@@ -11,7 +11,6 @@ export function ExperimentsOnboarding() {
       className="bg-card rounded-lg border border-dashed"
       icon={IconFlask}
       title="No experiments yet"
-      description="An experiment groups the runs of one study so they can be planned, browsed and compared together. This workspace has none."
       action={
         <Button variant="secondary" asChild>
           <Link href="/runs">Go to Runs</Link>

@@ -190,7 +190,6 @@ export function ScreeningMappingForm({
           <h3 className="text-sm font-medium">Columns</h3>
           <p className="text-muted-foreground text-sm" data-testid="structural-columns">
             The parser owns {structural.join(', ')} in this mode; a mapping cannot claim one.
-            Every other column stays as text on the row unless it is mapped to a metric.
           </p>
           <div className="space-y-1">
             <Label htmlFor="screening-metric-search">Search metrics</Label>
@@ -212,8 +211,7 @@ export function ScreeningMappingForm({
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full min-w-[36rem] text-sm">
               <caption className="text-muted-foreground px-3 py-2 text-left text-xs">
-                Source column, the metric it records and the unit its numbers are written in. At
-                most {SCREENING_MAX_MAPPED_METRICS} columns; {mapped.length} mapped.
+                At most {SCREENING_MAX_MAPPED_METRICS} columns; {mapped.length} mapped.
               </caption>
               <thead>
                 <tr className="border-b text-left">

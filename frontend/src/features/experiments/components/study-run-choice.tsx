@@ -102,9 +102,7 @@ export function StudyRunChoice({
         <>
           <p className="text-muted-foreground text-xs">
             {query.data.total} matching runs
-            {purpose === 'move'
-              ? ' · Running and archived runs are excluded.'
-              : ' · A reference does not change the run’s home or conditions.'}
+            {purpose === 'move' ? ' · Running and archived runs are excluded.' : ''}
           </p>
           {query.data.runs.length ? (
             <ul className="divide-y rounded-md border">

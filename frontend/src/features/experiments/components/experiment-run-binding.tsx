@@ -152,10 +152,11 @@ export function ExperimentRunBinding({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-base font-medium">Assign runs to planned units</h2>
-          <p className="text-muted-foreground mt-1 text-sm">
-            Choose an existing unit or create one for each run.
-            {experiment.status === 'planned' && ' The first assignment starts this study.'}
-          </p>
+          {experiment.status === 'planned' && (
+            <p className="text-muted-foreground mt-1 text-sm">
+              The first assignment starts this study.
+            </p>
+          )}
         </div>
         <Button type="button" variant="outline" size="sm" onClick={close}>
           {command.pending ? 'Close and recover later' : 'Cancel'}

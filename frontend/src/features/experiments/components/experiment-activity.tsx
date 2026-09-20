@@ -185,7 +185,6 @@ function BindingHistory({ before, after }: { before: unknown; after: unknown }) 
                     {readableValue(field, current[field])}
                   </p>
                 ))}
-                <p>Names are not stored in this change record.</p>
               </details>
             </div>
           );
@@ -222,7 +221,6 @@ function FieldChange({ field, before, after }: { field: string; before: unknown;
               <summary className="cursor-pointer">Reference evidence</summary>
               <p>Previous: {typeof before === 'string' ? before : 'Not assigned'}</p>
               <p>Recorded: {typeof after === 'string' ? after : 'Not assigned'}</p>
-              <p>Names are not stored in this change record.</p>
             </details>
           </>
         ) : (

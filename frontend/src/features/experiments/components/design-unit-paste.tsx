@@ -156,9 +156,6 @@ export function DesignUnitPaste({
             >
               Add {preview.length} previewed units to draft
             </Button>
-            <p className="text-muted-foreground text-xs">
-              The server changes only when you save the batch.
-            </p>
           </>
         )}
       </div>

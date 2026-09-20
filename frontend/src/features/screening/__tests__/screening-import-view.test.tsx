@@ -375,13 +375,10 @@ describe('screening import — recovery', () => {
       })
     );
     view();
-    await screen.findByTestId('assay-no-runs');
-    const section = screen
-      .getByRole('heading', { name: 'What this import wrote' })
-      .closest('section') as HTMLElement;
+    const heading = await screen.findByRole('heading', { name: 'What this import wrote' });
+    const section = heading.closest('section') as HTMLElement;
     expect(within(section).getByText('Runs created').nextElementSibling).toHaveTextContent('0');
     expect(within(section).getByText('Acquisitions').nextElementSibling).toHaveTextContent('4');
-    expect(screen.getByTestId('assay-no-runs')).toHaveTextContent('creates no run');
   });
 });
 
@@ -482,7 +479,6 @@ it.each(['queued', 'running', 'published', 'failed'] as const)(
     await user.click(screen.getByTestId('screening-preview-submit'));
     await screen.findByTestId('batch-state-text');
     expect(mockReplace).toHaveBeenCalledWith(`/experiments/${ids.experiment}/imports?batch=${ids.batch}`);
-    expect(screen.queryByText(/Nothing has been written/)).toBeNull();
     expect(screen.queryByTestId('screening-commit')).toBeNull();
     if (state === 'published') expect(await screen.findByText('What this import wrote')).toBeVisible();
   }
@@ -581,7 +577,7 @@ it.each([
   expect(screen.queryByTestId('batch-state-text')).toBeNull();
   vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state: 'queued' }));
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByTestId('batch-state-text')).toHaveTextContent('Admitted and waiting for a worker.');
+  expect(await screen.findByTestId('batch-state-text')).toHaveTextContent('Waiting for a worker.');
 });
 
 

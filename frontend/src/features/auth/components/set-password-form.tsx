@@ -27,7 +27,8 @@ export interface SetPasswordCopy {
   invalidTitle: string;
   invalidMessage: string;
   readyTitle: (displayName: string) => string;
-  description: string;
+  /** Only when the flow carries a consequence the title cannot state. */
+  description?: string;
   submitLabel: string;
   submittingLabel: string;
 }
@@ -163,7 +164,7 @@ export function SetPasswordForm({
     <Card>
       <CardHeader>
         <CardTitle>{copy.readyTitle(state.preview.display_name)}</CardTitle>
-        <CardDescription>{copy.description}</CardDescription>
+        {copy.description ? <CardDescription>{copy.description}</CardDescription> : null}
       </CardHeader>
       <form onSubmit={handleSubmit} noValidate>
         <CardContent className="flex flex-col gap-4">

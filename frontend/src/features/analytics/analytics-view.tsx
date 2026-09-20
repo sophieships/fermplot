@@ -5,10 +5,7 @@ import { AnalyticsSummary } from '@/features/analytics/components/analytics-summ
 export default async function AnalyticsView() {
   return (
     <PageContainer className="space-y-8">
-      <PageHeader
-        title="Bioprocess Analytics"
-        description="Workspace totals, the analyses you have run, and how your runs break down."
-      />
+      <PageHeader title="Bioprocess Analytics" />
 
       <AnalyticsSummary />
     </PageContainer>

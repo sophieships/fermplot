@@ -78,7 +78,6 @@ export function NavUser(): React.ReactElement {
             </Avatar>
             <div className="grid flex-1 text-left text-sm leading-tight">
               <span className="truncate font-medium">Identity unavailable</span>
-              <span className="text-muted-foreground truncate text-xs">Select to retry</span>
             </div>
             <IconRefresh className="ml-auto size-4" />
           </SidebarMenuButton>
@@ -99,7 +98,6 @@ export function NavUser(): React.ReactElement {
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-medium">Not signed in</span>
-                  <span className="text-muted-foreground truncate text-xs">Sign in</span>
                 </div>
                 <IconLogin2 className="ml-auto size-4" />
               </Link>
@@ -117,9 +115,6 @@ export function NavUser(): React.ReactElement {
             </Avatar>
             <div className="grid flex-1 text-left text-sm leading-tight">
               <span className="truncate font-medium">Not signed in</span>
-              <span className="text-muted-foreground truncate text-xs">
-                Authentication required
-              </span>
             </div>
           </SidebarMenuButton>
         </SidebarMenuItem>

@@ -38,9 +38,7 @@ export function CompareAxisNote({
         Time view: {seriesFrameAxisNote(seriesFrame, alignment)}{' '}
         <span className="font-mono tabular-nums" data-testid="axis-window">
           {alignmentWindowLabel(alignment, xDomain)}
-        </span>{' '}
-        — panels share coordinates only when their recorded origins permit it. Each series stops at
-        its own duration.
+        </span>
       </span>
       {eventBands.some((band) => band.to > band.from) && (
         <span>Event bands span the cohort’s earliest and latest.</span>

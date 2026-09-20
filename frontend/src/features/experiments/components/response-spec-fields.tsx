@@ -125,7 +125,6 @@ export function ResponseSpecFields({
                 </option>
               ))}
           </select>
-          <p className="text-muted-foreground mt-1 font-mono text-xs">{draft.method}</p>
         </div>
         <div>
           <Label htmlFor={`${id}-source`}>Source</Label>
@@ -171,9 +170,7 @@ export function ResponseSpecFields({
               disabled={disabled}
               onChange={(event) => set('assayMethod', event.target.value)}
             />
-            <p className="text-muted-foreground mt-1 text-xs">
-              Leave empty to accept results of any method, including results with no method.
-            </p>
+            <p className="text-muted-foreground mt-1 text-xs">Leave empty to accept any method.</p>
           </div>
         )}
         {isRate && (
@@ -240,7 +237,7 @@ export function ResponseSpecFields({
                   ? 'Loading reviewed rate choices…'
                   : rateChoices.length
                     ? 'Choose a reviewed fit, input basis and output unit.'
-                    : 'No current reviewed rate choices are available. Saved rates remain inspectable; reload the catalogue before editing a rate.'}
+                    : 'No current reviewed rate choices are available. Reload the catalogue before editing a rate.'}
               </p>
             )}
           </>
@@ -291,10 +288,6 @@ export function ResponseSpecFields({
             <option value="unique">The single eligible acquisition</option>
             <option value="explicit">Bound explicitly per run</option>
           </select>
-          <p className="text-muted-foreground mt-1 text-xs">
-            A run with several eligible acquisitions is reported as ambiguous, never resolved
-            automatically.
-          </p>
         </div>
         <label className="flex items-center gap-2 self-end text-sm">
           <input
@@ -447,11 +440,11 @@ export function ResponseSpecFields({
                 disabled={disabled || draft.eventSelection === 'exact'}
                 onChange={(event) => set('toleranceHours', event.target.value)}
               />
-              <p className="text-muted-foreground mt-1 text-xs">
-                {draft.eventSelection === 'exact'
-                  ? 'Exact matching allows no tolerance.'
-                  : 'A positive number of hours; the boundary counts.'}
-              </p>
+              {draft.eventSelection === 'exact' && (
+                <p className="text-muted-foreground mt-1 text-xs">
+                  Exact matching allows no tolerance.
+                </p>
+              )}
             </div>
           </>
         )}

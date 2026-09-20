@@ -99,9 +99,7 @@ describe('artifact authoring', () => {
     await user.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(await screen.findByTestId('chart')).toHaveTextContent('Synthetic artifact titer');
-    expect(
-      screen.getByText(/No artifact, version or materialization exists yet/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Nothing is saved yet/)).toBeInTheDocument();
   });
 
   it('reports a refused preview as preparing nothing', async () => {

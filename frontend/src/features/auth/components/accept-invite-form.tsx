@@ -9,9 +9,8 @@ const COPY: SetPasswordCopy = {
   checkingTitle: 'Checking your invite…',
   invalidTitle: 'This invite no longer works',
   invalidMessage:
-    'It may have expired, already been used, or belonged to an account removed during the beta. Choose the recovery path that matches your situation.',
+    'It may have expired, already been used, or belonged to an account removed during the beta.',
   readyTitle: (displayName) => `Welcome, ${displayName}`,
-  description: 'Choose a password to finish setting up your account.',
   submitLabel: 'Set password and sign in',
   submittingLabel: 'Setting password…',
 };

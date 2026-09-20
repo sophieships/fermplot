@@ -84,7 +84,6 @@ export default function AgentCredentialsView(): React.ReactElement {
     <PageContainer className="flex flex-col gap-6">
       <PageHeader
         title="Agent credentials"
-        description="A credential lets one external client read this workspace as you, under a ceiling fixed when it is minted. It is never an identity of its own and can never mint a session."
         actions={
           !manager ? null : (
             <Button
@@ -165,7 +164,7 @@ export default function AgentCredentialsView(): React.ReactElement {
                       {RESOURCE_MODE_LABELS[credential.resource_mode]}
                       {credential.resource_mode === 'runs' && (
                         <span className="text-muted-foreground block text-xs">
-                          {credential.run_ids.length} runs, never widened by study membership
+                          {credential.run_ids.length} {credential.run_ids.length === 1 ? 'run' : 'runs'}
                         </span>
                       )}
                     </TableCell>
@@ -224,9 +223,8 @@ export default function AgentCredentialsView(): React.ReactElement {
           <AlertDialogHeader>
             <AlertDialogTitle>Revoke {revoking?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Revocation is immediate and applies to every delegated path at once. Requests already
-              authorized finish; every later one is refused. This cannot be undone — a replacement
-              has to be minted.
+              Revocation is immediate and cannot be undone. Requests already authorized finish;
+              every later one is refused.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

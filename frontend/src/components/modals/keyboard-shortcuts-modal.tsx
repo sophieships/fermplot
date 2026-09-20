@@ -47,7 +47,10 @@ export function KeyboardShortcutsModal() {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Keyboard Shortcuts</DialogTitle>
-          <DialogDescription>Quick actions to navigate the application.</DialogDescription>
+          {/* sr-only, not removed: Radix warns when a Dialog has no Description. */}
+          <DialogDescription className="sr-only">
+            Keyboard shortcuts, grouped by category.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           {CATEGORY_ORDER.filter((category) => shortcutsByCategory[category].length > 0).map(

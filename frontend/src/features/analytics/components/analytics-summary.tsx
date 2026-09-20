@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 import { StatsCards } from '@/components/dashboard/stats-cards';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FacetBreakdown } from '@/features/analytics/components/facet-breakdown';
 import { RecentAnalyses } from '@/features/analytics/components/recent-analyses';
 
@@ -17,9 +17,6 @@ export function AnalyticsSummary(): React.ReactElement {
       <Card>
         <CardHeader>
           <CardTitle>Compare runs</CardTitle>
-          <CardDescription>
-            Put several runs on one set of axes to see how their metrics line up
-          </CardDescription>
         </CardHeader>
         <CardContent>
           <Button asChild>

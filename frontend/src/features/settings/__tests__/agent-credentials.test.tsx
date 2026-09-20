@@ -96,7 +96,7 @@ it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', a
 
   const revoked = screen.getByRole('row', { name: /Retired scraper/ });
   expect(revoked).toHaveTextContent('Revoked');
-  expect(revoked).toHaveTextContent('1 runs, never widened by study membership');
+  expect(revoked).toHaveTextContent('1 run');
   expect(revoked).toHaveTextContent('Never');
   expect(screen.queryByRole('button', { name: 'Revoke Retired scraper' })).toBeNull();
 });

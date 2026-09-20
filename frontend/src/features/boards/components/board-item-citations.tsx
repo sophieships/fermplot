@@ -64,9 +64,7 @@ export function BoardItemCitations({
     <section aria-label={`Citations of ${item.title}`} className="space-y-2">
       <h4 className="text-muted-foreground text-xs">Citation pins</h4>
       {item.citations.length === 0 ? (
-        <p className="text-sm">
-          This narrative cites no evidence on this board; it is the author’s own text.
-        </p>
+        <p className="text-sm">This narrative cites no evidence on this board.</p>
       ) : (
         <ul className="space-y-2 text-xs">
           {item.citations.map((citation) => {

@@ -180,8 +180,8 @@ export function CompletionMatrixExport({
       action="Export the matrix frozen at completion"
       description={
         prepared
-          ? 'The file carries the matrix exactly as this milestone froze it, not the current one.'
-          : 'Responses were unavailable when this study was completed, so the server refuses this export with completion_responses_unavailable.'
+          ? undefined
+          : 'Responses were unavailable when this study was completed, so this export is refused.'
       }
       success="Downloaded the matrix frozen at completion."
       filename={(format) => `experiment-${experimentId}-completion-${snapshotId}.${format}`}

@@ -52,9 +52,8 @@ export function SaveEvidenceDialog({
       <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Save evidence</DialogTitle>
-          <DialogDescription>
-            The definition below carries this view’s exact selection, acquisitions, frame and
-            quality. Preview it before saving.
+          <DialogDescription className="sr-only">
+            Form to save this view as an artifact.
           </DialogDescription>
         </DialogHeader>
         {saved ? (

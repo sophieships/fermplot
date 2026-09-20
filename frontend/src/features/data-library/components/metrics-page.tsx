@@ -22,7 +22,6 @@ function MetricsHeader(): React.ReactElement {
     <PageHeader
       className="mb-4"
       title="Metrics"
-      description="The vocabulary uploaded columns are mapped onto. Every metric here can be assigned to a column on a run’s Mappings tab."
       actions={
         <Button asChild variant="outline" size="sm">
           <Link href="/data-library">Back to Data Library</Link>
@@ -35,12 +34,7 @@ function MetricsHeader(): React.ReactElement {
 function EmptySelectionState() {
   return (
     <div className="flex h-full items-center justify-center text-center">
-      <div className="space-y-2">
-        <h3 className="text-lg font-semibold text-muted-foreground">Select a metric</h3>
-        <p className="text-sm text-muted-foreground">
-          Choose a metric from the list to view its details
-        </p>
-      </div>
+      <h3 className="text-lg font-semibold text-muted-foreground">Select a metric</h3>
     </div>
   );
 }

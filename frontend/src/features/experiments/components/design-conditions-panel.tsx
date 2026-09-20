@@ -182,12 +182,7 @@ export function DesignConditionsPanel({
   if (denied) return <DesignUnavailable />;
   return (
     <section aria-label="Conditions" className="min-w-0 space-y-4">
-      <div>
-        <h3 className="text-sm font-medium">Planned and recorded conditions</h3>
-        <p className="text-muted-foreground mt-1 max-w-prose text-xs">
-          Choose a planned unit to view and edit its planned and recorded conditions.
-        </p>
-      </div>
+      <h3 className="text-sm font-medium">Planned and recorded conditions</h3>
       {readOnly && <p className="text-muted-foreground text-sm">{readOnly}</p>}
       <label className="flex items-center gap-2 text-sm">
         <input
@@ -225,10 +220,7 @@ export function DesignConditionsPanel({
                 </option>
               ))}
             </select>
-            <p className="text-muted-foreground text-xs">
-              {units.data.data.total} units.
-              {units.data.data.total > DESIGN_PAGE_SIZE && ' Page through all units below.'}
-            </p>
+            <p className="text-muted-foreground text-xs">{units.data.data.total} units</p>
           </div>
           <DesignPageNav
             offset={unitOffset}

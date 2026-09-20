@@ -4,14 +4,7 @@ import { IconAlertCircle, IconArrowLeft, IconRefresh } from '@tabler/icons-react
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 
 export default function AnalyticsError({
   error,
@@ -34,18 +27,11 @@ export default function AnalyticsError({
             <IconAlertCircle className="h-5 w-5 text-destructive" />
             <CardTitle>Analytics Loading Error</CardTitle>
           </div>
-          <CardDescription>
-            We couldn&apos;t load the analytics data. This might be due to a connection issue or
-            temporary server problem.
-          </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent>
           <div className="rounded-lg bg-muted p-4">
             <p className="text-sm font-medium mb-1">Technical Details:</p>
             <p className="text-sm text-muted-foreground font-mono">{error.message}</p>
-          </div>
-          <div className="text-sm text-muted-foreground">
-            Try refreshing the page or check back in a few moments.
           </div>
         </CardContent>
         <CardFooter className="flex gap-2">

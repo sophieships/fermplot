@@ -125,9 +125,7 @@ describe('binding, preview and instantiation', () => {
       narrative: 'The treated runs ran higher.',
     });
     expect(screen.getByTestId('chart')).toBeInTheDocument();
-    expect(
-      screen.getByText(/No artifact, board or evidence row exists yet/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Nothing is saved yet/)).toBeInTheDocument();
   });
 
   it('says a previewed narrative has no evidence until the template is instantiated', async () => {

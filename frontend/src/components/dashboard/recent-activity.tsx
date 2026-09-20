@@ -3,7 +3,7 @@
 import { IconChartLine, IconRoute2, IconUpload } from '@tabler/icons-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDashboardActivity } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
@@ -139,7 +139,6 @@ export function RecentActivity(): React.ReactElement {
     <Card className="col-span-full lg:col-span-3">
       <CardHeader>
         <CardTitle>Recent activity</CardTitle>
-        <CardDescription>Newest runs, ingestions, and analysis runs</CardDescription>
       </CardHeader>
       <CardContent>{body}</CardContent>
     </Card>

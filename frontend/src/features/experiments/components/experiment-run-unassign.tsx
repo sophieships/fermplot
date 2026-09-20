@@ -109,8 +109,8 @@ export function ExperimentRunUnassign({
           <DialogHeader>
             <DialogTitle>Unassign {runBindingLabel(run)}</DialogTitle>
             <DialogDescription>
-              The run will leave this experiment. Its planned unit, conditions and assignment
-              history stay in the study, and its scientific data remain available.
+              The run leaves this experiment. Its planned unit, conditions and assignment history
+              stay in the study.
             </DialogDescription>
           </DialogHeader>
           <form

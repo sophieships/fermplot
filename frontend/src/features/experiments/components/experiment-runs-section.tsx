@@ -174,7 +174,7 @@ function RunsSection({
       {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
       {unassigned && (
         <p role="status" className="text-success text-sm">
-          Run unassigned. Its planned unit and conditions remain in this study.
+          Run unassigned.
         </p>
       )}
       {unassignRun && (
@@ -243,9 +243,6 @@ function RunsSection({
                 data-testid="experiment-runs-empty"
               >
                 <p className="text-sm">No runs are linked to this experiment.</p>
-                <p className="text-muted-foreground text-xs">
-                  Archived runs stay out of this list and the run count.
-                </p>
               </div>
             ) : (
               <div className="h-40" />

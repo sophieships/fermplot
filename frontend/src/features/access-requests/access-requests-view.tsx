@@ -61,9 +61,6 @@ function AdminsOnly(): React.ReactElement {
     <div className="flex min-h-[50vh] items-center justify-center px-6">
       <div className="max-w-md text-center">
         <p className="text-base font-medium">Platform administrators only</p>
-        <p className="text-muted-foreground mt-2 text-sm">
-          Access requests are reviewed by the people who run this fermPlot deployment.
-        </p>
       </div>
     </div>
   );
@@ -123,10 +120,7 @@ export default function AccessRequestsView(): React.ReactElement {
 
   return (
     <PageContainer className="flex flex-col gap-6">
-      <PageHeader
-        title="Access Requests"
-        description="People who asked for a fermPlot account. Approving one creates the account, a workspace they administer, and an invite link to set their password."
-      />
+      <PageHeader title="Access Requests" />
 
       <Tabs value={status} onValueChange={(value) => setStatus(value as AccessRequestStatus)}>
         <TabsList>
@@ -148,11 +142,7 @@ export default function AccessRequestsView(): React.ReactElement {
       ) : query.isPending ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : requests.length === 0 ? (
-        <EmptyState
-          icon={IconUserPlus}
-          title={`No ${status} requests`}
-          description="Requests land here when someone asks for a fermPlot account."
-        />
+        <EmptyState icon={IconUserPlus} title={`No ${status} requests`} />
       ) : (
         <div className="overflow-x-auto rounded-md border">
           <Table>

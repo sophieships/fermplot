@@ -15,8 +15,6 @@ const TEMPERATURE_SYMBOLS: Readonly<Record<string, string>> = {
 /** An em dash, not the `--` for missing data: a dimensionless metric is a known answer, not a gap. */
 export const DIMENSIONLESS_SYMBOL = '—';
 
-export const DIMENSIONLESS_LABEL = 'Dimensionless — this metric carries no unit';
-
 export function formatUnitSymbol(symbol: string | null | undefined): string | null {
   const trimmed = symbol?.trim();
   if (!trimmed) return null;

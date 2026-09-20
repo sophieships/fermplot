@@ -209,8 +209,8 @@ export function RunActionsMenu({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Rename run</DialogTitle>
-            <DialogDescription>
-              The new name and description replace what this run carries now.
+            <DialogDescription className="sr-only">
+              Edit this run&apos;s name and description.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">

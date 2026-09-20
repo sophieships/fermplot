@@ -56,7 +56,6 @@ export default function DashboardPage() {
     <PageContainer className="space-y-4">
       <PageHeader
         title="Dashboard"
-        description="This workspace at a glance — recent activity, usage and totals."
         actions={
           <>
             {isEditing && (

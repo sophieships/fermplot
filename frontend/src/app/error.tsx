@@ -3,14 +3,7 @@
 import { IconAlertCircle, IconRefresh } from '@tabler/icons-react';
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 
 export default function Error({
   error,
@@ -31,10 +24,6 @@ export default function Error({
             <IconAlertCircle className="h-6 w-6 text-destructive" />
             <CardTitle>Application Error</CardTitle>
           </div>
-          <CardDescription>
-            An unexpected error has occurred. Our team has been notified and is working to resolve
-            the issue.
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="rounded-lg bg-muted p-4">

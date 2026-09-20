@@ -20,10 +20,9 @@ export const SCREENING_MODE_LABEL: Record<ScreeningMode, string> = {
 };
 
 export const SCREENING_MODE_MEANING: Record<ScreeningMode, string> = {
-  'culture_endpoint:v1':
-    'One row is one declared culture execution in a planned, unbound well, with one endpoint sample. Publication creates a run per row and binds the planned unit.',
+  'culture_endpoint:v1': 'One row is one culture execution. Publication creates a run per row.',
   'sample_assay:v1':
-    'One row is one technical assay acquisition of an existing sample in an existing run. Publication creates no run and no condition.',
+    'One row is one assay acquisition of an existing sample. Publication creates no run.',
 };
 
 /** The request identity a key belongs to; a changed part needs a new key. */

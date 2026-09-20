@@ -15,7 +15,6 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 interface StatCardProps {
   title: string;
   value: number | undefined;
-  description: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   isLoading: boolean;
@@ -24,7 +23,6 @@ interface StatCardProps {
 function StatCard({
   title,
   value,
-  description,
   href,
   icon: Icon,
   isLoading,
@@ -42,7 +40,6 @@ function StatCard({
           ) : (
             <div className="text-2xl font-bold">{value?.toLocaleString() ?? '--'}</div>
           )}
-          <p className="text-xs text-muted-foreground">{description}</p>
         </CardContent>
       </Card>
     </Link>
@@ -80,21 +77,18 @@ export function StatsCards(): React.ReactElement {
     {
       title: 'Runs in workspace',
       value: runsTotal,
-      description: 'Every run you can see here',
       href: '/runs',
       icon: IconRoute2,
     },
     {
       title: 'Completed runs',
       value: completedRunsTotal,
-      description: 'Runs that finished',
       href: '/runs?status=completed',
       icon: IconCircleCheck,
     },
     {
       title: `Ingestions, last ${STATS_WINDOW_DAYS} days`,
       value: recentIngestionsTotal,
-      description: 'CSV uploads processed',
       href: '/upload',
       icon: IconUpload,
     },

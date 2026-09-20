@@ -101,7 +101,7 @@ describe('narrative citation pins', () => {
     await open();
 
     expect(
-      screen.getByText('This narrative cites no evidence on this board; it is the author’s own text.')
+      screen.getByText('This narrative cites no evidence on this board.')
     ).toBeInTheDocument();
   });
 

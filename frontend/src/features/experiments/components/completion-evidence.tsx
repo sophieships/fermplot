@@ -32,7 +32,7 @@ function ScalarPins({
       <p className="text-muted-foreground text-xs">
         {page.total === 0
           ? 'No response result had a published execution to pin at completion.'
-          : `Each pin names the exact execution, result and input manifest this milestone froze. Showing ${page.offset + 1}–${shown} of ${page.total}.`}
+          : `Showing ${page.offset + 1}–${shown} of ${page.total}.`}
       </p>
       {page.pins.length > 0 && (
         <div className="max-w-full overflow-x-auto rounded-md border">

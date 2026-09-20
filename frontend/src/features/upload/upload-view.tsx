@@ -9,7 +9,7 @@ import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { IngestionStatus } from '@/features/upload/components/ingestion-status';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import FileUpload, { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-upload';
 import { useIngestionJobs } from '@/features/data-library/hooks/use-ingestion-jobs';
@@ -39,9 +39,7 @@ function AcceptedFormats(): React.ReactElement | null {
   if (!data) return null;
   return (
     <p className="text-muted-foreground text-sm">
-      {data.accepted_extensions.join(', ')} up to {megabytes(data.max_file_size_bytes)}. Columns are
-      matched against the metric library on ingest; anything unmatched waits for you on the
-      run&rsquo;s Mappings tab.
+      {data.accepted_extensions.join(', ')} up to {megabytes(data.max_file_size_bytes)}.
     </p>
   );
 }
@@ -69,9 +67,7 @@ function RecentUploads({
     return (
       <>
         {warning}
-        <p className="text-muted-foreground text-sm">
-          Nothing uploaded yet. The first file you send appears here with the run it created.
-        </p>
+        <p className="text-muted-foreground text-sm">Nothing uploaded yet.</p>
       </>
     );
   }
@@ -148,7 +144,6 @@ export default function UploadView() {
     <PageContainer className="space-y-6">
       <PageHeader
         title="Upload"
-        description="Send a bioreactor export. Each file becomes a run you can plot, curate and compare."
         actions={
           <Button variant="cta" asChild>
             <label htmlFor={FILE_BROWSE_INPUT_ID}>
@@ -179,9 +174,6 @@ export default function UploadView() {
         <Card id="recent-uploads">
           <CardHeader>
             <CardTitle>Recent uploads</CardTitle>
-            <CardDescription>
-              The last {RECENT_UPLOAD_COUNT} ingestions in this workspace
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <RecentUploads refreshKey={uploadChanges} suppressUnavailable={statusUnavailable} />

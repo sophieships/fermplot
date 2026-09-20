@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
@@ -316,10 +316,6 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
       <Card>
         <CardHeader>
           <CardTitle>Derived metrics</CardTitle>
-          <CardDescription>
-            The latest version of each metric materialized for this run, and whether curation has
-            moved since.
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -375,8 +371,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
             <p className="text-sm text-muted-foreground">{ANALYSIS_WRITE_DENIED}</p>
           )}
           <p className="text-sm text-muted-foreground">
-            Requested quality: {filterLabel(requested)}. Recompute materializes a new version of
-            every metric for this filter.
+            Requested quality: {filterLabel(requested)}.
           </p>
           {otherFilters.length > 0 && (
             <p className="text-sm text-muted-foreground" data-testid="analysis-filter-mismatch">
@@ -391,9 +386,6 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
       <Card>
         <CardHeader>
           <CardTitle>Analysis runs</CardTitle>
-          <CardDescription>
-            The most recent analysis executions recorded for this run, newest first.
-          </CardDescription>
         </CardHeader>
         <CardContent>{historyBody}</CardContent>
       </Card>

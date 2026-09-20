@@ -118,9 +118,7 @@ describe('artifacts list', () => {
         freshness: 'stale',
       })
     );
-    expect(
-      screen.getByText(/the server examines a bounded window per request/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/a scan in progress, not the end/)).toBeInTheDocument();
   });
 
   it('narrows by definition across the loaded pages and says that is what it did', async () => {

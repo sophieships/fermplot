@@ -64,7 +64,7 @@ export function CohortMobileSheet({
         >
           <SheetHeader>
             <SheetTitle>Cohort</SheetTitle>
-            <SheetDescription>Colour is the run, on every panel and in the table.</SheetDescription>
+            <SheetDescription className="sr-only">The runs in this comparison.</SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-4">
             {runs.map((run) => (

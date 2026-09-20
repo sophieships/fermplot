@@ -129,7 +129,7 @@ describe('UsageChart states', () => {
   it('titles the card with the window it plots', () => {
     renderUsageChart('light', 'light');
 
-    expect(screen.getByText('Activity, last 14 days')).toBeInTheDocument();
+    expect(screen.getByText('Activity per day, last 14 days (UTC)')).toBeInTheDocument();
   });
 
   it('renders a skeleton instead of an empty chart while the sources load', () => {

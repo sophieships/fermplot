@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useWorkspaceRunFacets } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
@@ -75,8 +75,7 @@ export function FacetBreakdown(): React.ReactElement {
   } else if (FACETS.every((facet) => data.facets[facet.key].buckets.length === 0)) {
     body = (
       <p className="text-sm text-muted-foreground">
-        No program, site, or product metadata on these runs yet — it arrives with the run metadata
-        in an upload, and these breakdowns fill in on their own.
+        No program, site, or product metadata on these runs yet.
       </p>
     );
   } else {
@@ -93,7 +92,6 @@ export function FacetBreakdown(): React.ReactElement {
     <Card>
       <CardHeader>
         <CardTitle>Run breakdown</CardTitle>
-        <CardDescription>Top programs, sites, and products across this workspace</CardDescription>
       </CardHeader>
       <CardContent>{body}</CardContent>
     </Card>

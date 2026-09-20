@@ -400,7 +400,6 @@ export function DataTab({
             className="rounded-lg border border-dashed bg-card"
             icon={IconChartLine}
             title="No metrics selected"
-            description="Add a metric from the chip bar above to plot it."
             data-testid="no-metrics-empty-state"
           />
         ) : domain === null ? (

@@ -94,13 +94,13 @@ describe('board editor states', () => {
     ).toBeInTheDocument();
   });
 
-  it('refuses every edit on an archived board and says its items are preserved', async () => {
+  it('refuses every edit on an archived board', async () => {
     get.mockResolvedValue(
       versionedBoard(boardDetail([chartItem()], { state: 'archived', archived_at: '2026-09-06T00:00:00Z' }))
     );
     await open();
 
-    expect(screen.getByText(/it takes no further edits/)).toBeInTheDocument();
+    expect(screen.getByText(/takes no further edits/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove from board' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Add artifact' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
@@ -186,7 +186,7 @@ describe('board arrangement', () => {
     expect(submitted().items.map((item) => item.item_key)).toEqual(['narrative', 'comparison']);
   });
 
-  it('offers no way to delete an artifact and says removal keeps it', async () => {
+  it('offers no way to delete an artifact, only to remove it from the board', async () => {
     update.mockResolvedValue(boardReceipt());
     await open();
 
@@ -194,7 +194,6 @@ describe('board arrangement', () => {
     await userEvent.click(
       within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Remove from board' })
     );
-    expect(screen.getByText(/never deletes its artifact or its history/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalled());

@@ -917,7 +917,9 @@ describe('DataTab empty states', () => {
     renderTab();
 
     expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
-    expect(screen.getByText(/no measurement rows carrying a numeric value/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/has not been ingested, or every point was curated out/)
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review column mapping' })).toHaveAttribute(
       'href',
       `/runs/${RUN_ID}?tab=mappings`
@@ -930,7 +932,6 @@ describe('DataTab empty states', () => {
 
     const empty = await screen.findByTestId('no-metrics-empty-state');
     expect(empty).toHaveTextContent('No metrics selected');
-    expect(empty).toHaveTextContent('Add a metric from the chip bar above to plot it.');
     expect(within(empty).queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });

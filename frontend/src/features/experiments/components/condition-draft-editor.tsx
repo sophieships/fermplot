@@ -65,8 +65,7 @@ export function ConditionDraftEditor({
           </select>
         )}
         <p className="text-muted-foreground text-xs">
-          Leaving an existing value empty clears it on Save. Changes use current definition v
-          {draft.factor.active_version.version}.
+          Leaving an existing value empty clears it on Save.
         </p>
       </div>
       {draft.original && draft.original.factor_version.id !== draft.factor.active_version.id && (

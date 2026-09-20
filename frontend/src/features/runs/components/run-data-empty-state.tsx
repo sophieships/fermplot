@@ -19,11 +19,8 @@ export function RunDataEmptyState({
       title="No measurements yet"
       description={
         hasVariables
-          ? 'This run has mapped metrics but no measurement rows carrying a numeric value at a ' +
-            'readable time — the reactor export has not been ingested, or every point was ' +
-            'curated out.'
-          : 'This run produced no mapped columns, so nothing was curated. Review the column ' +
-            'mapping for its upload, or upload the file again.'
+          ? 'The reactor export has not been ingested, or every point was curated out.'
+          : 'This run produced no mapped columns.'
       }
       action={
         <Button asChild size="sm">

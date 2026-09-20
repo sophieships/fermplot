@@ -21,24 +21,20 @@ interface HelpLinkProps {
   href: string;
   icon: typeof IconBook;
   title: string;
-  description: string;
 }
 
-function HelpLink({ href, icon: Icon, title, description }: HelpLinkProps): React.ReactElement {
+function HelpLink({ href, icon: Icon, title }: HelpLinkProps): React.ReactElement {
   return (
     <a
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="flex items-start gap-3 rounded-md p-2 hover:bg-accent hover:text-accent-foreground"
+      className="flex items-center gap-3 rounded-md p-2 hover:bg-accent hover:text-accent-foreground"
     >
-      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-      <span className="flex-1">
-        <span className="flex items-center gap-1 text-sm font-medium">
-          {title}
-          <IconExternalLink className="h-3 w-3 text-muted-foreground" />
-        </span>
-        <span className="block text-xs text-muted-foreground">{description}</span>
+      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <span className="flex flex-1 items-center gap-1 text-sm font-medium">
+        {title}
+        <IconExternalLink className="h-3 w-3 text-muted-foreground" />
       </span>
     </a>
   );
@@ -53,7 +49,10 @@ export function HelpModal() {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Get Help</DialogTitle>
-          <DialogDescription>Getting started, shortcuts, and references.</DialogDescription>
+          {/* sr-only, not removed: Radix warns when a Dialog has no Description. */}
+          <DialogDescription className="sr-only">
+            Getting started, shortcuts, and references.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div>
@@ -81,19 +80,11 @@ export function HelpModal() {
           <div>
             <h3 className="mb-2 text-sm font-medium text-muted-foreground">Reference</h3>
             <div className="-mx-2">
-              {docsUrl && (
-                <HelpLink
-                  href={docsUrl}
-                  icon={IconBook}
-                  title="Documentation"
-                  description="Setup, architecture and operating guides."
-                />
-              )}
+              {docsUrl && <HelpLink href={docsUrl} icon={IconBook} title="Documentation" />}
               <HelpLink
                 href={DATABASE_REFERENCE_URL}
                 icon={IconDatabase}
                 title="Database reference"
-                description="Generated schema reference for stored bioprocess data."
               />
             </div>
           </div>

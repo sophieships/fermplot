@@ -110,8 +110,8 @@ function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialo
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Reverse Curation Action</DialogTitle>
-          <DialogDescription>
-            Record a reason before reversing this curation action.
+          <DialogDescription className="sr-only">
+            Reverse a recorded curation action.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 text-sm">
@@ -354,8 +354,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 <DialogContent>
                   <DialogHeader>
                     <DialogTitle>Confirm Value Edit</DialogTitle>
-                    <DialogDescription>
-                      Record an auditable correction for one curated measurement value.
+                    <DialogDescription className="sr-only">
+                      Correct one curated measurement value.
                     </DialogDescription>
                   </DialogHeader>
                   <div className="grid gap-3">
