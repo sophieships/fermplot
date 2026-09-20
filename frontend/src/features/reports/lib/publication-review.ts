@@ -1,5 +1,9 @@
 import { freshnessReasons } from '@/features/artifacts/lib/artifact-display';
-import type { ArtifactMaterializationRead } from '@/lib/validation/artifacts.schema';
+import { pinsDisagree } from '@/features/boards/lib/board-document';
+import {
+  ArtifactPayloadSchema,
+  type ArtifactMaterializationRead,
+} from '@/lib/validation/artifacts.schema';
 import type { BoardDetail } from '@/lib/validation/boards.schema';
 import type { ReportPublishRequest } from '@/lib/validation/reports.schema';
 
@@ -59,6 +63,7 @@ export function itemProblems(
   titles: ReadonlyMap<string, string>
 ): PublicationProblem[] {
   const problems: PublicationProblem[] = [];
+  const payload = ArtifactPayloadSchema.safeParse(materialization.payload);
   const { freshness } = materialization;
   const reasons = freshnessReasons(freshness);
   const because = reasons ? `: ${reasons}` : '';
@@ -94,9 +99,18 @@ export function itemProblems(
   for (const citation of item.citations)
     if (citation.state === 'older')
       problems.push({
-        blocks: false,
-        text: `Cites an older version of ${titles.get(citation.evidence_item_key) ?? 'an item'}.`,
+        blocks: true,
+        text: `Cites an older version of ${titles.get(citation.evidence_item_key)!}. Rebind the citations on the board before publishing.`,
       });
+  if (
+    payload.success &&
+    payload.data.kind === 'markdown:v1' &&
+    pinsDisagree(item.citations, payload.data.citations)
+  )
+    problems.push({
+      blocks: true,
+      text: 'The saved text cites other evidence than this board records. Rebind the citations on the board before publishing.',
+    });
   if (item.kind === 'markdown:v1' && item.citations.length === 0)
     problems.push({ blocks: false, text: 'Cites no evidence.' });
   for (const warning of materialization.warnings)

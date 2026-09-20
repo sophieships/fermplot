@@ -255,10 +255,40 @@ describe('publication dialog', () => {
     expect(visibleText(screen.getByRole('dialog'))).not.toMatch(/stale|older_version|run_changed/);
   });
 
-  it('lists older citations and captured warnings without blocking', async () => {
+  it('blocks an older citation and names the rebind the server asks for', async () => {
     const board = versionedBoard();
     board.data.items[1].citations[0].state = 'older';
     vi.mocked(boardsAPI.get).mockResolvedValue(board);
+    await openReview();
+    expect(screen.getByRole('listitem', { name: 'Interpretation' })).toHaveTextContent(
+      'Blocks publishing'
+    );
+    expect(
+      screen.getByText(
+        'Cites an older version of Synthetic titer. Rebind the citations on the board before publishing.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByText('1 problem blocks publishing.')).toBeVisible();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(publishButton()).toBeDisabled();
+  });
+
+  it('blocks a narrative whose saved text cites other evidence than the board', async () => {
+    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
+      id === boardIds.chart
+        ? chartMaterialization()
+        : narrativeMaterialization(boardIds.refreshedChart)
+    );
+    await openReview();
+    expect(
+      screen.getByText(
+        'The saved text cites other evidence than this board records. Rebind the citations on the board before publishing.'
+      )
+    ).toBeInTheDocument();
+    expect(publishButton()).toBeDisabled();
+  });
+
+  it('lists captured warnings without blocking', async () => {
     const chart = chartMaterialization();
     chart.warnings = [
       { code: 'quality_exclusions', message: 'Bad observations excluded.', detail: {} },
@@ -271,7 +301,6 @@ describe('publication dialog', () => {
       'Check before publishing'
     );
     expect(screen.getByText('Bad observations excluded.')).toBeInTheDocument();
-    expect(screen.getByText('Cites an older version of Synthetic titer.')).toBeInTheDocument();
     await confirm(user);
     expect(publishButton()).toBeEnabled();
   });
