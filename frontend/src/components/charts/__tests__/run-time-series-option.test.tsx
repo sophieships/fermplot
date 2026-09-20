@@ -661,7 +661,7 @@ describe('formatRunTooltip', () => {
       units
     );
 
-    expect(html).toContain('t = 18.5 h');
+    expect(html).toContain('18.5 h');
     expect(html).toContain('18.42 %');
     expect(html).not.toContain('18.420000000000002');
   });

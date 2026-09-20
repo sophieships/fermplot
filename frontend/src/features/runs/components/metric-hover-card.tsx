@@ -29,7 +29,15 @@ interface MetricHoverCardProps {
   xMode?: RunTimeAxisMode;
   subtitle?: React.ReactNode;
   showRowUnits?: boolean;
+  widthPx?: number;
+  ref?: React.Ref<HTMLDivElement>;
 }
+
+export const HOVER_CARD_WIDTH_PX = 304;
+
+// One grid for every row, not one per row: separate grids size their value track from their
+// own row, and the values then step in and out instead of forming a column.
+const HOVER_CARD_COLUMNS = '12px minmax(0, 1fr) auto 14px';
 
 // One card for the grid: every panel's ECharts tooltip is off (`showContent: false`).
 // `pointer-events-none`: it sits over the panels it describes.
@@ -42,6 +50,8 @@ export function MetricHoverCard({
   xMode = 'relative',
   subtitle,
   showRowUnits = true,
+  widthPx = HOVER_CARD_WIDTH_PX,
+  ref,
 }: MetricHoverCardProps) {
   const flagged = rows.filter(
     (row): row is MetricHoverRow & { quality: Exclude<Quality, 'good'> } =>
@@ -50,10 +60,11 @@ export function MetricHoverCard({
 
   return (
     <div
+      ref={ref}
       role="tooltip"
       data-testid="metric-hover-card"
-      className="pointer-events-none absolute z-30 w-[304px] rounded-md border bg-popover px-[9px] pt-[7px] pb-2 shadow-[0_1px_3px_color-mix(in_srgb,var(--foreground)_12%,transparent)]"
-      style={{ left: position.left, top: position.top }}
+      className="pointer-events-none absolute z-30 rounded-md border bg-popover px-[9px] pt-[7px] pb-2 shadow-[0_1px_3px_color-mix(in_srgb,var(--foreground)_12%,transparent)]"
+      style={{ left: position.left, top: position.top, width: widthPx }}
     >
       <div className="flex items-baseline justify-between gap-2 border-b pb-[5px]">
         <span className="font-mono text-[13px] font-medium tabular-nums whitespace-nowrap">
@@ -72,76 +83,79 @@ export function MetricHoverCard({
           {subtitle}
         </div>
       )}
-      {rows.map((row) => {
-        const unit = showRowUnits ? formatUnitSymbol(row.unit) : null;
-        const reportedUnit = formatUnitSymbol(row.reported?.unit);
-        // Rendered, not a `title`: the card follows the cursor, so a native tooltip on it
-        // never opens, and #637 asks for the reported value to be shown.
-        const reportedLabel =
-          row.reported && reportedUnit !== unit
-            ? `reported ${formatMeasurementValue(row.reported.value)}${
-                reportedUnit ? ` ${reportedUnit}` : ''
-              }`
-            : null;
-        const quality = row.nearby && row.quality ? QUALITY_META[row.quality] : null;
-        const observationTime =
-          row.observationHours === null
-            ? null
-            : xMode === 'clock' && clockOriginMs !== null
-              ? `@ ${clockLabel(row.observationHours, clockOriginMs)}`
-              : `@ ${row.observationHours.toFixed(1)} h`;
-        const differsFromCursor =
-          row.observationHours !== null && row.observationHours !== hours;
-        const missingLabel = `no nearby observation · ${
-          observationTime === null ? 'no observations in series' : `nearest ${observationTime}`
-        }`;
-        return (
-          <div
-            key={row.code}
-            className="grid h-[21px] items-center gap-[7px] text-xs"
-            style={{ gridTemplateColumns: '12px 1fr auto 14px' }}
-          >
-            <span
-              aria-hidden="true"
-              className="h-[3px] w-3 rounded-[2px]"
-              style={{ backgroundColor: slotColor(row.slot) }}
-            />
-            <span
-              className="flex min-w-0 items-center gap-1"
-              title={row.nearby ? undefined : `${row.name} · ${missingLabel}`}
-            >
-              {/* The name identifies the row, so the message yields the width. */}
-              <span className="min-w-[40%] shrink-0 truncate">{row.name}</span>
-              {!row.nearby && (
-                <span className="truncate text-muted-foreground">· {missingLabel}</span>
-              )}
-            </span>
-            <span
-              className="font-mono text-[13px] tabular-nums whitespace-nowrap"
-              data-testid={`hover-row-value-${row.code}`}
-            >
-              {row.nearby && formatMeasurementValue(row.value)}
-              {row.nearby && row.value !== null && (unit || differsFromCursor) && (
-                <span className="text-xs text-muted-foreground">
-                  {unit ? ` ${unit}` : ''}
-                  {differsFromCursor ? ` ${observationTime}` : ''}
-                </span>
-              )}
-              {row.nearby && row.value !== null && reportedLabel && (
-                <span className="text-xs text-muted-foreground"> ({reportedLabel})</span>
-              )}
-            </span>
-            {quality ? (
-              <span className={`text-center font-mono text-xs font-bold ${quality.textClass}`}>
-                <span aria-hidden="true">{quality.glyph}</span>
-                <span className="sr-only">{quality.label}</span>
+      <div
+        className="grid gap-x-[7px] text-xs"
+        data-testid="hover-card-rows"
+        style={{ gridTemplateColumns: HOVER_CARD_COLUMNS }}
+      >
+        {rows.map((row) => {
+          const unit = showRowUnits ? formatUnitSymbol(row.unit) : null;
+          const reportedUnit = formatUnitSymbol(row.reported?.unit);
+          // Rendered, not a `title`: the card follows the cursor, so a native tooltip on it
+          // never opens, and #637 asks for the reported value to be shown.
+          const reportedLabel =
+            row.reported && reportedUnit !== unit
+              ? `reported ${formatMeasurementValue(row.reported.value)}${
+                  reportedUnit ? ` ${reportedUnit}` : ''
+                }`
+              : null;
+          const quality = row.nearby && row.quality ? QUALITY_META[row.quality] : null;
+          const observationTime =
+            row.observationHours === null
+              ? null
+              : xMode === 'clock' && clockOriginMs !== null
+                ? `@ ${clockLabel(row.observationHours, clockOriginMs)}`
+                : `@ ${row.observationHours.toFixed(1)} h`;
+          const differsFromCursor = row.observationHours !== null && row.observationHours !== hours;
+          const missingLabel = `no nearby observation · ${
+            observationTime === null ? 'no observations in series' : `nearest ${observationTime}`
+          }`;
+          return (
+            <div key={row.code} className="contents">
+              <span
+                aria-hidden="true"
+                className="h-[3px] w-3 self-center rounded-[2px]"
+                style={{ backgroundColor: slotColor(row.slot) }}
+              />
+              <span
+                className="flex h-[21px] min-w-0 items-center gap-1"
+                title={row.nearby ? undefined : `${row.name} · ${missingLabel}`}
+              >
+                {/* The name identifies the row, so the message yields the width. */}
+                <span className="min-w-[40%] truncate">{row.name}</span>
+                {!row.nearby && (
+                  <span className="truncate text-muted-foreground">· {missingLabel}</span>
+                )}
               </span>
-            ) : (
-              <span />
-            )}
-          </div>
-        );
-      })}
+              <span
+                className="h-[21px] self-center text-right font-mono text-[13px] leading-[21px] tabular-nums whitespace-nowrap"
+                data-testid={`hover-row-value-${row.code}`}
+              >
+                {row.nearby && formatMeasurementValue(row.value)}
+                {row.nearby && row.value !== null && (unit || differsFromCursor) && (
+                  <span className="text-xs text-muted-foreground">
+                    {unit ? ` ${unit}` : ''}
+                    {differsFromCursor ? ` ${observationTime}` : ''}
+                  </span>
+                )}
+                {row.nearby && row.value !== null && reportedLabel && (
+                  <span className="text-xs text-muted-foreground"> ({reportedLabel})</span>
+                )}
+              </span>
+              {quality ? (
+                <span
+                  className={`self-center text-center font-mono text-xs font-bold ${quality.textClass}`}
+                >
+                  <span aria-hidden="true">{quality.glyph}</span>
+                  <span className="sr-only">{quality.label}</span>
+                </span>
+              ) : (
+                <span />
+              )}
+            </div>
+          );
+        })}
+      </div>
       {flagged.length > 0 && (
         <p className="mt-[5px] border-t pt-[5px] text-xs text-muted-foreground">
           <span aria-hidden="true">{QUALITY_META.good.glyph}</span> good ·{' '}

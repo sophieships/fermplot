@@ -14,14 +14,20 @@ export function descriptorIdentity(descriptor: SeriesDescriptor): string {
   });
 }
 
-export function acquisitionLabel(descriptor: SeriesDescriptor): string {
+/** The instrument, channel and replicate labels, or null when the acquisition carries none. */
+export function acquisitionDetailLabel(descriptor: SeriesDescriptor): string | null {
   const acquisition = descriptor.acquisition;
   const labels = [
     acquisition.instrument_label,
     acquisition.channel_label,
     acquisition.technical_replicate_label,
   ].filter(Boolean);
-  return `${labels.length ? labels.join(' · ') : 'Acquisition'} · ${acquisition.id.slice(0, 8)}`;
+  return labels.length ? labels.join(' · ') : null;
+}
+
+export function acquisitionLabel(descriptor: SeriesDescriptor): string {
+  const acquisition = descriptor.acquisition;
+  return `${acquisitionDetailLabel(descriptor) ?? 'Acquisition'} · ${acquisition.id.slice(0, 8)}`;
 }
 
 export function observationOriginLabel(origin: ObservationOrigin): string {

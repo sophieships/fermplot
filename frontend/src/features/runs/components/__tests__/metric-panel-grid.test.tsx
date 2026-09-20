@@ -1,7 +1,7 @@
-import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 
 const state = vi.hoisted(() => ({
   throwFor: new Set<string>(),
@@ -296,6 +296,47 @@ describe('MetricHoverCard', () => {
     for (const row of ['1.427', '2.1']) {
       expect(screen.getByText(row).textContent).toBe(row);
     }
+  });
+
+  // #894: a grid per row sized its value track from that row alone, and a name that would
+  // not shrink pushed the value out of the card and over the name.
+  it('gives the values one column of their own and truncates a long name', () => {
+    renderCard(
+      [
+        {
+          code: 'a',
+          name: 'ECP101-SCL01-U08 continuous feed, replicate two',
+          unit: 'g/L',
+          value: 30.2,
+          observationHours: 6,
+          nearby: true,
+          slot: 0,
+        },
+        {
+          code: 'b',
+          name: 'ECP101-SCL01-U03',
+          unit: 'g/L',
+          value: 29.77,
+          observationHours: 6,
+          nearby: true,
+          slot: 1,
+        },
+      ],
+      { showRowUnits: false }
+    );
+
+    const rows = screen.getByTestId('hover-card-rows');
+    expect(rows.style.gridTemplateColumns).toBe('12px minmax(0, 1fr) auto 14px');
+    for (const row of ['a', 'b']) {
+      const value = screen.getByTestId(`hover-row-value-${row}`);
+      expect(value).toHaveClass('text-right');
+      // `contents`: every row's cells are tracks of the one grid, so the values line up.
+      expect(value.parentElement).toHaveClass('contents');
+      expect(value.parentElement?.parentElement).toBe(rows);
+    }
+    expect(screen.getByText('ECP101-SCL01-U08 continuous feed, replicate two')).toHaveClass(
+      'truncate'
+    );
   });
 
   it('keeps the unit and appends the observation time in the value row', async () => {

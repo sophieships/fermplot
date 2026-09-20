@@ -1,9 +1,9 @@
+import { describe, expect, it } from 'vitest';
 import {
-  fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { describe, expect, it } from 'vitest';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import {
   type CohortPanel,
@@ -387,5 +387,57 @@ describe('cohortPanelFootnote', () => {
     expect(cohortPanelFootnote(panel)).toBe(
       'showing 5 of 6,114 points across 2 runs · extrema preserved'
     );
+  });
+});
+
+describe('cohortPanels — series names (#894)', () => {
+  function withAcquisition(
+    runId: string,
+    seriesId: string,
+    acquisition: Partial<ReturnType<typeof fixtureDescriptor>['acquisition']>
+  ) {
+    const entry = series(runId);
+    const base = fixtureDescriptor(runId, { unit_symbol: 'g/L' });
+    return {
+      ...entry,
+      series_id: seriesId,
+      descriptor: { ...base, acquisition: { ...base.acquisition, ...acquisition } },
+    };
+  }
+
+  it('names a row by its run alone, with no acquisition id', () => {
+    const [panel] = panelsOf([series(RUN_A), series(RUN_B)]);
+
+    expect(panel.series.map((entry) => entry.seriesName)).toEqual(['run_a', 'run_b']);
+    for (const entry of panel.series) {
+      expect(entry.seriesName).not.toContain('Acquisition');
+      expect(entry.seriesName).not.toContain(FIXTURE_ACQUISITION_ID.slice(0, 8));
+    }
+  });
+
+  it('adds the instrument and channel labels only when a run brings several series', () => {
+    const [panel] = panelsOf([
+      withAcquisition(RUN_A, 'a-probe-1', { channel_label: 'probe 1' }),
+      withAcquisition(RUN_A, 'a-probe-2', { channel_label: 'probe 2' }),
+      series(RUN_B),
+    ]);
+
+    expect(panel.series.map((entry) => entry.seriesName)).toEqual([
+      'run_a · probe 1',
+      'run_a · probe 2',
+      'run_b',
+    ]);
+  });
+
+  it('counts the acquisitions off when they carry no labels to tell them apart', () => {
+    const [panel] = panelsOf([
+      withAcquisition(RUN_A, 'a-one', {}),
+      withAcquisition(RUN_A, 'a-two', {}),
+    ]);
+
+    expect(panel.series.map((entry) => entry.seriesName)).toEqual([
+      'run_a · acquisition 1',
+      'run_a · acquisition 2',
+    ]);
   });
 });

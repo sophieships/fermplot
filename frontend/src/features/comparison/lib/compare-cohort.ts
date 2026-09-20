@@ -1,22 +1,22 @@
-import {
-  acquisitionLabel,
-  seriesCoordinateKey,
-  seriesCoordinateLabel,
-  seriesCanUseRunAnnotations,
-} from '@/lib/series-identity';
-import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
 import type {
   MetricPanelAssayPoint,
   MetricPanelFlaggedPoint,
 } from '@/components/charts/metric-panel-option';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
+import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
+import { countLabel } from '@/lib/count-label';
 import { numericExtent } from '@/lib/numeric-extent';
-import { gapAwareSeries, type ChartGapSpan } from '@/lib/chart-rules';
-import { formatUnitSymbol } from '@/lib/units';
+import {
+  acquisitionDetailLabel,
+  seriesCanUseRunAnnotations,
+  seriesCoordinateKey,
+  seriesCoordinateLabel,
+} from '@/lib/series-identity';
 import { temporalToleranceHours } from '@/lib/temporal-nearest';
+import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
-import { countLabel } from '@/lib/count-label';
+import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
 import { runSlotIsDashed } from './run-color-slots';
 
@@ -137,6 +137,36 @@ function sameUnit(left: string | null, right: string | null): boolean {
   return (formatUnitSymbol(left) ?? '') === (formatUnitSymbol(right) ?? '');
 }
 
+/**
+ * One name per series of a panel, in the panel's own order: the run name alone, and the
+ * acquisition behind it only for a run that contributes more than one series to the panel,
+ * which is the only case where two rows would otherwise read the same.
+ */
+export function panelSeriesNames(
+  members: readonly RunComparisonSeries[],
+  runNames: ReadonlyMap<string, string>
+): string[] {
+  const byRun = new Map<string, number[]>();
+  members.forEach((entry, index) => {
+    byRun.set(entry.run_id, [...(byRun.get(entry.run_id) ?? []), index]);
+  });
+  const names: string[] = [];
+  for (const [runId, indexes] of byRun) {
+    const runName = runNames.get(runId) ?? runId;
+    if (indexes.length === 1) {
+      names[indexes[0]] = runName;
+      continue;
+    }
+    const details = indexes.map((index) => acquisitionDetailLabel(members[index].descriptor));
+    const distinct =
+      details.every((detail) => detail !== null) && new Set(details).size === details.length;
+    indexes.forEach((index, position) => {
+      names[index] = `${runName} · ${distinct ? details[position] : `acquisition ${position + 1}`}`;
+    });
+  }
+  return names;
+}
+
 /** A y extent expanded to whole 1/2/5 × 10ⁿ tick steps, so the shared axis gets round labels. */
 export function niceExtent(extent: [number, number] | null, ticks = 3): [number, number] | null {
   if (!extent) return null;
@@ -195,7 +225,8 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
       const descriptor = members[0].descriptor;
       const unit = descriptor.unit_symbol;
       const offline = descriptor.acquisition.source_kind === 'assay';
-      const series: CohortRunSeries[] = members.map((entry) => {
+      const names = panelSeriesNames(members, runNames);
+      const series: CohortRunSeries[] = members.map((entry, position) => {
         const runName = runNames.get(entry.run_id) ?? entry.run_id;
         const samples = seriesSamples(entry, mode);
         const chart = gapAwareSeries(
@@ -207,7 +238,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
           seriesId: entry.series_id,
           acquisitionId: entry.acquisition_id,
           descriptor: entry.descriptor,
-          seriesName: `${runName} · ${acquisitionLabel(entry.descriptor)}`,
+          seriesName: names[position],
           runId: entry.run_id,
           runName,
           slot,

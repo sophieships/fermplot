@@ -18,7 +18,7 @@ import {
   logSafeSeries,
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
-import { formatMeasurementValue } from '@/lib/format-measurement';
+import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
 import {
   PANEL_LABEL_SIZE_PX,
@@ -234,6 +234,20 @@ export function panelXAxisLabel(
 ): string {
   if (xMode === 'clock' && clockOriginMs !== null) return clockLabel(hours, clockOriginMs, clock);
   return String(Math.round(hours));
+}
+
+/**
+ * The crosshair badge, read off the cursor rather than the tick grid: rounding it to the
+ * whole hour the ticks use put it half an hour away from the time the hover card reads.
+ */
+export function panelCursorLabel(
+  hours: number,
+  xMode: RunTimeAxisMode,
+  clockOriginMs: number | null,
+  clock?: ClockZone
+): string {
+  if (xMode === 'clock' && clockOriginMs !== null) return clockLabel(hours, clockOriginMs, clock);
+  return formatElapsedHours(hours);
 }
 
 // Own data-less series: a markLine on `series[0]` disappears when that series is
@@ -468,9 +482,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
           fontSize: PANEL_LABEL_SIZE_PX,
           padding: [2, 4],
           formatter: ({ value }: { value: string | number | Date }) =>
-            `${panelXAxisLabel(Number(value), input.xMode, input.clockOriginMs, input.clock)}${
-              input.xMode === 'relative' ? ' h' : ''
-            }`,
+            panelCursorLabel(Number(value), input.xMode, input.clockOriginMs, input.clock),
         },
       },
     },

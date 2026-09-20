@@ -41,8 +41,8 @@ export function formatMeasurement(value: number | null | undefined, unit?: strin
   return `${formatted} ${unit}`;
 }
 
-/** Always one decimal so `t = 186 h` and `t = 186.5 h` cannot appear side by side. */
+/** Always one decimal so `186 h` and `186.5 h` cannot appear side by side. */
 export function formatElapsedHours(hours: number | null | undefined): string {
   if (hours == null || !Number.isFinite(hours)) return NO_VALUE;
-  return `t = ${hours.toFixed(1)} h`;
+  return `${hours.toFixed(1)} h`;
 }
