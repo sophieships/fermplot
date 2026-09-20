@@ -247,7 +247,7 @@ function PublicationReview({
             Open the published report
           </Link>
         </div>
-        <DialogFooter className="border-t px-6 py-4">
+        <DialogFooter className="shrink-0 border-t px-6 py-4">
           <DialogClose asChild>
             <Button variant="outline">Close</Button>
           </DialogClose>
@@ -303,7 +303,7 @@ function PublicationReview({
           </>
         ) : null}
       </div>
-      <DialogFooter className="flex-col gap-3 border-t px-6 py-4 sm:flex-col">
+      <DialogFooter className="shrink-0 flex-col gap-3 border-t px-6 py-4 sm:flex-col">
         {command.error ? (
           <p role="alert" className="text-error text-sm">
             {command.error}
@@ -391,7 +391,7 @@ export function PublicationDialog({
         <Button disabled={disabled}>Publish</Button>
       </DialogTrigger>
       <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <DialogHeader className="border-b px-6 py-5 pr-12">
+        <DialogHeader className="shrink-0 border-b px-6 py-5 pr-12">
           <DialogTitle className="leading-snug">Publish {title}</DialogTitle>
           <DialogDescription>
             Publishing saves a fixed copy to Reports. The copy cannot be edited; this board stays
