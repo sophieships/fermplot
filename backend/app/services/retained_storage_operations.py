@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.models.domain import (
     ArtifactMaterialization,
     AuditAction,
+    ReportExportFile,
     RetainedStorageCapacity,
     ScientificBlob,
     ScientificInputManifest,
@@ -165,6 +166,9 @@ def _ledger_totals(db: Session, workspace_id: UUID | None) -> LedgerTotals:
     payload_count, payload_bytes = _count_and_sum(
         db, ArtifactMaterialization, ArtifactMaterialization.payload_bytes, workspace_id
     )
+    export_count, export_bytes = _count_and_sum(
+        db, ReportExportFile, ReportExportFile.byte_length, workspace_id
+    )
     return LedgerTotals(
         blob_count=blob_count,
         blob_bytes=blob_bytes,
@@ -175,6 +179,8 @@ def _ledger_totals(db: Session, workspace_id: UUID | None) -> LedgerTotals:
         upload_bytes=upload_bytes,
         artifact_payload_count=payload_count,
         artifact_payload_bytes=payload_bytes,
+        export_count=export_count,
+        export_bytes=export_bytes,
     )
 
 
