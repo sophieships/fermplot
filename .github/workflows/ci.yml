@@ -111,7 +111,7 @@ jobs:
           cache-dependency-glob: "backend/uv.lock"
 
       - name: Install dependencies (base + test)
-        run: uv sync --locked --no-dev --group test
+        run: uv sync --locked --no-dev --group test --group lint
 
       - name: Docstring style (ruff)
         if: needs.detect-changes.outputs.docstyle == 'true'
