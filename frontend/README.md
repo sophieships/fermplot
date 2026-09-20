@@ -46,15 +46,14 @@ src/
 ├── components/   # Shared UI
 ├── features/     # One directory per product area (runs, comparison, upload, ...)
 ├── hooks/
-├── lib/          # api/ (client, endpoints/, schemas), validation, feature-flags
+├── lib/          # api/ (client, endpoints/, schemas), validation
 └── providers/
 ```
 
 Endpoint clients live in `src/lib/api/endpoints/` and are re-exported from
-`src/lib/api/index.ts`; every response is Zod-validated there. Projects, equipment and team
-are placeholder routes with no backend: they stay out of navigation unless
-`NEXT_PUBLIC_SHOW_PLANNED_SURFACES=true` (`src/lib/feature-flags.ts`). Reports lists and renders immutable publication editions; its
-routes and navigation require the default-off `reports` capability.
+`src/lib/api/index.ts`; every response is Zod-validated there. Reports lists and renders
+immutable publication editions; its routes and navigation require the default-off
+`reports` capability.
 
 Configuration files: `next.config.ts`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `biome.json`, `components.json` (shadcn), `postcss.config.mjs`.

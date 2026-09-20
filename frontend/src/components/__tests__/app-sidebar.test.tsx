@@ -95,14 +95,6 @@ describe('AppSidebar information architecture', () => {
     }
   });
 
-  it('keeps the planned surfaces behind the feature flag', () => {
-    renderSidebar();
-
-    for (const name of ['Projects', 'Equipment', 'Team', 'Reports']) {
-      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
-    }
-  });
-
   it('shows the Admin group only to platform admins', () => {
     renderSidebar();
     expect(screen.queryByText('Admin')).not.toBeInTheDocument();
@@ -201,7 +193,7 @@ describe('AppSidebar active item', () => {
 });
 
 
-it('shows Reports only after successful enabled discovery, independent of planned surfaces', () => {
+it('shows Reports only after successful enabled discovery', () => {
   capabilityMocks.reports = true;
   const view = renderSidebar();
   expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports');
