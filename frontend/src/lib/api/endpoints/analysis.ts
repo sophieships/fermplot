@@ -29,13 +29,13 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 // A large run can pass the 30 s default timeout.
 const SINGLE_ATTEMPT: RequestConfig['retry'] = { times: 1 };
 
-export interface AnalysisRunsListParams {
+interface AnalysisRunsListParams {
   run_id?: string;
   limit?: number;
   offset?: number;
 }
 
-export interface DerivedMetricsParams {
+interface DerivedMetricsParams {
   quality?: string;
 }
 

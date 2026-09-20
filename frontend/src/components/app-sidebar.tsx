@@ -6,8 +6,6 @@ import {
   IconChartHistogram,
   IconDatabase,
   IconFlask,
-  IconFlask2,
-  IconFolder,
   IconGitCompare,
   IconHelp,
   IconLayoutBoard,
@@ -19,7 +17,6 @@ import {
   IconSettings,
   IconUpload,
   IconUserPlus,
-  IconUsers,
 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -39,7 +36,6 @@ import {
 } from '@/components/ui/sidebar';
 import { usePendingAccessRequestCount } from '@/features/access-requests/hooks/use-access-requests';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import { featureFlags } from '@/lib/feature-flags';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { activeNavUrl } from '@/lib/nav-active';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -73,11 +69,6 @@ function NavSecondaryItemButton({
   );
 }
 
-const plannedPrimary: NavItem[] = [
-  { title: 'Projects', url: '/projects', icon: IconFolder },
-  { title: 'Equipment', url: '/equipment', icon: IconFlask2 },
-  { title: 'Team', url: '/team', icon: IconUsers },
-];
 const reportItems: NavItem[] = [{ title: 'Reports', url: '/reports', icon: IconReport }];
 
 const analyzeItems: NavItem[] = [
@@ -116,10 +107,7 @@ function navGroups(
   const groups: NavGroupSpec[] = [
     {
       key: 'primary',
-      items: [
-        { title: 'Dashboard', url: '/', icon: IconLayoutDashboard },
-        ...(featureFlags.showPlannedSurfaces ? plannedPrimary : []),
-      ],
+      items: [{ title: 'Dashboard', url: '/', icon: IconLayoutDashboard }],
     },
     {
       key: 'analyze',

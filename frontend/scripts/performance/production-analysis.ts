@@ -50,10 +50,7 @@ function analyzeBuildOutput(): ProductionMetrics['bundleAnalysis'] {
     '/',
     '/analytics',
     '/data-library',
-    '/equipment',
-    '/projects',
     '/reports',
-    '/team',
     '/upload',
   ];
 
@@ -143,10 +140,7 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
     '/',
     '/analytics',
     '/data-library',
-    '/equipment',
-    '/projects',
     '/reports',
-    '/team',
     '/upload',
   ];
 
@@ -238,10 +232,7 @@ async function analyzeNetworkRequests(): Promise<ProductionMetrics['networkAnaly
     '/',
     '/analytics',
     '/data-library',
-    '/equipment',
-    '/projects',
     '/reports',
-    '/team',
     '/upload',
   ];
 

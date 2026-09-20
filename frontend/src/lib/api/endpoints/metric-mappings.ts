@@ -9,14 +9,14 @@ import {
 import { apiClient } from '../client';
 
 /** Only what is sent is changed. `confirm` is rejected unless the mapping ends up with a metric. */
-export interface MetricMappingUpdateBody {
+interface MetricMappingUpdateBody {
   measurement_type_code?: string;
   unit_symbol?: string;
   clear_unit?: boolean;
   confirm?: boolean;
 }
 
-export interface MetricMappingListParams {
+interface MetricMappingListParams {
   confirmation_state?: MappingConfirmationState;
   resolution_method?: MappingResolutionMethod;
   limit?: number;

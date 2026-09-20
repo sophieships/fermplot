@@ -9,9 +9,9 @@ import { SELECTION_MAX_RUNS, SERIES_RUN_LIMIT } from './scientific-queries.schem
  * Mirrors `backend/app/schemas/artifact_templates.py`. A template is code-owned and
  * carries no concrete run, study or response identity; every identity is a bound slot.
  */
-export const NARRATIVE_TEXT_MAX = 2000;
+const NARRATIVE_TEXT_MAX = 2000;
 
-export const TemplateSlotTypeSchema = z.enum([
+const TemplateSlotTypeSchema = z.enum([
   'run_ids',
   'acquisition_ids',
   'metric_id',
@@ -103,9 +103,7 @@ export const TemplatePreviewReadSchema = z
 
 export type TemplateSlotType = z.infer<typeof TemplateSlotTypeSchema>;
 export type TemplateSlotRead = z.infer<typeof TemplateSlotReadSchema>;
-export type TemplateItemRead = z.infer<typeof TemplateItemReadSchema>;
 export type TemplateRead = z.infer<typeof TemplateReadSchema>;
 export type TemplatesRead = z.infer<typeof TemplatesReadSchema>;
 export type TemplateBindings = z.infer<typeof TemplateBindingsSchema>;
-export type TemplatePreviewItem = z.infer<typeof TemplatePreviewItemSchema>;
 export type TemplatePreviewRead = z.infer<typeof TemplatePreviewReadSchema>;

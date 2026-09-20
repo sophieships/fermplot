@@ -99,8 +99,5 @@ export const SeriesDescriptorSchema = z
   .strict();
 
 export type SeriesFrame = z.infer<typeof SeriesFrameSchema>;
-export type NativeOrigin = z.infer<typeof NativeOriginSchema>;
 export type ObservationOrigin = z.infer<typeof ObservationOriginSchema>;
-export type AcquisitionRead = z.infer<typeof AcquisitionReadSchema>;
-export type SeriesView = z.infer<typeof SeriesViewSchema>;
 export type SeriesDescriptor = z.infer<typeof SeriesDescriptorSchema>;

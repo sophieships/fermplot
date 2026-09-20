@@ -2,7 +2,7 @@ import { type ActivityResponse, ActivityResponseSchema } from '@/lib/validation/
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
-export interface ActivityParams {
+interface ActivityParams {
   since?: string;
   until?: string;
 }

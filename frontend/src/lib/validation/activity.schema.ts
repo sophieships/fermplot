@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const UtcDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected a YYYY-MM-DD UTC day');
 
-export const ActivityDaySchema = z.object({
+const ActivityDaySchema = z.object({
   day: UtcDaySchema,
   runs: z.number().int().nonnegative(),
   ingestions: z.number().int().nonnegative(),

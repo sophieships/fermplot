@@ -11,14 +11,8 @@ export const SCREENING_REPORTED_PROBLEMS = 100;
 export const ScreeningModeSchema = z.enum(['culture_endpoint:v1', 'sample_assay:v1']);
 export const PlateFormatSchema = z.enum(['96', '384']);
 export const ScreeningQualitySchema = z.enum(['good', 'suspect', 'bad']);
-export const ScreeningStateSchema = z.enum([
-  'previewed',
-  'queued',
-  'running',
-  'published',
-  'failed',
-]);
-export const CultureWellStateSchema = z.enum([
+const ScreeningStateSchema = z.enum(['previewed', 'queued', 'running', 'published', 'failed']);
+const CultureWellStateSchema = z.enum([
   'unoccupied',
   'planned_unexecuted',
   'executed_no_result',
@@ -28,9 +22,7 @@ export const CultureWellStateSchema = z.enum([
 const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 // `batch_etag` in `backend/app/services/screening_imports.py`.
-export const BatchEtagSchema = z
-  .string()
-  .regex(/^"screening_import:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
+const BatchEtagSchema = z.string().regex(/^"screening_import:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
 
 /**
  * Columns the parser owns in each mode. A mapping that claims one is refused before any
@@ -61,7 +53,7 @@ export const ASSAY_REQUIRED_COLUMNS = [
   'technical_replicate_id',
 ] as const;
 
-export const ScreeningColumnInputSchema = z
+const ScreeningColumnInputSchema = z
   .object({
     column: z.string().min(1).max(120),
     measurement_type_id: UuidSchema,
@@ -106,7 +98,7 @@ export const ScreeningCommitRequestSchema = z
   })
   .strict();
 
-export const ScreeningProblemSchema = z
+const ScreeningProblemSchema = z
   .object({
     code: z.string().min(1),
     message: z.string(),
@@ -116,7 +108,7 @@ export const ScreeningProblemSchema = z
   })
   .strict();
 
-export const PlateCellSchema = z
+const PlateCellSchema = z
   .object({
     plate_key: z.string(),
     well: z.string(),
@@ -178,7 +170,7 @@ export const ScreeningBatchSchema = z
   .strict();
 
 /** `manifest` in `publish_batch`: reference-only identities, never observation values. */
-export const ScreeningManifestSchema = z
+const ScreeningManifestSchema = z
   .object({
     schema_version: z.number().int().positive(),
     batch_id: UuidSchema,
@@ -235,12 +227,9 @@ export const ScreeningResultSchema = z
 export type ScreeningMode = z.infer<typeof ScreeningModeSchema>;
 export type PlateFormat = z.infer<typeof PlateFormatSchema>;
 export type ScreeningQuality = z.infer<typeof ScreeningQualitySchema>;
-export type ScreeningState = z.infer<typeof ScreeningStateSchema>;
 export type CultureWellState = z.infer<typeof CultureWellStateSchema>;
-export type ScreeningColumnInput = z.infer<typeof ScreeningColumnInputSchema>;
 export type ScreeningMapping = z.infer<typeof ScreeningMappingSchema>;
 export type ScreeningCommitRequest = z.infer<typeof ScreeningCommitRequestSchema>;
-export type ScreeningProblem = z.infer<typeof ScreeningProblemSchema>;
 export type PlateCell = z.infer<typeof PlateCellSchema>;
 export type ScreeningPreview = z.infer<typeof ScreeningPreviewSchema>;
 export type ScreeningBatch = z.infer<typeof ScreeningBatchSchema>;

@@ -14,12 +14,6 @@ import {
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
-export type {
-  Experiment,
-  ExperimentListResponse,
-  ExperimentStatusFilter,
-} from '@/lib/validation/experiments.schema';
-
 export interface ExperimentsListParams {
   status?: ExperimentStatusFilter;
   search?: string;

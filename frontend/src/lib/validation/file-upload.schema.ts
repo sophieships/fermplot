@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { DataRevisionSchema } from './common.schema';
 
-export const FileKindSchema = z.enum(['timeseries', 'assay']);
+const FileKindSchema = z.enum(['timeseries', 'assay']);
 
 export type FileKind = z.infer<typeof FileKindSchema>;
 
-export const SourceInterpretationSchema = z.object({
+const SourceInterpretationSchema = z.object({
   kind: FileKindSchema,
   timezone: z.string().nullable(),
   timestamp_policy: z.string(),
@@ -13,7 +13,7 @@ export const SourceInterpretationSchema = z.object({
   fingerprint: z.string().length(64),
 });
 
-export const AmbiguousResolutionSchema = z.object({
+const AmbiguousResolutionSchema = z.object({
   selected: z.string(),
   candidates: z.array(z.string()),
 });
@@ -47,7 +47,7 @@ export const FileUploadResponseSchema = z.object({
   interpretation: SourceInterpretationSchema,
 });
 
-export const FileUploadAcceptedResponseSchema = z.object({
+const FileUploadAcceptedResponseSchema = z.object({
   file_id: z.string().nullable().optional(),
   data_source_id: z.string(),
   run_id: z.string(),
@@ -66,6 +66,3 @@ export const FileUploadOutcomeSchema = z.union([
 export type FileUploadResponse = z.infer<typeof FileUploadResponseSchema>;
 export type FileUploadAcceptedResponse = z.infer<typeof FileUploadAcceptedResponseSchema>;
 export type FileUploadOutcome = z.infer<typeof FileUploadOutcomeSchema>;
-export type SourceInterpretation = z.infer<typeof SourceInterpretationSchema>;
-export type ResolutionStatus = z.infer<typeof ResolutionStatusSchema>;
-export type AmbiguousResolution = z.infer<typeof AmbiguousResolutionSchema>;

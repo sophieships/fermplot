@@ -82,16 +82,11 @@ This contract covers `POST /api/runs/compare`, the backend
 ## Response Shape
 
 The response echoes the normalized request, includes ordered run summaries, lists
-available metrics, and returns sparse `series` plus non-fatal `warnings`. See
-[`fixtures/run-comparison-response.json`](fixtures/run-comparison-response.json) for a
-sample payload.
+available metrics, and returns sparse `series` plus non-fatal `warnings`.
 
-The comparison UI flow fixture in
-[`fixtures/run-comparison-ui-state.json`](fixtures/run-comparison-ui-state.json)
-captures the URL state and backend calls expected from `/analytics/compare`.
 The visual artifact in
 [`fixtures/run-comparison-ui-screenshot.png`](fixtures/run-comparison-ui-screenshot.png)
-was captured against a local mock API using that fixture state.
+was captured from `/analytics/compare` against a local mock API.
 
 ## Verification
 

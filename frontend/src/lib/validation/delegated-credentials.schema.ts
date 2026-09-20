@@ -14,13 +14,13 @@ export const DELEGATED_ROLE_CEILINGS = ['viewer', 'technician', 'scientist'] as 
 export const DEFAULT_TTL_DAYS = 30;
 export const MAXIMUM_TTL_DAYS = 90;
 export const MAXIMUM_ACTIVE_CREDENTIALS = 20;
-export const FIXED_RUN_MIN = 1;
+const FIXED_RUN_MIN = 1;
 export const FIXED_RUN_MAX = 12;
 
 export const DelegatedScopeSchema = z.enum(DELEGATED_SCOPES);
 export const DelegatedResourceModeSchema = z.enum(DELEGATED_RESOURCE_MODES);
 export const DelegatedRoleCeilingSchema = z.enum(DELEGATED_ROLE_CEILINGS);
-export const DelegatedStatusSchema = z.enum(['active', 'expired', 'revoked']);
+const DelegatedStatusSchema = z.enum(['active', 'expired', 'revoked']);
 
 export const DelegatedCredentialSummarySchema = z
   .object({
@@ -42,7 +42,7 @@ export const DelegatedCredentialSummarySchema = z
   .strict();
 
 // `fp_` and 43 unpadded base64url characters; `docs/contracts/delegated-credentials.md`.
-export const DelegatedSecretSchema = z.string().regex(/^fp_[A-Za-z0-9_-]{43}$/);
+const DelegatedSecretSchema = z.string().regex(/^fp_[A-Za-z0-9_-]{43}$/);
 
 export const DelegatedCredentialCreatedSchema = z
   .object({
@@ -97,7 +97,6 @@ export const DelegatedCredentialCreateSchema = z
 export type DelegatedScope = z.infer<typeof DelegatedScopeSchema>;
 export type DelegatedResourceMode = z.infer<typeof DelegatedResourceModeSchema>;
 export type DelegatedRoleCeiling = z.infer<typeof DelegatedRoleCeilingSchema>;
-export type DelegatedStatus = z.infer<typeof DelegatedStatusSchema>;
 export type DelegatedCredentialSummary = z.infer<typeof DelegatedCredentialSummarySchema>;
 export type DelegatedCredentialCreated = z.infer<typeof DelegatedCredentialCreatedSchema>;
 export type DelegatedCredentialList = z.infer<typeof DelegatedCredentialListSchema>;

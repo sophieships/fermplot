@@ -430,7 +430,7 @@ export const ArtifactAttributionSchema = z
   })
   .strict();
 
-export const ArtifactVersionReadSchema = z
+const ArtifactVersionReadSchema = z
   .object({
     id: UuidSchema,
     artifact_id: UuidSchema,
@@ -632,28 +632,17 @@ export type PreparationMode = 'inline' | 'async';
 export type KpiStatistic = z.infer<typeof KpiStatisticSchema>;
 export type NarrativeInline = z.infer<typeof NarrativeInlineSchema>;
 export type NarrativeBlock = z.infer<typeof NarrativeBlockSchema>;
-export type TimeseriesSpec = z.infer<typeof TimeseriesSpecSchema>;
-export type ResponseTableSpec = z.infer<typeof ResponseTableSpecSchema>;
-export type KpiSpec = z.infer<typeof KpiSpecObjectSchema>;
-export type MarkdownSpec = z.infer<typeof MarkdownSpecSchema>;
 export type ArtifactSpec = z.infer<typeof ArtifactSpecSchema>;
 export type SeriesEvidence = z.infer<typeof SeriesEvidenceSchema>;
-export type SourceEvidence = z.infer<typeof SourceEvidenceSchema>;
 export type SeriesPayload = z.infer<typeof SeriesPayloadSchema>;
 export type ResponseTablePayload = z.infer<typeof ResponseTablePayloadSchema>;
-export type KpiContributor = z.infer<typeof KpiContributorSchema>;
 export type KpiPayload = z.infer<typeof KpiPayloadSchema>;
 export type ResolvedCitation = z.infer<typeof ResolvedCitationSchema>;
-export type MarkdownPayload = z.infer<typeof MarkdownPayloadSchema>;
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>;
 export type ArtifactFreshness = z.infer<typeof ArtifactFreshnessSchema>;
-export type ArtifactKindRead = z.infer<typeof ArtifactKindReadSchema>;
 export type ArtifactKindsRead = z.infer<typeof ArtifactKindsReadSchema>;
 export type ArtifactAttribution = z.infer<typeof ArtifactAttributionSchema>;
-export type ArtifactWarning = z.infer<typeof ArtifactWarningSchema>;
 export type ArtifactVersionRead = z.infer<typeof ArtifactVersionReadSchema>;
-export type ArtifactDependencyRead = z.infer<typeof ArtifactDependencyReadSchema>;
-export type ArtifactManifestRead = z.infer<typeof ArtifactManifestReadSchema>;
 export type ArtifactMaterializationRead = z.infer<typeof ArtifactMaterializationReadSchema>;
 export type ArtifactRead = z.infer<typeof ArtifactReadSchema>;
 export type ArtifactPage = z.infer<typeof ArtifactPageSchema>;

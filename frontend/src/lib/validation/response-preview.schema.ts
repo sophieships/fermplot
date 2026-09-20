@@ -1,11 +1,10 @@
 import { RetainedRateContextSchema, RateApprovalSchema } from './experiment-responses.schema';
 import { z } from 'zod';
-import { DatetimeSchema, UuidSchema } from './common.schema';
+import { DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { ScientificSpecV1Schema } from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
 import {
   DigestSchema,
-  JsonValueSchema,
   ReasonCodeSchema,
   ResolverReasonSchema,
   RetainedScalarResultSchema,
@@ -29,11 +28,11 @@ export const ResponsePreviewRequestSchema = z
   .object({ run_id: UuidSchema, spec: ScientificSpecV1Schema })
   .strict();
 
-export const ConversionExpectationSchema = z
+const ConversionExpectationSchema = z
   .object({ source_unit_id: UuidSchema, input_value: z.string(), expected_value: z.string() })
   .strict();
 
-export const PilotMetricApprovalSchema = z
+const PilotMetricApprovalSchema = z
   .object({
     metric_id: UuidSchema,
     canonical_unit_id: UuidSchema.nullable(),
@@ -45,7 +44,7 @@ export const PilotMetricApprovalSchema = z
   })
   .strict();
 
-export const RetainedPlanIdentitySchema = z
+const RetainedPlanIdentitySchema = z
   .object({
     schema_version: z.literal(1),
     plan_digest: DigestSchema,
@@ -56,7 +55,7 @@ export const RetainedPlanIdentitySchema = z
   })
   .strict();
 
-export const ScalarSnapshotContextSchema = z
+const ScalarSnapshotContextSchema = z
   .object({
     schema_version: z.literal(1),
     workspace_id: UuidSchema,
@@ -107,7 +106,7 @@ export const ScalarSnapshotContextSchema = z
     );
   }, 'Frozen rate facts must match the specification and consumed approval.');
 
-export const ScalarSourceEvidenceSchema = z
+const ScalarSourceEvidenceSchema = z
   .object({
     data_source_id: UuidSchema,
     uploaded_file_id: UuidSchema,
@@ -143,6 +142,5 @@ export const PreviewRefusalSchema = z.object({
 });
 
 export type ResponsePreviewRequest = z.infer<typeof ResponsePreviewRequestSchema>;
-export type ScalarSnapshotContext = z.infer<typeof ScalarSnapshotContextSchema>;
 export type ScalarSourceEvidence = z.infer<typeof ScalarSourceEvidenceSchema>;
 export type ResponsePreview = z.infer<typeof ResponsePreviewSchema>;

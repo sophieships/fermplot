@@ -9,7 +9,7 @@ export const MeasurementCategorySchema = z.enum([
   'derived',
 ]);
 
-export const SubMetricSchema = z.object({
+const SubMetricSchema = z.object({
   code: z.string(),
   display_name: z.string(),
   priority: z.number().int().min(0),
@@ -34,7 +34,7 @@ export const MetricSchema = z.object({
   updated_at: z.string(),
 });
 
-export const MetricListItemSchema = MetricSchema.pick({
+const MetricListItemSchema = MetricSchema.pick({
   id: true,
   code: true,
   display_name: true,

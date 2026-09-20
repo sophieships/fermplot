@@ -9,7 +9,7 @@ import {
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
-export interface IngestionsListParams {
+interface IngestionsListParams {
   since?: string;
   status?: string;
   limit?: number;

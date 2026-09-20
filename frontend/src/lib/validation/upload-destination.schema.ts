@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { UuidSchema } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 
-export const UploadDestinationSchema = z
+const UploadDestinationSchema = z
   .object({ experiment_id: UuidSchema, unit_id: UuidSchema })
   .strict();
 

@@ -21,7 +21,7 @@ import { RevisionSchema } from './experiments.schema';
  * Mirrors `backend/app/schemas/study_summary.py`. The server computes every number here from
  * the complete cohort; the UI formats them and never recomputes a statistic or a rank.
  */
-export const ExclusionReasonSchema = z.enum([
+const ExclusionReasonSchema = z.enum([
   'reference',
   'archived',
   'unplanned',
@@ -38,7 +38,7 @@ export const ExclusionReasonSchema = z.enum([
 const Count = z.number().int().nonnegative();
 const FiniteOrNull = z.number().finite().nullable();
 
-export const SummaryOptionsSchema = z
+const SummaryOptionsSchema = z
   .object({
     factor_id: UuidSchema.nullable(),
     second_factor_id: UuidSchema.nullable().optional(),
@@ -46,7 +46,7 @@ export const SummaryOptionsSchema = z
   })
   .strict();
 
-export const RunStatisticsSchema = z
+const RunStatisticsSchema = z
   .object({
     run_count: Count,
     minimum: FiniteOrNull,
@@ -56,16 +56,16 @@ export const RunStatisticsSchema = z
   })
   .strict();
 
-export const RoleStatisticsSchema = z
+const RoleStatisticsSchema = z
   .object({
     sample_role: z.enum(['treatment', 'control']),
     statistics: RunStatisticsSchema,
   })
   .strict();
 
-export const RangeCountsSchema = z.object({ below: Count, within: Count, above: Count }).strict();
+const RangeCountsSchema = z.object({ below: Count, within: Count, above: Count }).strict();
 
-export const BlockSummarySchema = z
+const BlockSummarySchema = z
   .object({
     block_label: z.string().nullable(),
     candidate_count: Count,
@@ -76,7 +76,7 @@ export const BlockSummarySchema = z
   })
   .strict();
 
-export const FactorValueSummarySchema = z
+const FactorValueSummarySchema = z
   .object({
     block_label: z.string().nullable(),
     factor_version_id: UuidSchema,
@@ -90,7 +90,7 @@ export const FactorValueSummarySchema = z
   })
   .strict();
 
-export const FactorSummarySchema = z
+const FactorSummarySchema = z
   .object({
     factor_id: UuidSchema,
     condition_kind: ConditionKindSchema,
@@ -99,7 +99,7 @@ export const FactorSummarySchema = z
   })
   .strict();
 
-export const SummaryMemberSchema = z
+const SummaryMemberSchema = z
   .object({
     run_id: UuidSchema,
     value: z.number().finite(),
@@ -111,7 +111,7 @@ export const SummaryMemberSchema = z
   })
   .strict();
 
-export const SummaryPlotConditionSchema = z
+const SummaryPlotConditionSchema = z
   .object({
     factor_version_id: UuidSchema,
     factor_name: z.string(),
@@ -122,7 +122,7 @@ export const SummaryPlotConditionSchema = z
   })
   .strict();
 
-export const SummaryPlotPointSchema = z
+const SummaryPlotPointSchema = z
   .object({
     run_id: UuidSchema,
     value: z.number().finite(),
@@ -134,9 +134,9 @@ export const SummaryPlotPointSchema = z
   })
   .strict();
 
-export const SummaryPlotSchema = z.object({ points: z.array(SummaryPlotPointSchema) }).strict();
+const SummaryPlotSchema = z.object({ points: z.array(SummaryPlotPointSchema) }).strict();
 
-export const ResponseSummarySchema = z
+const ResponseSummarySchema = z
   .object({
     response: PreparedResponseSchema,
     output_unit: RetainedUnitSchema.nullable(),
@@ -150,7 +150,7 @@ export const ResponseSummarySchema = z
   })
   .strict();
 
-export const SummaryRunContextSchema = z
+const SummaryRunContextSchema = z
   .object({
     id: UuidSchema,
     name: z.string(),
@@ -188,12 +188,8 @@ export const PreparedSummarySchema = z
 export type ExclusionReason = z.infer<typeof ExclusionReasonSchema>;
 export type SummaryOptions = z.infer<typeof SummaryOptionsSchema>;
 export type RunStatistics = z.infer<typeof RunStatisticsSchema>;
-export type RoleStatistics = z.infer<typeof RoleStatisticsSchema>;
-export type RangeCounts = z.infer<typeof RangeCountsSchema>;
 export type BlockSummary = z.infer<typeof BlockSummarySchema>;
 export type FactorValueSummary = z.infer<typeof FactorValueSummarySchema>;
-export type FactorSummary = z.infer<typeof FactorSummarySchema>;
-export type SummaryMember = z.infer<typeof SummaryMemberSchema>;
 export type ResponseSummary = z.infer<typeof ResponseSummarySchema>;
 export type SummaryRunContext = z.infer<typeof SummaryRunContextSchema>;
 export type PreparedSummary = z.infer<typeof PreparedSummarySchema>;

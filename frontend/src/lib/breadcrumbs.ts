@@ -6,14 +6,11 @@ const SEGMENT_LABELS: Record<string, string> = {
   analytics: 'Analytics',
   compare: 'Compare',
   'data-library': 'Data Library',
-  equipment: 'Equipment',
   metrics: 'Metrics',
-  projects: 'Projects',
   reports: 'Reports',
   runs: 'Runs',
   settings: 'Settings',
   'agent-credentials': 'Agent Credentials',
-  team: 'Team',
   upload: 'Upload',
 };
 

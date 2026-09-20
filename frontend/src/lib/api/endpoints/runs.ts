@@ -30,12 +30,6 @@ import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
 
-export type {
-  RunComparisonRequest,
-  RunComparisonResponse,
-  RunUpdate,
-} from '@/lib/validation/runs.schema';
-
 function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
   try {
     return schema.parse(data);
@@ -74,7 +68,7 @@ export function metricColumnParam(code: string, aggregation: RunSummaryAggregati
   return `metric:${code}:${aggregation}`;
 }
 
-export interface RunsSummaryParams {
+interface RunsSummaryParams {
   ids: readonly string[];
   columns?: readonly string[];
   sparkline?: string;

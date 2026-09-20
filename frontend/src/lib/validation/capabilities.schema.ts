@@ -5,15 +5,13 @@ import {
   DelegatedScopeSchema,
 } from './delegated-credentials.schema';
 
-export const CAPABILITY_NAMES = [
-  'planning',
-  'responses',
-  'artifacts',
-  'reports',
-  'agent_access',
-  'screening',
-] as const;
-export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
+export type CapabilityName =
+  | 'planning'
+  | 'responses'
+  | 'artifacts'
+  | 'reports'
+  | 'agent_access'
+  | 'screening';
 
 const CapabilityStateSchema = z
   .object({
@@ -22,7 +20,7 @@ const CapabilityStateSchema = z
   })
   .strict();
 
-export const DelegatedAuthoritySchema = z
+const DelegatedAuthoritySchema = z
   .object({
     fingerprint: z.string().regex(/^[0-9a-f]{16}$/),
     resource_mode: DelegatedResourceModeSchema,
@@ -55,15 +53,14 @@ export const SessionCapabilitiesSchema = z
   })
   .strict();
 
-export type DelegatedAuthority = z.infer<typeof DelegatedAuthoritySchema>;
 export type SessionCapabilities = z.infer<typeof SessionCapabilitiesSchema>;
-export type ResponseOperation =
+type ResponseOperation =
   | 'responses.read'
   | 'responses.write'
   | 'responses.recompute'
   | 'response_jobs.read'
   | 'response_jobs.cancel';
-export type ArtifactOperation =
+type ArtifactOperation =
   | 'artifacts.read'
   | 'artifacts.preview'
   | 'artifacts.create'
@@ -78,7 +75,7 @@ export type ArtifactOperation =
   | 'templates.read'
   | 'templates.preview'
   | 'templates.instantiate';
-export type ScreeningOperation =
+type ScreeningOperation =
   | 'screening.imports.read'
   | 'screening.imports.preview'
   | 'screening.imports.commit';

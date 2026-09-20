@@ -8,10 +8,7 @@ const TEST_PAGES = [
   '/',
   '/analytics',
   '/data-library',
-  '/equipment',
-  '/projects',
   '/reports',
-  '/team',
   '/upload',
 ] as const;
 

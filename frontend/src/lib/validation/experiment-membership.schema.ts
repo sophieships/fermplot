@@ -20,7 +20,7 @@ export const BoundUnitCreateSchema = z
     note: z.string().trim().max(10000).nullable().optional(),
   })
   .strict();
-export const ExecutionBindingSchema = z.union([
+const ExecutionBindingSchema = z.union([
   z.object({ run_id: UuidSchema, unit_id: UuidSchema }).strict(),
   z.object({ run_id: UuidSchema, unit: BoundUnitCreateSchema }).strict(),
 ]);
@@ -54,6 +54,5 @@ export const ExecutionUnassignSchema = z
     reason: z.string().trim().min(1, 'Explain why this run is being unassigned.').max(2000),
   })
   .strict();
-export type BoundUnitCreate = z.infer<typeof BoundUnitCreateSchema>;
 export type ExecutionBindingBatch = z.infer<typeof ExecutionBindingBatchSchema>;
 export type ExecutionUnassign = z.infer<typeof ExecutionUnassignSchema>;

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const WorkspaceAccessSchema = z.object({
+const WorkspaceAccessSchema = z.object({
   id: z.string().uuid(),
   slug: z.string().min(1),
   name: z.string().min(1),
@@ -25,7 +25,7 @@ export type Principal = z.infer<typeof PrincipalSchema>;
 /** Mirrors `MIN_PASSWORD_LENGTH` in `backend/app/core/passwords.py`; the server enforces it. */
 export const MIN_PASSWORD_LENGTH = 12;
 /** Mirrors `MAX_PASSWORD_LENGTH`: the server bounds the body before hashing. */
-export const MAX_PASSWORD_LENGTH = 1024;
+const MAX_PASSWORD_LENGTH = 1024;
 
 export const LoginRequestSchema = z.object({
   email: z.string().trim().email(),

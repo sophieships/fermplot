@@ -149,10 +149,7 @@ async function runSimplePuppeteerTest(versionName: string): Promise<void> {
     '/',
     '/analytics',
     '/data-library',
-    '/equipment',
-    '/projects',
     '/reports',
-    '/team',
     '/upload',
   ];
 

@@ -21,21 +21,18 @@ import { ValidationError } from '../errors';
 
 export type {
   AssayResultCreateRequest,
-  AssayResultListResponse,
   AssayResultRead,
-  SampleCreateRequest,
-  SampleListResponse,
   SampleRead,
 } from '@/lib/validation/samples.schema';
 
-export interface SamplesListParams {
+interface SamplesListParams {
   limit?: number;
   offset?: number;
   cursor?: boolean;
   after_id?: string;
 }
 
-export interface AssayResultsListParams {
+interface AssayResultsListParams {
   sample_id?: string;
   metric_code?: string;
   quality?: string;
@@ -45,7 +42,7 @@ export interface AssayResultsListParams {
   after_id?: string;
 }
 
-export interface BoundedListResult<T> {
+interface BoundedListResult<T> {
   items: T[];
   total: number;
   truncated: boolean;

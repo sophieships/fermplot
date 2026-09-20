@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-export const AccessRequestStatusSchema = z.enum(['pending', 'approved', 'declined']);
+const AccessRequestStatusSchema = z.enum(['pending', 'approved', 'declined']);
 
-export const AccessRequestSchema = z.object({
+const AccessRequestSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
   display_name: z.string().min(1),
@@ -20,7 +20,7 @@ export const AccessRequestListResponseSchema = z.object({
   total: z.number().int().nonnegative(),
 });
 
-export const UserMembershipSchema = z.object({
+const UserMembershipSchema = z.object({
   workspace_id: z.string().uuid(),
   workspace_slug: z.string().min(1),
   workspace_name: z.string().min(1),
@@ -28,7 +28,7 @@ export const UserMembershipSchema = z.object({
   is_active: z.boolean(),
 });
 
-export const UserReadSchema = z.object({
+const UserReadSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
   display_name: z.string().min(1),
@@ -60,7 +60,6 @@ export const DeclineAccessRequestResponseSchema = z.object({
 export type AccessRequestStatus = z.infer<typeof AccessRequestStatusSchema>;
 export type AccessRequest = z.infer<typeof AccessRequestSchema>;
 export type AccessRequestListResponse = z.infer<typeof AccessRequestListResponseSchema>;
-export type UserRead = z.infer<typeof UserReadSchema>;
 export type ApproveAccessRequestBody = z.infer<typeof ApproveAccessRequestBodySchema>;
 export type ApproveAccessRequestResponse = z.infer<typeof ApproveAccessRequestResponseSchema>;
 export type DeclineAccessRequestResponse = z.infer<typeof DeclineAccessRequestResponseSchema>;
