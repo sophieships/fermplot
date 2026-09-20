@@ -9,6 +9,7 @@ import {
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import { humanizeCode } from '@/lib/status';
 import {
   SERIES_MAX_POINT_BUDGET,
   SERIES_MIN_POINT_BUDGET,
@@ -89,8 +90,11 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   }
   for (const missing of comparison.missing_series) {
     if (missing.descriptor === null) {
+      const metric = comparison.metrics.find(
+        (entry) => entry.variable_name === missing.variable_name
+      );
       refusals.push(
-        `${missing.variable_name} on run ${missing.run_id} has no resolved metric identity in this comparison, so it cannot be named in a saved selection.`
+        `${metric?.variable_display_name ?? humanizeCode(missing.variable_name)} on ${compareRunLabel(selection, missing.run_id)} has no resolved metric identity in this comparison, so it cannot be named in a saved selection.`
       );
     }
   }

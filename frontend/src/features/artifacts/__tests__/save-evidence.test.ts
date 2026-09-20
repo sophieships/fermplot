@@ -145,7 +145,11 @@ describe('save evidence from Compare', () => {
 
   it('names a series whose metric identity could not be resolved', () => {
     const { refusals } = compareEvidenceDraft(selection({
+      runNames: new Map([[payload.series[0].run_id, 'ECP101-U01']]),
       comparison: comparison({
+        metrics: [
+          { variable_name: 'ph', variable_display_name: 'pH', units: ['pH'], run_ids: [] },
+        ],
         missing_series: [
           {
             run_id: payload.series[0].run_id,
@@ -156,8 +160,9 @@ describe('save evidence from Compare', () => {
         ],
       } as Partial<RunComparisonResponse>),
     }));
-    expect(refusals[0]).toContain('ph on run');
+    expect(refusals[0]).toContain('pH on ECP101-U01');
     expect(refusals[0]).toContain('no resolved metric identity');
+    expect(refusals[0]).not.toContain(payload.series[0].run_id);
   });
 
   it('keeps a resolved metric that returned no series in this comparison', () => {
