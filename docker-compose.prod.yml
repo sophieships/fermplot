@@ -9,7 +9,9 @@ services:
     env_file:
       - .env.prod
     environment:
-      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3100,https://fermplot.com}
+      # The same origin as PUBLIC_APP_URL below: emailed links point at the app, and a
+      # request from it is refused unless that origin is trusted here.
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://beta.fermplot.com}
       - DATABASE_URL=${DATABASE_URL}
       - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL:-}
       - ENV=${ENV:-production}
