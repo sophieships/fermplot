@@ -71,7 +71,7 @@ export function ArtifactVersionDialog({
           New version
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>New definition</DialogTitle>
           <DialogDescription className="sr-only">

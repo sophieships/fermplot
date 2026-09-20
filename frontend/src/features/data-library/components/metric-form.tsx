@@ -158,7 +158,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       {/* aria-describedby={undefined}: the form needs no description, and Radix warns unless
           the absence is declared. */}
       <DialogContent
-        className="max-w-2xl max-h-[90vh] overflow-y-auto"
+        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
         aria-describedby={undefined}
       >
         <DialogHeader>

@@ -117,7 +117,7 @@ export function BoardNarrativeComposer({
           Add narrative
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Add narrative</DialogTitle>
           <DialogDescription className="sr-only">
