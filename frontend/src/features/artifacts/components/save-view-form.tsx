@@ -177,12 +177,13 @@ export function SaveViewForm({
               </figure>
             ))}
           </div>
-        ) : preview ? (
-          <Alert variant="error">
-            <AlertDescription>{preview.reason}</AlertDescription>
-          </Alert>
         ) : (
-          <div className="flex h-full items-center justify-center">
+          <div className="flex h-full flex-col items-center justify-center gap-3">
+            {preview ? (
+              <Alert variant="error">
+                <AlertDescription>{preview.reason}</AlertDescription>
+              </Alert>
+            ) : null}
             <Button
               type="button"
               variant="outline"

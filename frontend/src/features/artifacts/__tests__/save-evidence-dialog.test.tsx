@@ -150,6 +150,28 @@ describe('saving a Compare view as an artifact', () => {
     );
   });
 
+  it('keeps Preview after a render the dialog cannot draw', async () => {
+    api.preview.mockResolvedValue({
+      schema_version: 1,
+      kind: 'timeseries:v1',
+      definition_hash: 'b'.repeat(64),
+      input_vector_hash: 'c'.repeat(64),
+      payload: { ...(payload as unknown as Record<string, unknown>), schema_version: 2 },
+      payload_bytes: 10,
+      warnings: [],
+      renderer_profile: 'interactive-v1',
+      renderer_build: 'artifact-payload-1',
+      captured_at: '2026-09-02T00:00:00Z',
+    });
+    const { user, dialog } = await openDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
+
+    const pane = within(dialog).getByRole('region', { name: 'Preview' });
+    expect(await within(pane).findByRole('alert')).toBeInTheDocument();
+    expect(within(pane).getByRole('button', { name: 'Preview' })).toBeEnabled();
+    expect(within(pane).queryAllByTestId('chart')).toHaveLength(0);
+  });
+
   it('closes Save while the title is empty instead of printing a schema message', async () => {
     const { user, dialog } = await openDialog();
     await user.clear(within(dialog).getByLabelText('Title'));
