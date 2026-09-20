@@ -56,12 +56,10 @@ privileges before choosing a test-side workaround.
 
 ## Budget governance
 
-`ci-budgets.json` is report-only and read by `scripts/ci_timing.py budget`; a budget
-becomes blocking only after 20 green samples establish a stable p95, and budgets are
-lowered after durable wins rather than raised when the suite grows. A speed change is
-accepted when the median improves by at least 10 % (or it removes material
-complexity), p95 does not regress, and the collected test count is unchanged. Record
-test counts beside durations so "faster" cannot mean "ran less".
+A speed change is accepted when the median improves by at least 10 % (or it removes
+material complexity), p95 does not regress, and the collected test count is unchanged.
+`make ci-timing-report` reports p50 and p95 per lane from `.ci-timings/lanes.ndjson`.
+Record test counts beside durations so "faster" cannot mean "ran less".
 
 ## Next experiments, by expected payoff
 
