@@ -8,10 +8,15 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn(), facets: vi.fn() },
 }));
 
+vi.mock('@/lib/api/endpoints/experiments', () => ({
+  experimentsAPI: { list: vi.fn() },
+}));
+
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));
 
+import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import { AddRunsSheet } from '../components/add-runs-sheet';
@@ -19,7 +24,10 @@ import type { CohortRun } from '../components/cohort-strip';
 
 const CAP = 3;
 
-function run(index: number): RunSummary {
+const SCALE_UP = 'experiment-scale-up';
+const DOE = 'experiment-doe';
+
+function run(index: number, experimentId: string | null = SCALE_UP): RunSummary {
   return {
     id: `run-${index}`,
     name: `run_100${index}`,
@@ -29,10 +37,11 @@ function run(index: number): RunSummary {
     duration_hours: 48,
     program: 'FP-MAB-411',
     site: 'Singapore MSAT',
+    experiment_id: experimentId,
   } as RunSummary;
 }
 
-const LIBRARY = [run(1), run(2), run(3), run(4)];
+const LIBRARY = [run(1), run(2), run(3, DOE), run(4, DOE)];
 
 function cohortOf(count: number): CohortRun[] {
   return LIBRARY.slice(0, count).map((entry, index) => ({
@@ -79,10 +88,23 @@ beforeEach(() => {
       site: { buckets: [{ value: 'Singapore MSAT', count: 4 }], missing_count: 0 },
     },
   } as never);
+  vi.mocked(experimentsAPI.list).mockResolvedValue({
+    experiments: [
+      { id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 },
+      { id: DOE, name: 'Feed DOE 08', run_count: 2 },
+    ],
+    total: 2,
+    limit: 200,
+    offset: 0,
+  } as never);
 });
 
 async function rows() {
   return await screen.findAllByTestId('run-result-row');
+}
+
+function checkboxFor(name: string) {
+  return screen.getByRole('checkbox', { name });
 }
 
 describe('the cohort cap', () => {
@@ -91,18 +113,18 @@ describe('the cohort cap', () => {
     await rows();
 
     expect(screen.queryByTestId('cohort-cap-line')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Swap in' })).not.toBeInTheDocument();
   });
 
   it('requires a named replacement at the cap and preserves the draft on cancellation', async () => {
     const user = userEvent.setup();
     const onApply = renderSheet(cohortOf(CAP));
     expect(await rows()).toHaveLength(LIBRARY.length);
-    expect(screen.getByTestId('cohort-cap-line')).toHaveTextContent(
-      `${CAP} of ${CAP} — remove a run to add another`
-    );
-    expect(screen.getAllByRole('button', { name: 'Swap in' })).toHaveLength(LIBRARY.length - CAP);
-    await user.click(screen.getByRole('button', { name: 'Swap in' }));
+    const line = screen.getByTestId('cohort-cap-line');
+    expect(line).toHaveTextContent(`Limit reached (${CAP}). Ticking another run asks which one`);
+    expect(line.className).not.toMatch(/warning|destructive/);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(LIBRARY.length);
+    expect(screen.queryByRole('button', { name: 'Swap in' })).not.toBeInTheDocument();
+    await user.click(checkboxFor('run_1004'));
 
     const picker = screen.getByTestId('swap-picker');
     expect(picker).toHaveTextContent('Which run should run_1004 replace?');
@@ -117,13 +139,134 @@ describe('the cohort cap', () => {
     expect(screen.getByTestId('apply-cohort')).toBeDisabled();
     expect(screen.getByTestId('cohort-cap-line')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Swap in' }));
+    await user.click(checkboxFor('run_1004'));
     await user.click(
       within(screen.getByTestId('swap-picker')).getByRole('button', { name: 'run_1002' })
     );
     await user.click(screen.getByTestId('apply-cohort'));
     expect(onApply).toHaveBeenCalledOnce();
     expect(onApply).toHaveBeenCalledWith(['run-1', 'run-4', 'run-3']);
+  });
+
+  it('unticks a run that is in the draft while the cap is reached', async () => {
+    const user = userEvent.setup();
+    renderSheet(cohortOf(CAP));
+    await rows();
+
+    await user.click(checkboxFor('run_1003'));
+
+    expect(screen.queryByTestId('swap-picker')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('cohort-cap-line')).not.toBeInTheDocument();
+  });
+});
+
+describe('selecting a whole set of results', () => {
+  it('adds the results up to the cap and says how many were left out', async () => {
+    const user = userEvent.setup();
+    const onApply = renderSheet(cohortOf(0));
+    await rows();
+
+    await user.click(screen.getByTestId('select-all-runs'));
+
+    expect(screen.getByTestId('select-all-left-out')).toHaveTextContent('1 did not fit');
+    expect(screen.getByTestId('cohort-cap-line')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('apply-cohort'));
+    expect(onApply).toHaveBeenCalledWith(['run-1', 'run-2', 'run-3']);
+  });
+
+  it('says nothing about runs left out when every result fits', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: LIBRARY.slice(0, 2),
+      total: 2,
+      limit: 50,
+      offset: 0,
+    } as never);
+    renderSheet(cohortOf(0));
+    await rows();
+
+    await user.click(screen.getByTestId('select-all-runs'));
+
+    expect(screen.queryByTestId('select-all-left-out')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('cohort-cap-line')).not.toBeInTheDocument();
+  });
+
+  it('offers no bulk select once the draft is full', async () => {
+    renderSheet(cohortOf(CAP));
+    await rows();
+
+    expect(screen.queryByTestId('select-all-runs')).not.toBeInTheDocument();
+  });
+});
+
+describe('the experiment filter', () => {
+  it('groups the results under their experiment names', async () => {
+    renderSheet(cohortOf(0));
+    await rows();
+
+    await waitFor(() =>
+      expect(screen.getAllByTestId('experiment-group').map((group) => group.textContent)).toEqual([
+        'Scale-up SCL012',
+        'Feed DOE 082',
+      ])
+    );
+  });
+
+  it('asks the server for one experiment and names it on the filter', async () => {
+    const user = userEvent.setup();
+    renderSheet(cohortOf(0));
+    await rows();
+
+    await user.click(await screen.findByRole('combobox', { name: 'Experiment' }));
+    await user.click(await screen.findByRole('option', { name: 'Feed DOE 08' }));
+
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.list).mock.calls.at(-1)?.[0]).toMatchObject({
+        experiment_id: DOE,
+      })
+    );
+    expect(screen.getByRole('combobox', { name: 'Experiment' })).toHaveTextContent(
+      'Experiment: Feed DOE 08'
+    );
+  });
+
+  it('offers only experiments that have runs', async () => {
+    const user = userEvent.setup();
+    vi.mocked(experimentsAPI.list).mockResolvedValue({
+      experiments: [
+        { id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 },
+        { id: DOE, name: 'Feed DOE 08', run_count: 0 },
+      ],
+      total: 2,
+      limit: 200,
+      offset: 0,
+    } as never);
+    renderSheet(cohortOf(0));
+    await rows();
+
+    await user.click(await screen.findByRole('combobox', { name: 'Experiment' }));
+
+    expect(screen.queryByRole('option', { name: 'Feed DOE 08' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Scale-up SCL01' })).toBeInTheDocument();
+  });
+
+  it('groups runs without an experiment last', async () => {
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [run(1, null), run(2), run(3, null)],
+      total: 3,
+      limit: 50,
+      offset: 0,
+    } as never);
+    renderSheet(cohortOf(0));
+    await rows();
+
+    await waitFor(() =>
+      expect(screen.getAllByTestId('experiment-group').map((group) => group.textContent)).toEqual([
+        'Scale-up SCL011',
+        'No experiment2',
+      ])
+    );
   });
 });
 
@@ -161,5 +304,16 @@ describe('the run library behind the sheet', () => {
     renderSheet(cohortOf(1));
 
     expect(await screen.findByText('No run matches these filters.')).toBeInTheDocument();
+  });
+
+  it('names the status filter in words rather than its stored value', async () => {
+    const user = userEvent.setup();
+    renderSheet(cohortOf(0));
+    await rows();
+
+    await user.click(screen.getByRole('combobox', { name: 'Status' }));
+    await user.click(await screen.findByRole('option', { name: 'Completed' }));
+
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent('Status: Completed');
   });
 });
