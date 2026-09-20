@@ -7,7 +7,6 @@ root prints the same target list with one-line descriptions.
 
 | Area | Directory | Command | Checks |
 | --- | --- | --- | --- |
-| Project state | root | `bash scripts/discover.sh` | Stack, routes, docs, service status |
 | Full gate | root | `make ci` | Every lane `ci.yml` runs, scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
@@ -23,6 +22,7 @@ root prints the same target list with one-line descriptions.
 | Scientific case debugging | root | `make ci-scientific-case SCIENTIFIC_PYTEST_ARGS='-k CASE_KEY'` | Selected profile cases plus independent goldens; skips complete-profile verification and is not merge evidence |
 | Scale | root | `make ci-scale` | `@pytest.mark.scale` cases (production-sized data); not part of `ci` |
 | Fault injection | root | `make ci-fault-injection` | The process-level ingestion fault suite, serially (also inside `ci-integration`) |
+| Response containment | root | `make ci-response-containment` | The `@pytest.mark.containment` Linux response runtime suite, in Docker; part of `make ci`, not of `ci-fast`. Each invocation owns a UUID-named image, container, upload volume and `_containment_<uuid>` test database and removes only those. A skipped native case is not containment evidence ([response runtime](ops/response-runtime.md)) |
 | Coverage | root | `make coverage` | Unit + integration with coverage; HTML in `backend/htmlcov/` |
 | Security | root | `make ci-security` | `pip-audit` on backend dependencies (needs the network) |
 | Frontend | root | `make ci-frontend` | Static lane, Vitest, production build |

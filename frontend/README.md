@@ -58,7 +58,7 @@ immutable publication editions; its routes and navigation require the default-of
 Configuration files: `next.config.ts`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `biome.json`, `components.json` (shadcn), `postcss.config.mjs`.
 
-Code rules (strict TypeScript, no `any`, Server Components by default, file naming) are in
+Code rules (no `any`, Zod-validated external data, Server Components by default) are in
 `../AGENTS.md`.
 
 ## Troubleshooting
