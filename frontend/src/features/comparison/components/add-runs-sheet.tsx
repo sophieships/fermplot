@@ -109,7 +109,8 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
     () => groupByExperiment(library.runs, experimentNames),
     [library.runs, experimentNames]
   );
-  const unselected = library.runs.filter((run) => !draft.includes(String(run.id)));
+  const listed = useMemo(() => groups.flatMap((group) => group.runs), [groups]);
+  const unselected = listed.filter((run) => !draft.includes(String(run.id)));
 
   function changeFilter(field: keyof FilterState, value: string) {
     setFilters((current) => ({ ...current, [field]: value }));
@@ -357,7 +358,7 @@ function FilterSelect({
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger
-        className="h-[26px] max-w-[176px] rounded-sm px-2 text-xs data-[size=default]:h-[26px]"
+        className="h-[26px] max-w-[220px] rounded-sm px-2 text-xs data-[size=default]:h-[26px] *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
         aria-label={label}
       >
         <SelectValue placeholder={label}>
