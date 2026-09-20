@@ -38,7 +38,7 @@ export function SortableWidget({
     <div
       ref={setNodeRef}
       style={style}
-      className={cn('relative flex min-w-0 flex-col', className)}
+      className={cn('relative flex min-w-0 flex-col', isDragging && 'z-10', className)}
       data-testid={`widget-${id}`}
     >
       <div className={cn('flex min-w-0 flex-1 flex-col gap-2', isDragging && 'invisible')}>
