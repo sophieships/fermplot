@@ -25,8 +25,6 @@ recorded on every audited write.
 - `jwt`: the `fermplot_access` cookie, or `Authorization: Bearer <token>` for clients
   without cookies. A missing, expired, tampered, wrong-type or unknown-subject token is
   `401` with `WWW-Authenticate: Bearer`; a deactivated account is `401 Principal deactivated`.
-  On a route whose authentication is optional an untrusted token degrades to the
-  anonymous principal; a deactivated account is still refused.
 - `disabled`: development only, with the `X-Dev-Persona` header selecting a seeded
   persona (`docs/workspace-demo-runbook.md`).
 

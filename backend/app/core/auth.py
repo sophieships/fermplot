@@ -30,7 +30,6 @@ from app.schemas.auth import Principal, WorkspaceAccess
 logger = logging.getLogger(__name__)
 
 DEV_PRINCIPAL_ID = UUID("00000000-0000-0000-0000-000000000000")
-ANONYMOUS_PRINCIPAL_ID = UUID("00000000-0000-0000-0000-000000000001")
 AUTH_SERVICE_UNAVAILABLE_DETAIL = "Authentication service temporarily unavailable"
 PRINCIPAL_DEACTIVATED_DETAIL = "Principal deactivated"
 DEV_PERSONA_HEADER = "X-Dev-Persona"
@@ -172,17 +171,6 @@ def _build_dev_principal() -> Principal:
         principal_type="service",
         roles=["admin"],
         platform_roles=["admin"],
-        registered=False,
-    )
-
-
-def _build_anonymous_principal() -> Principal:
-    """Return the fixed anonymous principal for unauthenticated requests."""
-    return Principal(
-        id=ANONYMOUS_PRINCIPAL_ID,
-        display_name="anonymous",
-        principal_type="service",
-        roles=[],
         registered=False,
     )
 
@@ -579,86 +567,6 @@ def require_auth(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail=f"Unknown auth mode: {auth_mode}",
     )
-
-
-def get_current_actor(
-    request: Request,
-    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
-    authorization: Optional[str] = Header(None),
-    db: Session = Depends(get_db),
-) -> Principal:
-    """Get current principal, returning anonymous for missing or invalid credentials."""
-    delegated = delegated_principal(request)
-    if delegated is not None:
-        return delegated
-
-    auth_mode = get_auth_mode()
-
-    if auth_mode == AuthMode.DISABLED:
-        return charge_to_principal(request, _resolve_disabled_principal(db, request))
-
-    if auth_mode == AuthMode.API_KEY:
-        api_key = _extract_api_key(x_api_key, authorization)
-        if api_key:
-            if not _verify_api_key(api_key):
-                logger.warning(
-                    "Authentication downgraded to anonymous: invalid API key from %s",
-                    _request_client_host(request),
-                )
-                return _build_anonymous_principal()
-            try:
-                return charge_to_principal(request, _resolve_api_key_principal(db, api_key))
-            except InactiveServicePrincipalError:
-                logger.warning(
-                    "Authentication failed: inactive service principal from %s",
-                    _request_client_host(request),
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail=PRINCIPAL_DEACTIVATED_DETAIL,
-                    headers={"WWW-Authenticate": "X-API-Key"},
-                ) from None
-
-    if auth_mode == AuthMode.JWT:
-        token = _extract_access_token(request, authorization)
-        if token:
-            try:
-                claims = decode_token(token, TokenType.ACCESS)
-            except InvalidToken as exc:
-                logger.warning(
-                    "Authentication downgraded to anonymous: unusable session token "
-                    "from %s (%s)",
-                    _request_client_host(request),
-                    exc,
-                )
-                return _build_anonymous_principal()
-            try:
-                user = _load_token_user(db, claims.subject)
-            except InactiveUserError:
-                logger.warning(
-                    "Authentication failed: deactivated user %s from %s",
-                    claims.subject,
-                    _request_client_host(request),
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail=PRINCIPAL_DEACTIVATED_DETAIL,
-                    headers=JWT_CHALLENGE,
-                ) from None
-            if user is not None:
-                principal = _resolve_user_principal(db, user)
-                principal.credential_type = "session"
-                principal.session_id = claims.session_id
-                principal.credential_expires_at = claims.expires_at
-                return charge_to_principal(request, principal)
-            logger.warning(
-                "Authentication downgraded to anonymous: session token names unknown "
-                "user %s from %s",
-                claims.subject,
-                _request_client_host(request),
-            )
-
-    return _build_anonymous_principal()
 
 
 def get_principal_context(
