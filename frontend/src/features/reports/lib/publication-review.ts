@@ -58,7 +58,7 @@ export interface PublicationProblem {
   text: string;
 }
 
-/** The budgets `report_publication` refuses a whole edition over. */
+/** The budgets the server refuses a whole publication over. */
 const PUBLICATION_LIMITS = { panels: 24, points: 96_000, bytes: 16 * 1024 * 1024 };
 
 function isEmpty(payload: ArtifactPayload): boolean {
