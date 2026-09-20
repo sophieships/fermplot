@@ -25,7 +25,7 @@ describe('report refusals', () => {
     [409, 'publication_pin_mismatch', 'no longer match what you reviewed'],
     [409, 'publication_artifact_archived', 'An artifact on this board is archived'],
     [409, 'publication_definition_not_current', 'saved from an older definition'],
-    [409, 'publication_item_unsupported', 'unsupported payload or renderer'],
+    [409, 'publication_item_unsupported', 'cannot display an item on this board'],
     [409, 'publication_citation_unresolved', 'Rebind and review the narrative'],
     [413, 'publication_too_large', '24 chart panels, 96,000 retained points or 16 MiB'],
     [412, 'precondition_failed', 'board changed since it was reviewed'],

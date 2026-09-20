@@ -21,7 +21,7 @@ export const REPORT_REFUSALS: Record<string, string> = {
   publication_definition_not_current:
     'An item was saved from an older definition. Save it from the current definition before publishing.',
   publication_item_unsupported:
-    'An item has an unsupported payload or renderer. Its evidence is retained, but it cannot be published.',
+    'This version of fermPlot cannot display an item on this board. Nothing was published. Remove that item or save it again.',
   publication_citation_unresolved:
     'A narrative cites evidence that does not match the item on this board. Rebind and review the narrative before publishing.',
   publication_too_large:
