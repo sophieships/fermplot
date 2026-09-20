@@ -289,7 +289,7 @@ function revisionResponse(revision: string) {
   });
 }
 
-it('marks a cross-tab revision stale immediately and ignores an older in-flight cohort', async () => {
+it('reloads on a cross-tab revision and ignores an older in-flight cohort', async () => {
   vi.stubGlobal('BroadcastChannel', RevisionChannel);
   let latestRevision = '0';
   vi.mocked(runsAPI.get).mockImplementation(
@@ -320,19 +320,19 @@ it('marks a cross-tab revision stale immediately and ignores an older in-flight 
     );
   };
   await advance('1');
-  expect(result.current.stale).toBe(true);
+  expect(result.current.error).toBeNull();
   expect(result.current.comparison?.input_revisions[0].data_revision).toBe('0');
   await advance('2');
   await act(async () => pending.get('2')?.(revisionResponse('2')));
   await waitFor(() => expect(result.current.comparison?.fingerprint).toBe('2'.repeat(64)));
   await act(async () => pending.get('1')?.(revisionResponse('1')));
   expect(result.current.comparison?.input_revisions[0].data_revision).toBe('2');
-  expect(result.current.stale).toBe(false);
+  expect(result.current.error).toBeNull();
   vi.unstubAllGlobals();
 });
 
-it('discovers and pins fresh inputs on focus and reconnect', async () => {
-  renderHook(() =>
+it('discovers and pins fresh inputs on focus and reconnect, and says nothing', async () => {
+  const { result } = renderHook(() =>
     useComparisonData({ runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation' }, vi.fn())
   );
   await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(1));
@@ -344,9 +344,11 @@ it('discovers and pins fresh inputs on focus and reconnect', async () => {
     expected_revisions: [{ run_id: RUN_A, expected_data_revision: '0' }],
     expected_catalog_fingerprint: 'a'.repeat(64),
   });
+  expect(result.current.error).toBeNull();
+  expect(result.current.comparison).not.toBeNull();
 });
 
-it('rediscovers both identities after a comparison revision conflict', async () => {
+it('rediscovers both identities and replots after a comparison revision conflict', async () => {
   vi.mocked(runsAPI.get)
     .mockResolvedValueOnce({
       id: RUN_A,
@@ -373,7 +375,7 @@ it('rediscovers both identities after a comparison revision conflict', async () 
     expected_revisions: [{ run_id: RUN_A, expected_data_revision: '1' }],
     expected_catalog_fingerprint: 'c'.repeat(64),
   });
-  expect(result.current.stale).toBe(false);
+  expect(result.current.error).toBeNull();
 });
 
 it('reports an expired shared snapshot before an explicit refresh loads current inputs', async () => {
@@ -395,7 +397,6 @@ it('reports an expired shared snapshot before an explicit refresh loads current 
   await waitFor(() => expect(result.current.error).toContain('shared comparison is out of date'));
   expect(runsAPI.get).not.toHaveBeenCalled();
   expect(result.current.comparison).toBeNull();
-  expect(result.current.stale).toBe(true);
   await act(async () => result.current.reload());
   await waitFor(() => expect(result.current.comparison).not.toBeNull());
   expect(runsAPI.get).toHaveBeenCalledTimes(1);

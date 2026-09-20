@@ -104,7 +104,6 @@ export default function CompareView() {
     cappedOut,
     comparison,
     loading,
-    stale,
     error,
     fallbackNotice,
     reload,
@@ -292,13 +291,6 @@ export default function CompareView() {
           />
         )}
 
-        {stale && (
-          <Alert>
-            <AlertDescription>
-              This comparison is out of date. Refresh to read the current scientific inputs.
-            </AlertDescription>
-          </Alert>
-        )}
         {fallbackNotice && (
           <Alert variant="info" className="mt-3 px-3 py-2" data-testid="alignment-fallback-notice">
             <AlertDescription className="block">{fallbackNotice}</AlertDescription>

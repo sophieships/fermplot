@@ -5,7 +5,7 @@ import {
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type RenderOptions, render, screen, waitFor, within } from '@testing-library/react';
+import { type RenderOptions, act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
@@ -242,6 +242,31 @@ describe('CompareView', () => {
       expect.objectContaining({ alignment: 'relative', event_anchor: 'inoculation' }),
       expect.anything()
     );
+  });
+
+  it('rereads the inputs on window focus without raising a banner', async () => {
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    const before = vi.mocked(runsAPI.compare).mock.calls.length;
+
+    await act(async () => window.dispatchEvent(new Event('focus')));
+
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.compare).mock.calls.length).toBeGreaterThan(before)
+    );
+    expect(screen.getByTestId('cohort-panel-grid')).toBeInTheDocument();
+    expect(screen.queryByText(/out of date/i)).not.toBeInTheDocument();
+  });
+
+  it('offers a retry when rereading the inputs fails', async () => {
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    vi.mocked(runsAPI.compare).mockRejectedValue(new Error('Network unreachable'));
+
+    await act(async () => window.dispatchEvent(new Event('focus')));
+
+    await screen.findByText('Network unreachable');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('removes a run from the URL when its chip is dismissed', async () => {
