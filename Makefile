@@ -341,8 +341,9 @@ PUBLISH_ENV_VARS := NEXT_PUBLIC_API_URL NEXT_PUBLIC_AUTH_MODE NEXT_PUBLIC_DOCS_U
 REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
+EXPORT_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-export
 
-# Add a --build-arg here for every new ARG in docker/{backend,frontend}/Dockerfile; only
+# Add a --build-arg here for every new ARG in docker/{backend,export,frontend}/Dockerfile; only
 # NEXT_PUBLIC_* names are checked by scripts/check-next-public-args.sh.
 # A registry cache export failure is only a buildx WARNING: a twenty-minute publish means
 # write access to :buildcache is gone.
@@ -443,18 +444,29 @@ publish-images:
 		--cache-from type=registry,ref=$(FRONTEND_IMAGE):buildcache \
 		--cache-to type=registry,ref=$(FRONTEND_IMAGE):buildcache,mode=max \
 		--push ./frontend
-	@# :latest moves only after both images exist: pushing it per build left the host pulling
+	@# The build context is the repository root: docker/export/Dockerfile bundles the pure
+	@# renderer from frontend/src and installs the backend dependencies from backend/.
+	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
+		--file docker/export/Dockerfile --target runner \
+		--tag $(EXPORT_IMAGE):$(IMAGE_TAG) \
+		--label org.opencontainers.image.source=$(REPO_URL) \
+		--label org.opencontainers.image.revision=$(GIT_SHA) \
+		--cache-from type=registry,ref=$(EXPORT_IMAGE):buildcache \
+		--cache-to type=registry,ref=$(EXPORT_IMAGE):buildcache,mode=max \
+		--push .
+	@# :latest moves only after every image exists: pushing it per build left the host pulling
 	@# a new backend against the previous frontend when the frontend build failed. :latest is
 	@# what production pulls, so nothing that skipped a guard may claim it.
 	@if [ -n "$(GIT_DIRTY)" ] || [ "$(FORCE)" = "1" ]; then \
 		echo "publish-images: pushed $(IMAGE_TAG); deliberately NOT moving :latest, because a forced build, or one whose tree could not be verified clean, must not become what the deploy host pulls." >&2; \
 		echo "  To move it anyway, per image: docker buildx imagetools create --tag <image>:latest <image>:$(IMAGE_TAG)" >&2; \
 	else \
-		docker buildx imagetools create --tag $(BACKEND_IMAGE):latest $(BACKEND_IMAGE):$(IMAGE_TAG) || exit 1; \
-		if ! docker buildx imagetools create --tag $(FRONTEND_IMAGE):latest $(FRONTEND_IMAGE):$(IMAGE_TAG); then \
-			echo "publish-images: frontend :latest did not move, but backend :latest is already at $(IMAGE_TAG); the deploy host would pull a mismatched pair. Re-run, or point the backend tag back at the previous release." >&2; \
-			exit 1; \
-		fi; \
+		for image in $(BACKEND_IMAGE) $(FRONTEND_IMAGE) $(EXPORT_IMAGE); do \
+			docker buildx imagetools create --tag $$image:latest $$image:$(IMAGE_TAG) || { \
+				echo "publish-images: $$image:latest did not move, and any image before it in backend, frontend, export order is already at $(IMAGE_TAG); the deploy host would pull a mismatched set. Re-run, or point the moved tags back at the previous release." >&2; \
+				exit 1; \
+			}; \
+		done; \
 	fi
 
 canonical-unit-rollout: backend-env

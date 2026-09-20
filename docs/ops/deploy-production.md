@@ -61,8 +61,8 @@ differences and fresh-database steps are in `docs/ops/deploy-alpha.md`.
 ```
 
 The default stack has six services. The optional `exports` profile adds the
-`export-worker` service (`ghcr.io/sophieships/fermplot-export`); it requires its own
-compatible image and measured host capacity. The profile does not enable reports;
+`export-worker` service (`ghcr.io/sophieships/fermplot-export`, published at the same
+tag as the other two) and needs measured host capacity. The profile does not enable reports;
 `FEATURE_REPORTS_ENABLED` does. See the
 [export contract](../contracts/report-export.md) and [capability gates](workbench-capabilities.md).
 
@@ -147,8 +147,8 @@ make publish-images
 `origin/main`, a missing or CRLF `.env.publish`, and a `.env.publish` missing any
 `NEXT_PUBLIC_*` name. `FORCE=1` overrides the tree checks and then deliberately does
 **not** move `:latest`. It builds `linux/arm64,linux/amd64` through the buildx builder
-`fermplot-multiarch`, pushes `sha-<short>`, and moves `:latest` only after both images
-are pushed.
+`fermplot-multiarch`, pushes `sha-<short>` for the backend, frontend and export images,
+and moves `:latest` only after all three are pushed.
 
 `NEXT_PUBLIC_*` values are compiled into the frontend bundle at publish time. Nothing in
 `.env.prod` on the box can change them; changing one means a new publish.
@@ -165,6 +165,7 @@ Verify a publish is multi-arch:
 ```bash
 docker manifest inspect ghcr.io/sophieships/fermplot-backend:latest | grep architecture
 docker manifest inspect ghcr.io/sophieships/fermplot-frontend:latest | grep architecture
+docker manifest inspect ghcr.io/sophieships/fermplot-export:latest | grep architecture
 ```
 
 ### Two-node builder: amd64 on the runner host
@@ -764,10 +765,9 @@ Other unexpected containers (a leftover legacy Dash container, a second stack fr
 - **The Elastic IP is attached.** AWS bills an unattached Elastic IP by the hour, and a
   stop/start without an EIP leaves one behind. On the Mac, `aws ec2 describe-addresses`
   must show an `InstanceId` for `<origin-ip>`.
-- **GitHub Actions never builds an image.** `gh run list --workflow docker-build.yml`
-  shows nothing triggered by a merge; that workflow keeps only `workflow_dispatch` and
-  `v*` tags. Images come from `make publish-images`. This protects the fleet's
-  2,000-minute cap.
+- **GitHub Actions never builds an image.** `.github/workflows/` holds only `ci.yml`, and
+  `gh run list` shows no image build. Images come from `make publish-images` on the Mac.
+  This protects the fleet's 2,000-minute cap.
 - **Two EBS volumes, 20 GB each** (root and `vol-0160b910217317e1a`), one S3 bucket under
   a 35-day lifecycle. Watch `df -h /srv/fermplot` and
   `aws s3 ls s3://fermplot-backups-695259538164/beta/ --summarize --human-readable`. The
