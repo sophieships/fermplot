@@ -28,6 +28,7 @@ import {
   coherenceByItem,
   itemProblems,
   publicationRequest,
+  sizeProblem,
   type PublicationProblem,
 } from '../lib/publication-review';
 
@@ -258,7 +259,7 @@ function PublicationReview({
         ? 'Only document boards can be published.'
         : review.data.items.length === 0
           ? 'This board has no items to publish.'
-          : null;
+          : sizeProblem(review.materials);
   const reason = loading
     ? null
     : query.error

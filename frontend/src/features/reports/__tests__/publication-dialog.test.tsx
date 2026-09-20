@@ -288,6 +288,33 @@ describe('publication dialog', () => {
     expect(publishButton()).toBeDisabled();
   });
 
+  it('blocks an item with no data to show', async () => {
+    const chart = chartMaterialization();
+    chart.payload = { ...chart.payload, series: [], retained_point_count: 0 };
+    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
+      id === boardIds.chart ? chart : narrativeMaterialization()
+    );
+    await openReview();
+    expect(screen.getByRole('listitem', { name: 'Synthetic titer' })).toHaveTextContent(
+      'This item has no data to show.'
+    );
+    expect(publishButton()).toBeDisabled();
+  });
+
+  it('blocks a board that holds more data than a report can hold', async () => {
+    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
+      id === boardIds.chart
+        ? chartMaterialization({ payload_bytes: 17 * 1024 * 1024 })
+        : narrativeMaterialization()
+    );
+    await openReview();
+    for (const said of screen.getAllByText(
+      'These items hold 17 MB of data; a published report holds 16 MB. Remove an item before publishing.'
+    ))
+      expect(said).toBeVisible();
+    expect(publishButton()).toBeDisabled();
+  });
+
   it('lists captured warnings without blocking', async () => {
     const chart = chartMaterialization();
     chart.warnings = [
