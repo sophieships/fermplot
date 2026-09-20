@@ -46,6 +46,15 @@ export interface CompareSelection {
   eventBands: readonly MetricPanelEventBand[];
 }
 
+/**
+ * What the dialog calls a run. A run the run library has not named yet is still being saved,
+ * so it takes its place in the cohort: the summary lists every run in the selection, and an
+ * id is never shown.
+ */
+function compareRunLabel(selection: CompareSelection, runId: string): string {
+  return selection.runNames.get(runId) ?? `Run ${selection.runIds.indexOf(runId) + 1}`;
+}
+
 export function compareEvidenceTitle(metricNames: readonly string[], runCount: number): string {
   const runs = `${runCount} ${runCount === 1 ? 'run' : 'runs'}`;
   const [first, ...rest] = metricNames;
@@ -114,7 +123,7 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
     includeEvents: selection.eventBands.length > 0,
   };
   const summary: EvidenceSummary = {
-    runs: selection.runIds.flatMap((runId) => selection.runNames.get(runId) ?? []),
+    runs: selection.runIds.map((runId) => compareRunLabel(selection, runId)),
     metrics: [...selection.metricNames],
     alignment: compareAlignmentOption(selection.alignment).label,
     window: selection.xDomain ? alignmentWindowLabel(selection.alignment, selection.xDomain) : null,

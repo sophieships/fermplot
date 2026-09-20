@@ -109,6 +109,18 @@ describe('save evidence from Compare', () => {
     });
   });
 
+  it('lists a run the library has not named by its place in the cohort', () => {
+    const runIds = payload.series.map((series) => series.run_id);
+    const { draft, summary } = compareEvidenceDraft(
+      selection({ runNames: new Map([[runIds[0], 'ECP101-U01']]) })
+    );
+    expect(summary?.runs).toHaveLength(runIds.length);
+    expect(summary?.runs).toEqual(['ECP101-U01', ...runIds.slice(1).map((_, i) => `Run ${i + 2}`)]);
+    const built = buildArtifactSpec(draft);
+    if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
+    expect(built.spec.query.run_ids).toHaveLength(summary?.runs.length ?? 0);
+  });
+
   it('titles the artifact by its first metric and run count', () => {
     expect(compareEvidenceTitle(['Titer', 'pH', 'DO'], 12)).toBe('Titer +2 · 12 runs');
     expect(compareEvidenceTitle(['Titer'], 1)).toBe('Titer · 1 run');
