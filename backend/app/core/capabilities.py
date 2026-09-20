@@ -18,6 +18,7 @@ from app.core.screening_limits import (
     PREVIEW_TTL_HOURS,
     REPORTED_PROBLEM_LIMIT,
 )
+from app.models.domain import REPORT_MANIFEST_BYTES
 from app.schemas.auth import Principal
 from app.schemas.capabilities import (
     CapabilityName,
@@ -25,6 +26,8 @@ from app.schemas.capabilities import (
     DelegatedAuthority,
     SessionCapabilities,
 )
+from app.schemas.experiment_responses import RESPONSE_BATCH_MAX
+from app.schemas.report_publication import CHART_PANEL_MAX, PUBLICATION_ITEM_MAX
 
 PLANNING_LIMITS = {
     "home_runs": 500,
@@ -52,7 +55,7 @@ PLANNING_OPERATIONS = {
     "experiments.classify_legacy": "admin",
 }
 RESPONSE_LIMITS = {
-    "responses": 12,
+    "responses": RESPONSE_BATCH_MAX,
     "recompute_pairs": 6144,
     "queued_jobs": 500,
     "active_jobs": 2,
@@ -99,10 +102,10 @@ SCREENING_OPERATIONS = {
     "screening.imports.commit": "technician",
 }
 REPORT_LIMITS = {
-    "items": 24,
-    "chart_panels": 24,
+    "items": PUBLICATION_ITEM_MAX,
+    "chart_panels": CHART_PANEL_MAX,
     "retained_points": 96_000,
-    "manifest_bytes": 16 * 1024 * 1024,
+    "manifest_bytes": REPORT_MANIFEST_BYTES,
     "list_page": 100,
 }
 REPORT_OPERATIONS = {"reports.publish": "scientist"}

@@ -268,6 +268,37 @@ def test_downloads_serve_the_stored_bytes_identically_with_safe_headers(exports)
     assert status["output"]["filename"] == "Titer-study-edition-1-abcdef01.pdf"
 
 
+def test_the_storage_measurement_counts_the_export_bytes_it_holds(exports, tmp_path):
+    from time import monotonic
+
+    from app.services.retained_storage_operations import measure
+
+    register_worker(exports.engine)
+    export_id = UUID(exports.request().json()["result"]["id"])
+    with Session(exports.engine) as db:
+        before = measure(
+            db,
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            storage_root=tmp_path,
+            deadline=monotonic() + 10,
+        )
+    assert before.workspace_ledger.export_count == 0
+    assert before.workspace_ledger.export_bytes == 0
+
+    content = b"%PDF-1.7 ledgered"
+    _attach_file(exports, export_id, content)
+    with Session(exports.engine) as db:
+        after = measure(
+            db,
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            storage_root=tmp_path,
+            deadline=monotonic() + 10,
+        )
+    assert after.workspace_ledger.export_count == 1
+    assert after.workspace_ledger.export_bytes == len(content)
+    assert after.volume_ledger.export_bytes == len(content)
+
+
 def test_a_hidden_publication_hides_its_exports_and_bytes(exports, monkeypatch):
     register_worker(exports.engine)
     export_id = UUID(exports.request().json()["result"]["id"])

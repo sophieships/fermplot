@@ -21,6 +21,8 @@ from app.schemas.common import CommandReceiptRead, Revision
 from app.schemas.experiment_design import RetireDesignItem
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 
+RESPONSE_BATCH_MAX = 12
+
 _DECIMAL = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
 
 
@@ -75,7 +77,9 @@ class ResponseBatch(BaseModel):
     """Atomic batch of response upserts and retirements."""
 
     model_config = ConfigDict(extra="forbid")
-    responses: list[ResponseUpsert | RetireDesignItem] = Field(min_length=1, max_length=12)
+    responses: list[ResponseUpsert | RetireDesignItem] = Field(
+        min_length=1, max_length=RESPONSE_BATCH_MAX
+    )
 
 
 class SpecVersionRead(BaseModel):

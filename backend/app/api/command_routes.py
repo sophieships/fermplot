@@ -10,6 +10,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.capabilities import PLANNING_LIMITS
 from app.core.commands import apply_receipt_headers, versioned_etag
 from app.core.http import NO_STORE
 from app.db.database import ScientificReadUnavailable
@@ -165,7 +166,7 @@ def batch_validation_route(
     ),
 ) -> type[APIRoute]:
     """Bound authored command bodies and batch diagnostics without adding cache headers."""
-    limit = BodyLimit(4 * 1024 * 1024, "command_body_too_large")
+    limit = BodyLimit(PLANNING_LIMITS["command_bytes"], "command_body_too_large")
 
     def wrap(handler: RouteHandler) -> RouteHandler:
         async def bounded_handler(request: Request) -> Response:

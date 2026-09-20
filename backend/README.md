@@ -67,16 +67,7 @@ backend/
 Inside the container, uploads are under `/app/storage/uploads`, application data under
 `/app/data`.
 
-## API examples
-
-Against the compose stack (8100) with API-key auth:
-
-```bash
-curl -X POST http://localhost:8100/api/upload -H "X-API-Key: ${DEV_API_KEY}" \
-  -F "file=@sample-data/synthetic_data_01.csv"
-curl -H "X-API-Key: ${DEV_API_KEY}" "http://localhost:8100/api/data/{file_id}"
-curl -X POST -H "X-API-Key: ${DEV_API_KEY}" "http://localhost:8100/api/analyze/{file_id}"
-```
+## API reference
 
 Full reference, including auth modes, session cookies, invites and password reset:
 `docs/API.md`.
