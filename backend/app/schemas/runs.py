@@ -690,18 +690,6 @@ class RunComparisonWarning(BaseModel):
     message: str
     detail: dict[str, Any] = Field(default_factory=dict)
 
-    @property
-    def run_id(self) -> Optional[str]:
-        """Compatibility accessor for legacy backend tests and callers."""
-        value = self.detail.get("run_id")
-        return value if isinstance(value, str) else None
-
-    @property
-    def variable_name(self) -> Optional[str]:
-        """Compatibility accessor for legacy backend tests and callers."""
-        value = self.detail.get("variable_name")
-        return value if isinstance(value, str) else None
-
 
 class RunComparisonResponse(BaseModel):
     """Backend-backed comparison payload using persisted sparse measurements."""

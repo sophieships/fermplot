@@ -1852,7 +1852,8 @@ class TestRunEndpointsWithMocks:
         assert result.missing_series[0].reason == "missing_absolute_timestamps"
         assert result.missing_series[0].descriptor.view.frame == "absolute"
         assert [
-            (warning.code, warning.run_id, warning.variable_name) for warning in result.warnings
+            (warning.code, warning.detail.get("run_id"), warning.detail.get("variable_name"))
+            for warning in result.warnings
         ] == [("missing_absolute_timestamps", RUN_A_ID, "OD600")]
 
     def test_compare_runs_downsamples_each_series_and_warns(self):
@@ -1907,7 +1908,9 @@ class TestRunEndpointsWithMocks:
             23.0,
             24.0,
         ]
-        assert [(warning.code, warning.variable_name) for warning in result.warnings] == [
+        assert [
+            (warning.code, warning.detail.get("variable_name")) for warning in result.warnings
+        ] == [
             ("series_downsampled", "OD600")
         ]
 
@@ -2218,7 +2221,9 @@ class TestRunEndpointsWithMocks:
         )
 
         assert result.series[0].variable_name == "legacy_od600"
-        assert [(warning.code, warning.variable_name) for warning in result.warnings] == [
+        assert [
+            (warning.code, warning.detail.get("variable_name")) for warning in result.warnings
+        ] == [
             ("legacy_metric_identity", "legacy_od600")
         ]
 
