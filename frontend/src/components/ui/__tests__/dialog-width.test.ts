@@ -3,13 +3,15 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // #905: tailwind-merge keeps both `sm:max-w-lg` from DialogContent's base class and an
-// unprefixed `max-w-*` from the call site, and the media-query rule wins from 640px up, so
-// the dialog silently renders at the base width. Only a source scan catches new call sites.
+// unprefixed `max-w-*` from the call site, because a modifier makes them different groups.
+// The media-query rule then wins from 640px up and the dialog silently renders at the base
+// width. Nothing throws and no rendering test sees it, so only a source scan catches it.
 const SRC = path.resolve(__dirname, '../../..');
 // `=>` is allowed inside the tag so an arrow-function prop does not end the attribute scan.
 const DIALOG_CONTENT = /<DialogContent\b(?:=>|[^>])*?>/g;
-const CLASS_NAME = /className="([^"]*)"/;
-const UNPREFIXED = /(?:^|\s)max-w-/;
+// A `max-w-*` that no modifier prefixes, whether it is written in a plain className or in a
+// quoted string inside `cn(...)`.
+const UNPREFIXED_WIDTH = /(?<![\w:-])(max-w-[^\s'"`]+)/;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -19,38 +21,43 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-function widthClasses(file: string): string[] {
-  return [...readFileSync(path.join(SRC, file), 'utf8').matchAll(DIALOG_CONTENT)].map(
-    (tag) => CLASS_NAME.exec(tag[0])?.[1] ?? ''
-  );
+function dialogTags(source: string): string[] {
+  return [...source.matchAll(DIALOG_CONTENT)].map((match) => match[0]);
 }
 
+function unprefixedWidth(tag: string): string | null {
+  return UNPREFIXED_WIDTH.exec(tag)?.[1] ?? null;
+}
+
+describe('the DialogContent scan', () => {
+  it('reads widths written after an arrow-function prop and inside cn()', () => {
+    const tags = dialogTags(`
+      <DialogContent onInteractOutside={(event) => event.preventDefault()} className="max-w-3xl">
+      <DialogContent className={cn('max-h-[90svh]', wide ? 'max-w-5xl' : 'sm:max-w-3xl')}>
+      <DialogContent
+        className="max-h-[90svh] overflow-y-auto sm:max-w-2xl"
+        aria-describedby={undefined}
+      >
+    `);
+
+    expect(tags.map(unprefixedWidth)).toEqual(['max-w-3xl', 'max-w-5xl', null]);
+  });
+});
+
 describe('dialog width overrides', () => {
-  const files = sourceFiles(SRC).filter((f) => f !== path.join(SRC, 'components/ui/dialog.tsx'));
-
-  it('reads a width override written after an arrow-function prop', () => {
-    expect(widthClasses('features/experiments/components/experiment-run-unassign.tsx')).toEqual([
-      'max-h-[85dvh] overflow-y-auto sm:max-w-2xl',
-    ]);
-  });
-
-  it('widens both board dialogs', () => {
-    expect(widthClasses('features/boards/components/board-add-item.tsx')).toEqual([
-      'max-h-[90svh] overflow-y-auto sm:max-w-3xl',
-    ]);
-    expect(widthClasses('features/boards/components/board-narrative-composer.tsx')).toEqual([
-      'max-h-[90svh] overflow-y-auto sm:max-w-3xl',
-    ]);
-  });
-
   it('scopes every width override to sm: so it beats the base width', () => {
-    const offenders = files.flatMap((f) =>
-      [...readFileSync(f, 'utf8').matchAll(DIALOG_CONTENT)]
-        .map((tag) => CLASS_NAME.exec(tag[0])?.[1] ?? '')
-        .filter((classes) => UNPREFIXED.test(classes))
-        .map((classes) => `${path.relative(SRC, f)}: ${classes}`)
+    const files = sourceFiles(SRC).filter((f) => f !== path.join(SRC, 'components/ui/dialog.tsx'));
+    const tags = files.map((file) => ({ file, tags: dialogTags(readFileSync(file, 'utf8')) }));
+    const offenders = tags.flatMap(({ file, tags: found }) =>
+      found.flatMap((tag) => {
+        const width = unprefixedWidth(tag);
+        return width === null
+          ? []
+          : [`${path.relative(SRC, file)}: write sm:${width} rather than ${width}`];
+      })
     );
 
+    expect(tags.flatMap(({ tags: found }) => found).length).toBeGreaterThan(10);
     expect(offenders).toEqual([]);
   });
 });
