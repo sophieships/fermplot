@@ -6,6 +6,7 @@ cap, its pidfd and the token fence. A skipped native run is not containment evid
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Thread
 from time import monotonic, sleep
 from uuid import UUID, uuid4
@@ -24,9 +25,10 @@ from app.workers.artifact_control import (
     PUBLISHED,
     claim_next_request,
 )
-from app.workers.artifact_supervisor import ArtifactSupervisor
+from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
 from app.workers.response_control import control_engine
+from app.workers.response_supervisor import ResponseSupervisor
 from tests.containment_fixtures import _wait
 from tests.artifact_fixtures import (
     _async_refresh,
@@ -49,7 +51,9 @@ def supervisor(study, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", _database_url(study.engine))
     engine = control_engine(_database_url(study.engine), "fermplot-artifact-test")
     try:
-        yield ArtifactSupervisor(engine, host=HOST, heartbeat_seconds=1.0)
+        yield ResponseSupervisor(
+            engine, host=HOST, consumer=ARTIFACT_CONSUMER, heartbeat_seconds=1.0
+        )
     finally:
         engine.dispose()
 
@@ -81,7 +85,8 @@ def test_a_child_that_never_receives_go_publishes_nothing(study, supervisor, mon
             db, host=HOST, supervisor_pid=os.getpid(), supervisor_start_ticks=1
         )
     monkeypatch.setattr(
-        "app.workers.artifact_supervisor.record_child_identity", lambda *a, **k: False
+        supervisor, "_consumer",
+        replace(ARTIFACT_CONSUMER, record_child_identity=lambda *a, **k: False),
     )
     supervisor.run_attempt(claim)
     assert _detail(study, artifact_id)["head_materialization"]["id"] == head

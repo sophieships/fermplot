@@ -42,7 +42,7 @@ from pathlib import Path
 from uuid import UUID
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import control_engine
-from app.workers.response_supervisor import ResponseSupervisor
+from app.workers.response_supervisor import ResponseSupervisor, response_consumer
 engine = control_engine(os.environ["DATABASE_URL"], "containment-supervisor")
 if os.environ.get("CONTAINMENT_PROVE_RELEASE"):
     from sqlalchemy import text
@@ -61,8 +61,7 @@ if os.environ.get("CONTAINMENT_PROVE_RELEASE"):
 supervisor = ResponseSupervisor(
     engine,
     host=HostIdentity.local(UUID(os.environ["RESPONSE_SERVICE_INSTANCE_ID"])),
-    storage_root=Path(os.environ["UPLOAD_STORAGE_DIR"]),
-    max_retained_bytes=1024,
+    consumer=response_consumer(Path(os.environ["UPLOAD_STORAGE_DIR"]), 1024),
     address_space_bytes=int(os.environ["RESPONSE_ADDRESS_SPACE_BYTES"]),
     lease_seconds=int(os.environ["RESPONSE_ATTEMPT_LEASE_SECONDS"]),
     heartbeat_seconds=float(os.environ["RESPONSE_HEARTBEAT_SECONDS"]),

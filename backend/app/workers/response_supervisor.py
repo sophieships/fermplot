@@ -1,8 +1,10 @@
-"""Claim response jobs and run each attempt in a contained, identity-verified child.
+"""Claim attempts and run each in a contained, identity-verified child.
 
-The supervisor owns the child's pidfd, heartbeats the attempt on its own control
-connection, and terminates the child through that pidfd when the lease, deadline or a
-cancellation refuses further work. It never holds a job row while waiting on the child.
+One supervisor class serves the response job consumer and the artifact materialization
+consumer; a ``Consumer`` supplies the parts that differ. The supervisor owns the child's
+pidfd, heartbeats the attempt on its own control connection, and terminates the child
+through that pidfd when the lease, deadline or a cancellation refuses further work. It
+never holds a claimed row while waiting on the child.
 """
 
 from __future__ import annotations
@@ -14,9 +16,11 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
+from typing import Any
 
 from sqlalchemy import Engine, select as sql_select
 from sqlalchemy.exc import DBAPIError
@@ -64,6 +68,25 @@ def _has_null_text(value: object) -> bool:
     return False
 
 
+@dataclass(frozen=True)
+class Consumer:
+    """The parts of supervision that differ between attempt types.
+
+    ``heartbeat`` returns a refusal code, ``PUBLISHED`` once the attempt has finished
+    published and needs no further renewal, or None while the attempt may continue.
+    """
+
+    child_module: str
+    address_space_bytes: int
+    claim_next: Callable[..., Any]
+    descriptor: Callable[[Any], dict]
+    record_child_identity: Callable[..., bool]
+    heartbeat: Callable[[Engine, Any, int], str | None]
+    stop_backend: Callable[[Engine, Any, bool], bool]
+    report_valid: Callable[[dict], bool]
+    finalize: Callable[..., str | None]
+
+
 class ResponseSupervisor:
     """One attempt at a time, each in a child whose identity is persisted before GO."""
 
@@ -72,27 +95,25 @@ class ResponseSupervisor:
         engine: Engine,
         *,
         host: HostIdentity,
-        storage_root: Path,
-        max_retained_bytes: int,
+        consumer: Consumer,
         lease_seconds: int = DEFAULT_LEASE_SECONDS,
         heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
         python: str = sys.executable,
-        child_module: str = CHILD_MODULE,
+        child_module: str | None = None,
         sql_deadline_seconds: int = SQL_DEADLINE_SECONDS,
         wall_deadline_seconds: int = WALL_DEADLINE_SECONDS,
-        address_space_bytes: int = CHILD_ADDRESS_SPACE_BYTES,
+        address_space_bytes: int | None = None,
     ) -> None:
         self._engine = engine
         self._host = host
-        self._storage_root = storage_root
-        self._max_retained_bytes = max_retained_bytes
+        self._consumer = consumer
         self._lease_seconds = lease_seconds
         self._heartbeat_seconds = heartbeat_seconds
         self._python = python
-        self._child_module = child_module
+        self._child_module = child_module or consumer.child_module
         self._sql_deadline_seconds = sql_deadline_seconds
         self._wall_deadline_seconds = wall_deadline_seconds
-        self._address_space_bytes = address_space_bytes
+        self._address_space_bytes = address_space_bytes or consumer.address_space_bytes
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
             raise RuntimeError("supervisor process identity is unavailable")
@@ -100,7 +121,7 @@ class ResponseSupervisor:
     def run_once(self) -> bool:
         """Claim and run one attempt; return whether any job was claimed."""
         with Session(self._engine) as db:
-            claimed = claim_next_attempt(
+            claimed = self._consumer.claim_next(
                 db,
                 host=self._host,
                 supervisor_pid=os.getpid(),
@@ -114,13 +135,13 @@ class ResponseSupervisor:
         self.run_attempt(claimed)
         return True
 
-    def run_until_stopped(self, stopping, *, poll_seconds: float) -> None:
+    def run_until_stopped(self, stopping: threading.Event, *, poll_seconds: float) -> None:
         """Run attempts until ``stopping`` is set, sleeping between empty polls."""
         while not stopping.is_set():
             if not self.run_once():
                 stopping.wait(poll_seconds)
 
-    def run_attempt(self, claimed: ClaimedAttempt) -> None:
+    def run_attempt(self, claimed: Any) -> None:
         """Start, gate, monitor and finalise one contained child for ``claimed``."""
         process = subprocess.Popen(
             [self._python, "-m", self._child_module],
@@ -155,12 +176,10 @@ class ResponseSupervisor:
         self._finalise(claimed, report, refusal, exited, backend_confirmed)
 
     def _gate_and_monitor(
-        self, process: subprocess.Popen, handle: ChildHandle, claimed: ClaimedAttempt
+        self, process: subprocess.Popen, handle: ChildHandle, claimed: Any
     ) -> tuple[dict | None, str | None]:
         descriptor = {
-            "attempt": claimed.as_dict(),
-            "storage_root": str(self._storage_root),
-            "max_retained_bytes": self._max_retained_bytes,
+            **self._consumer.descriptor(claimed),
             "address_space_bytes": self._address_space_bytes,
         }
         now = datetime.now(timezone.utc)
@@ -192,7 +211,7 @@ class ResponseSupervisor:
         ):
             return None, "child_identity_mismatch"
         with Session(self._engine) as db:
-            recorded = record_child_identity(
+            recorded = self._consumer.record_child_identity(
                 db, claimed, child_pid=handle.pid, child_start_ticks=handle.start_ticks
             )
         if not recorded:
@@ -224,15 +243,11 @@ class ResponseSupervisor:
         try:
             report = json.loads(line)
             json.dumps(report, allow_nan=False, ensure_ascii=False).encode("utf-8")
-            if isinstance(report, dict) and _has_null_text(report.get("detail")):
+            if not isinstance(report, dict) or not self._consumer.report_valid(report):
                 return None, "internal_error"
         except (ValueError, UnicodeError, RecursionError):
             return None, "internal_error"
-        if not isinstance(report, dict):
-            return None, "internal_error"
         if report.get("outcome") == PUBLISHED:
-            if type(report.get("pointer_advanced")) is not bool:
-                return None, "internal_error"
             return report, None
         code = report.get("code")
         if (
@@ -241,13 +256,9 @@ class ResponseSupervisor:
             or code == PUBLISHED or "\x00" in code
         ):
             return None, "internal_error"
-        if report.get("detail") is not None and not isinstance(report["detail"], dict):
-            return None, "internal_error"
         return report, None
 
-    def _control_poll(
-        self, claimed: ClaimedAttempt, deadline: float
-    ) -> Callable[[], str | None]:
+    def _control_poll(self, claimed: Any, deadline: float) -> Callable[[], str | None]:
         now = datetime.now(timezone.utc)
         sql_deadline = monotonic() + (claimed.sql_deadline_at - now).total_seconds()
         next_heartbeat = monotonic()
@@ -266,53 +277,28 @@ class ResponseSupervisor:
                 backend_cancelled = True
                 sql_deadline = monotonic() + TERMINATE_GRACE_SECONDS
             if not published and moment >= next_heartbeat:
-                with Session(self._engine) as db:
-                    renewed = heartbeat_attempt(db, claimed)
-                if not renewed:
-                    reason = self._refusal_reason(claimed)
-                    if reason is not None:
-                        return reason
+                reason = self._consumer.heartbeat(self._engine, claimed, self._lease_seconds)
+                if reason == PUBLISHED:
                     published = True
+                elif reason is not None:
+                    return reason
                 next_heartbeat = monotonic() + self._heartbeat_seconds
             return None
 
         return poll
 
-    def _attempt(self, claimed: ClaimedAttempt) -> ResponseJobAttempt:
-        with Session(self._engine) as db:
-            bound_control_session(db)
-            attempt = db.execute(
-                sql_select(ResponseJobAttempt).where(ResponseJobAttempt.id == claimed.attempt_id)
-            ).scalar_one()
-            db.expunge(attempt)
-            return attempt
-
-    def _stop_backend(self, claimed: ClaimedAttempt, *, terminate: bool) -> bool:
+    def _stop_backend(self, claimed: Any, *, terminate: bool) -> bool:
         try:
-            attempt = self._attempt(claimed)
-            with Session(self._engine) as db:
-                confirmed = stop_registered_backend(db, attempt, terminate=terminate)
-                db.commit()
-            return confirmed
+            return self._consumer.stop_backend(self._engine, claimed, terminate)
         except DBAPIError:
             logger.exception(
                 "Backend stop unconfirmed for attempt %s; recovery retained", claimed.attempt_id
             )
             return False
 
-    def _refusal_reason(self, claimed: ClaimedAttempt) -> str | None:
-        attempt = self._attempt(claimed)
-        if attempt.finished_at is not None and attempt.terminal_reason == PUBLISHED:
-            return None
-        if attempt.cancel_requested_at is not None:
-            return "cancelled"
-        if attempt.wall_deadline_at <= datetime.now(timezone.utc):
-            return "deadline_exceeded"
-        return "lease_expired"
-
     def _finalise(
         self,
-        claimed: ClaimedAttempt,
+        claimed: Any,
         report: dict | None,
         refusal: str | None,
         exited: bool,
@@ -328,36 +314,114 @@ class ResponseSupervisor:
         else:
             code, detail = report["code"], report.get("detail")
         with Session(self._engine) as db:
-            state = finalize_attempt(
+            state = self._consumer.finalize(
                 db,
-                job_id=claimed.job_id,
+                claimed,
                 attempt_id=claimed.attempt_id,
                 token=claimed.token,
                 code=code,
                 detail=detail,
                 exit_confirmed=exited,
                 backend_confirmed=backend_confirmed,
-                actor_name=SUPERVISOR_ACTOR,
             )
             db.commit()
         if state is None:
             logger.warning("Attempt %s was already finalised by another owner", claimed.attempt_id)
         else:
-            logger.info("Attempt %s ended with %s; job now %s", claimed.attempt_id, code, state)
+            logger.info("Attempt %s ended with %s; state now %s", claimed.attempt_id, code, state)
 
 
-def main() -> int:
-    """Run the supervisor loop until SIGTERM or SIGINT."""
-    from app.workers.response_runtime import build_supervisor, install_stop_signals
+def _attempt(engine: Engine, claimed: ClaimedAttempt) -> ResponseJobAttempt:
+    with Session(engine) as db:
+        bound_control_session(db)
+        attempt = db.execute(
+            sql_select(ResponseJobAttempt).where(ResponseJobAttempt.id == claimed.attempt_id)
+        ).scalar_one()
+        db.expunge(attempt)
+        return attempt
+
+
+def _refusal_reason(engine: Engine, claimed: ClaimedAttempt) -> str | None:
+    attempt = _attempt(engine, claimed)
+    if attempt.finished_at is not None and attempt.terminal_reason == PUBLISHED:
+        return None
+    if attempt.cancel_requested_at is not None:
+        return "cancelled"
+    if attempt.wall_deadline_at <= datetime.now(timezone.utc):
+        return "deadline_exceeded"
+    return "lease_expired"
+
+
+def _heartbeat(engine: Engine, claimed: ClaimedAttempt, _lease_seconds: int) -> str | None:
+    with Session(engine) as db:
+        if heartbeat_attempt(db, claimed):
+            return None
+    return _refusal_reason(engine, claimed) or PUBLISHED
+
+
+def _stop_backend(engine: Engine, claimed: ClaimedAttempt, terminate: bool) -> bool:
+    attempt = _attempt(engine, claimed)
+    with Session(engine) as db:
+        confirmed = stop_registered_backend(db, attempt, terminate=terminate)
+        db.commit()
+    return confirmed
+
+
+def _report_valid(report: dict) -> bool:
+    detail = report.get("detail")
+    if _has_null_text(detail):
+        return False
+    if report.get("outcome") == PUBLISHED:
+        return type(report.get("pointer_advanced")) is bool
+    return detail is None or isinstance(detail, dict)
+
+
+def _finalize(
+    db: Session, claimed: ClaimedAttempt, *, detail: dict | None, **outcome
+) -> str | None:
+    return finalize_attempt(
+        db, job_id=claimed.job_id, detail=detail, actor_name=SUPERVISOR_ACTOR, **outcome
+    )
+
+
+def response_consumer(storage_root: Path, max_retained_bytes: int) -> Consumer:
+    """Return the response job consumer whose children retain under ``storage_root``."""
+    return Consumer(
+        child_module=CHILD_MODULE,
+        address_space_bytes=CHILD_ADDRESS_SPACE_BYTES,
+        claim_next=claim_next_attempt,
+        descriptor=lambda claimed: {
+            "attempt": claimed.as_dict(),
+            "storage_root": str(storage_root),
+            "max_retained_bytes": max_retained_bytes,
+        },
+        record_child_identity=record_child_identity,
+        heartbeat=_heartbeat,
+        stop_backend=_stop_backend,
+        report_valid=_report_valid,
+        finalize=_finalize,
+    )
+
+
+def run(build: Callable[[], tuple[ResponseSupervisor, float, Engine]]) -> int:
+    """Run the supervisor that ``build`` constructs until SIGTERM or SIGINT."""
+    from app.workers.response_runtime import install_stop_signals
 
     stopping = threading.Event()
     install_stop_signals(stopping)
-    supervisor, poll_seconds, engine = build_supervisor()
+    supervisor, poll_seconds, engine = build()
     try:
         supervisor.run_until_stopped(stopping, poll_seconds=poll_seconds)
     finally:
         engine.dispose()
     return 0
+
+
+def main() -> int:
+    """Run the response job consumer."""
+    from app.workers.response_runtime import build_supervisor
+
+    return run(build_supervisor)
 
 
 if __name__ == "__main__":

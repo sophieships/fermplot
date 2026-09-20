@@ -4,6 +4,7 @@ import io
 import json
 import os
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from time import monotonic
 from types import SimpleNamespace
@@ -17,13 +18,14 @@ from app.workers.child_process import FramedReader
 @pytest.fixture(params=[response_supervisor, artifact_supervisor], ids=["response", "artifact"])
 def worker(request, monkeypatch):
     module = request.param
-    cls = module.ResponseSupervisor if module is response_supervisor else module.ArtifactSupervisor
-    supervisor = object.__new__(cls)
+    supervisor = object.__new__(response_supervisor.ResponseSupervisor)
+    supervisor._consumer = (
+        response_supervisor.response_consumer("/tmp", 1024)
+        if module is response_supervisor else module.ARTIFACT_CONSUMER
+    )
     supervisor._engine = object()
     supervisor._heartbeat_seconds = 0.1
     supervisor._lease_seconds = 3
-    supervisor._storage_root = "/tmp"
-    supervisor._max_retained_bytes = 1024
     supervisor._address_space_bytes = 1024**3
     supervisor._python = "python"
     supervisor._child_module = "unused"
@@ -32,11 +34,17 @@ def worker(request, monkeypatch):
         as_dict=lambda: {}, wall_deadline_at=now + timedelta(seconds=10),
         sql_deadline_at=now + timedelta(seconds=5),
     )
+    monkeypatch.setattr(response_supervisor, "Session", lambda *_: nullcontext(object()))
     monkeypatch.setattr(module, "Session", lambda *_: nullcontext(object()))
     monkeypatch.setattr(module, "bound_control_session", lambda *_: None)
     if module is artifact_supervisor:
         monkeypatch.setattr(module, "encode_claim", lambda _: {})
     return module, supervisor, claim
+
+
+def _record_child_identity(monkeypatch, supervisor, recorded):
+    consumer = replace(supervisor._consumer, record_child_identity=lambda *_, **__: recorded)
+    monkeypatch.setattr(supervisor, "_consumer", consumer)
 
 
 @pytest.fixture
@@ -71,9 +79,9 @@ def test_malformed_reports_still_finalize_after_containment(worker, child_pipe, 
     module, supervisor, claim = worker
     process, handle, output_write = child_pipe
     os.write(output_write, b'{"pid":123,"start_ticks":456}\n' + frame + b"\n")
-    monkeypatch.setattr(module.subprocess, "Popen", lambda *_, **__: process)
-    monkeypatch.setattr(module.ChildHandle, "open", lambda *_: handle)
-    monkeypatch.setattr(module, "record_child_identity", lambda *_, **__: True)
+    monkeypatch.setattr(response_supervisor.subprocess, "Popen", lambda *_, **__: process)
+    monkeypatch.setattr(response_supervisor.ChildHandle, "open", lambda *_: handle)
+    _record_child_identity(monkeypatch, supervisor, True)
     monkeypatch.setattr(supervisor, "_control_poll", lambda *_: lambda: None)
     stops = []
     monkeypatch.setattr(supervisor, "_stop_backend", lambda _, *, terminate: stops.append(terminate) or True)
@@ -95,7 +103,7 @@ def test_startup_refusal_never_sends_go(worker, child_pipe, monkeypatch, identit
     module, supervisor, claim = worker
     process, handle, output_write = child_pipe
     os.write(output_write, json.dumps(identity).encode() + b"\n")
-    monkeypatch.setattr(module, "record_child_identity", lambda *_, **__: recorded)
+    _record_child_identity(monkeypatch, supervisor, recorded)
     monkeypatch.setattr(supervisor, "_control_poll", lambda *_: lambda: None)
     assert supervisor._gate_and_monitor(process, handle, claim) == (None, expected)
     assert not process.stdin.getvalue().endswith(b"GO\n")
@@ -122,7 +130,7 @@ def test_partial_frames_keep_sql_and_heartbeat_checks_active(worker, child_pipe,
     process, handle, output_write = child_pipe
     os.write(output_write, b"partial")
     claim.sql_deadline_at = datetime.now(timezone.utc)
-    monkeypatch.setattr(module, "TERMINATE_GRACE_SECONDS", 0.03)
+    monkeypatch.setattr(response_supervisor, "TERMINATE_GRACE_SECONDS", 0.03)
     supervisor._heartbeat_seconds = 0.01
     stops, heartbeats = [], []
     monkeypatch.setattr(supervisor, "_stop_backend", lambda _, *, terminate: stops.append(terminate) or terminate)
@@ -143,7 +151,7 @@ def test_finished_attempt_heartbeat_keeps_domain_refusal_semantics(worker, monke
     heartbeats = []
     monkeypatch.setattr(module, "heartbeat_attempt", lambda *_, **__: heartbeats.append(1) or False)
     if module is response_supervisor:
-        monkeypatch.setattr(supervisor, "_refusal_reason", lambda *_: None)
+        monkeypatch.setattr(module, "_refusal_reason", lambda *_: None)
     else:
         monkeypatch.setattr(module, "attempt_refused", lambda *_: None)
     supervisor._heartbeat_seconds = 0
@@ -162,7 +170,7 @@ def test_coalesced_identity_and_valid_report_share_one_reader(worker, child_pipe
     else:
         report["materialization_id"] = "00000000-0000-0000-0000-000000000001"
     os.write(output_write, b'{"pid":123,"start_ticks":456}\n' + json.dumps(report).encode() + b"\ntrailing")
-    monkeypatch.setattr(module, "record_child_identity", lambda *_, **__: True)
+    _record_child_identity(monkeypatch, supervisor, True)
     monkeypatch.setattr(supervisor, "_control_poll", lambda *_: lambda: None)
     assert supervisor._gate_and_monitor(process, handle, claim) == (report, None)
     assert process.stdin.getvalue().endswith(b"GO\n")
@@ -170,7 +178,8 @@ def test_coalesced_identity_and_valid_report_share_one_reader(worker, child_pipe
 
 def test_artifact_cancel_read_has_a_new_transaction_bound(monkeypatch):
     module = artifact_supervisor
-    supervisor = object.__new__(module.ArtifactSupervisor)
+    supervisor = object.__new__(response_supervisor.ResponseSupervisor)
+    supervisor._consumer = module.ARTIFACT_CONSUMER
     supervisor._engine = object()
     supervisor._heartbeat_seconds = 0.1
     supervisor._lease_seconds = 3
@@ -187,6 +196,7 @@ def test_artifact_cancel_read_has_a_new_transaction_bound(monkeypatch):
 @pytest.mark.parametrize("detail", [{"null\x00key": 1}, {"nested": ["null\x00value"]}, {"nested": ["\ud800"]}])
 def test_response_details_refuse_unstorable_wire_text(child_pipe, monkeypatch, detail):
     supervisor = object.__new__(response_supervisor.ResponseSupervisor)
+    supervisor._consumer = response_supervisor.response_consumer("/tmp", 1024)
     supervisor._heartbeat_seconds = 0.1
     process, handle, output_write = child_pipe
     report = {"outcome": "failed", "code": "preparation_refused", "detail": detail}
@@ -199,6 +209,7 @@ def test_response_details_refuse_unstorable_wire_text(child_pipe, monkeypatch, d
 
 def test_response_details_preserve_unicode_and_literal_escape_text(child_pipe):
     supervisor = object.__new__(response_supervisor.ResponseSupervisor)
+    supervisor._consumer = response_supervisor.response_consumer("/tmp", 1024)
     supervisor._heartbeat_seconds = 0.1
     process, handle, output_write = child_pipe
     report = {"outcome": "failed", "code": "preparation_refused", "detail": {"unit": "µg", "text": r"\u0000"}}

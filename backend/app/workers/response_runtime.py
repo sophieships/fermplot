@@ -20,8 +20,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from app.services.retained_storage import MAX_RETAINED_BYTES
-from app.workers.artifact_child import CHILD_ADDRESS_SPACE_BYTES as ARTIFACT_ADDRESS_SPACE_BYTES
-from app.workers.artifact_supervisor import ArtifactSupervisor
+from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
 from app.workers.preview_supervisor import (
     HANDSHAKE_TIMEOUT_SECONDS,
     PREVIEW_ADDRESS_SPACE_BYTES,
@@ -35,7 +34,7 @@ from app.workers.response_control import (
     WALL_DEADLINE_SECONDS,
     control_engine,
 )
-from app.workers.response_supervisor import CHILD_ADDRESS_SPACE_BYTES, ResponseSupervisor
+from app.workers.response_supervisor import ResponseSupervisor, response_consumer
 from app.workers.response_watchdog import ResponseWatchdog, run_until_stopped
 
 logger = logging.getLogger(__name__)
@@ -93,13 +92,14 @@ def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
     """Construct the supervisor from the environment; returns it with poll seconds and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-response-supervisor")
+    consumer = response_consumer(
+        _storage_root(),
+        int(_positive_number("RESPONSE_MAX_RETAINED_BYTES", MAX_RETAINED_BYTES, integer=True)),
+    )
     supervisor = ResponseSupervisor(
         engine,
         host=_host(),
-        storage_root=_storage_root(),
-        max_retained_bytes=int(
-            _positive_number("RESPONSE_MAX_RETAINED_BYTES", MAX_RETAINED_BYTES, integer=True)
-        ),
+        consumer=consumer,
         lease_seconds=int(
             _positive_number("RESPONSE_ATTEMPT_LEASE_SECONDS", DEFAULT_LEASE_SECONDS, integer=True)
         ),
@@ -116,7 +116,7 @@ def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
         ),
         address_space_bytes=int(
             _positive_number(
-                "RESPONSE_ADDRESS_SPACE_BYTES", CHILD_ADDRESS_SPACE_BYTES, integer=True
+                "RESPONSE_ADDRESS_SPACE_BYTES", consumer.address_space_bytes, integer=True
             )
         ),
     )
@@ -147,16 +147,19 @@ def build_preview_supervisor() -> tuple[PreviewSupervisor, float, object]:
     return supervisor, poll, engine
 
 
-def build_artifact_supervisor() -> tuple[ArtifactSupervisor, float, object]:
+def build_artifact_supervisor() -> tuple[ResponseSupervisor, float, object]:
     """Construct the artifact consumer from the environment; returns it, poll seconds and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-artifact-supervisor")
-    supervisor = ArtifactSupervisor(
+    supervisor = ResponseSupervisor(
         engine,
         host=_host(),
+        consumer=ARTIFACT_CONSUMER,
         address_space_bytes=int(
             _positive_number(
-                "ARTIFACT_ADDRESS_SPACE_BYTES", ARTIFACT_ADDRESS_SPACE_BYTES, integer=True
+                "ARTIFACT_ADDRESS_SPACE_BYTES",
+                ARTIFACT_CONSUMER.address_space_bytes,
+                integer=True,
             )
         ),
     )
