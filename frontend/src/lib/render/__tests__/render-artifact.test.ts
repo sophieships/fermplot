@@ -10,8 +10,8 @@ import {
   SeriesPayloadSchema,
 } from '@/lib/validation/artifacts.schema';
 import { artifactChartOption } from '../artifact-chart-option';
-import { renderArtifact, renderStoredPayload } from '../render-artifact';
 import type { RenderOptions } from '../artifact-rendering';
+import { renderArtifact, renderStoredPayload } from '../render-artifact';
 
 const options: RenderOptions = {
   width: 1024,
@@ -55,14 +55,14 @@ describe('timeseries rendering', () => {
   });
 
   it('labels every curve with the run name frozen at capture', () => {
-    const { payload, rendering } = seriesRendering();
+    const { rendering } = seriesRendering();
     expect(rendering.charts[0].series.map((series) => series.name)).toEqual([
       'Artifact run 0',
       'Artifact run 1',
     ]);
     const run = rendering.tables[0].rows[0].cells[0];
     expect(run.text).toBe('Artifact run 0');
-    expect(run.detail).toBe(`${payload.series[0].run_id} · ${payload.series[0].series_id}`);
+    expect(run.detail).toBeNull();
   });
 
   it('keeps two runs apart when they were captured under one label', () => {
@@ -71,9 +71,73 @@ describe('timeseries rendering', () => {
     const payload = SeriesPayloadSchema.parse(document);
     const rendering = renderArtifact(payload, 'Titer', options);
     expect(rendering.charts[0].series.map((series) => series.name)).toEqual([
-      `Artifact run 0 (${payload.series[0].run_id})`,
-      `Artifact run 0 (${payload.series[1].run_id})`,
+      'Artifact run 0 (1)',
+      'Artifact run 0 (2)',
     ]);
+  });
+
+  it('names no run, series or source identity anywhere in the table', () => {
+    const { payload, rendering } = seriesRendering();
+    const identities = [
+      payload.series[0].run_id,
+      payload.series[0].series_id,
+      ...payload.series[0].observation_origins.map((origin) =>
+        origin.kind === 'source_cell' ? origin.data_source_id : ''
+      ),
+    ].filter(Boolean);
+    const printed = rendering.tables[0].rows
+      .flatMap((row) => row.cells.flatMap((cell) => [cell.text, cell.detail ?? '']))
+      .join(' ');
+    for (const identity of identities) expect(printed).not.toContain(identity);
+    expect(printed).not.toMatch(/[0-9a-f]{32}/);
+  });
+
+  it('heads the chart and its value column with the unit exactly once', () => {
+    const document = artifactFixture('timeseries-v1') as {
+      series: { variable_display_name: string }[];
+    };
+    for (const series of document.series) series.variable_display_name = 'Agitation (RPM)';
+    const rendering = renderArtifact(
+      SeriesPayloadSchema.parse({
+        ...document,
+        series: document.series.map((series) => ({ ...series, unit: 'RPM' })),
+      }),
+      'Agitation',
+      options
+    );
+    expect(rendering.charts[0].metricLabel).toBe('Agitation (RPM)');
+    const table = rendering.tables[0];
+    expect(table.columns[3]).toMatchObject({ label: 'Agitation (RPM)', unit: null });
+    expect(table.caption).toBe('Data points: Agitation (RPM)');
+  });
+
+  it('says what the x axis measures instead of naming the stored frame', () => {
+    const { rendering } = seriesRendering();
+    expect(rendering.charts[0].xAxisLabel).toBe('Elapsed hours');
+
+    const document = artifactFixture('timeseries-v1') as {
+      series: { frame: string; anchor_event_type: string | null }[];
+    };
+    for (const series of document.series) {
+      series.frame = 'anchor_relative';
+      series.anchor_event_type = 'inoculation';
+    }
+    const anchored = renderArtifact(SeriesPayloadSchema.parse(document), 'Titer', options);
+    expect(anchored.charts[0].xAxisLabel).toBe('Hours from inoculation');
+  });
+
+  it('prints one timestamp per row and elapsed hours to two decimals', () => {
+    const { rendering } = seriesRendering();
+    const row = rendering.tables[0].rows[1];
+    expect(row.cells[1].text).toBe('1.00');
+    expect(row.cells[2].text).toBe('Jan 1, 2026, 01:00:00 UTC');
+    expect(row.cells[2].detail).toBeNull();
+  });
+
+  it('leaves out a column whose every row carries the same default', () => {
+    const { rendering } = seriesRendering();
+    const keys = rendering.tables[0].columns.map((column) => column.key);
+    expect(keys).toEqual(['run', 'time', 'timestamp', 'value', 'origin']);
   });
 
   it('carries the exact number beside its presentation, never only the text', () => {
@@ -111,7 +175,7 @@ describe('timeseries rendering', () => {
   it('states the frame, unit, quality filter, reduction and counts', () => {
     const { rendering } = seriesRendering();
     const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
-    expect(facts.Frame).toBe('run_relative');
+    expect(facts.Frame).toBe('Elapsed hours from each run’s own start');
     expect(facts.Units).toBe('g/L-artifact');
     expect(facts['Quality filter']).toBe('good, suspect');
     expect(facts.Reduction).toBe('minmax v1, budget 1000 points per series');
@@ -166,10 +230,12 @@ describe('timeseries rendering', () => {
       [2, 5],
     ]);
     expect(chart.series[0].flaggedPoints).toEqual([{ hours: 1, value: 3, quality: 'suspect' }]);
-    const row = rendering.tables[0].rows[1];
-    expect(row.cells[4].status?.label).toBe('Suspect');
-    expect(row.cells[4].status?.glyph).toBe('!');
-    expect(rendering.tables[0].rows[0].cells[5].text).toBe('Gap follows');
+    const table = rendering.tables[0];
+    expect(table.columns.map((column) => column.key)).toContain('quality');
+    expect(table.rows[1].cells[4].status?.label).toBe('Suspect');
+    expect(table.rows[1].cells[4].status?.glyph).toBe('!');
+    expect(table.rows[0].cells[4].status).toBeNull();
+    expect(table.rows[0].cells[5].status?.label).toBe('Gap');
   });
 
   it('reports an empty capture rather than drawing nothing', () => {
@@ -229,9 +295,7 @@ describe('process phases', () => {
       ],
     });
     const rendering = renderArtifact(payload, 'Titer', options);
-    expect(rendering.charts[0].phaseBands).toEqual([
-      { label: 'Production', from: 0.5, to: 1.5 },
-    ]);
+    expect(rendering.charts[0].phaseBands).toEqual([{ label: 'Production', from: 0.5, to: 1.5 }]);
 
     const option = artifactChartOption(rendering.charts[0], options);
     const annotation = (option.series as { markArea?: { data: { xAxis: number }[][] } }[]).find(
@@ -284,11 +348,7 @@ describe('response table rendering', () => {
     };
     document.matrix.rows[1].cells[0].scalar = null;
     document.matrix.rows[1].cells[0].freshness = 'uncomputed';
-    const rendering = renderArtifact(
-      ResponseTablePayloadSchema.parse(document),
-      'Matrix',
-      options
-    );
+    const rendering = renderArtifact(ResponseTablePayloadSchema.parse(document), 'Matrix', options);
     const cell = rendering.tables[0].rows[1].cells[1];
     expect(cell.value).toBeNull();
     expect(cell.status?.label).toBe('Not computed');

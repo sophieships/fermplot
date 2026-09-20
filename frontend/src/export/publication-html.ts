@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
@@ -8,6 +7,7 @@ import {
   TooltipComponent,
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
+import { z } from 'zod';
 import { SVGRenderer } from 'echarts/renderers';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';
@@ -241,9 +241,7 @@ function narrativeHtml(narrative: RenderNarrative): string {
 }
 
 function chartFigure(chart: RenderChart): string {
-  const unit = chart.unit === null ? '' : ` (${text(chart.unit)})`;
-  const anchor = chart.anchorEventType === null ? '' : `, anchored to ${text(chart.anchorEventType)}`;
-  return `<figure class="chart" data-chart-key="${escapeHtml(chart.key)}">${chartSvg(chart)}<figcaption>${text(chart.metricName)}${unit}, ${text(chart.frame)}${anchor}; ${chart.series.length} series</figcaption></figure>`;
+  return `<figure class="chart" data-chart-key="${escapeHtml(chart.key)}">${chartSvg(chart)}<figcaption>${text(chart.metricLabel)}, ${text(chart.xAxisLabel.toLowerCase())}; ${chart.series.length} series</figcaption></figure>`;
 }
 
 function pinsHtml(item: PublicationItem): string {

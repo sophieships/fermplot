@@ -3,7 +3,7 @@ import type { MetricPanelEventBand } from '@/components/charts/metric-panel-opti
 import { gapAwareSeries } from '@/lib/chart-rules';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
-import { formatUnitSymbol } from '@/lib/units';
+import { formatMetricLabel, formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { SeriesEvidence, SeriesPayload } from '@/lib/validation/artifacts.schema';
 import type {
@@ -14,6 +14,7 @@ import type {
 import type {
   RenderChart,
   RenderChartSeries,
+  RenderColumn,
   RenderFact,
   RenderNotice,
   RenderOptions,
@@ -44,10 +45,11 @@ function flaggedPoints(series: SeriesEvidence): FlaggedPoint[] {
 }
 
 /** Two runs sharing a label would share a series name, which ECharts resolves by drawing
- *  one curve over the other, so a repeated label keeps its run identity beside it. */
+ *  one curve over the other, so a repeated label is numbered in capture order. */
 function seriesName(series: SeriesEvidence, members: readonly SeriesEvidence[]): string {
-  const shared = members.filter((entry) => entry.run_label === series.run_label).length > 1;
-  return shared ? `${series.run_label} (${series.run_id})` : series.run_label;
+  const sharing = members.filter((entry) => entry.run_label === series.run_label);
+  if (sharing.length < 2) return series.run_label;
+  return `${series.run_label} (${sharing.indexOf(series) + 1})`;
 }
 
 function chartSeries(
@@ -176,6 +178,15 @@ function phaseBands(
     .sort((left, right) => left.from - right.from);
 }
 
+/** What the x axis measures, in the reader's words rather than the stored frame. */
+function xAxisLabel(series: SeriesEvidence): string {
+  if (series.frame === 'absolute') return 'Clock time';
+  if (series.frame === 'anchor_relative' && series.anchor_event_type) {
+    return `Hours from ${(humanizeCode(series.anchor_event_type) || series.anchor_event_type).toLowerCase()}`;
+  }
+  return 'Elapsed hours';
+}
+
 export function seriesCharts(payload: SeriesPayload): RenderChart[] {
   const groups = new Map<string, SeriesEvidence[]>();
   for (const series of payload.series) {
@@ -190,16 +201,17 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
     return {
       key,
       metricName: first.variable_display_name,
+      metricLabel: formatMetricLabel(first.variable_display_name, formatUnitSymbol(first.unit)),
       unit: first.unit,
       frame: first.frame,
       anchorEventType: first.anchor_event_type,
+      xAxisLabel: xAxisLabel(first),
       xDomain: domain(members),
       xMode: absolute ? ('clock' as const) : ('relative' as const),
       clockOriginMs: absolute ? 0 : null,
       series: members.map((series, slot) => chartSeries(series, slot, members)),
       eventBands: eventBands(payload, members),
       phaseBands: phaseBands(payload, members),
-      qualityFilter: [...payload.quality_filter],
     };
   });
 }
@@ -215,89 +227,133 @@ const TIMESTAMP_FORMAT_FIELDS = {
   timeZoneName: 'short',
 } as const;
 
+/** Where one reading came from, without the stored identities: a row of a table is not
+ *  the place to read a UUID out of. */
 function originLabel(origin: SeriesEvidence['observation_origins'][number]): string {
-  if (origin.kind === 'source_cell') {
-    return `${origin.column_name} row ${origin.row_index} of source ${origin.data_source_id}`;
-  }
-  if (origin.kind === 'assay_result') return `Assay sample ${origin.sample_id}`;
-  return `Manual entry ${origin.entry_id}`;
+  if (origin.kind === 'source_cell') return `${origin.column_name} row ${origin.row_index}`;
+  if (origin.kind === 'assay_result') return 'Assay sample';
+  return 'Manual entry';
 }
 
-/** Every retained point of one chart, with the stored number beside its presentation. */
+const ELAPSED_HOURS_DECIMALS = 2;
+
+interface RetainedPoint {
+  key: string;
+  runLabel: string;
+  hours: number;
+  timestamp: string;
+  value: number;
+  quality: Quality;
+  gapAfter: boolean;
+  origin: string;
+}
+
+function retainedPoints(
+  payload: SeriesPayload,
+  chart: RenderChart,
+  options: RenderOptions
+): RetainedPoint[] {
+  const timestampFormat = new Intl.DateTimeFormat(options.locale, {
+    ...TIMESTAMP_FORMAT_FIELDS,
+    timeZone: options.timeZone,
+  });
+  return payload.series
+    .filter((series) => chartKey(series) === chart.key)
+    .flatMap((series) =>
+      series.times.map((time, index) => {
+        const timestamp = series.timestamps[index];
+        return {
+          key: `${series.series_id}:${index}`,
+          runLabel: series.run_label,
+          hours: time,
+          timestamp: timestamp === null ? NO_VALUE : timestampFormat.format(new Date(timestamp)),
+          value: series.values[index],
+          quality: series.qualities[index],
+          gapAfter: series.gap_after[index],
+          origin: originLabel(series.observation_origins[index]),
+        };
+      })
+    );
+}
+
+/**
+ * Every retained point of one chart, with the stored number beside its presentation. A
+ * column whose every row carries the same default is left out rather than repeated.
+ */
 export function retainedPointTable(
   payload: SeriesPayload,
   chart: RenderChart,
   options: RenderOptions
 ): RenderTable {
-  const unit = formatUnitSymbol(chart.unit);
-  const timestampFormat = new Intl.DateTimeFormat(options.locale, {
-    ...TIMESTAMP_FORMAT_FIELDS,
-    timeZone: options.timeZone,
-  });
-  const members = payload.series.filter((series) => chartKey(series) === chart.key);
-  const rows = members.flatMap((series) =>
-    series.times.map((time, index) => {
-      const value = series.values[index];
-      const quality: Quality = series.qualities[index];
-      const timestamp = series.timestamps[index];
-      return {
-        key: `${series.series_id}:${index}`,
-        cells: [
-          {
-            text: series.run_label,
-            value: null,
-            detail: `${series.run_id} · ${series.series_id}`,
-            status: null,
-          },
-          { text: time.toFixed(3), value: time, detail: null, status: null },
-          {
-            text: timestamp === null ? NO_VALUE : timestampFormat.format(new Date(timestamp)),
-            value: null,
-            detail: timestamp,
-            status: null,
-          },
-          { text: formatMeasurementValue(value), value, detail: null, status: null },
-          { text: '', value: null, detail: null, status: qualityStatus(quality) },
-          {
-            text: series.gap_after[index] ? 'Gap follows' : '',
-            value: null,
-            detail: null,
-            status: series.gap_after[index]
-              ? cautionStatus('Gap', 'The next reading is not continuous with this one')
-              : null,
-          },
-          {
-            text: originLabel(series.observation_origins[index]),
-            value: null,
-            detail: null,
-            status: null,
-          },
-        ],
-      };
-    })
-  );
-  return {
-    caption: `Retained points: ${chart.metricName}${unit ? ` (${unit})` : ''}`,
-    columns: [
-      { key: 'run', label: 'Run', unit: null, numeric: false },
+  const points = retainedPoints(payload, chart, options);
+  const flagged = points.some((point) => point.quality !== 'good');
+  const gapped = points.some((point) => point.gapAfter);
+  const origins = new Set(points.map((point) => point.origin)).size > 1;
+
+  const columns: RenderColumn[] = [
+    { key: 'run', label: 'Run', unit: null, numeric: false },
+    {
+      key: 'time',
+      label: chart.xMode === 'clock' ? 'Hours since epoch' : 'Elapsed hours',
+      unit: null,
+      numeric: true,
+    },
+    { key: 'timestamp', label: 'Timestamp', unit: null, numeric: false },
+    { key: 'value', label: chart.metricLabel, unit: null, numeric: true },
+    ...(flagged ? [{ key: 'quality', label: 'Quality', unit: null, numeric: false }] : []),
+    ...(gapped ? [{ key: 'gap', label: 'Gap', unit: null, numeric: false }] : []),
+    ...(origins ? [{ key: 'origin', label: 'Origin', unit: null, numeric: false }] : []),
+  ];
+
+  const rows = points.map((point) => ({
+    key: point.key,
+    cells: [
+      { text: point.runLabel, value: null, detail: null, status: null },
       {
-        key: 'time',
-        label: chart.xMode === 'clock' ? 'Hours since epoch' : 'Elapsed hours',
-        unit: 'h',
-        numeric: true,
+        text: point.hours.toFixed(ELAPSED_HOURS_DECIMALS),
+        value: point.hours,
+        detail: null,
+        status: null,
       },
-      { key: 'timestamp', label: 'Timestamp', unit: null, numeric: false },
-      { key: 'value', label: chart.metricName, unit, numeric: true },
-      { key: 'quality', label: 'Quality', unit: null, numeric: false },
-      { key: 'gap', label: 'Gap', unit: null, numeric: false },
-      { key: 'origin', label: 'Observation origin', unit: null, numeric: false },
+      { text: point.timestamp, value: null, detail: null, status: null },
+      { text: formatMeasurementValue(point.value), value: point.value, detail: null, status: null },
+      ...(flagged
+        ? [
+            {
+              text: '',
+              value: null,
+              detail: null,
+              status: point.quality === 'good' ? null : qualityStatus(point.quality),
+            },
+          ]
+        : []),
+      ...(gapped
+        ? [
+            {
+              text: '',
+              value: null,
+              detail: null,
+              status: point.gapAfter
+                ? cautionStatus('Gap', 'The next reading is not continuous with this one')
+                : null,
+            },
+          ]
+        : []),
+      ...(origins ? [{ text: point.origin, value: null, detail: null, status: null }] : []),
     ],
-    rows,
-  };
+  }));
+
+  return { caption: `Data points: ${chart.metricLabel}`, columns, rows };
 }
 
+const FRAME_LABELS: Record<SeriesEvidence['frame'], string> = {
+  run_relative: 'Elapsed hours from each run’s own start',
+  anchor_relative: 'Elapsed hours from the anchor event',
+  absolute: 'Clock time',
+};
+
 export function seriesFacts(payload: SeriesPayload): RenderFact[] {
-  const frames = [...new Set(payload.series.map((series) => series.frame))];
+  const frames = [...new Set(payload.series.map((series) => FRAME_LABELS[series.frame]))];
   const units = [
     ...new Set(payload.series.map((series) => formatUnitSymbol(series.unit) ?? 'none')),
   ];
@@ -333,9 +389,8 @@ export function seriesFacts(payload: SeriesPayload): RenderFact[] {
     {
       label: 'Sources',
       value:
-        payload.sources
-          .map((source) => `${source.data_source_id}@${source.sha256}`)
-          .join(', ') || 'none pinned; every retained point was entered by hand',
+        payload.sources.map((source) => `${source.data_source_id}@${source.sha256}`).join(', ') ||
+        'none pinned; every retained point was entered by hand',
     },
     {
       label: 'Catalogue',

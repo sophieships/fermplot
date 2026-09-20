@@ -1,9 +1,16 @@
 import { screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flaggedSeriesFixture } from '@/__tests__/artifact-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import ArtifactDetailView from '../artifact-detail-view';
-import { artifactRead, freshness, ids, versionedDetail } from './artifact-test-fixtures';
+import {
+  artifactRead,
+  freshness,
+  ids,
+  materializationRead,
+  versionedDetail,
+} from './artifact-test-fixtures';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: {
@@ -72,6 +79,14 @@ describe('artifact detail layout', () => {
 
 describe.each(['light', 'dark'])('artifact detail in the %s theme', (initialTheme) => {
   it('states every status in words and a glyph, never in colour alone', async () => {
+    vi.mocked(artifactsAPI.get).mockResolvedValue(
+      versionedDetail({
+        artifact: artifactRead({
+          freshness: freshness({ data_state: 'stale', reasons: ['catalogue_changed'] }),
+        }),
+        head_materialization: materializationRead({ payload: flaggedSeriesFixture() }),
+      })
+    );
     renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, { initialTheme });
     await screen.findByTestId('chart');
 
@@ -79,8 +94,9 @@ describe.each(['light', 'dark'])('artifact detail in the %s theme', (initialThem
     expect(screen.getByText('Current definition')).toBeInTheDocument();
     expect(screen.getByText('Renderable')).toBeInTheDocument();
 
-    const qualityCell = within(screen.getByRole('table')).getAllByText('Good')[0];
+    const qualityCell = within(screen.getByRole('table')).getAllByText('Suspect')[0];
     expect(qualityCell).toBeInTheDocument();
-    expect(qualityCell.parentElement?.textContent).toContain('✓');
+    expect(qualityCell.parentElement?.textContent).toContain('!');
+    expect(within(screen.getByRole('table')).queryByText('Good')).not.toBeInTheDocument();
   });
 });

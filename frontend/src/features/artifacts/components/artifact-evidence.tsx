@@ -1,7 +1,8 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { panelSlotColor } from '@/components/charts/metric-panel-option';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -14,9 +15,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useChartTheme } from '@/lib/chart-theme';
 import type {
   ArtifactRendering,
   EvidenceRenderOptions,
+  RenderChart,
   RenderNotice,
   RenderStatus,
   RenderTable,
@@ -27,7 +30,7 @@ import { cn } from '@/lib/utils';
 // ECharts is the largest module on this route and only the timeseries kind draws one.
 const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
   ssr: false,
-  loading: () => <Skeleton className="h-44 w-full" />,
+  loading: () => <Skeleton className="h-80 w-full" />,
 });
 
 const TONE_CLASS: Record<RenderStatus['tone'], string> = {
@@ -61,14 +64,15 @@ export function EvidenceNotices({ notices }: { notices: readonly RenderNotice[] 
 
 const TABLE_PAGE = 50;
 
-export function EvidenceTable({ table }: { table: RenderTable }) {
+export function EvidenceTable({ table, locale }: { table: RenderTable; locale: string }) {
   const [shown, setShown] = useState(TABLE_PAGE);
   const rows = table.rows.slice(0, shown);
+  const count = new Intl.NumberFormat(locale);
   return (
     <div className="space-y-2">
       <div className="overflow-x-auto">
         <Table>
-          <TableCaption className="text-left">{table.caption}</TableCaption>
+          <TableCaption className="sr-only">{table.caption}</TableCaption>
           <TableHeader>
             <TableRow>
               {table.columns.map((column) => (
@@ -88,39 +92,116 @@ export function EvidenceTable({ table }: { table: RenderTable }) {
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.key}>
-                {row.cells.map((cell, index) => (
-                  <TableCell
-                    key={table.columns[index].key}
-                    className={cn(
-                      'align-top',
-                      table.columns[index].numeric && 'text-right font-mono tabular-nums'
-                    )}
-                  >
-                    <span className="flex flex-wrap items-center justify-end gap-2">
-                      {cell.text ? <span className="break-all">{cell.text}</span> : null}
-                      {cell.status ? <StatusPill status={cell.status} /> : null}
-                    </span>
-                    {cell.detail ? (
-                      <span className="text-muted-foreground mt-1 block text-xs break-all">
-                        {cell.detail}
+                {row.cells.map((cell, index) => {
+                  const numeric = table.columns[index].numeric;
+                  return (
+                    <TableCell
+                      key={table.columns[index].key}
+                      className={cn('align-top tabular-nums', numeric && 'text-right font-mono')}
+                    >
+                      <span
+                        className={cn(
+                          'flex flex-wrap items-center gap-2',
+                          numeric && 'justify-end'
+                        )}
+                      >
+                        {cell.text ? <span>{cell.text}</span> : null}
+                        {cell.status ? <StatusPill status={cell.status} /> : null}
                       </span>
-                    ) : null}
-                  </TableCell>
-                ))}
+                      {cell.detail ? (
+                        <span className="text-muted-foreground mt-1 block text-xs">
+                          {cell.detail}
+                        </span>
+                      ) : null}
+                    </TableCell>
+                  );
+                })}
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
       {table.rows.length > shown ? (
-        <Button variant="outline" size="sm" onClick={() => setShown((count) => count + TABLE_PAGE)}>
-          Show more rows ({table.rows.length - shown} remaining)
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" size="sm" onClick={() => setShown((page) => page + TABLE_PAGE)}>
+            Show more rows
+          </Button>
+          <span className="text-muted-foreground text-sm">
+            Showing {count.format(rows.length)} of {count.format(table.rows.length)}
+          </span>
+        </div>
       ) : null}
       {table.rows.length === 0 ? (
         <p className="text-muted-foreground text-sm">This table has no rows.</p>
       ) : null}
     </div>
+  );
+}
+
+function ChartLegend({
+  chart,
+  hidden,
+  onToggle,
+}: {
+  chart: RenderChart;
+  hidden: ReadonlySet<string>;
+  onToggle: (seriesId: string) => void;
+}) {
+  const theme = useChartTheme();
+  return (
+    <ul aria-label="Runs on this chart" className="flex flex-wrap gap-x-4 gap-y-1">
+      {chart.series.map((series) => {
+        const off = hidden.has(series.seriesId);
+        return (
+          <li key={series.seriesId}>
+            <button
+              type="button"
+              aria-pressed={!off}
+              onClick={() => onToggle(series.seriesId)}
+              className={cn(
+                'flex items-center gap-1.5 text-xs',
+                off && 'text-muted-foreground line-through'
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="h-0.5 w-4 rounded-full"
+                style={{
+                  backgroundColor: off ? theme.mutedForeground : panelSlotColor(series.slot, theme),
+                }}
+              />
+              {series.name}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function EvidenceChart({ chart, render }: { chart: RenderChart; render: EvidenceRenderOptions }) {
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const drawn = useMemo(
+    () =>
+      hidden.size === 0
+        ? chart
+        : { ...chart, series: chart.series.filter((series) => !hidden.has(series.seriesId)) },
+    [chart, hidden]
+  );
+  const toggle = (seriesId: string) =>
+    setHidden((current) => {
+      const next = new Set(current);
+      if (!next.delete(seriesId)) next.add(seriesId);
+      return next;
+    });
+
+  return (
+    <section aria-label={`Chart: ${chart.metricLabel}`} className="space-y-2">
+      <h3 className="font-medium">{chart.metricLabel}</h3>
+      <ChartLegend chart={chart} hidden={hidden} onToggle={toggle} />
+      <ArtifactChartCanvas chart={drawn} render={render} />
+      <p className="text-muted-foreground text-center text-xs">{chart.xAxisLabel}</p>
+    </section>
   );
 }
 
@@ -199,24 +280,22 @@ export function ArtifactEvidence({
         </section>
       ) : null}
 
-      {rendering.charts.map((chart, index) => (
-        <section key={chart.key} aria-label={`Chart: ${chart.metricName}`} className="space-y-2">
-          <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h3 className="font-medium">{chart.metricName}</h3>
-            <span className="text-muted-foreground text-xs">
-              {chart.unit ?? 'no unit'} · frame {chart.frame}
-              {chart.anchorEventType ? ` anchored to ${chart.anchorEventType}` : ''} · quality{' '}
-              {chart.qualityFilter.join(', ')}
-            </span>
-          </header>
-          <ArtifactChartCanvas chart={chart} render={render} />
-          <EvidenceTable table={rendering.tables[index]} />
-        </section>
+      {rendering.charts.map((chart) => (
+        <EvidenceChart key={chart.key} chart={chart} render={render} />
       ))}
 
-      {rendering.charts.length === 0
-        ? rendering.tables.map((table) => <EvidenceTable key={table.caption} table={table} />)
-        : null}
+      {rendering.charts.length > 0
+        ? rendering.charts.map((chart, index) => (
+            <details key={chart.key} className="text-sm">
+              <summary className="cursor-pointer py-2 font-medium">
+                Show data: {chart.metricLabel}
+              </summary>
+              <EvidenceTable table={rendering.tables[index]} locale={render.locale} />
+            </details>
+          ))
+        : rendering.tables.map((table) => (
+            <EvidenceTable key={table.caption} table={table} locale={render.locale} />
+          ))}
 
       {rendering.narrative ? (
         <section aria-label="Narrative" className="space-y-3 text-sm leading-relaxed">

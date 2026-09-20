@@ -1,5 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flaggedSeriesFixture } from '@/__tests__/artifact-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
@@ -89,6 +90,11 @@ describe.each(['light', 'dark'])('board editor in the %s theme', (initialTheme) 
         ])
       )
     );
+    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id: string) =>
+      id === boardIds.narrative
+        ? narrativeMaterialization()
+        : chartMaterialization({ payload: flaggedSeriesFixture() })
+    );
     renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { initialTheme });
 
     const narrative = await screen.findByRole('article', {
@@ -99,7 +105,7 @@ describe.each(['light', 'dark'])('board editor in the %s theme', (initialTheme) 
     expect(screen.getByText('Cites older evidence')).toBeInTheDocument();
     expect(within(narrative).getByText('Written by a person')).toBeInTheDocument();
 
-    const qualityCell = within(screen.getAllByRole('table')[0]).getAllByText('Good')[0];
-    expect(qualityCell.parentElement?.textContent).toContain('✓');
+    const qualityCell = within(screen.getAllByRole('table')[0]).getAllByText('Suspect')[0];
+    expect(qualityCell.parentElement?.textContent).toContain('!');
   });
 });

@@ -40,8 +40,11 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('../components/artifact-chart-canvas', () => ({
-  default: ({ chart }: { chart: { metricName: string } }) => (
-    <div data-testid="chart">{chart.metricName}</div>
+  default: ({ chart }: { chart: { metricName: string; series: { name: string }[] } }) => (
+    <div data-testid="chart">
+      {chart.metricName}
+      <span data-testid="drawn-runs">{chart.series.map((series) => series.name).join(', ')}</span>
+    </div>
   ),
 }));
 
@@ -74,9 +77,38 @@ describe('artifact evidence', () => {
     expect(await screen.findByTestId('chart')).toHaveTextContent('Synthetic artifact titer');
     const table = await screen.findByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(7);
-    expect(within(table).getByText('Retained points: Synthetic artifact titer (g/L-artifact)'));
+    expect(within(table).getByText('Data points: Synthetic artifact titer (g/L-artifact)'));
     expect(within(table).getAllByText('Artifact run 0')).toHaveLength(3);
     expect(screen.getByText(/6 retained of 6, 0 excluded/)).toBeInTheDocument();
+  });
+
+  it('keeps the data table behind a control and names every run on the chart', async () => {
+    render();
+    await screen.findByTestId('chart');
+
+    const disclosure = screen.getByText('Show data: Synthetic artifact titer (g/L-artifact)');
+    expect(disclosure.closest('details')).not.toHaveAttribute('open');
+    const legend = screen.getByRole('list', { name: 'Runs on this chart' });
+    expect(within(legend).getAllByRole('button').map((entry) => entry.textContent)).toEqual([
+      'Artifact run 0',
+      'Artifact run 1',
+    ]);
+    const chart = screen.getByRole('region', {
+      name: 'Chart: Synthetic artifact titer (g/L-artifact)',
+    });
+    expect(within(chart).getByText('Elapsed hours')).toBeInTheDocument();
+  });
+
+  it('drops a run from the chart when its legend entry is switched off', async () => {
+    render();
+    await screen.findByTestId('chart');
+    expect(screen.getByTestId('drawn-runs').textContent).toBe('Artifact run 0, Artifact run 1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Artifact run 0' }));
+    expect(screen.getByTestId('drawn-runs').textContent).toBe('Artifact run 1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Artifact run 0' }));
+    expect(screen.getByTestId('drawn-runs').textContent).toBe('Artifact run 0, Artifact run 1');
   });
 
   it('holds a skeleton while the artifact is in flight', () => {
