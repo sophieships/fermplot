@@ -11,41 +11,26 @@ import threading
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, func, select, update
+from sqlalchemy import Connection, Engine, func, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import PreviewClaim, ResponsePreview
 from app.services.retained_storage import RetainedStorageError
-from app.workers.attempt_updates import clear_attempt_backend, register_attempt_backend
+from app.workers.attempt_updates import (
+    bound_control_session,
+    clear_attempt_backend,
+    register_attempt_backend,
+    update_unfinished_attempt,
+)
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import (
     AttemptRefused,
-    bound_control_session,
     stop_registered_backend,
 )
 
 PREVIEW_APPLICATION_PREFIX = "fermplot-response-preview"
-
-
-def _fenced_preview_update(
-    db: Session, preview_id: UUID, token: UUID, values: dict, *, uncancelled: bool = False
-) -> bool:
-    fence = [
-        ScientificPreviewAttempt.id == preview_id,
-        ScientificPreviewAttempt.token == token,
-        ScientificPreviewAttempt.finished_at.is_(None),
-    ]
-    if uncancelled:
-        fence.append(ScientificPreviewAttempt.cancel_requested_at.is_(None))
-    result = db.execute(
-        update(ScientificPreviewAttempt)
-        .where(*fence)
-        .values(**values)
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount == 1
 
 
 def claim_next_preview(
@@ -100,12 +85,13 @@ def record_preview_child(
     whose caller has already disconnected or whose deadline has passed.
     """
     bound_control_session(db)
-    matched = _fenced_preview_update(
+    matched = update_unfinished_attempt(
         db,
+        ScientificPreviewAttempt,
         claim.preview_id,
         claim.token,
         {"child_pid": child_pid, "child_start_ticks": child_start_ticks},
-        uncancelled=True,
+        ScientificPreviewAttempt.cancel_requested_at.is_(None),
     )
     db.commit()
     return matched

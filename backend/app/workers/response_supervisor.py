@@ -27,6 +27,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJobAttempt
+from app.workers.attempt_updates import bound_control_session
 from app.workers.child_process import FramedReader, ensure_child_exit
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
 from app.workers.response_control import (
@@ -36,7 +37,6 @@ from app.workers.response_control import (
     SQL_DEADLINE_SECONDS,
     WALL_DEADLINE_SECONDS,
     ClaimedAttempt,
-    bound_control_session,
     claim_next_attempt,
     finalize_attempt,
     heartbeat_attempt,

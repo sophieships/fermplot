@@ -51,6 +51,7 @@ from app.services.scientific_admission import (
 from app.services.audit_context import AuditContext
 from app.services.initiating_authority import restore_initiating_authority
 from app.workers.attempt_updates import (
+    bound_control_session,
     clear_attempt_backend,
     register_attempt_backend,
     update_unfinished_attempt,
@@ -58,7 +59,6 @@ from app.workers.attempt_updates import (
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import (
     AttemptRefused,
-    bound_control_session,
     stop_registered_backend,
 )
 

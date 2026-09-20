@@ -49,7 +49,7 @@ from app.services.retained_storage import (
 )
 from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
-from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS
+from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS, bound_control_session
 from app.workers.process_identity import process_start_ticks
 from app.workers.response_control import (
     TRANSIENT_FAILURES,
@@ -57,7 +57,6 @@ from app.workers.response_control import (
     ClaimedAttempt,
     PublishedOutcome,
     ResponseAttemptGuard,
-    bound_control_session,
     control_engine,
     publish_job_outcome,
 )

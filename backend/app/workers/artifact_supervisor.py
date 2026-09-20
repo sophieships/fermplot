@@ -23,7 +23,7 @@ from app.workers.artifact_control import (
     record_child_identity,
     stop_artifact_backend,
 )
-from app.workers.response_control import bound_control_session
+from app.workers.attempt_updates import bound_control_session
 from app.workers.response_supervisor import Consumer, run
 
 CHILD_MODULE = "app.workers.artifact_child"

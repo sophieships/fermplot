@@ -31,8 +31,8 @@ from app.schemas.response_preview import (
     PreviewClaim,
     PreviewDescriptor,
 )
+from app.workers.attempt_updates import bound_control_session
 from app.workers.preview_control import (
-    bound_control_session,
     claim_next_preview,
     finalize_preview,
     preview_refused,

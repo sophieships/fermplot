@@ -49,6 +49,7 @@ from app.services.response_preview import request_digest
 from app.services.retained_execution import prepare_scalar_preview
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_catalog import CatalogueEpochChanged
+from app.workers.attempt_updates import bound_control_session
 from app.workers.preview_control import (
     PreviewGuard,
     storage_refusal_code,
@@ -56,7 +57,6 @@ from app.workers.preview_control import (
 from app.workers.process_identity import process_start_ticks
 from app.workers.response_control import (
     AttemptRefused,
-    bound_control_session,
     control_engine,
 )
 
