@@ -247,5 +247,4 @@ separate perturbation fixture. These samples do not establish a performance thre
 or isolate incremental cost inside the full gate. Hosted timing was not measured in
 these local runs.
 
-See [verification commands](verification-commands.md) for gate operations and the
-[implementation plan](scientific-regression-ci-plan.md) for scope and rationale.
+See [verification commands](verification-commands.md) for gate operations.
