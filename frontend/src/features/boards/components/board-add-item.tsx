@@ -155,14 +155,15 @@ export function BoardAddItem({
             />
             {needle !== '' && query.hasNextPage ? (
               <p className="text-muted-foreground text-xs">
-                This searches the {loaded.length} artifacts loaded so far, not the whole workspace.
+                This searches the {loaded.length} artifacts loaded so far; load more to search the
+                rest.
               </p>
             ) : null}
           </div>
         ) : null}
 
         {loaded.length > 0 && shown.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No loaded artifact matches that search.</p>
+          <p className="text-muted-foreground text-sm">No artifact matches that search.</p>
         ) : null}
 
         <ul className="space-y-2">

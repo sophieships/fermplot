@@ -216,7 +216,7 @@ describe('the artifact picker', () => {
     await openEditor();
     await userEvent.type(screen.getByLabelText('Search'), 'nothing matches this');
 
-    expect(screen.getByText('No loaded artifact matches that search.')).toBeInTheDocument();
+    expect(screen.getByText('No artifact matches that search.')).toBeInTheDocument();
   });
 });
 
