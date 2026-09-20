@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/performance/compile_statements.py
-# hypothesis_version: 6.138.15
-
-[256, 1000, '%\\((?P<name>\\w+)\\)s', "'", '(\\d+)', '(none)', ', ', '-', '-- ', '-- built by:', '--limit', '--max-points', '--offset', '--order', '--run-count', '--script', '--shape', '--sort', 'DATABASE_URL', '\\', "\\'", '\\\\', '__main__', 'all', 'asc', 'comparison', 'copy', 'dense-run', 'desc', 'explain', 'literal_binds', 'name', 'raw-job-read', 'render_postcompile', 'run-list', 'statement-compiler', 'true', 'user', 'viewer']

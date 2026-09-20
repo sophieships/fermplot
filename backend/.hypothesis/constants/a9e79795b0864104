@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/correction_service.py
-# hypothesis_version: 6.138.15
-
-['CorrectionService', 'CurationAction', 'DataSource', 'Measurement', 'MetricMapping', 'RemapMetricError', 'add_deviation_note', 'applied', 'bad', 'begin_nested', 'changed_run_ids', 'column_name', 'data_source_id', 'edit_value', 'good', 'id', 'mark_invalid', 'mark_suspect', 'measurement_metadata', 'measurements', 'metric_mapping_id', 'quality', 'remap_metric', 'restore_quality', 'reverse_action', 'reversed', 'selection', 'suspect', 'value_json', 'value_numeric', 'value_text']

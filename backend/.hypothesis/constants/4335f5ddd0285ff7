@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/synth_data/simulator.py
-# hypothesis_version: 6.138.15
-
-['0', '_', 'anomaly_profile', 'balance', 'corpus_fingerprint', 'entry_fingerprint', 'events', 'investigate', 'manifest.jsonl', 'model_key', 'name', 'normal', 'operation_mode', 'organism', 'parameters', 'pathologies', 'phases', 'product', 'program', 'raw_records', 'recipe', 'scale_l', 'seed', 'series_groups', 'single_run', 'site', 'success', 'tags', 'truth_metrics', 'w']

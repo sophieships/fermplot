@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/run_acceptance.py
-# hypothesis_version: 6.138.15
-
-[', ', '--', '--collect-only', '-m', '-q', '1', '::', '; ', '__main__', 'acceptance', 'alembic', 'app.db.app_role', 'app.db.seeds.runner', 'bun', 'frontend', 'head', 'metrics', 'node_ids', 'public', 'pytest', 'requirement', 'requirements', 'run', 'schema_version', 'test:run', 'tests', 'tests/', 'upgrade']

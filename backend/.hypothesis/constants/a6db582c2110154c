@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/analysis_methods.py
-# hypothesis_version: 6.138.15
-
-['basis', 'biomass', 'code', 'diagnostics', 'display_name', 'error', 'error_code', 'exponential_phase', 'good', 'growth_rate', 'measurement_type_id', 'method', 'peak', 'peak_times', 'peaks', 'product', 'product_variable', 'productivity', 'qualities', 'result_type', 'scalar_outputs', 'series_outputs', 'sliding_log_linear', 'substrate', 'substrate_variable', 'times', 'unit', 'units', 'values', 'variable_code', 'variable_used', 'warnings', 'window_outputs', 'window_strategy', 'yield']

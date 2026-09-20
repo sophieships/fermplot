@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/core/mail.py
-# hypothesis_version: 6.138.15
-
-['/', 'AWS_DEFAULT_REGION', 'AWS_REGION', 'Body', 'Charset', 'ConfigurationSetName', 'Content', 'Data', 'Destination', 'EMAIL_BACKEND', 'EMAIL_FROM', 'FromEmailAddress', 'PUBLIC_APP_URL', 'Simple', 'Subject', 'Text', 'ToAddresses', 'UTF-8', 'console', 'disabled', 'ses', 'sesv2', 'sophie@fermplot.com', 'us-east-1']

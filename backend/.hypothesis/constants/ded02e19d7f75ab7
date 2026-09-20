@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/retained_measurements.py
-# hypothesis_version: 6.138.15
-
-['\x00', 'NaN', '[]', 'bases', 'basis', 'bucket', 'has_metric_code', 'max_rank', 'measurement_id', 'method', 'methods', 'min_rank', 'missing_time_count', 'non_numeric_count', 'original_point_count', 'plot_measurements', 'plottable_count', 'quality', 'result_kind', 'run_data_rows', 'run_id', 'series_metadata', 'source_rank', 'time_hours', 'ts_utc', 'unit', 'unit_symbol', 'units', 'value_numeric', 'variable_name']

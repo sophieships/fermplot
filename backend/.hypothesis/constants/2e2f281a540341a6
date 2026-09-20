@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/synth_data/demo_recipes.py
-# hypothesis_version: 6.138.15
-
-[0.0, 2.0, 8.0, 12.0, 48.0, 1001, 1002, 1003, 1004, 1005, 1006, 1007, '--output', '0', 'Development Sandbox', 'E. coli K-12', 'Local development', 'Synthetic feed start', 'Synthetic harvest', 'Synthetic induction', '__main__', 'baseline', 'batch', 'clean', 'corpus_fingerprint', 'development_sandbox', 'do_probe_spike', 'dropout', 'ecoli_glucose', 'entry_fingerprint', 'fed_batch', 'feed', 'feed_start', 'harvest', 'induction', 'inoculation', 'investigate', 'legacy-v1', 'negative_glucose', 'normal', 'pathology', 'ph_probe_flatline', 'production', 'qa', 'range_excursion', 'raw_records', 'recombinant protein', 'run_1001_clean', 'run_1004_temp_warmup', 'run_1007_dropout', 'sample-data', 'sandbox-adapter-v1', 'success', 'synthetic_data_01', 'temp_warmup']

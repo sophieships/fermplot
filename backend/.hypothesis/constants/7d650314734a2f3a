@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/api/endpoints/access_requests.py
-# hypothesis_version: 6.138.15
-
-['/access-requests', 'all', 'approved', 'code', 'declined', 'demo_workspace', 'email_already_exists', 'message', 'pending', 'platform_admin', 'status', 'unknown_role', 'user_id', 'workspace_id', 'workspace_slug']

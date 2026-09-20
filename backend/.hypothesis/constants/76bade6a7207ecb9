@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/audit_context.py
-# hypothesis_version: 6.138.15
-
-['1', 'AUDIT_STRICT', 'audit', 'client', 'client_ip', 'display_name', 'headers', 'host', 'http', 'request_id', 'state', 'system', 'test', 'true', 'unknown', 'user-agent', 'user_agent', 'worker', 'yes']

@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/scripts/ci_changed.py
-# hypothesis_version: 6.138.15
-
-[', ', '--base-ref', '--format', '--github', '--name-only', '--paths-from-stdin', '-c', '.', '..', '...', '.env.publish.example', '.github/workflows/', '0', 'AGENTS.md', 'CLAUDE.md', 'CURRENT_SHA', 'EVENT_NAME', 'HEAD', 'Makefile', 'PR_BASE_SHA', 'PR_HEAD_SHA', 'PUSH_BEFORE_SHA', 'README.md', '__main__', 'backend', 'backend/', 'backend/app/', 'backend/app/db/', 'backend/app/models/', 'backend/docs/', 'backend/uv.lock', 'ci-backend-docstyle', 'ci-backend-unit', 'ci-docs', 'ci-frontend', 'ci-integration', 'ci-security', 'core.quotepath=off', 'diff', 'docker/backend/', 'docker/frontend/', 'docs/', 'docs_build', 'docs_models', 'docstyle', 'frontend', 'frontend/', 'git', 'origin/main', 'outputs', 'pull_request', 'push', 'scripts/', 'store_true', 'targets']

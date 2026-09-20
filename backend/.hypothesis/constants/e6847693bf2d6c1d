@@ -1,4 +1,0 @@
-# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/curation/remap_handler.py
-# hypothesis_version: 6.138.15
-
-[100.0, 'Active metric', 'CurationAction', 'MetricMapping', 'Unit', 'actor', 'affected_counts', 'begin_nested', 'clear_unit', 'code', 'column_name', 'confirm_mapping', 'ctx', 'data_source_id', 'error', 'failed', 'id', 'job', 'manual', 'mapping', 'mapping_id', 'measurement_type_id', 'message', 'remap_metric', 'reprocess_job', 'requested_mapping', 'reverse_action', 'reverse_remap', 'reversed', 'target_mapping', 'type', 'unit_id', 'unit_symbol', 'workspace_id']
