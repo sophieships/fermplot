@@ -10,7 +10,7 @@ needs fixing.
 - Run Makefile targets, not the commands they wrap; `make help` lists them.
   `make test-changed BASE_REF=origin/main` is the inner loop,
   `make ci-changed BASE_REF=origin/main` the branch gate and `make ci` the merge gate.
-  `make ci` needs the compose database (`docker compose -f docker-compose.dev.yml up -d db`);
+  `make ci` needs the compose database (`docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`);
   `make ci-fast` needs no services.
 - The test and CI targets run against guarded, disposable test databases. Run and
   rerun them without asking.

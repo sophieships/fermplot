@@ -12,7 +12,7 @@ an analysis method or organism model.
 From the repository root, start the disposable compose database and run:
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d db
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db
 make ci-scientific
 ```
 

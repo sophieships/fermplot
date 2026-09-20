@@ -40,7 +40,7 @@ root prints the same target list with one-line descriptions.
 ### Databases
 
 The integration, scientific regression, scale, fault and coverage lanes need the compose database
-(`docker compose -f docker-compose.dev.yml up -d db`, published on `localhost:5532`).
+(`docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`, published on `localhost:5532`).
 `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` default to its `fermplot_test`;
 an exported pair overrides that, and `DATABASE_URL` is never a fallback. The database
 name must start with `test` or `fermplot_test` and use only lowercase alphanumeric

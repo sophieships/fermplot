@@ -29,7 +29,7 @@ To run one service natively instead, see `backend/README.md` or `frontend/README
 ## Commands
 
 - `make help` lists every target. `make ci` is the full local gate (needs the compose
-  database, `docker compose -f docker-compose.dev.yml up -d db`); `make ci-fast` needs no
+  database, `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`); `make ci-fast` needs no
   services; `make test-changed BASE_REF=origin/main` is the inner loop.
 
 ## Where things are
