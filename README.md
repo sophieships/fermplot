@@ -16,9 +16,7 @@ Prerequisites: Docker with Compose, Git.
 
 1. Secrets. `.env` files come from the private `sophieships/dev-secrets` repo (SOPS + age);
    run its `bootstrap.sh` after cloning. `.env.example` lists the expected variables.
-2. Hooks. `git config core.hooksPath .githooks`. The pre-commit hook runs `gitleaks` on
-   staged changes; install it from https://github.com/gitleaks/gitleaks#installing.
-3. Start the stack:
+2. Start the stack:
 
    ```bash
    docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
