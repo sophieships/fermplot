@@ -150,6 +150,17 @@ describe('saving a Compare view as an artifact', () => {
     );
   });
 
+  it('refuses to save when the preparation catalogue did not load', async () => {
+    api.kinds.mockRejectedValue(new APIError(503, 'Unavailable'));
+    const { dialog } = await openDialog();
+
+    expect(
+      await within(dialog).findByText('This view cannot be saved: the server did not answer.')
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(api.create).not.toHaveBeenCalled();
+  });
+
   it('keeps Preview after a render the dialog cannot draw', async () => {
     api.preview.mockResolvedValue({
       schema_version: 1,

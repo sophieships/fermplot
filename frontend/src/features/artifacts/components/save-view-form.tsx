@@ -66,6 +66,8 @@ export function SaveViewForm({
   const [savedWithoutLink, setSavedWithoutLink] = useState(false);
   const { preview, error: previewError, busy: previewing, run } = useArtifactPreview();
   const command = useArtifactCommand(null);
+  // Preparation follows the catalogue, so a catalogue that did not load is not guessed at:
+  // saving inline instead would quietly change how the artifact is built.
   const kinds = useArtifactKinds();
   const background =
     kinds.data?.kinds.find((entry) => entry.kind === initial.kind)?.supports_async_preparation ??
@@ -149,7 +151,12 @@ export function SaveViewForm({
           </Alert>
         ) : null}
 
-        {[...errors, previewError, command.error]
+        {[
+          ...errors,
+          previewError,
+          command.error,
+          kinds.isError ? 'This view cannot be saved: the server did not answer.' : null,
+        ]
           .filter((message) => message !== null)
           .map((message) => (
             <Alert key={message} variant="error">
@@ -203,7 +210,9 @@ export function SaveViewForm({
         <Button
           type="button"
           onClick={() => void save()}
-          disabled={command.busy || kinds.isPending || savedWithoutLink || !titled}
+          disabled={
+            command.busy || kinds.isPending || kinds.isError || savedWithoutLink || !titled
+          }
         >
           {command.busy ? 'Saving…' : 'Save'}
         </Button>
