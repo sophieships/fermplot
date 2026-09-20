@@ -154,7 +154,7 @@ export function SaveViewForm({
               <figure key={chart.key} aria-label={`Chart: ${chart.metricName}`}>
                 <figcaption className="text-sm font-medium">
                   {chart.metricName}
-                  {chart.unit ? (
+                  {chart.unit && !chart.metricName.includes(`(${chart.unit})`) ? (
                     <span className="text-muted-foreground ml-1 font-normal">({chart.unit})</span>
                   ) : null}
                 </figcaption>
