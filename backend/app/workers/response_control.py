@@ -36,6 +36,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
+from app.services.experiment_responses import latest_spec_version
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.scientific_admission import (
     ACTIVE_LIMIT_PER_WORKSPACE,
@@ -523,13 +524,7 @@ class ResponseAttemptGuard:
         ).scalar_one_or_none()
         if definition is None or definition.retired_at is not None:
             raise AttemptRefused("response_retired")
-        latest = db.execute(
-            select(ExperimentResponseSpecVersion.id)
-            .where(ExperimentResponseSpecVersion.response_id == claimed.response_id)
-            .order_by(ExperimentResponseSpecVersion.version.desc())
-            .limit(1)
-        ).scalar_one()
-        if latest != claimed.spec_version_id:
+        if latest_spec_version(db, claimed.response_id).id != claimed.spec_version_id:
             raise AttemptRefused("spec_version_stale")
         job = db.execute(
             select(ResponseJob).where(ResponseJob.id == claimed.job_id).with_for_update()

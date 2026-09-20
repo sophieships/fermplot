@@ -31,6 +31,7 @@ from app.services.command_receipts import (
     PreconditionFailedError,
     PreconditionRequiredError,
 )
+from app.services.experiment_responses import latest_spec_version
 from app.services.experiments import assert_experiment_revision, visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
 from app.schemas.scientific_specs import ScientificSpecV1
@@ -186,13 +187,7 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
         definition = definitions[version.response_id]
         if definition.retired_at is not None:
             _selection_conflict(f"/spec_version_ids/{index}", "response_retired")
-        latest = db.execute(
-            select(ExperimentResponseSpecVersion.id)
-            .where(ExperimentResponseSpecVersion.response_id == version.response_id)
-            .order_by(ExperimentResponseSpecVersion.version.desc())
-            .limit(1)
-        ).scalar_one()
-        if latest != version.id:
+        if latest_spec_version(db, version.response_id).id != version.id:
             _selection_conflict(f"/spec_version_ids/{index}", "response_version_stale")
         refusal = plan_admission_refusal(
             plan.registration.plan,

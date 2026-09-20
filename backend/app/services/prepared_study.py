@@ -53,6 +53,7 @@ from app.schemas.prepared_study import (
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.artifact_canonical import canonical_bytes
+from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, REASON_OUTCOME, Outcome
@@ -142,15 +143,9 @@ def _responses(db, workspace_id, experiment_id, selected):
             raise workspace_not_found("Response not found")
         definitions = [by_id[identity] for identity in selected]
     versions = db.scalars(
-        select(ExperimentResponseSpecVersion)
-        .where(
+        latest_spec_versions([row.id for row in definitions]).where(
             ExperimentResponseSpecVersion.workspace_id == workspace_id,
             ExperimentResponseSpecVersion.experiment_id == experiment_id,
-            ExperimentResponseSpecVersion.response_id.in_([row.id for row in definitions]),
-        )
-        .distinct(ExperimentResponseSpecVersion.response_id)
-        .order_by(
-            ExperimentResponseSpecVersion.response_id, ExperimentResponseSpecVersion.version.desc()
         )
     ).all()
     by_response = {row.response_id: _spec(row) for row in versions}
