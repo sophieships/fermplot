@@ -1,37 +1,103 @@
+import { freshnessReasons } from '@/features/artifacts/lib/artifact-display';
 import type { ArtifactMaterializationRead } from '@/lib/validation/artifacts.schema';
 import type { BoardDetail } from '@/lib/validation/boards.schema';
 import type { ReportPublishRequest } from '@/lib/validation/reports.schema';
 
+export type SharedInput = 'run' | 'study' | 'response' | 'catalogue';
+
+const SHARED_INPUT_WORDS: Record<SharedInput, string> = {
+  run: 'a run',
+  study: 'a study',
+  response: 'a response specification',
+  catalogue: 'the unit catalogue',
+};
+
+/** Per item, the kinds of shared input it consumes at a different revision than another item. */
 export function coherenceByItem(
   materializations: readonly ArtifactMaterializationRead[]
-): string[][] {
-  const observations = new Map<string, Map<string, Set<number>>>();
-  function record(identity: string, revision: unknown, index: number) {
-    const versions = observations.get(identity) ?? new Map<string, Set<number>>();
+): SharedInput[][] {
+  const observations = new Map<string, { kind: SharedInput; versions: Map<string, Set<number>> }>();
+  function record(kind: SharedInput, id: string, revision: unknown, index: number) {
+    const identity = `${kind}:${id}`;
+    const seen = observations.get(identity) ?? { kind, versions: new Map<string, Set<number>>() };
     const value = String(revision);
-    const indices = versions.get(value) ?? new Set<number>();
+    const indices = seen.versions.get(value) ?? new Set<number>();
     indices.add(index);
-    versions.set(value, indices);
-    observations.set(identity, versions);
+    seen.versions.set(value, indices);
+    observations.set(identity, seen);
   }
   materializations.forEach((materialization, index) => {
     for (const edge of materialization.input_manifest.dependencies) {
       if (edge.edge_kind === 'run' || edge.edge_kind === 'response_result')
-        record(`Run ${edge.run_id}`, edge.data_revision, index);
+        record('run', String(edge.run_id), edge.data_revision, index);
       if (edge.edge_kind === 'experiment')
-        record(`Study ${edge.experiment_id}`, edge.context_revision, index);
+        record('study', String(edge.experiment_id), edge.context_revision, index);
       if (edge.edge_kind === 'response_result')
-        record(`Response ${edge.response_id}`, edge.spec_version_id, index);
-      if (edge.catalogue_epoch !== null) record('Catalogue', edge.catalogue_epoch, index);
+        record('response', String(edge.response_id), edge.spec_version_id, index);
+      if (edge.catalogue_epoch !== null) record('catalogue', '', edge.catalogue_epoch, index);
     }
   });
-  const conflicts: string[][] = materializations.map(() => []);
-  for (const [identity, versions] of observations) {
+  const conflicts = materializations.map(() => new Set<SharedInput>());
+  for (const { kind, versions } of observations.values()) {
     if (versions.size > 1)
-      for (const indices of versions.values())
-        for (const index of indices) conflicts[index].push(identity);
+      for (const indices of versions.values()) for (const index of indices) conflicts[index].add(kind);
   }
-  return conflicts;
+  return conflicts.map((kinds) => [...kinds]);
+}
+
+export interface PublicationProblem {
+  blocks: boolean;
+  text: string;
+}
+
+/** What a publisher has to know about one item, in the words the dialog shows. */
+export function itemProblems(
+  item: BoardDetail['items'][number],
+  materialization: ArtifactMaterializationRead,
+  conflicts: readonly SharedInput[],
+  titles: ReadonlyMap<string, string>
+): PublicationProblem[] {
+  const problems: PublicationProblem[] = [];
+  const { freshness } = materialization;
+  const reasons = freshnessReasons(freshness);
+  const because = reasons ? `: ${reasons}` : '';
+  if (freshness.data_state === 'stale')
+    problems.push({ blocks: true, text: `Data has changed since this item was saved${because}.` });
+  if (freshness.data_state === 'unavailable')
+    problems.push({ blocks: true, text: `The data behind this item is no longer available${because}.` });
+  if (freshness.definition_state === 'older_version')
+    problems.push({ blocks: true, text: 'This item was saved from an older definition.' });
+  if (freshness.render_state === 'unsupported')
+    problems.push({ blocks: true, text: 'This version of fermPlot cannot display this item.' });
+  if (conflicts.length)
+    problems.push({
+      blocks: true,
+      text: `Uses a different revision of ${conflicts
+        .map((kind) => SHARED_INPUT_WORDS[kind])
+        .join(', ')} than another item on this board.`,
+    });
+  const unverified = materialization.input_manifest.dependencies.filter(
+    (edge) => edge.edge_kind === 'data_source' && edge.source_sha256 === null
+  ).length;
+  if (unverified)
+    problems.push({
+      blocks: true,
+      text:
+        unverified === 1
+          ? '1 source file has no checksum, so it cannot be verified.'
+          : `${unverified} source files have no checksum, so they cannot be verified.`,
+    });
+  for (const citation of item.citations)
+    if (citation.state === 'older')
+      problems.push({
+        blocks: false,
+        text: `Cites an older version of ${titles.get(citation.evidence_item_key) ?? 'an item'}.`,
+      });
+  if (item.kind === 'markdown:v1' && item.citations.length === 0)
+    problems.push({ blocks: false, text: 'Cites no evidence.' });
+  for (const warning of materialization.warnings)
+    problems.push({ blocks: false, text: warning.message });
+  return problems;
 }
 
 export function publicationRequest(

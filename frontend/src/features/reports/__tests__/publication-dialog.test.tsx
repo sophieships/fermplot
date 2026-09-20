@@ -25,11 +25,16 @@ vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { publish: vi.fn() }
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
 }));
-const caps = vi.hoisted(() => ({ enabled: true, loading: false, error: null as Error | null }));
+const caps = vi.hoisted(() => ({
+  enabled: true,
+  can: true,
+  loading: false,
+  error: null as Error | null,
+}));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     enabled: () => caps.enabled,
-    can: () => caps.enabled,
+    can: () => caps.can,
     isLoading: caps.loading,
     error: caps.error,
   }),
@@ -39,6 +44,7 @@ vi.mock('next/dynamic', () => ({ default: () => () => <div>Chart</div> }));
 beforeEach(() => {
   vi.clearAllMocks();
   caps.enabled = true;
+  caps.can = true;
   caps.loading = false;
   caps.error = null;
   vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard());
@@ -54,30 +60,69 @@ beforeEach(() => {
   });
   vi.mocked(reportsAPI.publish).mockResolvedValue(publishReceipt());
 });
+function renderDialog() {
+  renderWithProviders(
+    <PublicationDialog boardId={boardIds.board} title="Strain review" disabled={false} />
+  );
+}
 async function openReview() {
-  renderWithProviders(<PublicationDialog boardId={boardIds.board} disabled={false} />);
+  renderDialog();
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Publish' }));
-  await screen.findByRole('checkbox', { name: /exact versions/ });
+  await screen.findByRole('listitem', { name: 'Synthetic titer' });
   return user;
 }
-async function acknowledge(user: ReturnType<typeof userEvent.setup>) {
-  for (const checkbox of screen.getAllByRole('checkbox')) await user.click(checkbox);
+function publishButton() {
+  return within(screen.getByRole('dialog')).getByRole('button', { name: 'Publish' });
+}
+function visibleText(dialog: HTMLElement) {
+  const copy = dialog.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('details').forEach((group) => group.remove());
+  return copy.textContent ?? '';
+}
+async function confirm(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('checkbox', { name: /I have reviewed/ }));
 }
 
-describe('publication review', () => {
-  it('requires four separate acknowledgments and submits the reviewed board ETag and exact pins', async () => {
+describe('publication dialog', () => {
+  it('says what publishing does and lists the items by title with a status in words', async () => {
+    await openReview();
+    const dialog = screen.getByRole('dialog', { name: 'Publish Strain review' });
+    expect(dialog).toHaveTextContent(
+      'Publishing saves a fixed copy to Reports. The copy cannot be edited; this board stays editable.'
+    );
+    const items = Array.from(within(dialog).getAllByRole('list')[0].children);
+    expect(items.map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Synthetic titer',
+      'Interpretation',
+    ]);
+    for (const item of items) expect(item).toHaveTextContent('Ready to publish');
+    expect(visibleText(dialog)).not.toMatch(/frozen|edition|grid spans|coherent|renderer/i);
+  });
+
+  it('keeps identifiers and hashes inside one collapsed technical details section', async () => {
+    await openReview();
+    const dialog = screen.getByRole('dialog');
+    const groups = Array.from(dialog.querySelectorAll('details'));
+    const technical = groups.filter((group) =>
+      group.querySelector('summary')?.textContent?.includes('Technical details')
+    );
+    expect(technical).toHaveLength(1);
+    expect(technical[0].open).toBe(false);
+    expect(visibleText(dialog)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|[0-9a-f]{32}/);
+    expect(technical[0]).toHaveTextContent(boardIds.chartArtifact);
+    expect(technical[0]).toHaveTextContent(chartMaterialization().payload_hash);
+  });
+
+  it('needs one confirmation and submits the reviewed board ETag and exact pins', async () => {
     const user = await openReview();
-    const publish = screen.getByRole('button', { name: 'Publish edition' });
-    expect(publish).toBeDisabled();
-    const checkboxes = screen.getAllByRole('checkbox');
-    expect(checkboxes).toHaveLength(4);
-    for (const checkbox of checkboxes.slice(0, 3)) await user.click(checkbox);
-    expect(publish).toBeDisabled();
-    await user.click(checkboxes[3]);
-    expect(publish).toBeEnabled();
-    await user.click(publish);
-    await screen.findByRole('link', { name: 'Open frozen edition' });
+    expect(publishButton()).toBeDisabled();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    await confirm(user);
+    expect(publishButton()).toBeEnabled();
+    await user.click(publishButton());
+    await screen.findByRole('link', { name: 'Open the published report' });
+    expect(screen.getByRole('status')).not.toHaveTextContent(/[0-9a-f]{8}-[0-9a-f]{4}-/);
     expect(reportsAPI.publish).toHaveBeenCalledWith(
       boardIds.board,
       {
@@ -118,7 +163,7 @@ describe('publication review', () => {
   it.each([
     'api_key',
     'delegated',
-  ] as const)('shows the exact reviewed narrative author before acknowledgment for %s', async (credential) => {
+  ] as const)('shows the exact reviewed narrative author for %s', async (credential) => {
     const reviewed = versionRead({
       id: boardIds.narrativeVersion,
       artifact_id: boardIds.narrativeArtifact,
@@ -137,15 +182,9 @@ describe('publication review', () => {
       })
       .mockResolvedValueOnce({ schema_version: 1, items: [reviewed], next_cursor: null });
     await openReview();
-    const attribution = screen.getByText(/^Analysis Assistant/);
-    expect(attribution).toHaveTextContent(
+    expect(screen.getByText(/^Analysis Assistant/)).toHaveTextContent(
       credential === 'delegated' ? 'Drafted by an agent credential' : 'Written by an agent'
     );
-    expect(
-      attribution.compareDocumentPosition(
-        screen.getByRole('checkbox', { name: /reviewed the narrative/ })
-      ) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
     expect(artifactsAPI.versions).toHaveBeenLastCalledWith(
       boardIds.narrativeArtifact,
       { cursor: 'older-page' },
@@ -153,27 +192,27 @@ describe('publication review', () => {
     );
   });
 
-  it('withholds acknowledgment when the exact narrative version cannot be found', async () => {
+  it('withholds the confirmation and says why when the narrative version cannot be found', async () => {
     vi.mocked(artifactsAPI.versions).mockResolvedValue({
       schema_version: 1,
       items: [versionRead()],
       next_cursor: null,
     });
-    renderWithProviders(<PublicationDialog boardId={boardIds.board} disabled={false} />);
+    renderDialog();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('review could not be loaded');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The board could not be loaded.');
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Publish edition' })).toBeDisabled();
+    expect(publishButton()).toBeDisabled();
   });
 
-  it('shows freshness, coherence, older citations, unverified sources and captured warnings for review', async () => {
-    const board = versionedBoard();
-    board.data.items[1].citations[0].state = 'older';
-    vi.mocked(boardsAPI.get).mockResolvedValue(board);
+  it('names blocking problems in plain words, withholds the confirmation and gives the reason', async () => {
     const chart = chartMaterialization();
-    chart.warnings = [
-      { code: 'quality_exclusions', message: 'Bad observations excluded.', detail: {} },
-    ];
+    chart.freshness = {
+      ...chart.freshness,
+      data_state: 'stale',
+      definition_state: 'older_version',
+      reasons: ['run_changed'],
+    };
     chart.input_manifest.dependencies = [
       ArtifactDependencyReadSchema.parse({
         edge_kind: 'run',
@@ -200,16 +239,53 @@ describe('publication review', () => {
       id === boardIds.chart ? chart : narrative
     );
     await openReview();
-    expect(screen.getByText(/Cites older evidence/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Incoherent revisions: Run/)).toHaveLength(2);
-    expect(screen.getByText(/Unverified — no retained checksum/)).toBeInTheDocument();
-    expect(screen.getByText('Bad observations excluded.')).toBeInTheDocument();
+    const chartItem = screen.getByRole('listitem', { name: 'Synthetic titer' });
+    expect(chartItem).toHaveTextContent('Blocks publishing');
+    expect(chartItem).toHaveTextContent(
+      'Data has changed since this item was saved: a consumed run changed.'
+    );
+    expect(chartItem).toHaveTextContent('This item was saved from an older definition.');
+    expect(chartItem).toHaveTextContent('1 source file has no checksum');
     expect(
-      screen.getAllByText('Data: fresh · definition: current · renderer: supported')
+      screen.getAllByText('Uses a different revision of a run than another item on this board.')
     ).toHaveLength(2);
+    expect(screen.getByText('Fix the 5 problems marked “Blocks publishing” first.')).toBeVisible();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(publishButton()).toBeDisabled();
+    expect(visibleText(screen.getByRole('dialog'))).not.toMatch(/stale|older_version|run_changed/);
   });
 
-  it('reloads changed inputs and requires all four acknowledgments again', async () => {
+  it('lists older citations and captured warnings without blocking', async () => {
+    const board = versionedBoard();
+    board.data.items[1].citations[0].state = 'older';
+    vi.mocked(boardsAPI.get).mockResolvedValue(board);
+    const chart = chartMaterialization();
+    chart.warnings = [
+      { code: 'quality_exclusions', message: 'Bad observations excluded.', detail: {} },
+    ];
+    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
+      id === boardIds.chart ? chart : narrativeMaterialization()
+    );
+    const user = await openReview();
+    expect(screen.getByRole('listitem', { name: 'Synthetic titer' })).toHaveTextContent(
+      'Check before publishing'
+    );
+    expect(screen.getByText('Bad observations excluded.')).toBeInTheDocument();
+    expect(screen.getByText('Cites an older version of Synthetic titer.')).toBeInTheDocument();
+    await confirm(user);
+    expect(publishButton()).toBeEnabled();
+  });
+
+  it('says why a viewer cannot publish', async () => {
+    caps.can = false;
+    await openReview();
+    expect(
+      screen.getByText('You do not have permission to publish in this workspace.')
+    ).toBeVisible();
+    expect(publishButton()).toBeDisabled();
+  });
+
+  it('reloads changed inputs and asks for the confirmation again', async () => {
     vi.mocked(reportsAPI.publish).mockRejectedValueOnce(
       new APIError(409, 'Conflict', {
         detail: {
@@ -220,19 +296,17 @@ describe('publication review', () => {
       })
     );
     const user = await openReview();
-    await acknowledge(user);
-    await user.click(screen.getByRole('button', { name: 'Publish edition' }));
+    await confirm(user);
+    await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Reload the board and re-review every item'
+      'Reload the board and review every item again'
     );
-    expect(screen.getByRole('button', { name: 'Publish edition' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Reload and re-review' }));
+    expect(screen.getByText('The board changed. Reload it to continue.')).toBeVisible();
+    expect(publishButton()).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Reload' }));
     await waitFor(() => expect(boardsAPI.get).toHaveBeenCalledTimes(2));
-    await screen.findByRole('checkbox', { name: /exact versions/ });
-    expect(screen.getAllByRole('checkbox').every((box) => !(box as HTMLInputElement).checked)).toBe(
-      true
-    );
-    expect(screen.getByRole('button', { name: 'Publish edition' })).toBeDisabled();
+    expect(await screen.findByRole('checkbox', { name: /I have reviewed/ })).not.toBeChecked();
+    expect(publishButton()).toBeDisabled();
   });
 
   it('replays the same idempotency key after an unconfirmed response', async () => {
@@ -240,13 +314,13 @@ describe('publication review', () => {
       .mockRejectedValueOnce(new NetworkError('Lost response'))
       .mockRejectedValueOnce(new APIError(409, 'Busy', { detail: { code: 'command_busy' } }));
     const user = await openReview();
-    await acknowledge(user);
-    await user.click(screen.getByRole('button', { name: 'Publish edition' }));
+    await confirm(user);
+    await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('Retry to recover the same command');
-    await user.click(screen.getByRole('button', { name: 'Publish edition' }));
+    await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('Another command is still running');
-    await user.click(screen.getByRole('button', { name: 'Publish edition' }));
-    await screen.findByRole('link', { name: 'Open frozen edition' });
+    await user.click(publishButton());
+    await screen.findByRole('link', { name: 'Open the published report' });
     const calls = vi.mocked(reportsAPI.publish).mock.calls;
     expect(calls[1][2]).toBe(calls[0][2]);
     expect(calls[2][2]).toBe(calls[0][2]);
@@ -262,39 +336,37 @@ describe('publication review', () => {
       new APIError(status, 'Refused', { detail: { code } })
     );
     const user = await openReview();
-    await acknowledge(user);
-    await user.click(screen.getByRole('button', { name: 'Publish edition' }));
+    await confirm(user);
+    await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
-    expect(screen.queryByRole('link', { name: 'Open frozen edition' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open the published report' })).not.toBeInTheDocument();
   });
 
-  it('starts a new review after closing a successful edition receipt', async () => {
+  it('starts a new review after closing a published receipt', async () => {
     const user = await openReview();
-    await acknowledge(user);
-    await user.click(screen.getByRole('button', { name: 'Publish edition' }));
-    await screen.findByRole('link', { name: 'Open frozen edition' });
+    await confirm(user);
+    await user.click(publishButton());
+    await screen.findByRole('link', { name: 'Open the published report' });
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Publish' }));
-    await screen.findByRole('checkbox', { name: /exact versions/ });
-    expect(screen.getByRole('button', { name: 'Publish edition' })).toBeDisabled();
-    expect(screen.queryByRole('link', { name: 'Open frozen edition' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: /I have reviewed/ })).not.toBeChecked();
+    expect(publishButton()).toBeDisabled();
+    expect(screen.queryByRole('link', { name: 'Open the published report' })).not.toBeInTheDocument();
   });
 
-  it('opens from the keyboard, reaches the acknowledgments and restores focus on Escape', async () => {
-    renderWithProviders(<PublicationDialog boardId={boardIds.board} disabled={false} />);
+  it('opens from the keyboard, reaches the confirmation and restores focus on Escape', async () => {
+    renderDialog();
     const user = userEvent.setup();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Publish' })).toHaveFocus();
     await user.keyboard('{Enter}');
-    const checkbox = await screen.findByRole('checkbox', { name: /reviewed the narrative/ });
+    const checkbox = await screen.findByRole('checkbox', { name: /I have reviewed/ });
     for (let index = 0; index < 12 && document.activeElement !== checkbox; index++)
       await user.tab();
     expect(checkbox).toHaveFocus();
     await user.keyboard(' ');
     expect(checkbox).toBeChecked();
-    expect(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Publish edition' })
-    ).toBeDisabled();
+    expect(publishButton()).toBeEnabled();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Publish' })).toHaveFocus();

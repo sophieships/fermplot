@@ -158,6 +158,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               {draft.mode === 'document' ? (
                 <PublicationDialog
                   boardId={boardId}
+                  title={board.title}
                   disabled={archived || dirty || moveOutOfDate || command.busy || etag === null}
                 />
               ) : null}
