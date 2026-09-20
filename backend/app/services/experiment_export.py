@@ -7,19 +7,14 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.models.domain import (
-    ConditionAssignment,
-    Experiment,
     ExperimentCompletionSnapshot,
     ExperimentDesignUnit,
-    FactorDefinition,
-    FactorDefinitionVersion,
     Run,
-    Unit,
 )
 from app.schemas.experiment_export import (
     ExperimentExportManifest,
@@ -35,28 +30,14 @@ from app.schemas.experiment_lifecycle import (
 from app.schemas.prepared_study import PreparedGroupCount, PreparedSelection, PreparedStudy
 from app.services.csv_safety import SafeCsvWriter
 from app.services.experiment_context import (
-    CONTEXT_BYTES,
     MANIFEST_BYTES,
     _field_value,
-    _pages,
+    context_reader,
     encoded_context,
+    study_context,
 )
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import page_matrix, project_matrix, read_study_matrix
-from app.services.scientific_catalog import read_catalog_epoch
-
-
-def _rows(db, statement):
-    result = []
-    size = 0
-    for page in _pages(db, statement):
-        for row in page:
-            value = {key: _field_value(key, item) for key, item in row.items()}
-            size += len(json.dumps(value).encode()) + 2
-            if size > CONTEXT_BYTES:
-                raise HTTPException(413, detail={"code": "context_snapshot_too_large"})
-            result.append(value)
-    return result
 
 
 def _selection(units, total, requested, limit, offset, include_retired):
@@ -73,76 +54,9 @@ def _selection(units, total, requested, limit, offset, include_retired):
 
 
 def _current_context(db, experiment, units):
-    unit_ids = [row["id"] for row in units]
-    scope = {"experiment_id": experiment.id, "workspace_id": experiment.workspace_id}
-    context = {
-        "schema_version": 1,
-        "catalogue_epoch": str(read_catalog_epoch(db)),
-        "experiment": {
-            column.name: _field_value(
-                column.name,
-                getattr(
-                    experiment, "experiment_metadata" if column.name == "metadata" else column.name
-                ),
-            )
-            for column in Experiment.__table__.columns
-        },
-        "design_units": units,
-    }
-    context["conditions"] = _rows(
-        db,
-        select(ConditionAssignment.__table__)
-        .filter_by(**scope)
-        .where(
-            ConditionAssignment.unit_id.in_(unit_ids),
-            ConditionAssignment.superseded_at.is_(None),
-        )
-        .order_by(
-            ConditionAssignment.unit_id,
-            ConditionAssignment.factor_id,
-            ConditionAssignment.kind,
-            ConditionAssignment.id,
-        ),
-    )
-    pinned_factors = {row["factor_id"] for row in context["conditions"]}
-    context["factors"] = _rows(
-        db,
-        select(FactorDefinition.__table__)
-        .filter_by(**scope)
-        .where(
-            or_(
-                FactorDefinition.retired_at.is_(None),
-                FactorDefinition.id.in_(pinned_factors),
-            )
-        )
-        .order_by(FactorDefinition.position, FactorDefinition.id),
-    )
-    latest = (
-        select(FactorDefinitionVersion.id)
-        .where(
-            FactorDefinitionVersion.factor_id.in_(
-                [row["id"] for row in context["factors"] if row["retired_at"] is None]
-            )
-        )
-        .distinct(FactorDefinitionVersion.factor_id)
-        .order_by(FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version.desc())
-    )
-    context["factor_versions"] = _rows(
-        db,
-        select(FactorDefinitionVersion.__table__)
-        .where(
-            or_(
-                FactorDefinitionVersion.id.in_(latest),
-                FactorDefinitionVersion.id.in_(
-                    [row["factor_version_id"] for row in context["conditions"]]
-                ),
-            )
-        )
-        .order_by(FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version),
-    )
+    read = context_reader(db)
     run_ids = [row["current_run_id"] for row in units if row["current_run_id"] is not None]
-    context["runs"] = _rows(
-        db,
+    runs = read(
         select(
             Run.id,
             Run.experiment_id,
@@ -151,33 +65,9 @@ def _current_context(db, experiment, units):
             Run.data_revision,
         )
         .where(Run.workspace_id == experiment.workspace_id, Run.id.in_(run_ids))
-        .order_by(Run.id),
+        .order_by(Run.id)
     )
-    remaining = {row["unit_id"] for row in context["factor_versions"] if row["unit_id"] is not None}
-    catalogue_units, seen = [], set()
-    context["catalogue_units"] = catalogue_units
-    byte_count = len(encoded_context(context))
-    while remaining:
-        selected = sorted(remaining - seen)
-        if not selected:
-            break
-        seen.update(selected)
-        for start in range(0, len(selected), 200):
-            page = _rows(
-                db,
-                select(Unit.__table__)
-                .where(Unit.id.in_(selected[start : start + 200]))
-                .order_by(Unit.id),
-            )
-            for row in page:
-                byte_count += len(json.dumps(row).encode()) + 2
-                if byte_count > CONTEXT_BYTES:
-                    raise HTTPException(413, detail={"code": "context_snapshot_too_large"})
-                catalogue_units.append(row)
-        remaining = {
-            row["base_unit_id"] for row in catalogue_units if row["base_unit_id"] is not None
-        } - seen
-    context["catalogue_units"] = sorted(catalogue_units, key=lambda row: row["id"])
+    context = study_context(db, experiment, read, runs, units)
     encoded_context(context)
     return context
 

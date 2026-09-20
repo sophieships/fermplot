@@ -9,7 +9,7 @@ import pytest
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Experiment, ExperimentDesignUnit, Unit, Run
-from app.services import experiment_export
+from app.services import experiment_context, experiment_export
 
 from tests.planning_fixtures import (
     planning,
@@ -196,7 +196,7 @@ def test_export_catalogue_chain_enforces_one_cumulative_context_budget(planning,
     with Session(engine) as db:
         db.get(Unit, identifiers[-1]).base_unit_id = identifiers[-2]
         db.commit()
-    original = experiment_export._rows
+    original = experiment_context._pages
     catalogue_reads = []
 
     def count_catalogue_reads(db, statement):
@@ -204,8 +204,8 @@ def test_export_catalogue_chain_enforces_one_cumulative_context_budget(planning,
             catalogue_reads.append(True)
         return original(db, statement)
 
-    monkeypatch.setattr(experiment_export, "_rows", count_catalogue_reads)
-    monkeypatch.setattr(experiment_export, "CONTEXT_BYTES", 5000)
+    monkeypatch.setattr(experiment_context, "_pages", count_catalogue_reads)
+    monkeypatch.setattr(experiment_context, "CONTEXT_BYTES", 5000)
     response = client.get(f"/api/experiments/{source}/export")
     assert response.status_code == 413, response.text
     assert response.json()["detail"]["code"] == "context_snapshot_too_large"
