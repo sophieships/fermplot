@@ -150,6 +150,23 @@ describe('saving a Compare view as an artifact', () => {
     );
   });
 
+  it('does not create a second artifact when the saved link cannot be read', async () => {
+    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
+    api.request.mockRejectedValue(new APIError(503, 'Unavailable'));
+    const { user, dialog } = await openDialog();
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    await user.click(save);
+
+    expect(await within(dialog).findByText(/link could not be loaded/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Open the Artifacts page' })).toHaveAttribute(
+      'href',
+      '/artifacts'
+    );
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(api.create).toHaveBeenCalledTimes(1);
+  });
+
   it('says the preparation could not be checked when the status read fails', async () => {
     api.create.mockResolvedValue(receipt('artifact_request', ids.request));
     api.request.mockResolvedValue(requestRead({ state: 'queued' }));

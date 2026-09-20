@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -62,7 +63,7 @@ export function SaveViewForm({
 }) {
   const [title, setTitle] = useState(initial.title);
   const [errors, setErrors] = useState<string[]>([]);
-  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [savedWithoutLink, setSavedWithoutLink] = useState(false);
   const { preview, error: previewError, busy: previewing, run } = useArtifactPreview();
   const command = useArtifactCommand(null);
   const kinds = useArtifactKinds();
@@ -81,10 +82,11 @@ export function SaveViewForm({
     if (spec) await run(spec, title.trim());
   };
 
+  // The receipt carries the preparation request, not the artifact, so a failed read of the
+  // request leaves no link. The artifact is saved: pressing Save again would create a second one.
   const save = async () => {
     const spec = build();
     if (!spec) return;
-    setLookupError(null);
     const receipt = await command.create(spec, background ? 'async' : 'inline');
     if (!receipt) return;
     if (receipt.result.kind === 'artifact') {
@@ -95,7 +97,7 @@ export function SaveViewForm({
       const request = await artifactsAPI.request(receipt.result.id);
       onSaved({ artifactId: request.artifact_id, requestId: request.id });
     } catch {
-      setLookupError('Saved, but the link could not be loaded. Find it on the Artifacts page.');
+      setSavedWithoutLink(true);
     }
   };
 
@@ -134,7 +136,18 @@ export function SaveViewForm({
           </Alert>
         ) : null}
 
-        {[...errors, previewError, command.error, lookupError]
+        {savedWithoutLink ? (
+          <Alert variant="warning">
+            <AlertDescription>
+              Saved, but the link could not be loaded.{' '}
+              <Link className="underline" href="/artifacts">
+                Open the Artifacts page
+              </Link>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {[...errors, previewError, command.error]
           .filter((message) => message !== null)
           .map((message) => (
             <Alert key={message} variant="error">
@@ -187,7 +200,7 @@ export function SaveViewForm({
         <Button
           type="button"
           onClick={() => void save()}
-          disabled={command.busy || kinds.isPending}
+          disabled={command.busy || kinds.isPending || savedWithoutLink}
         >
           {command.busy ? 'Saving…' : 'Save'}
         </Button>
