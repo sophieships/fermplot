@@ -121,8 +121,6 @@ ssh -t fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env
   python -m app.db.bootstrap_admin --workspace-slug alpha-studies --workspace-name "Alpha Studies"'
 ```
 
-Create the current month's `audit_logs` partition as in (j).
-
 ## 5. Canonical units
 
 The metric seed does not set canonical units. Without them the pilot plan in step 7

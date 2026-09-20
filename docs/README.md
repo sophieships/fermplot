@@ -68,7 +68,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 
 ## `ops/`
 
-- [audit-partitions.md](ops/audit-partitions.md) — audit-log partition maintenance.
+- [audit-partitions.md](ops/audit-partitions.md) — how audit rows are partitioned and
+  why they land in the default partition.
 - [deploy-production.md](ops/deploy-production.md) — topology, host prep, image publishing,
   deploys, TLS, rollback, backups, cost checks and corpus loading.
 - [ingestion-worker-liveness.md](ops/ingestion-worker-liveness.md) — read-only worker
