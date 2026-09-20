@@ -1,0 +1,166 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import {
+  COMPARE_ALIGNMENTS,
+  type CompareAlignment,
+} from '@/features/comparison/lib/compare-alignment';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
+import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
+import { compareEvidenceDraft } from '../lib/save-evidence';
+import { ids, kindsRead, requestRead } from './artifact-test-fixtures';
+
+vi.mock('@/lib/api/endpoints/artifacts', () => ({
+  artifactsAPI: {
+    preview: vi.fn(),
+    create: vi.fn(),
+    kinds: vi.fn(),
+    request: vi.fn(),
+    requests: vi.fn(),
+  },
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { id: 'w', role: 'technician' } },
+    isSwitching: false,
+  }),
+}));
+vi.mock('../components/artifact-chart-canvas', () => ({
+  default: ({ chart }: { chart: { metricName: string } }) => (
+    <div data-testid="chart">{chart.metricName}</div>
+  ),
+}));
+vi.mock('@/features/boards/components/add-to-board', () => ({ AddToBoard: () => null }));
+
+const api = vi.mocked(artifactsAPI);
+const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
+const runIds = payload.series.map((series) => series.run_id);
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+const comparison = {
+  request: { run_ids: runIds, alignment: 'relative', max_points_per_series: 250 },
+  series: payload.series.map((series) => ({ descriptor: series.descriptor, downsampled: false })),
+  missing_series: [],
+} as unknown as RunComparisonResponse;
+
+function receipt(kind: 'artifact' | 'artifact_request', id: string) {
+  return {
+    receipt_id: ids.manifest,
+    operation: 'artifacts.create',
+    idempotency_key: 'k',
+    status_code: 201,
+    committed_at: '2026-09-02T00:00:00Z',
+    result: { kind, id, record_revision: '1' },
+  };
+}
+
+async function openDialog(alignment: CompareAlignment = 'inoculation') {
+  const user = userEvent.setup();
+  renderWithProviders(
+    <SaveEvidenceDialog
+      build={() =>
+        compareEvidenceDraft({
+          runIds,
+          comparison,
+          alignment,
+          runNames: new Map(runIds.map((runId, index) => [runId, `ECP101-U0${index + 1}`])),
+          metricNames: ['Product concentration', 'Dry cell weight'],
+          xDomain: alignment === 'clock' ? null : [0, 48],
+          showInvalidated: false,
+          units: 'strict',
+          eventBands: [],
+        })
+      }
+    />
+  );
+  await user.click(screen.getByRole('button', { name: 'Save as artifact' }));
+  return { user, dialog: await screen.findByRole('dialog', { name: 'Save as artifact' }) };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.kinds.mockResolvedValue(kindsRead());
+});
+
+describe('saving a Compare view as an artifact', () => {
+  it('asks for a title and shows the selection by name, never by id', async () => {
+    const { dialog } = await openDialog();
+    expect(within(dialog).getAllByRole('textbox')).toHaveLength(1);
+    expect(within(dialog).getByLabelText('Title')).toHaveValue(
+      `Product concentration +1 · ${runIds.length} runs`
+    );
+    const summary = within(dialog).getByLabelText('What will be saved');
+    expect(within(summary).getByText('ECP101-U01')).toBeInTheDocument();
+    expect(within(summary).getByText('Dry cell weight')).toBeInTheDocument();
+    expect(within(summary).getByText('0–48 h')).toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(UUID);
+    expect(within(dialog).queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it.each(COMPARE_ALIGNMENTS)('shows the page alignment "$label"', async ({ id, label }) => {
+    const { dialog } = await openDialog(id);
+    expect(within(dialog).getByText(label)).toBeInTheDocument();
+  });
+
+  it('previews the charts beside the form without technical text', async () => {
+    api.preview.mockResolvedValue({
+      schema_version: 1,
+      kind: 'timeseries:v1',
+      definition_hash: 'b'.repeat(64),
+      input_vector_hash: 'c'.repeat(64),
+      payload: payload as unknown as Record<string, unknown>,
+      payload_bytes: 568366,
+      warnings: [],
+      renderer_profile: 'interactive-v1',
+      renderer_build: 'artifact-payload-1',
+      captured_at: '2026-09-02T00:00:00Z',
+    });
+    const { user, dialog } = await openDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
+
+    const pane = within(dialog).getByRole('region', { name: 'Preview' });
+    expect((await within(pane).findAllByTestId('chart')).length).toBeGreaterThan(0);
+    expect(within(dialog).getByLabelText('Title')).toBeVisible();
+    expect(dialog.textContent).not.toMatch(/568366|bytes|interactive-v1|artifact-payload-1/);
+    expect(dialog.textContent).not.toMatch(UUID);
+  });
+
+  it('prepares in the background and links to the artifact while preparation runs', async () => {
+    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
+    api.request.mockResolvedValue(requestRead({ state: 'queued' }));
+    api.requests.mockResolvedValue({
+      schema_version: 1,
+      items: [requestRead({ state: 'running' })],
+      next_cursor: null,
+    });
+    const { user, dialog } = await openDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await within(dialog).findByText(/Preparation is still running/)).toBeInTheDocument();
+    expect(api.create.mock.calls[0][1]).toBe('async');
+    expect(within(dialog).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
+      'href',
+      `/artifacts/${ids.artifact}`
+    );
+  });
+
+  it('says the artifact is prepared once the background request succeeds', async () => {
+    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
+    api.request.mockResolvedValue(requestRead({ state: 'queued' }));
+    api.requests.mockResolvedValue({
+      schema_version: 1,
+      items: [requestRead({ state: 'succeeded' })],
+      next_cursor: null,
+    });
+    const { user, dialog } = await openDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent('Saved and prepared.')
+    );
+  });
+});

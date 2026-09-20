@@ -11,6 +11,12 @@ export const DEFAULT_QUALITY_FILTER: readonly Quality[] = ['good', 'suspect'];
 /** The set that asks for the diagnostic read: every quality, in canonical order. */
 export const DIAGNOSTIC_QUALITY_FILTER: readonly Quality[] = QualitySchema.options;
 
+export const QUALITY_LABELS: Record<Quality, string> = {
+  good: 'Good',
+  suspect: 'Suspect',
+  bad: 'Bad',
+};
+
 /** The wire form of a quality set: the `?quality=` query value. */
 export function qualityParam(qualities: readonly Quality[]): string {
   return qualities.join(',');

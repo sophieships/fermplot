@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,8 +12,40 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { AddToBoard } from '@/features/boards/components/add-to-board';
-import { ArtifactEditor } from './artifact-authoring';
+import { cn } from '@/lib/utils';
+import { OPEN_REQUEST_STATES, useArtifactRequests } from '../hooks/use-artifacts';
 import type { EvidenceHandoff } from '../lib/save-evidence';
+import { ArtifactEditor } from './artifact-authoring';
+import { type SavedArtifact, SaveViewForm } from './save-view-form';
+
+function preparationLine(
+  saved: SavedArtifact,
+  requests: ReturnType<typeof useArtifactRequests>
+): string {
+  if (saved.requestId === null) return 'Saved and prepared.';
+  const request = requests.data?.items.find((item) => item.id === saved.requestId);
+  if (!request || OPEN_REQUEST_STATES.includes(request.state)) {
+    return 'Saved. Preparation is still running.';
+  }
+  return request.state === 'succeeded'
+    ? 'Saved and prepared.'
+    : 'Saved, but preparation did not finish. Open the artifact to prepare it again.';
+}
+
+function SavedNotice({ saved }: { saved: SavedArtifact }) {
+  const requests = useArtifactRequests(saved.artifactId, saved.requestId !== null);
+  return (
+    <div className="space-y-3">
+      <p className="text-sm" role="status">
+        {preparationLine(saved, requests)}{' '}
+        <Link className="underline" href={`/artifacts/${saved.artifactId}`}>
+          Open artifact
+        </Link>
+      </p>
+      <AddToBoard artifactId={saved.artifactId} />
+    </div>
+  );
+}
 
 /**
  * Save what is on screen as an artifact. The handoff is built when the dialog opens, so
@@ -21,15 +54,14 @@ import type { EvidenceHandoff } from '../lib/save-evidence';
 export function SaveEvidenceDialog({
   build,
   disabled,
-  label = 'Save evidence',
 }: {
   build: () => EvidenceHandoff | null;
   disabled?: boolean;
-  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [handoff, setHandoff] = useState<EvidenceHandoff | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<SavedArtifact | null>(null);
+  const wide = handoff?.summary != null && saved === null;
 
   return (
     <Dialog
@@ -46,32 +78,33 @@ export function SaveEvidenceDialog({
     >
       <DialogTrigger asChild>
         <Button variant="secondary" disabled={disabled}>
-          {label}
+          Save as artifact
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
+      <DialogContent
+        className={cn('max-h-[90svh] overflow-y-auto', wide ? 'sm:max-w-5xl' : 'sm:max-w-3xl')}
+      >
         <DialogHeader>
-          <DialogTitle>Save evidence</DialogTitle>
+          <DialogTitle>Save as artifact</DialogTitle>
           <DialogDescription className="sr-only">
             Form to save this view as an artifact.
           </DialogDescription>
         </DialogHeader>
         {saved ? (
-          <div className="space-y-3">
-            <p className="text-sm">
-              Saved.{' '}
-              <a className="underline" href={`/artifacts/${saved}`}>
-                Open the artifact
-              </a>
-              .
-            </p>
-            <AddToBoard artifactId={saved} />
-          </div>
+          <SavedNotice saved={saved} />
+        ) : handoff?.summary ? (
+          <SaveViewForm
+            initial={handoff.draft}
+            summary={handoff.summary}
+            refusals={handoff.refusals}
+            onSaved={setSaved}
+            onCancel={() => setOpen(false)}
+          />
         ) : handoff ? (
           <ArtifactEditor
             initial={handoff.draft}
             refusals={handoff.refusals}
-            onSaved={setSaved}
+            onSaved={(artifactId) => setSaved({ artifactId, requestId: null })}
             onCancel={() => setOpen(false)}
           />
         ) : null}

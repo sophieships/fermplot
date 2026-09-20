@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
+import { QUALITY_LABELS } from '@/lib/quality';
 import { QualitySchema, type Quality } from '@/lib/validation/common.schema';
 import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
 import { KPI_STATISTIC_LABELS } from '@/lib/render/kpi-rendering';
@@ -59,14 +60,14 @@ export function TimeseriesFields({
           />
         </Field>
       </div>
-      <Field label="Metric IDs" hint="Leave empty to keep every discovered metric.">
+      <Field label="Metric IDs">
         <textarea
           className={designTextareaClass}
           value={draft.metricIds}
           onChange={(event) => set({ metricIds: event.target.value })}
         />
       </Field>
-      <Field label="Acquisition IDs" hint="Leave empty to keep the selection's own acquisitions.">
+      <Field label="Acquisition IDs">
         <textarea
           className={designTextareaClass}
           value={draft.acquisitionIds}
@@ -95,7 +96,7 @@ export function TimeseriesFields({
           onChange={(event) => set({ phaseFilter: event.target.value })}
         />
       </Field>
-      <Field label="Point budget" hint="Display reduction only; it cannot change a scientific value.">
+      <Field label="Point budget">
         <Input
           inputMode="numeric"
           value={draft.pointBudget}
@@ -132,7 +133,7 @@ export function TimeseriesFields({
                   })
                 }
               />
-              {quality}
+              {QUALITY_LABELS[quality]}
             </label>
           ))}
         </div>
