@@ -2,6 +2,7 @@
 
 import { IconAlertTriangle, IconPlus, IconX } from '@tabler/icons-react';
 import { runSlotIsDashed } from '@/features/comparison/lib/run-color-slots';
+import { pluralize } from '@/lib/count-label';
 
 export interface CohortRun {
   id: string;
@@ -32,7 +33,7 @@ export function CohortStrip({ runs, cap, slotColor, onRemove, onAddRuns }: Cohor
       <AddRunsButton onClick={onAddRuns} />
       <span className="text-xs whitespace-nowrap text-muted-foreground">
         <span className="font-mono tabular-nums">{runs.length}</span> of{' '}
-        <span className="font-mono tabular-nums">{cap}</span> {runs.length === 1 ? 'run' : 'runs'}
+        <span className="font-mono tabular-nums">{cap}</span> {pluralize(runs.length, 'run')}
       </span>
     </div>
   );

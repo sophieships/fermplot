@@ -6,10 +6,6 @@ export function experimentDisplayName(experiment: Pick<Experiment, 'id' | 'name'
   return experiment.name.trim() || experimentIdLabel(experiment.id);
 }
 
-export function runCountLabel(count: number): string {
-  return `${count.toLocaleString('en-GB')} ${count === 1 ? 'run' : 'runs'}`;
-}
-
 export function experimentRunsHref(experimentId: string): string {
   return `/runs?experiment_id=${encodeURIComponent(experimentId)}`;
 }

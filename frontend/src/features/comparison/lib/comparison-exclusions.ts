@@ -2,6 +2,7 @@ import type {
   RunComparisonMissingReason,
   RunComparisonResponse,
 } from '@/lib/validation/runs.schema';
+import { countLabel, pluralize } from '@/lib/count-label';
 
 export type ComparisonExclusionReason = Exclude<
   RunComparisonMissingReason,
@@ -52,6 +53,6 @@ export function exclusionSentence(
     const anchor = eventAnchor ?? 'anchor';
     return `${names} ${one ? 'has' : 'have'} no ${anchor} event, so ${one ? 'it is' : 'they are'} left off this axis rather than drawn from another origin.`;
   }
-  const series = group.seriesCount === 1 ? '1 series' : `${group.seriesCount} series`;
-  return `${names}: ${series} ${group.seriesCount === 1 ? 'has' : 'have'} points with no absolute timestamp, so ${group.seriesCount === 1 ? 'it is' : 'they are'} left off this axis.`;
+  const series = countLabel(group.seriesCount, 'series', 'series');
+  return `${names}: ${series} ${pluralize(group.seriesCount, 'has', 'have')} points with no absolute timestamp, so ${pluralize(group.seriesCount, 'it is', 'they are')} left off this axis.`;
 }

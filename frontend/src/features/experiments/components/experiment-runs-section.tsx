@@ -12,9 +12,10 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { MAX_COMPARISON_RUNS, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { countLabel } from '@/lib/count-label';
 import { EXPERIMENT_RUNS_PAGE_SIZE, useExperimentRuns } from '../hooks/use-experiment-runs';
 import { designReadOnlyReason } from '../lib/design-utils';
-import { compareHref, experimentRunsHref, runCountLabel } from '../lib/experiment-utils';
+import { compareHref, experimentRunsHref } from '../lib/experiment-utils';
 import { ExperimentRunBinding } from './experiment-run-binding';
 import { ExperimentRunUnassign } from './experiment-run-unassign';
 import { ExperimentRunsTable } from './experiment-runs-table';
@@ -145,7 +146,7 @@ function RunsSection({
             data-testid="experiment-compare-all"
           >
             <IconArrowsLeftRight aria-hidden="true" />
-            Compare {runCountLabel(compareIds.length)}
+            Compare {countLabel(compareIds.length, 'run')}
           </Button>
         ) : total > MAX_COMPARISON_RUNS ? (
           <p className="text-muted-foreground text-xs" data-testid="experiment-compare-cap">

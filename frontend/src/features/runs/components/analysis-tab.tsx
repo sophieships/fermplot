@@ -25,6 +25,7 @@ import {
 import { DEFAULT_QUALITY_FILTER } from '@/lib/quality';
 import type { AnalysisWarning, DerivedMetricRead } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
+import { countLabel } from '@/lib/count-label';
 
 const QUALITY_OPTIONS: readonly { value: Quality; label: string }[] = [
   { value: 'good', label: 'Good' },
@@ -98,7 +99,7 @@ function WarningDisclosure({
   return (
     <Collapsible>
       <CollapsibleTrigger className="text-sm underline underline-offset-4">
-        {warnings.length} {warnings.length === 1 ? 'warning' : 'warnings'}
+        {countLabel(warnings.length, 'warning')}
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ul className="mt-1 space-y-1 text-sm text-muted-foreground">

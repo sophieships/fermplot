@@ -2,6 +2,7 @@
 
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { cn } from '@/lib/utils';
+import { countLabel } from '@/lib/count-label';
 
 interface GroupRowProps {
   groupKey: string;
@@ -40,7 +41,7 @@ export function GroupRow({
           <Chevron aria-hidden="true" className="text-muted-foreground mr-[7px] size-3.5 shrink-0" />
           <span className="text-foreground font-medium">{groupName}</span>
           <span className="ml-2 font-mono tabular-nums">
-            {groupCount} {groupCount === 1 ? 'run' : 'runs'} here
+            {countLabel(groupCount, 'run')} here
           </span>
         </button>
       </td>

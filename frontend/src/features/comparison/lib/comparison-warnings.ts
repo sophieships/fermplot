@@ -3,6 +3,7 @@ import type {
   RunComparisonWarning,
   RunComparisonWarningCode,
 } from '@/lib/validation/runs.schema';
+import { countLabel } from '@/lib/count-label';
 import { comparisonWarningLabel } from './comparison-empty-state';
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
@@ -75,10 +76,10 @@ function groupSummary(
   const seriesCount = distinctCount(warnings, 'variable_name');
   const runCount = distinctCount(warnings, 'run_id');
   if (seriesCount > 0 && runCount > 0) {
-    return `${count} warnings across ${seriesCount} ${seriesCount === 1 ? 'metric' : 'metrics'} and ${runCount} ${runCount === 1 ? 'run' : 'runs'}`;
+    return `${count} warnings across ${countLabel(seriesCount, 'metric')} and ${countLabel(runCount, 'run')}`;
   }
   if (runCount > 0) {
-    return `${count} warnings across ${runCount} ${runCount === 1 ? 'run' : 'runs'}`;
+    return `${count} warnings across ${countLabel(runCount, 'run')}`;
   }
   return `${count} warnings`;
 }

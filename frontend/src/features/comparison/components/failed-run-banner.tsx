@@ -2,6 +2,7 @@
 
 import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
+import { pluralize } from '@/lib/count-label';
 
 interface FailedRunBannerProps {
   failed: readonly string[];
@@ -26,7 +27,7 @@ export function FailedRunBanner({ failed, plotted, total, onRetry }: FailedRunBa
       <span className="flex-1" />
       <Button variant="secondary" size="sm" className="shrink-0" onClick={onRetry}>
         <IconRefresh aria-hidden="true" />
-        Retry {failed.length === 1 ? 'run' : 'runs'}
+        Retry {pluralize(failed.length, 'run')}
       </Button>
     </div>
   );

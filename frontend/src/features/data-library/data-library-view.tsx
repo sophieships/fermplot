@@ -25,6 +25,7 @@ import { StatusUnavailable } from '@/features/upload/components/status-unavailab
 import { useQueryWriter } from '@/hooks/use-query-writer';
 import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
+import { pluralize } from '@/lib/count-label';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
 const NUMBER = new Intl.NumberFormat();
@@ -198,7 +199,7 @@ function DataLibraryContent(): React.ReactElement {
           <CardTitle>Data sources</CardTitle>
           {total > 0 && (
             <CardDescription>
-              {`${NUMBER.format(total)} ${total === 1 ? 'ingestion' : 'ingestions'}, newest first`}
+              {`${NUMBER.format(total)} ${pluralize(total, 'ingestion')}, newest first`}
             </CardDescription>
           )}
         </CardHeader>

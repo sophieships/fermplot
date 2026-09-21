@@ -18,6 +18,7 @@ import {
   type BoardMode,
 } from '@/lib/validation/boards.schema';
 import { cn } from '@/lib/utils';
+import { countLabel } from '@/lib/count-label';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
 import { BoardNarrativeComposer } from './components/board-narrative-composer';
@@ -151,7 +152,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
         )}
         <PageHeader
           title={board.title}
-          description={`${MODE_LABELS[board.mode]} · revision ${board.record_revision} · ${board.item_count} item${board.item_count === 1 ? '' : 's'}`}
+          description={`${MODE_LABELS[board.mode]} · revision ${board.record_revision} · ${countLabel(board.item_count, 'item')}`}
           actions={
             <div className="flex flex-wrap gap-2">
               {draft.mode === 'document' ? (

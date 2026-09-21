@@ -6,6 +6,7 @@ import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membersh
 import { experimentEtag } from '@/lib/api/entity-tag';
 import type { ExecutionBindingBatch } from '@/lib/validation/experiment-membership.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
+import { countLabel } from '@/lib/count-label';
 import { readMembershipReview, type MembershipReview } from '../hooks/use-binding-reads';
 import { useStudyCommand } from '../hooks/use-study-command';
 import {
@@ -334,7 +335,7 @@ export function ExperimentRunBinding({
                 ? 'Assigning…'
                 : command.pending
                   ? 'Retry saved assignments'
-                  : `Assign ${drafts.length} ${drafts.length === 1 ? 'run' : 'runs'}`}
+                  : `Assign ${countLabel(drafts.length, 'run')}`}
             </Button>
           </div>
         </form>

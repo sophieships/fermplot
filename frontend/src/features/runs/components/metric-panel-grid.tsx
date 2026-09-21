@@ -19,6 +19,7 @@ import type { ChartGapSpan } from '@/lib/chart-rules';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
 import type { Quality } from '@/lib/validation/common.schema';
+import { countLabel, pluralize } from '@/lib/count-label';
 
 export interface MetricPanelSpec {
   descriptor: SeriesDescriptor;
@@ -207,7 +208,7 @@ export function MetricPanelGrid({
             <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
             <span>
               <b className="font-medium">
-                {failedCount} of {panels.length} {panels.length === 1 ? 'panel' : 'panels'} failed
+                {failedCount} of {countLabel(panels.length, 'panel')} failed
                 to draw.
               </b>{' '}
               The rest are current.
@@ -215,7 +216,7 @@ export function MetricPanelGrid({
             <span className="flex-1" />
             <Button variant="ghost" size="sm" className="text-error" onClick={retryFailed}>
               <IconRefresh aria-hidden="true" />
-              Retry {failedCount === 1 ? 'failed panel' : 'failed panels'}
+              Retry {pluralize(failedCount, 'failed panel')}
             </Button>
           </div>
         )}

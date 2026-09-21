@@ -24,6 +24,7 @@ import { StudyResults } from './components/study-results';
 import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
+import { pluralize } from '@/lib/count-label';
 import {
   ExperimentDetailSkeleton,
   ExperimentLoadError,
@@ -153,7 +154,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
             <span className="font-mono tabular-nums">
               {experiment.run_count.toLocaleString('en-GB')}
             </span>{' '}
-            {experiment.run_count === 1 ? 'run' : 'runs'}
+            {pluralize(experiment.run_count, 'run')}
           </span>
         </div>
         <dl className="mt-[13px] flex min-w-0 flex-wrap gap-x-[26px] gap-y-2.5">

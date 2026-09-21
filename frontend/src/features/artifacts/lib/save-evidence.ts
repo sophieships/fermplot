@@ -14,6 +14,7 @@ import {
   SERIES_MAX_POINT_BUDGET,
   SERIES_MIN_POINT_BUDGET,
 } from '@/lib/validation/scientific-queries.schema';
+import { countLabel } from '@/lib/count-label';
 import type { ArtifactDraft, ResponseTableDraft, TimeseriesDraft } from './artifact-drafts';
 import { emptyDraft } from './artifact-drafts';
 
@@ -57,7 +58,7 @@ function compareRunLabel(selection: CompareSelection, runId: string): string {
 }
 
 export function compareEvidenceTitle(metricNames: readonly string[], runCount: number): string {
-  const runs = `${runCount} ${runCount === 1 ? 'run' : 'runs'}`;
+  const runs = countLabel(runCount, 'run');
   const [first, ...rest] = metricNames;
   if (first === undefined) return runs;
   return `${rest.length > 0 ? `${first} +${rest.length}` : first} · ${runs}`;

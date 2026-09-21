@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { countLabel, pluralize } from '@/lib/count-label';
 import type { RunView } from '../types';
 
 export const ARCHIVE_NAMES_SHOWN = 10;
@@ -49,7 +50,7 @@ export function ArchiveRunsDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            Archive {count} {count === 1 ? 'run' : 'runs'}?
+            Archive {countLabel(count, 'run')}?
           </AlertDialogTitle>
           <AlertDialogDescription>
             Nothing is deleted — filter by the archived status to find and restore them.
@@ -93,7 +94,7 @@ export function ArchiveRunsDialog({
               onConfirm(reason.trim());
             }}
           >
-            {archiving ? 'Archiving…' : `Archive ${count === 1 ? 'run' : 'runs'}`}
+            {archiving ? 'Archiving…' : `Archive ${pluralize(count, 'run')}`}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

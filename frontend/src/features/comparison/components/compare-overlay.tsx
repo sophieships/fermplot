@@ -24,6 +24,7 @@ import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatUnitSymbol } from '@/lib/units';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
+import { pluralize } from '@/lib/count-label';
 
 echarts.use([
   TooltipComponent,
@@ -187,7 +188,7 @@ export function CompareOverlay({
       {leftBehind.length > 0 && (
         <p className="mt-1.5 text-xs text-muted-foreground">
           {leftBehind.map((panel) => panel.name).join(', ')}{' '}
-          {leftBehind.length === 1 ? 'stays' : 'stay'} in Grid view.
+          {pluralize(leftBehind.length, 'stays', 'stay')} in Grid view.
         </p>
       )}
       {cursorHours !== null && pointer && rows.length > 0 && (

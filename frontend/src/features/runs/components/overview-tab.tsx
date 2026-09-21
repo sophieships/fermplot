@@ -15,6 +15,7 @@ import {
 import { CORPUS_DETAILS, corpusValue } from '@/features/runs/lib/run-corpus';
 import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
+import { countLabel } from '@/lib/count-label';
 
 function LatestAnalysisSummary({ runId }: { runId: string }) {
   // limit 1: every listed run carries its whole nested `results` tree.
@@ -38,7 +39,7 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
       <span>
         {latest.analysis_type} &middot; {latest.status} &middot;{' '}
         {formatRunTimestamp(latest.created_at)}
-        {warningCount > 0 && ` · ${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`}
+        {warningCount > 0 && ` · ${countLabel(warningCount, 'warning')}`}
       </span>
     );
   }
