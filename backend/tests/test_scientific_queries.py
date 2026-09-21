@@ -5,12 +5,10 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.routing import APIRoute
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import scientific_queries as query_endpoint
-from app.core.auth import require_auth
 from app.db import database as database_module
 from app.db.database import get_scientific_db
 from app.db.seeds.runner import seed_development
@@ -61,7 +59,7 @@ class Fixture:
 
 
 @pytest.fixture
-def queries(guarded_database, monkeypatch):
+def queries(guarded_database, monkeypatch, api_client):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -80,25 +78,23 @@ def queries(guarded_database, monkeypatch):
     with Session(engine) as db:
         seed_development(db)
         db.commit()
-    app.dependency_overrides[require_auth] = lambda: actor
+    client = api_client(principal=actor)
     try:
-        with TestClient(app) as client:
-            created = client.post(
-                "/api/experiments",
-                headers={"Idempotency-Key": str(uuid4())},
-                json={"name": "Typed query study", "experiment_type": "optimization"},
-            )
-            assert created.status_code == 201, created.text
-            experiment_id = UUID(created.json()["result"]["id"])
-            with Session(engine) as db:
-                metrics = _seed_metrics(db, 2)
-                runs = _seed_runs(db, experiment_id, metrics, count=2, points=6)
-                metric_ids = [metric.id for metric in metrics]
-                run_ids = [run.id for run in runs]
-                db.commit()
-            yield Fixture(client, engine, run_ids, metric_ids, experiment_id)
+        created = client.post(
+            "/api/experiments",
+            headers={"Idempotency-Key": str(uuid4())},
+            json={"name": "Typed query study", "experiment_type": "optimization"},
+        )
+        assert created.status_code == 201, created.text
+        experiment_id = UUID(created.json()["result"]["id"])
+        with Session(engine) as db:
+            metrics = _seed_metrics(db, 2)
+            runs = _seed_runs(db, experiment_id, metrics, count=2, points=6)
+            metric_ids = [metric.id for metric in metrics]
+            run_ids = [run.id for run in runs]
+            db.commit()
+        yield Fixture(client, engine, run_ids, metric_ids, experiment_id)
     finally:
-        app.dependency_overrides.clear()
         engine.dispose()
 
 

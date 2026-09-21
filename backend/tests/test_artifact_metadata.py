@@ -6,16 +6,15 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.auth import require_auth
 from app.schemas.auth import Principal
 from app.services.artifact_canonical import CanonicalizationError, canonical_bytes
 
 
-def test_artifact_kinds_report_the_schemas_the_frontend_shares(client, monkeypatch):
+def test_artifact_kinds_report_the_schemas_the_frontend_shares(client, api_client):
     actor = Principal(
         id=uuid4(), display_name="Synthetic reader", principal_type="user", roles=["viewer"]
     )
-    monkeypatch.setitem(client.app.dependency_overrides, require_auth, lambda: actor)
+    api_client(principal=actor, client=client)
     listed = client.get("/api/artifact-kinds")
     assert listed.status_code == 200, listed.text
     kinds = {entry["kind"]: entry for entry in listed.json()["kinds"]}

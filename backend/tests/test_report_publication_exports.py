@@ -6,13 +6,11 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     COMPANY_SCIENTIST_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
-from app.main import app
 from app.models.domain import ReportExportFile, Run
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.report_publications import load_publication_manifest
@@ -68,7 +66,7 @@ def test_stored_publication_exports_through_worker_and_download(study, archived_
     assert first.headers["ETag"] == f'"{hashlib.sha256(content).hexdigest()}"'
 
 
-def test_stored_export_loader_hides_foreign_and_missing_publications(study):
+def test_stored_export_loader_hides_foreign_and_missing_publications(study, api_client):
     items = _document(study)
     _place(study, items)
     publication_id = UUID(_published(study, items).json()["result"]["id"])
@@ -93,7 +91,7 @@ def test_stored_export_loader_hides_foreign_and_missing_publications(study):
             id=COMPANY_HISTORY_ID, slug="company-history", name="Company", role="scientist"
         ),
     )
-    app.dependency_overrides[require_auth] = lambda: company_actor
+    api_client(principal=company_actor, client=study.client)
     foreign = study.client.post(
         f"/api/report-publications/{publication_id}/exports",
         headers={"Idempotency-Key": str(uuid4())},

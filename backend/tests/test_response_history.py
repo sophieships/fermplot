@@ -7,13 +7,10 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import event, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
-from app.main import app
 from app.models.domain import (
     AnalysisRun,
     ExperimentResponseResult,
@@ -127,33 +124,31 @@ def test_history_preserves_negative_zero_and_absent_evidence_fields():
 
 
 @pytest.fixture
-def history_fixture(scalar_fixture, guarded_database, monkeypatch):
+def history_fixture(scalar_fixture, guarded_database, monkeypatch, api_client):
     fixture = scalar_fixture
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    app.dependency_overrides[require_auth] = lambda: fixture.actor
-    with TestClient(app) as client:
-        created = client.post("/api/experiments", headers={"Idempotency-Key": str(uuid4())},
-                              json={"name": "Refresh history", "experiment_type": "optimization"})
-        assert created.status_code == 201, created.text
-        experiment_id = UUID(created.json()["result"]["id"])
-        with Session(fixture.engine) as db:
-            db.get(Run, fixture.run_id).experiment_id = experiment_id
-            register_pilot_plan(db, plan=fixture.plan, operator="test-history", activate=True)
-            db.commit()
-        spec = fixture.spec.model_dump(mode="json")
-        spec["calculation"]["method"] = "max:v1"
-        written = _put_responses(client, experiment_id, {"responses": [
-            {"label": "Peak", "position": 1, "is_primary": True, "spec": spec},
-        ]})
-        assert written.status_code == 200, written.text
-        definition = _versions(client, experiment_id)["Peak"]
-        yield SimpleNamespace(
-            client=client, engine=fixture.engine, actor=fixture.actor, root=fixture.root,
-            database_url=guarded_database.database_url, experiment_id=experiment_id,
-            run_id=fixture.run_id, response_id=definition["id"],
-            version_id=definition["active_spec"]["id"],
-        )
-    app.dependency_overrides.clear()
+    client = api_client(principal=fixture.actor)
+    created = client.post("/api/experiments", headers={"Idempotency-Key": str(uuid4())},
+                          json={"name": "Refresh history", "experiment_type": "optimization"})
+    assert created.status_code == 201, created.text
+    experiment_id = UUID(created.json()["result"]["id"])
+    with Session(fixture.engine) as db:
+        db.get(Run, fixture.run_id).experiment_id = experiment_id
+        register_pilot_plan(db, plan=fixture.plan, operator="test-history", activate=True)
+        db.commit()
+    spec = fixture.spec.model_dump(mode="json")
+    spec["calculation"]["method"] = "max:v1"
+    written = _put_responses(client, experiment_id, {"responses": [
+        {"label": "Peak", "position": 1, "is_primary": True, "spec": spec},
+    ]})
+    assert written.status_code == 200, written.text
+    definition = _versions(client, experiment_id)["Peak"]
+    yield SimpleNamespace(
+        client=client, engine=fixture.engine, actor=fixture.actor, root=fixture.root,
+        database_url=guarded_database.database_url, experiment_id=experiment_id,
+        run_id=fixture.run_id, response_id=definition["id"],
+        version_id=definition["active_spec"]["id"],
+    )
 
 
 def _admit(fixture, *, manual=False, retry=False):

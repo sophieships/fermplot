@@ -5,7 +5,6 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
@@ -18,8 +17,6 @@ from app.core.tokens import (
     issue_password_reset_token,
     password_fingerprint,
 )
-from app.db.database import get_db
-from app.main import app
 from app.models.domain import User, UserSession, Workspace, WorkspaceMembership
 from app.services.password_reset import (
     InvalidPasswordResetError,
@@ -133,20 +130,9 @@ def test_issue_password_reset_works_for_an_account_without_a_password():
 
 
 
-@pytest.fixture
-def client():
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-
-
-def _as_public(db: FakeIdentityDB) -> None:
-    app.dependency_overrides[get_db] = lambda: db
-
-
-def test_forgot_password_mails_a_link_to_a_known_active_account(client: TestClient):
+def test_forgot_password_mails_a_link_to_a_known_active_account(api_client):
     user = _user()
-    _as_public(FakeIdentityDB(users=[user]))
+    client = api_client(db=FakeIdentityDB(users=[user]))
 
     with patch(SENT, return_value=True) as send:
         response = client.post("/api/auth/forgot-password", json={"email": "  Ada@Example.COM "})
@@ -170,9 +156,9 @@ def test_forgot_password_mails_a_link_to_a_known_active_account(client: TestClie
     ],
 )
 def test_forgot_password_answers_202_and_sends_nothing_for_unusable_addresses(
-    client: TestClient, users: list[User]
+    api_client, users: list[User]
 ):
-    _as_public(FakeIdentityDB(users=users))
+    client = api_client(db=FakeIdentityDB(users=users))
 
     with patch(SENT, return_value=True) as send:
         response = client.post("/api/auth/forgot-password", json={"email": "ada@example.com"})
@@ -190,8 +176,8 @@ def test_forgot_password_answers_202_and_sends_nothing_for_unusable_addresses(
         pytest.param({"email": "ada@example.com", "extra": 1}, id="unknown field"),
     ],
 )
-def test_forgot_password_refuses_a_malformed_body(client: TestClient, payload: dict):
-    _as_public(FakeIdentityDB())
+def test_forgot_password_refuses_a_malformed_body(api_client, payload: dict):
+    client = api_client(db=FakeIdentityDB())
 
     with patch(SENT, return_value=True) as send:
         response = client.post("/api/auth/forgot-password", json=payload)
@@ -200,8 +186,8 @@ def test_forgot_password_refuses_a_malformed_body(client: TestClient, payload: d
     send.assert_not_called()
 
 
-def test_forgot_password_refuses_a_cross_origin_browser_request(client: TestClient):
-    _as_public(FakeIdentityDB(users=[_user()]))
+def test_forgot_password_refuses_a_cross_origin_browser_request(api_client):
+    client = api_client(db=FakeIdentityDB(users=[_user()]))
 
     response = client.post(
         "/api/auth/forgot-password",
@@ -213,9 +199,9 @@ def test_forgot_password_refuses_a_cross_origin_browser_request(client: TestClie
     assert response.json()["detail"] == {"code": "untrusted_origin"}
 
 
-def test_get_password_reset_previews_the_account(client: TestClient):
+def test_get_password_reset_previews_the_account(api_client):
     user = _user()
-    _as_public(FakeIdentityDB(users=[user]))
+    client = api_client(db=FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)
 
     response = client.get("/api/auth/password-reset", params={"token": reset.token})
@@ -224,9 +210,9 @@ def test_get_password_reset_previews_the_account(client: TestClient):
     assert response.json() == {"email": "ada@example.com", "display_name": "Ada Lovelace"}
 
 
-def test_get_password_reset_refuses_a_bad_token(client: TestClient):
+def test_get_password_reset_refuses_a_bad_token(api_client):
     user = _user()
-    _as_public(FakeIdentityDB(users=[user]))
+    client = api_client(db=FakeIdentityDB(users=[user]))
     invite = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
 
     for token in ("garbage", invite):
@@ -235,7 +221,7 @@ def test_get_password_reset_refuses_a_bad_token(client: TestClient):
         assert response.json()["detail"] == {"code": "invalid_password_reset"}
 
 
-def test_reset_password_sets_the_password_and_signs_in(client: TestClient):
+def test_reset_password_sets_the_password_and_signs_in(api_client):
     user = _user()
     workspace = Workspace(id=uuid4(), slug="lab", name="Lab", status="active")
     db = FakeIdentityDB(
@@ -251,7 +237,7 @@ def test_reset_password_sets_the_password_and_signs_in(client: TestClient):
             )
         ],
     )
-    _as_public(db)
+    client = api_client(db=db)
     reset = issue_password_reset(user)
 
     response = client.post(
@@ -284,12 +270,12 @@ def test_reset_password_sets_the_password_and_signs_in(client: TestClient):
     assert replay.json()["detail"] == {"code": "invalid_password_reset"}
 
 
-def test_reset_password_ends_every_older_session_and_starts_one(client: TestClient):
+def test_reset_password_ends_every_older_session_and_starts_one(api_client):
     user = _user()
     stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
     db = FakeIdentityDB(users=[user])
     db.tables[UserSession] = [stale]
-    _as_public(db)
+    client = api_client(db=db)
     reset = issue_password_reset(user)
 
     response = client.post(
@@ -304,10 +290,10 @@ def test_reset_password_ends_every_older_session_and_starts_one(client: TestClie
     assert claims.token_id == session.current_token_id
 
 
-def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(client: TestClient):
+def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(api_client):
     user = _user()
     db = FakeIdentityDB(users=[user])
-    _as_public(db)
+    client = api_client(db=db)
     reset = issue_password_reset(user)
 
     response = client.post(
@@ -321,9 +307,9 @@ def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(client
     assert client.get("/api/auth/password-reset", params={"token": reset.token}).status_code == 200
 
 
-def test_reset_password_refuses_an_expired_token(client: TestClient):
+def test_reset_password_refuses_an_expired_token(api_client):
     user = _user()
-    _as_public(FakeIdentityDB(users=[user]))
+    client = api_client(db=FakeIdentityDB(users=[user]))
     token = issue_password_reset_token(
         user.id,
         password_fingerprint=password_fingerprint(user.password_hash),
@@ -337,9 +323,9 @@ def test_reset_password_refuses_an_expired_token(client: TestClient):
     assert user.password_hash == "$argon2id$stored"
 
 
-def test_reset_password_refuses_a_cross_origin_browser_request(client: TestClient):
+def test_reset_password_refuses_a_cross_origin_browser_request(api_client):
     user = _user()
-    _as_public(FakeIdentityDB(users=[user]))
+    client = api_client(db=FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)
 
     response = client.post(
@@ -352,11 +338,11 @@ def test_reset_password_refuses_a_cross_origin_browser_request(client: TestClien
     assert user.password_hash == "$argon2id$stored"
 
 
-def test_password_reset_routes_need_session_mode(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+def test_password_reset_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("API_KEY_HASH", "0" * 64)
     user = _user()
-    _as_public(FakeIdentityDB(users=[user]))
+    client = api_client(db=FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)
 
     assert (

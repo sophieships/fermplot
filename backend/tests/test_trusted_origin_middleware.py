@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.rate_limit import limiter
-from app.main import app, cors_origins
+from app.main import cors_origins
 
 # A mutating route on a router that never declared the origin dependency.
 UNSAFE_ROUTE = "/api/metrics/resolve"
@@ -30,10 +30,8 @@ def _rate_limiter_disabled():
 
 
 @pytest.fixture
-def client():
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+def client(api_client):
+    return api_client()
 
 
 @pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])

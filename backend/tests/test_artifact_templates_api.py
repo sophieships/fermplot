@@ -442,10 +442,8 @@ def test_a_replay_and_a_closed_capability_prepare_nothing(study, monkeypatch):
     assert refused.json()["detail"]["capability"] == "artifacts"
 
 
-def _agent_principal(study):
+def _agent_principal(study, api_client):
     """Authenticate as a service principal holding a delegated key, not a human session."""
-    from app.core.auth import require_auth
-    from app.main import app
     from app.models.domain import Role, ServicePrincipal, WorkspaceMembership
     from app.schemas.auth import Principal, WorkspaceAccess
 
@@ -475,12 +473,12 @@ def _agent_principal(study):
             role="technician",
         ),
     )
-    app.dependency_overrides[require_auth] = lambda: agent
+    api_client(principal=agent, client=study.client)
     return agent
 
 
-def test_a_delegated_agent_drafts_a_template_board_and_edits_it(study):
-    _agent_principal(study)
+def test_a_delegated_agent_drafts_a_template_board_and_edits_it(study, api_client):
+    _agent_principal(study, api_client)
     created = _instantiate(study, COMPARISON, _comparison_bindings(study))
     assert created.status_code == 201, created.text
     board_id = created.json()["result"]["id"]

@@ -255,6 +255,7 @@ def api_client():
         scientific_db=None,
         authorization=None,
         overrides=None,
+        client=None,
         lifespan: bool = True,
         **client_options,
     ) -> TestClient:
@@ -269,6 +270,8 @@ def api_client():
                 app.dependency_overrides[dependency] = _returning(value)
         for dependency, value in (overrides or {}).items():
             app.dependency_overrides[dependency] = value
+        if client is not None:
+            return client
         test_client = TestClient(app, **client_options)
         return stack.enter_context(test_client) if lifespan else test_client
 
