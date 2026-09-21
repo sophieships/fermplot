@@ -18,6 +18,8 @@ from app.models.domain import Run
 from tests.run_export_fixtures import FakeExportDB, _measurement_row
 from tests.db_doubles import FakeQuery
 
+pytestmark = pytest.mark.core
+
 
 @pytest.fixture(autouse=True)
 def _catalog_fingerprint(monkeypatch):

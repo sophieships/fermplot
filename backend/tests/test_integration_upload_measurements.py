@@ -14,6 +14,8 @@ from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 
+pytestmark = pytest.mark.core
+
 
 def _post_upload(
     client,

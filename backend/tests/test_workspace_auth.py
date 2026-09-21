@@ -41,6 +41,8 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 
+pytestmark = pytest.mark.core
+
 
 def _request(persona: str | None = None, cookies: dict[str, str] | None = None):
     return MagicMock(

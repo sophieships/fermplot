@@ -31,7 +31,7 @@ from tests.report_export_fixtures import (
     exports as exports,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 
 def _attach_file(exports, export_id: UUID, content: bytes) -> str:

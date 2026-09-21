@@ -39,6 +39,8 @@ from app.models.domain import (
 )
 from app.services.derived_metrics import DerivedMetricService
 
+pytestmark = pytest.mark.core
+
 
 def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
     engine = create_engine(database_url)

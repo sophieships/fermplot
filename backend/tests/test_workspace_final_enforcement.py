@@ -12,6 +12,8 @@ from app.db.workspace_readiness import (
     assert_workspace_schema_ready,
 )
 
+pytestmark = pytest.mark.core
+
 FINAL_REVISION = REQUIRED_REVISION
 DIRECT_OWNER_TABLES = (
     "analysis_runs",
