@@ -1179,7 +1179,7 @@ class TestEmptyIngestionFinalisation:
 
 
 class TestHandlePipelineFailure:
-    """Cover the three branches of _handle_pipeline_failure."""
+    """Cover the flush and audit outcomes of _handle_pipeline_failure."""
 
     def _make_pipeline_and_job(self, *, flush_side_effect=None, workspace_id=None):
         db = MagicMock()
@@ -1234,11 +1234,12 @@ class TestHandlePipelineFailure:
             pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
 
     @patch("app.services.ingestion_pipeline.log_event")
-    def test_flush_failure_skips_audit(self, mock_log_event):
+    def test_flush_failure_propagates(self, mock_log_event):
         pipeline, job, snapshot = self._make_pipeline_and_job(
-            flush_side_effect=Exception("flush broken"),
+            flush_side_effect=RuntimeError("flush broken"),
         )
 
-        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
+        with pytest.raises(RuntimeError, match="flush broken"):
+            pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
 
         mock_log_event.assert_not_called()
