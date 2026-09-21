@@ -1,6 +1,7 @@
 """Tests for the shared local/hosted changed-lane classifier."""
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
@@ -154,3 +155,27 @@ def test_the_frontend_build_arg_guard_selects_only_the_frontend_lane():
     assert unknown == []
     assert lanes.make_targets() == "ci-frontend ci-scientific"
 
+
+def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path):
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "ci@example.test")
+    git("config", "user.name", "ci")
+    (tmp_path / "base.txt").write_text("base\n")
+    (tmp_path / "edited.txt").write_text("before\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+    git("checkout", "-q", "-b", "feature")
+    (tmp_path / "committed.txt").write_text("committed\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "feature")
+    (tmp_path / "edited.txt").write_text("after\n")
+    (tmp_path / "untracked.txt").write_text("new\n")
+
+    assert ci_changed.worktree_changed_files("main", tmp_path) == [
+        "committed.txt",
+        "edited.txt",
+        "untracked.txt",
+    ]

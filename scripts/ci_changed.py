@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build")
 
@@ -145,6 +145,35 @@ def _git_changed_files(start: str, end: str, *, three_dot: bool) -> list[str] | 
     return [path for path in result.stdout.splitlines() if path]
 
 
+def worktree_changed_files(base_ref: str, cwd: Path | None = None) -> list[str] | None:
+    """Return paths that differ from the merge base, uncommitted and untracked included."""
+    try:
+        base = subprocess.run(
+            ["git", "merge-base", base_ref, "HEAD"],
+            cwd=cwd,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        committed = subprocess.run(
+            ["git", "-c", "core.quotepath=off", "diff", "--name-only", base],
+            cwd=cwd,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()
+        untracked = subprocess.run(
+            ["git", "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard"],
+            cwd=cwd,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()
+    except subprocess.CalledProcessError:
+        return None
+    return sorted({path for path in committed + untracked if path})
+
+
 def _github_paths() -> list[str] | None:
     event_name = os.environ.get("EVENT_NAME")
     if event_name == "pull_request":
@@ -175,7 +204,7 @@ def main() -> int:
     elif args.github:
         paths = _github_paths()
     else:
-        paths = _git_changed_files(args.base_ref, "HEAD", three_dot=True)
+        paths = worktree_changed_files(args.base_ref)
 
     if paths is None or not paths:
         print("CI diff was empty or unresolvable; running every lane.", file=sys.stderr)
