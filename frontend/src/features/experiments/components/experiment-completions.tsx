@@ -14,7 +14,7 @@ import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import { CompletionResponseEvidence } from './completion-evidence';
 import { ExperimentDesignExport } from './experiment-design-export';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
@@ -116,7 +116,7 @@ export function CompletionEvidence({
         <p className="mt-2 whitespace-pre-wrap break-words text-sm">{snapshot.conclusion}</p>
       </div>
       <p className="text-muted-foreground text-xs">
-        Completed by {snapshot.actor} · {formatRunTimestamp(snapshot.created_at)} · study revision{' '}
+        Completed by {snapshot.actor} · {formatTimestamp(snapshot.created_at)} · study revision{' '}
         {snapshot.record_revision} · context revision {snapshot.context_revision}
       </p>
       <CompletionResponseEvidence
@@ -283,7 +283,7 @@ function CompletionSession({ experimentId }: { experimentId: string }) {
                   className="flex flex-wrap items-start justify-between gap-3 p-3"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">{formatRunTimestamp(snapshot.created_at)}</p>
+                    <p className="text-sm font-medium">{formatTimestamp(snapshot.created_at)}</p>
                     <p className="text-muted-foreground text-xs">
                       {snapshot.actor} · revision {snapshot.record_revision}
                     </p>

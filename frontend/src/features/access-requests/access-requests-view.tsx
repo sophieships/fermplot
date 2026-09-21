@@ -24,6 +24,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import type {
   AccessRequest,
   AccessRequestStatus,
@@ -39,12 +40,6 @@ const STATUS_TABS: { value: AccessRequestStatus; label: string }[] = [
   { value: 'approved', label: 'Approved' },
   { value: 'declined', label: 'Declined' },
 ];
-
-function formatWhen(iso: string | null): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
-}
 
 function StatusBadge({ status }: { status: AccessRequestStatus }): React.ReactElement {
   const variant =
@@ -167,7 +162,7 @@ export default function AccessRequestsView(): React.ReactElement {
                     {request.reason ?? '—'}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
-                    {formatWhen(request.created_at)}
+                    {formatTimestamp(request.created_at, request.created_at ?? '—')}
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={request.status} />

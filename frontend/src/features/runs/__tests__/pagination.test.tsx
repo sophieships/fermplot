@@ -2,7 +2,8 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
-import { formatDuration, formatRunDate } from '../lib/run-utils';
+import { formatDuration } from '../lib/run-utils';
+import { formatDate } from '@/lib/format-timestamp';
 import { RunStatus, type RunView } from '../types';
 import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
@@ -122,7 +123,7 @@ describe('Paging the runs table', () => {
       const cells = within(row).getAllByRole('cell');
       expect(cells[1]).toHaveTextContent(run.name);
       expect(cells[1]).toHaveTextContent('mAb-1 · Basel');
-      expect(cells[3]).toHaveTextContent(formatRunDate(run.startTime));
+      expect(cells[3]).toHaveTextContent(formatDate(run.startTime));
       expect(cells[4]).toHaveTextContent(formatDuration(36));
     });
 

@@ -10,11 +10,8 @@ import { ExperimentLink } from '@/features/runs/components/experiment-link';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { RunActionsMenu } from '@/features/runs/components/run-actions-menu';
 import { corpusValue } from '@/features/runs/lib/run-corpus';
-import {
-  formatDuration,
-  formatRunTimestamp,
-  runTimestampTitle,
-} from '@/features/runs/lib/run-utils';
+import { formatDuration } from '@/features/runs/lib/run-utils';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 
@@ -71,13 +68,13 @@ export function RunHeader({ run, workspaceRole, onRunUpdated, onArchived }: RunH
   const meta = [
     {
       label: 'Started',
-      value: run.run_start_ts_utc ? formatRunTimestamp(run.run_start_ts_utc) : null,
-      title: runTimestampTitle(run.run_start_ts_utc),
+      value: run.run_start_ts_utc ? formatTimestamp(run.run_start_ts_utc) : null,
+      title: timestampTitle(run.run_start_ts_utc),
     },
     {
       label: 'Ended',
-      value: run.run_end_ts_utc ? formatRunTimestamp(run.run_end_ts_utc) : null,
-      title: runTimestampTitle(run.run_end_ts_utc),
+      value: run.run_end_ts_utc ? formatTimestamp(run.run_end_ts_utc) : null,
+      title: timestampTitle(run.run_end_ts_utc),
     },
     { label: 'Duration', value: runDuration(run), title: undefined },
   ].filter((entry): entry is { label: string; value: string; title: string | undefined } =>

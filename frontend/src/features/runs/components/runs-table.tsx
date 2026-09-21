@@ -29,7 +29,8 @@ import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { DEFAULT_RUNS_SORT, type RunsSort } from '../lib/run-sort';
-import { formatDuration, formatRunDate, runTimestampTitle } from '../lib/run-utils';
+import { formatDuration } from '../lib/run-utils';
+import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import type { GroupingOption, RunsDensity, RunView } from '../types';
 import { GroupRow } from './group-row';
 
@@ -154,8 +155,8 @@ function buildColumns(options: {
       cell: ({ row }) => {
         const startTime = row.original.data?.startTime;
         return (
-          <span className="font-mono text-[13px] tabular-nums" title={runTimestampTitle(startTime)}>
-            {formatRunDate(startTime)}
+          <span className="font-mono text-[13px] tabular-nums" title={timestampTitle(startTime)}>
+            {formatDate(startTime)}
           </span>
         );
       },

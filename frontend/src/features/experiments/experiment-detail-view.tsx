@@ -21,7 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExperimentDesign } from './components/experiment-design';
 import { ExperimentResponses } from './components/experiment-responses';
 import { StudyResults } from './components/study-results';
-import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { pluralize } from '@/lib/count-label';
@@ -93,13 +93,13 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   const meta = [
     {
       label: 'Created',
-      value: formatRunTimestamp(experiment.created_at),
-      title: runTimestampTitle(experiment.created_at),
+      value: formatTimestamp(experiment.created_at),
+      title: timestampTitle(experiment.created_at),
     },
     {
       label: 'Updated',
-      value: formatRunTimestamp(experiment.updated_at),
-      title: runTimestampTitle(experiment.updated_at),
+      value: formatTimestamp(experiment.updated_at),
+      title: timestampTitle(experiment.updated_at),
     },
     ...(
       [
@@ -109,7 +109,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
       ] as const
     ).flatMap(([label, timestamp]) =>
       timestamp
-        ? [{ label, value: formatRunTimestamp(timestamp), title: runTimestampTitle(timestamp) }]
+        ? [{ label, value: formatTimestamp(timestamp), title: timestampTitle(timestamp) }]
         : []
     ),
   ];

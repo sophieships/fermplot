@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { StatusBadge } from '@/components/ui/badge';
 import { compareHref } from '@/features/experiments/lib/experiment-utils';
-import { formatDuration, formatRunDate, runTimestampTitle } from '@/features/runs/lib/run-utils';
+import { formatDuration } from '@/features/runs/lib/run-utils';
+import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 
@@ -114,9 +115,9 @@ export function ExperimentRunsTable({
                     <td className={CELL_CLASS}>
                       <span
                         className="font-mono text-[13px] tabular-nums"
-                        title={runTimestampTitle(run.run_start_ts_utc)}
+                        title={timestampTitle(run.run_start_ts_utc)}
                       >
-                        {formatRunDate(run.run_start_ts_utc)}
+                        {formatDate(run.run_start_ts_utc)}
                       </span>
                     </td>
                     <td className={cn(CELL_CLASS, 'text-right font-mono text-[13px] tabular-nums')}>

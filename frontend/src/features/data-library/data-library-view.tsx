@@ -26,6 +26,7 @@ import { useQueryWriter } from '@/hooks/use-query-writer';
 import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { pluralize } from '@/lib/count-label';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
 const NUMBER = new Intl.NumberFormat();
@@ -36,12 +37,6 @@ function formatFileSize(bytes: number | null | undefined): string {
   const kb = bytes / 1024;
   if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`;
   return `${(kb / 1024).toFixed(kb / 1024 < 10 ? 1 : 0)} MB`;
-}
-
-function formatWhen(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
 }
 
 function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {
@@ -86,7 +81,7 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
                 {formatFileSize(job.file_size_bytes)}
               </TableCell>
               <TableCell className="whitespace-nowrap">
-                {formatWhen(job.completed_at ?? job.created_at)}
+                {formatTimestamp(job.completed_at ?? job.created_at, '—')}
               </TableCell>
             </TableRow>
           ))}

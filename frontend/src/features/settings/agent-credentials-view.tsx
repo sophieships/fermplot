@@ -45,11 +45,10 @@ import {
   useCredentialCommands,
 } from './hooks/use-agent-credentials';
 import { canManageAgentCredentials } from './lib/credential-management';
+import { formatTimestamp } from '@/lib/format-timestamp';
 
 function when(iso: string | null): string {
-  if (!iso) return 'Never';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+  return formatTimestamp(iso, iso ?? 'Never');
 }
 
 function StatusBadge({ credential }: { credential: DelegatedCredentialSummary }) {
