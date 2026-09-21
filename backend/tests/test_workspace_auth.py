@@ -203,53 +203,48 @@ def test_reserved_seed_id_drift_fails_closed(
     assert getattr(record, natural_field.key) != natural_value
 
 
-def test_require_auth_resolves_the_seeded_persona(
+@pytest.mark.parametrize(
+    ("persona", "user_id", "email", "display_name"),
+    [
+        pytest.param(
+            "company-scientist",
+            COMPANY_SCIENTIST_USER_ID,
+            "company-scientist@fermplot.local",
+            "Company Scientist",
+            id="requested_persona",
+        ),
+        pytest.param(
+            None,
+            DEVELOPER_USER_ID,
+            "developer@fermplot.local",
+            "Developer",
+            id="default_persona",
+        ),
+    ],
+)
+def test_disabled_auth_resolves_the_seeded_persona(
     monkeypatch: pytest.MonkeyPatch,
+    persona: str | None,
+    user_id: UUID,
+    email: str,
+    display_name: str,
 ):
-    user = User(
-        id=COMPANY_SCIENTIST_USER_ID,
-        email="company-scientist@fermplot.local",
-        display_name="Company Scientist",
-        is_active=True,
-    )
+    user = User(id=user_id, email=email, display_name=display_name, is_active=True)
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
     principal = require_auth(
-        request=_request("company-scientist"),
+        request=_request(persona),
         x_api_key=None,
         authorization=None,
         db=_dev_db(user),
     )
 
-    assert principal.id == COMPANY_SCIENTIST_USER_ID
+    assert principal.id == user_id
     assert principal.id != DEV_PRINCIPAL_ID
-    assert principal.email == "company-scientist@fermplot.local"
+    assert principal.email == email
     assert principal.principal_type == "user"
-
-
-def test_disabled_auth_defaults_to_developer_persona(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    user = User(
-        id=DEVELOPER_USER_ID,
-        email="developer@fermplot.local",
-        display_name="Developer",
-        is_active=True,
-    )
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-
-    principal = require_auth(
-        request=_request(),
-        x_api_key=None,
-        authorization=None,
-        db=_dev_db(user),
-    )
-
-    assert principal.id == DEVELOPER_USER_ID
 
 
 def test_invalid_dev_persona_is_rejected(monkeypatch: pytest.MonkeyPatch):

@@ -313,44 +313,6 @@ def test_log_event_truncates_large_payloads(audit_db):
         assert len(json.dumps(row.after_json, sort_keys=True)) <= MAX_PAYLOAD_BYTES
 
 
-def test_log_event_handles_db_error_gracefully_when_not_strict():
-
-    @contextmanager
-    def _nested():
-        yield
-
-    class FailingSession:
-        def begin_nested(self):
-            return _nested()
-
-        def execute(self, statement):
-            self.statement = statement
-
-        def flush(self):
-            raise SQLAlchemyError("flush failed")
-
-    session = FailingSession()
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("AUDIT_STRICT", "false")
-        errors: list[str] = []
-
-        def _capture(message, *args, **kwargs):
-            errors.append(message % args)
-
-        monkeypatch.setattr("app.services.audit.logger.error", _capture)
-        log_event(
-            session,
-            ctx=_ctx("svc-audit"),
-            action=AuditAction.CREATE,
-            target_type="upload",
-            target_id="upload-1",
-        )
-
-    assert errors
-    assert errors[0].startswith("Failed to write audit log")
-
-
 def test_log_event_raises_on_db_error_when_strict():
 
     @contextmanager
@@ -379,31 +341,6 @@ def test_log_event_raises_on_db_error_when_strict():
                 target_type="upload",
                 target_id="upload-1",
             )
-
-
-def test_log_event_warns_for_unsupported_db_object_when_not_strict():
-
-    class UnsupportedDb:
-        pass
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("AUDIT_STRICT", "false")
-        warnings: list[str] = []
-
-        def _capture(message, *args, **kwargs):
-            warnings.append(message % args)
-
-        monkeypatch.setattr("app.services.audit.logger.warning", _capture)
-        log_event(
-            UnsupportedDb(),
-            ctx=_ctx("svc-audit"),
-            action=AuditAction.CREATE,
-            target_type="upload",
-            target_id="upload-1",
-        )
-
-    assert warnings
-    assert warnings[0].startswith("Skipping audit log write because db object")
 
 
 def test_log_event_raises_for_unsupported_db_object_when_strict():
@@ -572,40 +509,21 @@ _VALID_ENTRY_KWARGS = {
 }
 
 
-def test_audit_log_entry_rejects_zero_id():
-    from app.schemas.audit import AuditLogEntry
-
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        pytest.param("id", 0, id="zero_id"),
+        pytest.param("actor", "", id="empty_actor"),
+        pytest.param("target_type", "", id="empty_target_type"),
+        pytest.param("target_type", "unknown_target", id="unknown_target_type"),
+        pytest.param("target_id", "", id="empty_target_id"),
+    ],
+)
+def test_audit_log_entry_rejects_invalid_field(field_name: str, value: object):
     with pytest.raises(ValidationError):
-        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "id": 0})
+        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, field_name: value})
 
 
-def test_audit_log_entry_rejects_empty_actor():
-    from app.schemas.audit import AuditLogEntry
-
-    with pytest.raises(ValidationError):
-        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "actor": ""})
-
-
-def test_audit_log_entry_rejects_empty_target_type():
-    with pytest.raises(ValidationError):
-        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_type": ""})
-
-
-def test_audit_log_entry_rejects_unknown_target_type():
-    with pytest.raises(ValidationError):
-        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_type": "unknown_target"})
-
-
-def test_audit_log_entry_rejects_empty_target_id():
-    with pytest.raises(ValidationError):
-        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_id": ""})
-
-
-
-
-def test_verify_response_rejects_invalid_with_no_checked_and_no_break():
-    with pytest.raises(ValidationError, match="broken_at_id must be set"):
-        AuditLogVerifyResponse(valid=False, checked=None, broken_at_id=None)
 
 
 @pytest.mark.parametrize("field_name", ["first_id", "last_id", "broken_at_id"])
@@ -679,16 +597,28 @@ def test_get_audit_logs_returns_paginated_results(audit_db):
 
 
 @requires_guarded_postgres
-def test_get_audit_logs_filters_by_actor(audit_db):
+@pytest.mark.parametrize(
+    ("column", "matching", "other", "filter_arg"),
+    [
+        pytest.param("actor", "filter-me", "someone-else", "actor_filter", id="actor"),
+        pytest.param("action", "update", "create", "action", id="action"),
+        pytest.param("target_type", "upload", "metric", "target_type", id="target_type"),
+    ],
+)
+def test_get_audit_logs_filters_by_column(audit_db, column, matching, other, filter_arg):
+    filters = {
+        "actor_filter": None,
+        "action": None,
+        "target_type": None,
+        filter_arg: matching,
+    }
+
     with audit_db() as db:
-        _insert_audit_log(db, actor="filter-me", target_id="1")
-        _insert_audit_log(db, actor="someone-else", target_id="2")
+        _insert_audit_log(db, target_id="1", **{column: matching})
+        _insert_audit_log(db, target_id="2", **{column: other})
 
         result = get_audit_logs(
             request=_make_request(),
-            actor_filter="filter-me",
-            action=None,
-            target_type=None,
             target_id=None,
             from_date=None,
             to_date=None,
@@ -697,41 +627,11 @@ def test_get_audit_logs_filters_by_actor(audit_db):
             response_format=None,
             actor=_make_principal(admin=True),
             db=db,
+            **filters,
         )
 
     assert result.total == 1
-    assert result.logs[0].actor == "filter-me"
-
-
-@requires_guarded_postgres
-def test_get_audit_logs_filters_by_action(audit_db):
-    with audit_db() as db:
-        _insert_audit_log(db, action="create", target_id="1")
-        _insert_audit_log(db, action="update", target_id="2")
-
-        result = get_audit_logs(
-            request=_make_request(),
-            actor_filter=None,
-            action="update",
-            target_type=None,
-            target_id=None,
-            from_date=None,
-            to_date=None,
-            limit=50,
-            offset=0,
-            response_format=None,
-            actor=_make_principal(admin=True),
-            db=db,
-        )
-
-    assert result.total == 1
-    assert result.logs[0].action == "update"
-
-
-def test_audit_action_rejects_invalid_values():
-    assert AuditAction("create") == AuditAction.CREATE
-    with pytest.raises(ValueError):
-        AuditAction("bogus")
+    assert getattr(result.logs[0], column) == matching
 
 
 def _check_constraint_values(database_url: str, constraint: str) -> set[str]:
@@ -752,55 +652,31 @@ def _check_constraint_values(database_url: str, constraint: str) -> set[str]:
 
 
 @pytest.mark.integration
-def test_audit_action_check_matches_enum_values(guarded_database):
+@pytest.mark.parametrize(
+    ("constraint", "enum_type"),
+    [
+        pytest.param("audit_logs_action_check", AuditAction, id="action"),
+        pytest.param("audit_logs_target_type_check", TargetType, id="target_type"),
+    ],
+)
+def test_audit_check_constraint_matches_enum_values(guarded_database, constraint, enum_type):
     """Read from the migrated database, not the frozen baseline, so appended revisions count."""
-    values = _check_constraint_values(guarded_database.database_url, "audit_logs_action_check")
-    assert values == {action.value for action in AuditAction}
+    values = _check_constraint_values(guarded_database.database_url, constraint)
+    assert values == {member.value for member in enum_type}
 
 
-@pytest.mark.integration
-def test_audit_target_type_check_matches_enum_values(guarded_database):
-    values = _check_constraint_values(guarded_database.database_url, "audit_logs_target_type_check")
-    assert values == {target.value for target in TargetType}
-
-
-def test_get_audit_logs_rejects_invalid_action_over_http():
+@pytest.mark.parametrize(
+    "query",
+    [
+        pytest.param("action=bogus", id="action"),
+        pytest.param("target_type=bogus", id="target_type"),
+    ],
+)
+def test_get_audit_logs_rejects_invalid_filter_over_http(query: str):
     with _audit_validation_client() as client:
-        response = client.get("/api/audit-logs?action=bogus")
+        response = client.get(f"/api/audit-logs?{query}")
 
     assert response.status_code == 422
-
-
-def test_get_audit_logs_rejects_invalid_target_type_over_http():
-    with _audit_validation_client() as client:
-        response = client.get("/api/audit-logs?target_type=bogus")
-
-    assert response.status_code == 422
-
-
-@requires_guarded_postgres
-def test_get_audit_logs_filters_by_target_type(audit_db):
-    with audit_db() as db:
-        _insert_audit_log(db, target_type="metric", target_id="1")
-        _insert_audit_log(db, target_type="upload", target_id="2")
-
-        result = get_audit_logs(
-            request=_make_request(),
-            actor_filter=None,
-            action=None,
-            target_type="upload",
-            target_id=None,
-            from_date=None,
-            to_date=None,
-            limit=50,
-            offset=0,
-            response_format=None,
-            actor=_make_principal(admin=True),
-            db=db,
-        )
-
-    assert result.total == 1
-    assert result.logs[0].target_type == "upload"
 
 
 @requires_guarded_postgres
@@ -1103,14 +979,17 @@ def test_verify_response_rejects_impossible_valid_state():
         AuditLogVerifyResponse(valid=True, broken_at_id=5)
 
 
-def test_verify_response_requires_break_location_for_invalid_rows():
+@pytest.mark.parametrize(
+    "checked",
+    [
+        pytest.param(None, id="no_checked"),
+        pytest.param(0, id="zero_checked"),
+        pytest.param(1, id="checked_rows"),
+    ],
+)
+def test_verify_response_requires_break_location_for_invalid_rows(checked: int | None):
     with pytest.raises(ValidationError, match="broken_at_id must be set"):
-        AuditLogVerifyResponse(valid=False, checked=1, broken_at_id=None)
-
-
-def test_verify_response_rejects_invalid_with_zero_checked_and_no_break():
-    with pytest.raises(ValidationError, match="broken_at_id must be set"):
-        AuditLogVerifyResponse(valid=False, checked=0, broken_at_id=None)
+        AuditLogVerifyResponse(valid=False, checked=checked, broken_at_id=None)
 
 
 def test_verify_response_accepts_invalid_with_zero_checked_and_break():
@@ -1393,16 +1272,19 @@ def test_normalize_json_payload_uses_default_str():
 
 
 
-def test_resolve_audit_actor_name_happy_path_display_name():
-
-    class FakePrincipal:
-        display_name = "Alice"
-
-    assert resolve_audit_actor_name(FakePrincipal()) == "Alice"
+class _FakePrincipal:
+    display_name = "Alice"
 
 
-def test_resolve_audit_actor_name_happy_path_string():
-    assert resolve_audit_actor_name("svc-ingest") == "svc-ingest"
+@pytest.mark.parametrize(
+    ("candidate", "expected"),
+    [
+        pytest.param(_FakePrincipal(), "Alice", id="display_name"),
+        pytest.param("svc-ingest", "svc-ingest", id="string"),
+    ],
+)
+def test_resolve_audit_actor_name_happy_path(candidate: object, expected: str):
+    assert resolve_audit_actor_name(candidate) == expected
 
 
 

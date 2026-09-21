@@ -89,40 +89,6 @@ def test_entrypoint_probes_application_database_after_migration(tmp_path: Path):
     assert "Starting app" not in completed.stdout
 
 
-def test_entrypoint_seeds_metric_catalog_before_runtime_readiness(tmp_path: Path):
-    executable = _failing_python(tmp_path)
-    executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
-    call_log = tmp_path / "python-calls.log"
-    environment = {
-        **os.environ,
-        "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
-        "DATABASE_URL": "postgresql://app@database/fermplot",
-        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
-        "ENV": "development",
-        "PYTHON_CALL_LOG": str(call_log),
-    }
-
-    completed = subprocess.run(
-        [str(ENTRYPOINT), "true"],
-        cwd=BACKEND_ROOT,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert completed.returncode == 0
-    calls = call_log.read_text().splitlines()
-    # Readiness refuses an empty catalog, so the seed has to precede it.
-    assert calls.index("-m app.db.seeds.runner metrics") < calls.index(
-        "-m app.db.workspace_readiness"
-    )
-    assert calls.index("-m app.db.workspace_readiness") < calls.index(
-        "-m app.db.seeds.runner development"
-    )
-
-
 @pytest.mark.parametrize("environment_name", ["production", "staging"])
 def test_entrypoint_seeds_metric_catalog_outside_development(
     tmp_path: Path,

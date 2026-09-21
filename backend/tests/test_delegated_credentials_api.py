@@ -21,7 +21,6 @@ from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
-    DEFAULT_TTL_DAYS,
     InvalidDelegatedCredential,
     LOCK_TIMEOUT_MS,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
@@ -1523,7 +1522,7 @@ def test_the_default_lifetime_is_thirty_days(delegated):
     issued = datetime.fromisoformat(payload["credential"]["issued_at"])
     expires = datetime.fromisoformat(payload["credential"]["expires_at"])
 
-    assert expires - issued == timedelta(days=DEFAULT_TTL_DAYS)
+    assert expires - issued == timedelta(days=30)
     assert payload["credential"]["includes_future_study_runs"] is True
 
 
