@@ -50,6 +50,19 @@ metrics, quality, curation, comparison or workspace ownership.
   exists only where the code makes an unusual choice a competent reader would
   otherwise "fix", and it says why. Python docstrings are required by ruff;
   `.claude/skills/code-comments/SKILL.md` covers both.
+- UI copy: a heading and the controls. No subtitles, helper text or descriptions under
+  headings, cards, dialogs, fields or empty states, unless the text prevents a mistake
+  (destructive consequence, format or bound, why a control is disabled). Dialog
+  descriptions required by Radix are `sr-only`.
+- Removed means gone: no shims, no comment or doc describing deleted code, no test that
+  asserts a name or string from deleted code is absent.
+- Catch an exception only where the code recovers from it or translates it for the
+  caller; ruff rejects a blind `except` without a `noqa: BLE001 - reason`. A parser that
+  rejects a value records which value and why, as `services/screening_csv.py` does.
+- Tests assert behaviour through the public API, the database or rendered output. Do not
+  assert constants, enum values, model field lists or generated SQL text. Put shared
+  doubles and factories in `backend/tests/conftest.py` or an existing helper module.
+  Many existing tests and catch blocks predate these rules; do not copy them.
 - TypeScript: no `any`, Zod-validate external data, Server Components by default. Name
   files the way their neighbours are named.
 - Plans and specs live in a GitHub issue labelled `spec`, or in a file on the feature
