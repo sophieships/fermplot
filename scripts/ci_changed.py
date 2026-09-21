@@ -12,6 +12,64 @@ from pathlib import Path, PurePosixPath
 
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build")
 
+# A pull request touching one of these runs its full lanes before merge; every other
+# pull request runs the fast gate and is fully validated on main.
+SENSITIVE: dict[str, tuple[str, ...]] = {
+    "migrations": ("backend/alembic/",),
+    "auth": (
+        "backend/app/core/auth.py",
+        "backend/app/core/authorization.py",
+        "backend/app/core/delegated_",
+        "backend/app/core/passwords.py",
+        "backend/app/core/tokens.py",
+        "backend/app/middleware/",
+        "backend/app/api/endpoints/auth.py",
+        "backend/app/api/endpoints/api_tokens.py",
+        "backend/app/services/delegated_credentials.py",
+        "backend/app/services/password_reset.py",
+        "backend/app/services/sessions.py",
+    ),
+    "shared fixtures": (
+        "backend/tests/conftest.py",
+        "frontend/vitest.config.ts",
+        "frontend/src/features/runs/__tests__/setup.ts",
+    ),
+    "dependencies": (
+        "backend/pyproject.toml",
+        "backend/uv.lock",
+        "frontend/package.json",
+        "frontend/bun.lock",
+    ),
+    "CI config": (".github/", "Makefile", "scripts/", "docker/", "docker-compose"),
+    "worker containment": ("backend/app/workers/", "frontend/src/export/"),
+    "scientific algorithms": (
+        "backend/app/core/calculations.py",
+        "backend/app/core/exact_ratio.py",
+        "backend/app/db/corpus/",
+        "backend/app/schemas/scientific_specs.py",
+        "backend/app/services/analysis_methods.py",
+        "backend/app/services/derived_metrics.py",
+        "backend/app/services/scientific_",
+        "backend/app/services/unit_conversion.py",
+        "backend/app/services/unit_resolution.py",
+        "backend/tests/fixtures/scientific_regression/",
+        "backend/tests/scientific_regression/",
+        "sample-data/",
+    ),
+}
+
+
+def sensitive_reasons(paths: list[str]) -> list[str]:
+    """Return why a diff must run its full lanes before merge, or an empty list."""
+    return sorted(
+        {
+            f"{reason}: {path}"
+            for path in paths
+            for reason, prefixes in SENSITIVE.items()
+            if path.startswith(prefixes)
+        }
+    )
+
 
 @dataclass
 class LaneSelection:
@@ -124,8 +182,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
     return (LaneSelection.all(), unknown) if unknown else (lanes, [])
 
 
-def _git_changed_files(start: str, end: str, *, three_dot: bool) -> list[str] | None:
-    separator = "..." if three_dot else ".."
+def _git_changed_files(start: str, end: str) -> list[str] | None:
     try:
         result = subprocess.run(
             [
@@ -134,7 +191,7 @@ def _git_changed_files(start: str, end: str, *, three_dot: bool) -> list[str] | 
                 "core.quotepath=off",
                 "diff",
                 "--name-only",
-                f"{start}{separator}{end}",
+                f"{start}...{end}",
             ],
             check=True,
             capture_output=True,
@@ -174,18 +231,14 @@ def worktree_changed_files(base_ref: str, cwd: Path | None = None) -> list[str] 
     return sorted({path for path in committed + untracked if path})
 
 
-def _github_paths() -> list[str] | None:
+def github_paths() -> list[str] | None:
     event_name = os.environ.get("EVENT_NAME")
     if event_name == "pull_request":
         base = os.environ.get("PR_BASE_SHA", "")
         head = os.environ.get("PR_HEAD_SHA", "")
-        return _git_changed_files(base, head, three_dot=True) if base and head else None
-    if event_name == "push":
-        before = os.environ.get("PUSH_BEFORE_SHA", "")
-        current = os.environ.get("CURRENT_SHA", "")
-        if not before or before == "0" * 40 or not current:
-            return None
-        return _git_changed_files(before, current, three_dot=False)
+        return _git_changed_files(base, head) if base and head else None
+    # A push to main validates the whole snapshot: coalesced runs cover several merges,
+    # so the last push's diff says nothing about what the run must test.
     return None
 
 
@@ -202,7 +255,7 @@ def main() -> int:
     if args.paths_from_stdin:
         paths: list[str] | None = [path for line in sys.stdin for path in [line.strip()] if path]
     elif args.github:
-        paths = _github_paths()
+        paths = github_paths()
     else:
         paths = worktree_changed_files(args.base_ref)
 

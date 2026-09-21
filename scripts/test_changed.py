@@ -13,13 +13,19 @@ import ast
 import importlib.util
 import os
 import re
+import shlex
 import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ci_changed import worktree_changed_files  # noqa: E402
+from ci_changed import (  # noqa: E402
+    classify_paths,
+    github_paths,
+    sensitive_reasons,
+    worktree_changed_files,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
@@ -204,9 +210,74 @@ def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple
 
 
 
+CORE_MARK = "pytest.mark.core"
+
+
+def core_backend_tests() -> list[str]:
+    """Return the test files that carry the ``core`` marker."""
+    return sorted(
+        str(path.relative_to(REPO_ROOT))
+        for path in (BACKEND / "tests").rglob("test_*.py")
+        if CORE_MARK in path.read_text()
+    )
+
+
+def full_lane_reasons(paths: list[str]) -> list[str]:
+    """Return why a pull request must run its full lanes, or an empty list for the fast gate."""
+    reasons = sensitive_reasons(paths)
+    backend_paths = [p for p in paths if p.startswith("backend/")]
+    if backend_paths and select_backend_tests(backend_paths, backend_graph())[1]:
+        reasons.append("unclassifiable backend change")
+    other = [p for p in paths if not p.startswith(("backend/", "frontend/"))]
+    if classify_paths(other)[1]:
+        reasons.append("unclassified path")
+    return reasons
+
+
 def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> int:
     print("+ " + " ".join(command), file=sys.stderr, flush=True)
     return subprocess.run(command, cwd=cwd, env=env).returncode
+
+
+def gate(paths: list[str], dry_run: bool) -> int:
+    """Run the pull-request gate: full lanes for a sensitive diff, else the fast gate."""
+    reasons = full_lane_reasons(paths)
+    if reasons:
+        lanes, _ = classify_paths(paths)
+        print("ci-pr: full lanes, " + "; ".join(reasons), file=sys.stderr)
+        command = [sys.executable, "scripts/ci_gate.py", *lanes.make_targets().split()]
+        return 0 if dry_run else run(command, cwd=REPO_ROOT)
+
+    backend_paths = [p for p in paths if p.startswith("backend/")]
+    frontend_paths = [p for p in paths if p.startswith("frontend/")]
+    lanes = ["ci-compose"]
+    env = dict(os.environ)
+    core = core_backend_tests()
+    if not core:
+        print("ci-pr: no test carries the core marker; refusing an empty core set.", file=sys.stderr)
+        return 1
+    selected = select_backend_tests(backend_paths, backend_graph())[0] if backend_paths else []
+    backend_tests = sorted({*core, *selected})
+    env["TEST_PATHS"] = " ".join(t.removeprefix("backend/") for t in backend_tests)
+    lanes += ["ci-backend-docstyle", "ci-backend-docs-validate", "test-unit", "test-integration"]
+    if frontend_paths:
+        lanes.append("ci-frontend-static")
+        tests, fail_open = select_frontend_tests(frontend_paths, frontend_graph())
+        if fail_open:
+            lanes.append("ci-frontend-test")
+        elif tests:
+            env["FRONTEND_TEST_PATHS"] = " ".join(
+                shlex.quote(t.removeprefix("frontend/")) for t in tests
+            )
+            lanes.append("test-frontend")
+    print(
+        f"ci-pr: fast gate, {len(core)} core + {len(selected)} selected backend files: "
+        + " ".join(lanes),
+        file=sys.stderr,
+    )
+    if dry_run:
+        return 0
+    return run([sys.executable, "scripts/ci_gate.py", *lanes], cwd=REPO_ROOT, env=env)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -215,15 +286,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-ref", default="origin/main")
     parser.add_argument("--dry-run", action="store_true", help="print the plan only")
     parser.add_argument("--paths-from-stdin", action="store_true")
+    parser.add_argument("--github", action="store_true", help="diff from the Actions event")
+    parser.add_argument("--gate", action="store_true", help="run the pull-request gate")
+    parser.add_argument("--mode", action="store_true", help="print mode=fast or mode=full")
     args = parser.parse_args(argv)
 
     if args.paths_from_stdin:
         paths: list[str] | None = [line.strip() for line in sys.stdin if line.strip()]
+    elif args.github:
+        paths = github_paths()
     else:
         paths = worktree_changed_files(args.base_ref, REPO_ROOT)
+    if args.mode:
+        reasons = ["diff unresolvable"] if paths is None else full_lane_reasons(paths)
+        for reason in reasons:
+            print(f"full lanes: {reason}", file=sys.stderr)
+        print("mode=full" if reasons else "mode=fast")
+        return 0
     if paths is None:
         print("test-changed: diff unresolvable; running the full gate.", file=sys.stderr)
         return run([sys.executable, "scripts/ci_gate.py", "ci"], cwd=REPO_ROOT)
+    if args.gate:
+        return gate(paths, args.dry_run)
     if not paths:
         print("test-changed: nothing changed.", file=sys.stderr)
         return 0
