@@ -3,8 +3,8 @@ import {
   type RunSummaryAggregation,
   RunSummaryAggregationSchema,
 } from '@/lib/validation/runs.schema';
-import { logError } from '@/lib/error-utils';
 import { numericExtent } from '@/lib/numeric-extent';
+import { readStoredJson, removeStored, writeStoredJson } from '@/lib/storage';
 
 export interface MetricColumn {
   code: string;
@@ -45,29 +45,19 @@ export function serialiseMetricColumns(columns: readonly MetricColumn[]): string
 }
 
 export function readStoredMetricColumns(): MetricColumn[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(METRIC_COLUMNS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parseMetricColumns(parsed.filter((v) => typeof v === 'string')) : [];
-  } catch (error) {
-    logError(error, { operation: 'readStoredMetricColumns' });
-    return [];
-  }
+  const parsed = readStoredJson(METRIC_COLUMNS_STORAGE_KEY);
+  return Array.isArray(parsed)
+    ? parseMetricColumns(parsed.filter((v) => typeof v === 'string'))
+    : [];
 }
 
 export function storeMetricColumns(columns: readonly MetricColumn[]): void {
-  try {
-    // An empty set is stored as no entry, not as `[]`.
-    if (columns.length === 0) {
-      localStorage.removeItem(METRIC_COLUMNS_STORAGE_KEY);
-      return;
-    }
-    localStorage.setItem(METRIC_COLUMNS_STORAGE_KEY, JSON.stringify(serialiseMetricColumns(columns)));
-  } catch (error) {
-    logError(error, { operation: 'storeMetricColumns' });
+  // An empty set is stored as no entry, not as `[]`.
+  if (columns.length === 0) {
+    removeStored(METRIC_COLUMNS_STORAGE_KEY);
+    return;
   }
+  writeStoredJson(METRIC_COLUMNS_STORAGE_KEY, serialiseMetricColumns(columns));
 }
 
 export const AGGREGATION_LABEL: Record<RunSummaryAggregation, string> = {

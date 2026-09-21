@@ -1,4 +1,3 @@
-import { logError } from '@/lib/error-utils';
 import type { ExportOptions, RunView } from '../types';
 
 // OWASP's formula triggers. TAB and CR too: a reader that trims them hands the trigger
@@ -80,14 +79,9 @@ export async function exportRuns(runs: RunView[], options: ExportOptions): Promi
   const timestamp = new Date().toISOString().split('T')[0];
   const isCSV = options.format === 'csv';
 
-  try {
-    const content = isCSV ? runsToCSV(runs) : runsToJSON(runs);
-    const filename = `bioprocess-runs-${timestamp}.${isCSV ? 'csv' : 'json'}`;
-    const mimeType = isCSV ? 'text/csv' : 'application/json';
+  const content = isCSV ? runsToCSV(runs) : runsToJSON(runs);
+  const filename = `bioprocess-runs-${timestamp}.${isCSV ? 'csv' : 'json'}`;
+  const mimeType = isCSV ? 'text/csv' : 'application/json';
 
-    downloadBlob(new Blob([content], { type: mimeType }), filename);
-  } catch (err) {
-    logError(err);
-    throw err;
-  }
+  downloadBlob(new Blob([content], { type: mimeType }), filename);
 }

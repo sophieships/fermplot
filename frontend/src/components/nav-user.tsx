@@ -2,6 +2,7 @@
 
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
 import Link from 'next/link';
+import { toast } from 'sonner';
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -209,7 +210,9 @@ export function NavUser(): React.ReactElement {
                 <DropdownMenuRadioGroup
                   value={principal.active_workspace?.id ?? ''}
                   onValueChange={(workspaceId) => {
-                    void selectWorkspace(workspaceId).catch(() => undefined);
+                    void selectWorkspace(workspaceId).catch(() => {
+                      toast.error('Could not switch workspace. Try again.');
+                    });
                   }}
                 >
                   {principal.workspaces.map((workspace) => (
@@ -237,7 +240,9 @@ export function NavUser(): React.ReactElement {
                   value={activeDevPersona}
                   onValueChange={(personaKey) => {
                     void selectDevPersona(personaKey as (typeof devPersonas)[number]['key']).catch(
-                      () => undefined
+                      () => {
+                        toast.error('Could not switch development profile. Try again.');
+                      }
                     );
                   }}
                 >

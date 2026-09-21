@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { experimentKeys } from '@/features/experiments/lib/query-keys';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAPIError } from '@/lib/api/errors';
-import { logError } from '@/lib/error-utils';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -17,14 +16,7 @@ export function useExperiment(experimentId: string | null | undefined) {
 
   return useQuery({
     queryKey: experimentKeys.detail(scopeKey, experimentId),
-    queryFn: async ({ signal }) => {
-      try {
-        return await experimentsAPI.get(experimentId!, { signal });
-      } catch (error) {
-        if (!signal.aborted) logError(error, { experimentId, operation: 'fetchExperiment' });
-        throw error;
-      }
-    },
+    queryFn: ({ signal }) => experimentsAPI.get(experimentId!, { signal }),
     enabled: Boolean(experimentId),
     retry: retryUnlessRefused,
   });

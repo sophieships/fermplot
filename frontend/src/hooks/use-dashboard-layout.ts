@@ -7,6 +7,7 @@ import {
   WIDGET_REGISTRY,
   type WidgetId,
 } from '@/components/dashboard/widget-registry';
+import { readStoredJson, writeStoredJson } from '@/lib/storage';
 
 const STORAGE_KEY = 'dashboard-layout-v2';
 
@@ -28,28 +29,14 @@ export function useDashboardLayout() {
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const reconciled = reconcileLayout(JSON.parse(saved));
-        if (reconciled) {
-          setLayout(reconciled);
-        }
-      }
-    } catch (error) {
-      console.error('Failed to load dashboard layout:', error);
-    } finally {
-      setIsLoaded(true);
-    }
+    const reconciled = reconcileLayout(readStoredJson(STORAGE_KEY));
+    if (reconciled) setLayout(reconciled);
+    setIsLoaded(true);
   }, []);
 
   const updateLayout = useCallback((newLayout: WidgetId[]) => {
     setLayout(newLayout);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newLayout));
-    } catch (error) {
-      console.error('Failed to save dashboard layout:', error);
-    }
+    writeStoredJson(STORAGE_KEY, newLayout);
   }, []);
 
   const resetLayout = useCallback(() => {

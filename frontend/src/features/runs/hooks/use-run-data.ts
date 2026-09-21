@@ -11,7 +11,6 @@ import {
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
-import { logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
@@ -83,7 +82,6 @@ export function useRunData(
             );
           }
         }
-        if (!signal.aborted) logError(error, { runId, dataRevision, operation: 'fetchData' });
         throw error;
       }
     },

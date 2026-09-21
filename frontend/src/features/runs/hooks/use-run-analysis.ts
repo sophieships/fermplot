@@ -46,16 +46,7 @@ export function useRunAnalysisRuns(runId: string, limit: number = ANALYSIS_RUN_H
 
   return useQuery({
     queryKey: ['analysis', scopeKey, runId, 'runs', { limit }],
-    queryFn: async () => {
-      try {
-        return await analysisAPI.list({ run_id: runId, limit });
-      } catch (error) {
-        // Logged here: the UI only shows a sentence. `retry: 1` (`lib/query-client.ts`) means two
-        // records per visible failure.
-        logError(error, { runId, limit, operation: 'fetchRunAnalysisRuns' });
-        throw error;
-      }
-    },
+    queryFn: () => analysisAPI.list({ run_id: runId, limit }),
   });
 }
 
@@ -66,14 +57,7 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
 
   const derivedMetrics = useQuery({
     queryKey: ['analysis', scopeKey, runId, 'derived', qualityFilter],
-    queryFn: async () => {
-      try {
-        return await analysisAPI.derivedMetrics(runId, { quality: qualityFilter });
-      } catch (error) {
-        logError(error, { runId, qualityFilter, operation: 'fetchDerivedMetrics' });
-        throw error;
-      }
-    },
+    queryFn: () => analysisAPI.derivedMetrics(runId, { quality: qualityFilter }),
   });
 
   const analysisRuns = useRunAnalysisRuns(runId);

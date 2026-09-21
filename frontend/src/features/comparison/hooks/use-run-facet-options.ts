@@ -2,7 +2,6 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import { logError } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export interface FacetOption {
@@ -24,14 +23,7 @@ export function useRunFacetOptions({
   const { scopeKey } = useCurrentUser();
   const query = useQuery({
     queryKey: ['run-facets', scopeKey],
-    queryFn: async () => {
-      try {
-        return await runsAPI.facets();
-      } catch (error) {
-        logError(error, { operation: 'fetchRunFacets' });
-        throw error;
-      }
-    },
+    queryFn: () => runsAPI.facets(),
     staleTime: 5 * 60 * 1000,
     // Only while the sheet is open: a facets read per page load pays for a list nobody opened.
     enabled,

@@ -1,6 +1,8 @@
 // Under `NEXT_PUBLIC_AUTH_MODE=jwt` a 401 usually means the access cookie expired: the
 // client refreshes once and retries, and goes to /login only when the refresh is refused.
 
+import { NetworkError, TimeoutError } from './errors';
+
 const AUTH_ROUTE_PREFIXES = [
   '/login',
   '/request-access',
@@ -21,6 +23,8 @@ const NO_REFRESH_ENDPOINTS = [
   '/auth/forgot-password',
   '/auth/password-reset',
 ] as const;
+
+const PLACEHOLDER_ORIGIN = 'http://placeholder.invalid';
 
 function apiBase(): string {
   return process.env.NEXT_PUBLIC_API_URL || '/api';
@@ -45,12 +49,8 @@ export function shouldAttemptRefresh(url: string): boolean {
   // Auth routes expect an anonymous visitor; refreshing there is a refused refresh (a
   // backend warning and a rate-limit hit) on every visit.
   if (typeof window !== 'undefined' && isAuthRoute(window.location.pathname)) return false;
-  let pathname: string;
-  try {
-    pathname = new URL(url, 'http://placeholder.invalid').pathname;
-  } catch {
-    return false;
-  }
+  if (!URL.canParse(url, PLACEHOLDER_ORIGIN)) return false;
+  const { pathname } = new URL(url, PLACEHOLDER_ORIGIN);
   return !NO_REFRESH_ENDPOINTS.some((endpoint) => pathname.endsWith(endpoint));
 }
 
@@ -75,9 +75,21 @@ const REFRESH_TIMEOUT_MS = 30_000;
 
 let inflightRefresh: Promise<boolean> | null = null;
 
+function refreshTransportFailure(error: unknown): Error {
+  if (error instanceof DOMException && error.name === 'TimeoutError') {
+    return new TimeoutError(
+      `Session refresh timed out after ${REFRESH_TIMEOUT_MS}ms`,
+      REFRESH_TIMEOUT_MS
+    );
+  }
+  return new NetworkError('Session refresh failed', error);
+}
+
 /**
  * Rotate the session cookies once however many callers ask: parallel 401s share one
  * promise. Raw `fetch`, because `apiClient` would re-enter the 401 handling this serves.
+ * `true` refreshed, `false` the server refused, and it throws when the server was never
+ * reached — a blinking network is not a reason to send a signed-in person to /login.
  */
 export function refreshSession(): Promise<boolean> {
   if (inflightRefresh) return inflightRefresh;
@@ -90,8 +102,8 @@ export function refreshSession(): Promise<boolean> {
         signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       });
       return response.ok;
-    } catch {
-      return false;
+    } catch (error) {
+      throw refreshTransportFailure(error);
     } finally {
       inflightRefresh = null;
     }

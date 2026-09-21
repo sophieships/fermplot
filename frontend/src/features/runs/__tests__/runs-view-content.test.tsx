@@ -115,6 +115,29 @@ describe('RunsViewContent', () => {
     expect(screen.getByText(/Network error/)).toBeInTheDocument();
   });
 
+  it('shows the failure when the run summaries cannot be read', async () => {
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [
+        {
+          id: 'run-1',
+          name: 'Run 1',
+          status: RunStatus.COMPLETED,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    } as never);
+    vi.mocked(runsAPI.summary).mockRejectedValue(new Error('summary unavailable'));
+
+    renderWithProviders(<RunsView />);
+
+    expect(
+      await screen.findByText('Could not read the run summaries: summary unavailable')
+    ).toBeInTheDocument();
+  });
+
   it('retries API call when retry button is clicked', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list)
@@ -310,6 +333,23 @@ describe('RunsViewContent filtered export', () => {
     expect(csv.split('\n')).toHaveLength(2);
     expect(csv).toContain('Filtered Run 1');
     expect(exportPageCalls()).toHaveLength(0);
+  });
+
+  it('tells the user when the selected-runs export fails', async () => {
+    const user = userEvent.setup();
+    const matching = filteredRuns(3);
+    vi.mocked(runsAPI.list).mockImplementation(async () => pageOf(matching, SCREEN_ROWS, 0));
+    vi.mocked(URL.createObjectURL).mockImplementationOnce(() => {
+      throw new Error('download blocked');
+    });
+
+    renderWithProviders(<RunsView />);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith('Could not export runs: download blocked')
+    );
   });
 });
 

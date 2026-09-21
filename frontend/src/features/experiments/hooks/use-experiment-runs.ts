@@ -5,7 +5,6 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { experimentKeys } from '@/features/experiments/lib/query-keys';
 import { DEFAULT_RUNS_SORT } from '@/features/runs/lib/run-sort';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
-import { logError } from '@/lib/error-utils';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -24,14 +23,7 @@ export function useExperimentRuns(experimentId: string, offset: number) {
 
   return useQuery({
     queryKey: experimentKeys.runs(scopeKey, experimentId, params),
-    queryFn: async ({ signal }) => {
-      try {
-        return await runsAPI.list(params, { signal });
-      } catch (error) {
-        if (!signal.aborted) logError(error, { experimentId, operation: 'fetchExperimentRuns' });
-        throw error;
-      }
-    },
+    queryFn: ({ signal }) => runsAPI.list(params, { signal }),
     placeholderData: (previousData, previousQuery) =>
       isAccessRefusal(previousQuery?.state.error) ? undefined : previousData,
     retry: retryUnlessRefused,

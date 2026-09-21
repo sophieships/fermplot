@@ -27,6 +27,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
+import { readStoredJson, writeStoredJson } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import type { RunFacets } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -62,7 +63,8 @@ const FILTER_FIELDS: readonly FilterParam[] = [
   'campaign',
 ];
 
-// localStorage is hand-editable. `href` goes straight to `router.push`, so it must be an in-app path.
+// Stored history is hand-editable. `href` goes straight to `router.push`, so it must be an
+// in-app path.
 const RecentSelectionSchema = z.object({
   label: z.string().min(1),
   // `//host` and `/\host` are protocol-relative, and the URL parser strips tab/CR/LF
@@ -88,30 +90,19 @@ interface PaletteSection {
 
 /** Stored jump history, newest first; malformed storage yields none rather than throwing. */
 function readRecentSelections(): RecentSelection[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = RecentSelectionsSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success) {
-      logError(parsed.error, { context: 'SearchModal.readRecentSelections' });
-      return [];
-    }
-    return parsed.data.slice(0, RECENT_LIMIT);
-  } catch (error) {
-    logError(error, { context: 'SearchModal.readRecentSelections' });
+  const stored = readStoredJson(RECENT_STORAGE_KEY);
+  if (stored === null) return [];
+  const parsed = RecentSelectionsSchema.safeParse(stored);
+  if (!parsed.success) {
+    logError(parsed.error, { context: 'SearchModal.readRecentSelections' });
     return [];
   }
+  return parsed.data.slice(0, RECENT_LIMIT);
 }
 
 function rememberSelection(selection: RecentSelection): void {
-  try {
-    const previous = readRecentSelections().filter((entry) => entry.href !== selection.href);
-    const next = [selection, ...previous].slice(0, RECENT_LIMIT);
-    window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
-  } catch (error) {
-    logError(error, { context: 'SearchModal.rememberSelection' });
-  }
+  const previous = readRecentSelections().filter((entry) => entry.href !== selection.href);
+  writeStoredJson(RECENT_STORAGE_KEY, [selection, ...previous].slice(0, RECENT_LIMIT));
 }
 
 function optionDomId(index: number): string {

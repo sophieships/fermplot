@@ -12,7 +12,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
-import { logError } from '@/lib/error-utils';
+import { getErrorMessage, logError } from '@/lib/error-utils';
+import { readStored, writeStored } from '@/lib/storage';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
@@ -92,22 +93,12 @@ export function toRunView(summary: RunSummary): RunView {
 const DENSITY_STORAGE_KEY = 'runs_density';
 
 function getDensityFromStorage(): RunsDensity {
-  if (typeof window === 'undefined') return 'comfortable';
-  try {
-    const value = localStorage.getItem(DENSITY_STORAGE_KEY);
-    return value === 'comfortable' || value === 'compact' ? value : 'comfortable';
-  } catch (e) {
-    logError(e);
-    return 'comfortable';
-  }
+  const value = readStored(DENSITY_STORAGE_KEY);
+  return value === 'comfortable' || value === 'compact' ? value : 'comfortable';
 }
 
 function storeDensity(density: RunsDensity): void {
-  try {
-    localStorage.setItem(DENSITY_STORAGE_KEY, density);
-  } catch (e) {
-    logError(e);
-  }
+  writeStored(DENSITY_STORAGE_KEY, density);
 }
 
 function RunsViewContent() {
@@ -204,6 +195,7 @@ function RunsViewContent() {
         runsAPI.facets(facetParams, { signal: controller.signal }).catch((facetError) => {
           if (!controller.signal.aborted) {
             logError(facetError, { context: 'RunsView.loadFacets' });
+            toast.error('The filter options could not be read.');
           }
           return null;
         }),
@@ -245,7 +237,9 @@ function RunsViewContent() {
       .list({ limit: 1 }, { signal: controller.signal })
       .then((response) => setWorkspaceTotal(response.total))
       .catch((error) => {
-        if (!controller.signal.aborted) logError(error, { context: 'RunsView.workspaceTotal' });
+        if (controller.signal.aborted) return;
+        logError(error, { context: 'RunsView.workspaceTotal' });
+        toast.error('The number of runs in this workspace could not be read.');
       });
     return () => controller.abort();
   }, []);
@@ -279,7 +273,8 @@ function RunsViewContent() {
       try {
         await exportRuns(selectedRuns, { format: 'csv' });
       } catch (err) {
-        logError(err);
+        logError(err, { context: 'RunsView.exportSelection' });
+        toast.error(`Could not export runs: ${getErrorMessage(err)}`);
       }
       return;
     }
@@ -310,8 +305,7 @@ function RunsViewContent() {
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err, { context: 'RunsView.exportFilter' });
-      const message = err instanceof Error ? err.message : 'Failed to export runs';
-      toast.error(`Could not export runs: ${message}`);
+      toast.error(`Could not export runs: ${getErrorMessage(err)}`);
     } finally {
       exportControllerRef.current = null;
       setExporting(false);
@@ -529,6 +523,12 @@ function RunsViewContent() {
           <Button variant="outline" size="sm" onClick={loadData}>
             Retry
           </Button>
+        </Alert>
+      ) : null}
+
+      {summary.error ? (
+        <Alert variant="error" className="shrink-0">
+          <AlertDescription>{`Could not read the run summaries: ${summary.error}`}</AlertDescription>
         </Alert>
       ) : null}
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readStoredJson, writeStoredJson } from '@/lib/storage';
 
 const STORAGE_KEY = 'fermplot.compare.recent-cohorts';
 
@@ -22,16 +23,8 @@ function cohortKey(cohort: Pick<RecentCohort, 'runIds'>): string {
 }
 
 export function readRecentCohorts(): RecentCohort[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = RecentCohortListSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : [];
-  } catch {
-    // A private-mode browser throws on read.
-    return [];
-  }
+  const parsed = RecentCohortListSchema.safeParse(readStoredJson(STORAGE_KEY));
+  return parsed.success ? parsed.data : [];
 }
 
 export function rememberCohort(cohort: RecentCohort): RecentCohort[] {
@@ -40,12 +33,7 @@ export function rememberCohort(cohort: RecentCohort): RecentCohort[] {
     0,
     MAX_RECENT_COHORTS
   );
-  if (typeof window === 'undefined') return next;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Quota exceeded or storage refused: the list is a convenience, so the error is dropped.
-  }
+  writeStoredJson(STORAGE_KEY, next);
   return next;
 }
 

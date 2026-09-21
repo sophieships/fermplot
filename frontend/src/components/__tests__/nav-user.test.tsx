@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NavUser } from '@/components/nav-user';
@@ -9,6 +9,10 @@ import { useCurrentUser } from '@/providers/auth-provider';
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
 }));
+
+const toastMocks = vi.hoisted(() => ({ error: vi.fn() }));
+
+vi.mock('sonner', () => ({ toast: { error: toastMocks.error } }));
 
 const workspace = {
   id: '00000000-0000-0000-0000-000000000100',
@@ -80,6 +84,7 @@ function renderNav(): void {
 describe('NavUser', () => {
   beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+    toastMocks.error.mockClear();
   });
 
   afterEach(() => {
@@ -157,6 +162,31 @@ describe('NavUser', () => {
     });
     await user.click(companyOption);
     expect(selectWorkspace).toHaveBeenCalledWith(companyWorkspace.id);
+  });
+
+  it('tells the user when the workspace switch fails', async () => {
+    const selectWorkspace = vi.fn().mockRejectedValue(new Error('switch refused'));
+    vi.mocked(useCurrentUser).mockReturnValue(
+      currentUser({
+        principal: workspaceAdminPrincipal(),
+        selectWorkspace,
+      })
+    );
+    const user = userEvent.setup();
+    renderNav();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'WA Workspace Administrator workspace-administrator@fermplot.local Development Sandbox',
+      })
+    );
+    await user.click(
+      screen.getByRole('menuitemradio', { name: 'Fictional Company History admin' })
+    );
+
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith('Could not switch workspace. Try again.')
+    );
   });
 
   it('supports keyboard navigation and selection in the workspace switcher', async () => {

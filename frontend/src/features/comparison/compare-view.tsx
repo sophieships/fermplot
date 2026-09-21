@@ -132,7 +132,7 @@ export default function CompareView() {
     [selectedRunIds, runNames]
   );
 
-  // Read on the client only: `localStorage` is not available during the server render.
+  // Read on the client only: browser storage is not available during the server render.
   useEffect(() => setRecent(readRecentCohorts()), []);
 
   // The label is held in a ref, synced in its own effect declared first, so a name arriving

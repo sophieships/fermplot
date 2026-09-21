@@ -2,6 +2,7 @@
 
 import { IconCircleCheck, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -126,7 +127,10 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         metricsAPI
           .list({ limit: METRICS_PAGE_LIMIT })
           .then((result) => result.metrics.filter((metric) => metric.is_active))
-          .catch(() => null),
+          .catch((catalogError: unknown) => {
+            toast.error(`The metric list could not be read: ${getApiErrorMessage(catalogError)}`);
+            return null;
+          }),
       ]);
       setMappings(response.mappings);
       if (catalog) {

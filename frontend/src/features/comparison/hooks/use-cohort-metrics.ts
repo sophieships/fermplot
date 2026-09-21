@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { metricNameWithoutUnit, type PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
@@ -51,9 +52,10 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
         );
       } catch (error) {
         if (controller.signal.aborted) return;
-        // Quiet: the chip bar falls back to the metrics the comparison itself returned.
         logError(error, { operation: 'fetchCohortMetrics' });
+        // The chip bar falls back to the metrics the comparison itself returned.
         setMetrics([]);
+        toast.error('The metric list for this cohort could not be read.');
       } finally {
         if (controllerRef.current === controller) {
           controllerRef.current = null;
