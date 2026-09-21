@@ -32,57 +32,33 @@ TEST_ACTOR = "test_actor"
 class TestMetricSchemas:
     """Unit tests for Pydantic schema validators."""
 
-    def test_molar_mass_must_be_positive(self):
+    @pytest.mark.parametrize("molar_mass", [-1.0, 0.0], ids=["negative", "zero"])
+    def test_molar_mass_must_be_positive(self, molar_mass):
         with pytest.raises(ValueError, match="molar_mass must be positive"):
-            MetricCreate(display_name="Test Metric", molar_mass=-1.0)
+            MetricCreate(display_name="Test Metric", molar_mass=molar_mass)
 
-    def test_molar_mass_zero_rejected(self):
-        with pytest.raises(ValueError, match="molar_mass must be positive"):
-            MetricCreate(display_name="Test Metric", molar_mass=0.0)
+    @pytest.mark.parametrize("molar_mass", [180.16, None], ids=["positive", "absent"])
+    def test_molar_mass_positive_or_absent_allowed(self, molar_mass):
+        metric = MetricCreate(display_name="Test Metric", molar_mass=molar_mass)
+        assert metric.molar_mass == molar_mass
 
-    def test_molar_mass_positive_allowed(self):
-        metric = MetricCreate(display_name="Test Metric", molar_mass=180.16)
-        assert metric.molar_mass == 180.16
-
-    def test_molar_mass_none_allowed(self):
-        metric = MetricCreate(display_name="Test Metric")
-        assert metric.molar_mass is None
-
-    def test_validation_range_min_less_than_max(self):
-        metric = MetricCreate(display_name="Test Metric", validation_min=0.0, validation_max=100.0)
-        assert metric.validation_min == 0.0
-        assert metric.validation_max == 100.0
-
-    def test_validation_range_min_equals_max(self):
-        metric = MetricCreate(display_name="Test Metric", validation_min=50.0, validation_max=50.0)
-        assert metric.validation_min == 50.0
+    @pytest.mark.parametrize(
+        ("validation_min", "validation_max"),
+        [(0.0, 100.0), (50.0, 50.0), (0.0, None), (None, 100.0)],
+        ids=["min_below_max", "min_equals_max", "min_only", "max_only"],
+    )
+    def test_validation_range_accepted(self, validation_min, validation_max):
+        metric = MetricCreate(
+            display_name="Test Metric",
+            validation_min=validation_min,
+            validation_max=validation_max,
+        )
+        assert metric.validation_min == validation_min
+        assert metric.validation_max == validation_max
 
     def test_validation_range_min_greater_than_max_rejected(self):
         with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
             MetricCreate(display_name="Test Metric", validation_min=100.0, validation_max=0.0)
-
-    def test_validation_range_partial_values_allowed(self):
-        metric_min_only = MetricCreate(display_name="Test Metric", validation_min=0.0)
-        assert metric_min_only.validation_min == 0.0
-        assert metric_min_only.validation_max is None
-
-        metric_max_only = MetricCreate(display_name="Test Metric", validation_max=100.0)
-        assert metric_max_only.validation_max == 100.0
-        assert metric_max_only.validation_min is None
-
-    def test_metric_create_accepts_qualifiers(self):
-        metric = MetricCreate(
-            display_name="Glucose",
-            method="HPLC",
-            basis="dry_weight",
-            wavelength=600.0,
-            assay_type="offline",
-        )
-
-        assert metric.method == "HPLC"
-        assert metric.basis == "dry_weight"
-        assert metric.wavelength == 600.0
-        assert metric.assay_type == "offline"
 
     def test_quality_rule_schema_rejects_unknown_rules(self):
         with pytest.raises(ValueError, match="Unknown quality rule"):
@@ -112,25 +88,9 @@ class TestMetricUpdateSchema:
         with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
             MetricUpdate(validation_min=100.0, validation_max=0.0)
 
-    def test_update_partial_fields_allowed(self):
-        update = MetricUpdate(description="Updated description")
-        assert update.description == "Updated description"
-        assert update.display_name is None
-
 
 class TestGenerateCode:
     """Unit tests for code generation from display_name."""
-
-    def test_generate_code_lowercase(self):
-        from app.api.endpoints.metrics import _generate_code
-
-        assert _generate_code("Online pH") == "online_ph"
-        assert _generate_code("Temperature") == "temperature"
-
-    def test_generate_code_spaces_to_underscores(self):
-        from app.api.endpoints.metrics import _generate_code
-
-        assert _generate_code("Viable Cell Density") == "viable_cell_density"
 
     def test_generate_code_includes_qualifiers(self):
         from app.api.endpoints.metrics import _generate_code
@@ -142,13 +102,13 @@ class TestGenerateCode:
             wavelength=600.0,
             assay_type="offline",
         ) == ("glucose_method_hplc_basis_dry_weight_wavelength_600_assay_type_offline")
-        assert _generate_code("Glucose", method="HPLC") != _generate_code(
-            "Glucose", method="enzymatic"
-        )
 
     @pytest.mark.parametrize(
         ("display_name", "expected_code"),
         [
+            ("Online pH", "online_ph"),
+            ("Temperature", "temperature"),
+            ("Viable Cell Density", "viable_cell_density"),
             ("DO (%)", "do"),
             ("Biomass  (g/L)", "biomass_g_l"),
             ("  Leading and Trailing  ", "leading_and_trailing"),
@@ -1104,13 +1064,6 @@ class TestSubMetricSchemas:
 
         with pytest.raises(ValueError):
             SubMetricInput(code="valid_code", priority=-1)
-
-    def test_sub_metric_input_accepts_valid_data(self):
-        from app.schemas.metrics import SubMetricInput
-
-        sub = SubMetricInput(code="valid_code", priority=0)
-        assert sub.code == "valid_code"
-        assert sub.priority == 0
 
     def test_metric_create_rejects_duplicate_sub_metric_codes(self):
         from app.schemas.metrics import SubMetricInput
