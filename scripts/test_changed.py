@@ -118,7 +118,10 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
             if Path(raw).name.startswith("test_") and raw.endswith(".py"):
                 selected.add(raw)
                 continue
-            return [], True  # conftest, fixtures, factories: owned by every test
+            # pytest hands a conftest's fixtures to tests that never import it.
+            shared = {name for name in graph if name.split(".")[-1] == "conftest"}
+            if name in shared or any(name in closure(graph, conftest) for conftest in shared):
+                return [], True
         affected: set[str] = set()
         for test_name, imports in graph.items():
             if not test_name.startswith("tests.") or not test_name.split(".")[-1].startswith("test_"):
