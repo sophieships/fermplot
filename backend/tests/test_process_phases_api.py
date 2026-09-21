@@ -6,38 +6,13 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from starlette.requests import Request
 
 from app.api.endpoints import runs
 from app.models.domain import ProcessPhase, Run, RunEvent
-from app.schemas.auth import Principal
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
-
-
-def _principal() -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="tester",
-        principal_type="service",
-        roles=["admin"],
-    )
-
-
-def _request(path: str = "/api/runs/run-id/phases") -> Request:
-    scope = {
-        "type": "http",
-        "method": "GET",
-        "path": path,
-        "headers": [],
-        "query_string": b"",
-        "client": ("127.0.0.1", 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    return Request(scope)
 
 
 class FakePhaseDB:
@@ -109,7 +84,7 @@ def _event(run_id, event_type="induction", event_ts_utc=None):
     )
 
 
-def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
+def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch, principal_factory, http_request):
     run = _run()
     start_event = _event(run.id, event_type="feed_start")
     db = FakePhaseDB(run, events=[start_event])
@@ -118,7 +93,7 @@ def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
     monkeypatch.setattr(runs, "bump_run_data_revisions", _fake_bump(run))
 
     result = runs.create_run_phase(
-        request=_request(f"/api/runs/{run.id}/phases"),
+        request=http_request(path=f"/api/runs/{run.id}/phases"),
         run_id=run.id,
         phase=ProcessPhaseCreate(
             phase_type="Feed",
@@ -127,7 +102,7 @@ def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
             end_time_hours=36.0,
             metadata={"feed": "glucose"},
         ),
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 
@@ -140,7 +115,7 @@ def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
     assert audit_calls[0]["target_type"] == "process_phase"
 
 
-def test_list_run_phases_returns_intervals_in_run_scope():
+def test_list_run_phases_returns_intervals_in_run_scope(principal_factory, http_request):
     run = _run()
     now = datetime.now(timezone.utc)
     phase = ProcessPhase(
@@ -155,9 +130,9 @@ def test_list_run_phases_returns_intervals_in_run_scope():
     db = FakePhaseDB(run, phases=[phase])
 
     result = runs.list_run_phases(
-        request=_request(f"/api/runs/{run.id}/phases"),
+        request=http_request(path=f"/api/runs/{run.id}/phases"),
         run_id=run.id,
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 
@@ -170,6 +145,8 @@ def test_list_run_phases_returns_intervals_in_run_scope():
 def test_update_run_phase_hides_foreign_event_existence(
     monkeypatch,
     event_exists,
+    principal_factory,
+    http_request,
 ):
     run = _run()
     other_run_id = uuid4()
@@ -188,11 +165,11 @@ def test_update_run_phase_hides_foreign_event_existence(
 
     with pytest.raises(HTTPException) as exc_info:
         runs.update_run_phase(
-            request=_request(f"/api/runs/{run.id}/phases/{phase.id}"),
+            request=http_request(path=f"/api/runs/{run.id}/phases/{phase.id}"),
             run_id=run.id,
             phase_id=phase.id,
             phase_update=ProcessPhaseUpdate(start_event_id=event.id),
-            actor=_principal(),
+            actor=principal_factory(),
             db=db,
         )
 
@@ -200,7 +177,7 @@ def test_update_run_phase_hides_foreign_event_existence(
     assert exc_info.value.detail == "start_event_id not found"
 
 
-def test_update_run_phase_audits_description_and_metadata(monkeypatch):
+def test_update_run_phase_audits_description_and_metadata(monkeypatch, principal_factory, http_request):
     run = _run()
     now = datetime.now(timezone.utc)
     phase = ProcessPhase(
@@ -219,14 +196,14 @@ def test_update_run_phase_audits_description_and_metadata(monkeypatch):
     monkeypatch.setattr(runs, "bump_run_data_revisions", _fake_bump(run))
 
     result = runs.update_run_phase(
-        request=_request(f"/api/runs/{run.id}/phases/{phase.id}"),
+        request=http_request(path=f"/api/runs/{run.id}/phases/{phase.id}"),
         run_id=run.id,
         phase_id=phase.id,
         phase_update=ProcessPhaseUpdate(
             description="new note",
             metadata={"operator": "b"},
         ),
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 

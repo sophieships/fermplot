@@ -6,8 +6,6 @@ from uuid import uuid4
 
 import pytest
 
-from fastapi.testclient import TestClient
-from starlette.requests import Request
 
 from app.api.endpoints.metric_mappings import (
     confirm_metric_mapping,
@@ -15,9 +13,6 @@ from app.api.endpoints.metric_mappings import (
     list_run_metric_mappings,
     update_metric_mapping,
 )
-from app.core.auth import require_auth
-from app.db.database import get_db
-from app.main import app
 from app.models.domain import (
     DataSource,
     MeasurementRaw,
@@ -28,32 +23,8 @@ from app.models.domain import (
     UnitAlias,
     UploadedFile,
 )
-from app.schemas.auth import Principal
 from app.schemas.metric_mappings import MetricMappingUpdate
 from tests.db_doubles import FakeQuery
-
-
-def _principal() -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="mapping-reviewer",
-        principal_type="service",
-        roles=["admin"],
-    )
-
-
-def _request(method: str = "GET", path: str = "/api/runs/run-1/metric-mappings") -> Request:
-    scope = {
-        "type": "http",
-        "method": method,
-        "path": path,
-        "headers": [],
-        "query_string": b"",
-        "client": ("127.0.0.1", 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    return Request(scope)
 
 
 class FakeMappingDb:
@@ -256,11 +227,11 @@ def _mapping_fixture():
     )
 
 
-def test_list_run_metric_mappings_returns_review_table_context():
+def test_list_run_metric_mappings_returns_review_table_context(http_request):
     fixture = _mapping_fixture()
 
     result = list_run_metric_mappings(
-        request=_request(path=f"/api/runs/{fixture.run.id}/metric-mappings"),
+        request=http_request(path=f"/api/runs/{fixture.run.id}/metric-mappings"),
         run_id=fixture.run.id,
         confirmation_state="all",
         resolution_method=None,
@@ -283,11 +254,11 @@ def test_list_run_metric_mappings_returns_review_table_context():
     assert row.source_data_context.value_numeric_max == 0.5
 
 
-def test_list_data_source_metric_mappings_applies_review_filters():
+def test_list_data_source_metric_mappings_applies_review_filters(http_request):
     fixture = _mapping_fixture()
 
     result = list_data_source_metric_mappings(
-        request=_request(path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"),
+        request=http_request(path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"),
         data_source_id=fixture.data_source.id,
         confirmation_state="confirmed",
         resolution_method="auto_created",
@@ -304,7 +275,7 @@ def test_list_data_source_metric_mappings_applies_review_filters():
     assert "metric_mappings.resolution_method" in filter_text
 
 
-def test_large_raw_rows_response_bounded():
+def test_large_raw_rows_response_bounded(http_request):
     fixture = _mapping_fixture()
     job_id = uuid4()
     fixture.db.raw_rows = [
@@ -324,7 +295,7 @@ def test_large_raw_rows_response_bounded():
     ]
 
     result = list_data_source_metric_mappings(
-        request=_request(path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"),
+        request=http_request(path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"),
         data_source_id=fixture.data_source.id,
         confirmation_state="all",
         resolution_method=None,
@@ -344,7 +315,7 @@ def test_large_raw_rows_response_bounded():
     assert [sample.row_index for sample in context.sample_values] == [0, 1, 2, 3, 4]
 
 
-def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):
+def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch, principal_factory, http_request):
     fixture = _mapping_fixture()
     manual_metric = MeasurementType(
         id=uuid4(),
@@ -369,7 +340,7 @@ def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):
     )
 
     result = update_metric_mapping(
-        request=_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
+        request=http_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
         mapping_id=fixture.mapping.id,
         payload=MetricMappingUpdate(
             measurement_type_code="biomass_od_600",
@@ -377,7 +348,7 @@ def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):
             candidates=[],
             confirm=True,
         ),
-        actor=_principal(),
+        actor=principal_factory(display_name="mapping-reviewer"),
         db=fixture.db,
     )
 
@@ -395,7 +366,7 @@ def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):
     assert audit_calls[0]["target_type"] == "metric_mapping"
 
 
-def test_confirming_an_assumed_default_unit_stops_the_assumption(monkeypatch):
+def test_confirming_an_assumed_default_unit_stops_the_assumption(monkeypatch, principal_factory, http_request):
     fixture = _mapping_fixture()
     fixture.mapping.unit_resolution = "absent_default"
     fixture.mapping.unit_symbol_raw = None
@@ -405,10 +376,10 @@ def test_confirming_an_assumed_default_unit_stops_the_assumption(monkeypatch):
     )
 
     result = update_metric_mapping(
-        request=_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
+        request=http_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
         mapping_id=fixture.mapping.id,
         payload=MetricMappingUpdate(unit_id=fixture.unit.id),
-        actor=_principal(),
+        actor=principal_factory(display_name="mapping-reviewer"),
         db=fixture.db,
     )
 
@@ -418,7 +389,7 @@ def test_confirming_an_assumed_default_unit_stops_the_assumption(monkeypatch):
 
 
 @pytest.mark.parametrize("resolution", ["resolved", "explicit_unresolved"])
-def test_clearing_a_unit_records_that_none_is_supplied(monkeypatch, resolution):
+def test_clearing_a_unit_records_that_none_is_supplied(monkeypatch, resolution, principal_factory, http_request):
     fixture = _mapping_fixture()
     fixture.mapping.unit_resolution = resolution
     if resolution == "explicit_unresolved":
@@ -431,10 +402,10 @@ def test_clearing_a_unit_records_that_none_is_supplied(monkeypatch, resolution):
     )
 
     update_metric_mapping(
-        request=_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
+        request=http_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
         mapping_id=fixture.mapping.id,
         payload=MetricMappingUpdate(clear_unit=True),
-        actor=_principal(),
+        actor=principal_factory(display_name="mapping-reviewer"),
         db=fixture.db,
     )
 
@@ -443,7 +414,7 @@ def test_clearing_a_unit_records_that_none_is_supplied(monkeypatch, resolution):
     assert fixture.db.commits == 1
 
 
-def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch):
+def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch, principal_factory, http_request):
     fixture = _mapping_fixture()
     fixture.mapping.resolution_method = "exact"
     fixture.mapping.confidence = 100.0
@@ -455,7 +426,7 @@ def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch):
     )
 
     result = update_metric_mapping(
-        request=_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
+        request=http_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
         mapping_id=fixture.mapping.id,
         payload=MetricMappingUpdate(
             measurement_type_code="od_600",
@@ -463,7 +434,7 @@ def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch):
             confidence=100.0,
             candidates=[],
         ),
-        actor=_principal(),
+        actor=principal_factory(display_name="mapping-reviewer"),
         db=fixture.db,
     )
 
@@ -473,7 +444,7 @@ def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch):
     assert audit_calls == []
 
 
-def test_confirm_metric_mapping_sets_persistent_confirmation(monkeypatch):
+def test_confirm_metric_mapping_sets_persistent_confirmation(monkeypatch, principal_factory, http_request):
     fixture = _mapping_fixture()
     audit_calls = []
     monkeypatch.setattr(
@@ -482,10 +453,10 @@ def test_confirm_metric_mapping_sets_persistent_confirmation(monkeypatch):
     )
 
     result = confirm_metric_mapping(
-        request=_request(method="POST", path=f"/api/metric-mappings/{fixture.mapping.id}/confirm"),
+        request=http_request(method="POST", path=f"/api/metric-mappings/{fixture.mapping.id}/confirm"),
         mapping_id=fixture.mapping.id,
         payload=None,
-        actor=_principal(),
+        actor=principal_factory(display_name="mapping-reviewer"),
         db=fixture.db,
     )
 
@@ -501,15 +472,10 @@ def test_metric_mapping_routes_require_auth(client):
     assert response.status_code == 401
 
 
-def test_metric_mapping_route_registered_with_auth_override():
+def test_metric_mapping_route_registered_with_auth_override(api_client, principal_factory):
     fixture = _mapping_fixture()
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: fixture.db
-    try:
-        with TestClient(app) as test_client:
-            response = test_client.get(f"/api/runs/{fixture.run.id}/metric-mappings")
-    finally:
-        app.dependency_overrides.clear()
+    test_client = api_client(principal=principal_factory(display_name="mapping-reviewer"), db=fixture.db)
+    response = test_client.get(f"/api/runs/{fixture.run.id}/metric-mappings")
 
     assert response.status_code == 200
     assert response.json()["mappings"][0]["current_metric"]["code"] == "od_600"

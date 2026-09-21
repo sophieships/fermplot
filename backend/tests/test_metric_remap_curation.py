@@ -4,19 +4,14 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.core.auth import require_auth
-from app.db.database import get_db
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.main import app
 from app.models.domain import (
     DataSource,
     MeasurementType,
     MetricMapping,
     Unit,
 )
-from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService, RemapMetricError
 from app.services.run_data_revisions import RunDataRevision
@@ -140,15 +135,6 @@ def _fixture():
     )
 
 
-def _principal() -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="curator",
-        principal_type="service",
-        roles=["admin"],
-    )
-
-
 def _action(**overrides):
     workspace_id = uuid4()
     run_id = uuid4()
@@ -194,13 +180,11 @@ class FakeCorrectionService:
         return _action(selection_query={"metric_mapping_id": str(mapping_id)})
 
 
-def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch):
+def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch, api_client, principal_factory):
     from app.api.endpoints import curation
 
     FakeCorrectionService.instances = []
     db = SimpleNamespace(commit=lambda: None, rollback=lambda: None)
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
     monkeypatch.setattr(curation, "CorrectionService", FakeCorrectionService)
     monkeypatch.setattr(
         curation,
@@ -210,18 +194,15 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch):
         ),
     )
     mapping_id = uuid4()
-    try:
-        with TestClient(app) as client:
-            response = client.post(
-                f"/api/curation/metric-mappings/{mapping_id}/remap",
-                json={
-                    "measurement_type_code": "new_metric",
-                    "unit_symbol": "AU",
-                    "reason": "Column review",
-                },
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(display_name="curator"), db=db)
+    response = client.post(
+        f"/api/curation/metric-mappings/{mapping_id}/remap",
+        json={
+            "measurement_type_code": "new_metric",
+            "unit_symbol": "AU",
+            "reason": "Column review",
+        },
+    )
 
     assert response.status_code == 200
     body = response.json()
