@@ -54,20 +54,17 @@ describe('runEventMarkers', () => {
     ).toEqual([0, 2]);
   });
 
-  it('places nothing when there are no events', () => {
-    expect(runEventMarkers(fourUnitRun, [])).toEqual([]);
-  });
-
-  it('places nothing when the run data has no origin', () => {
-    const relativeRun = { ...fourUnitRun, origin_ts_utc: null, origin_kind: null };
-
-    expect(runEventMarkers(relativeRun, EVENTS)).toEqual([]);
-  });
-
-  it('ignores an event with no timestamp', () => {
-    expect(
-      runEventMarkers(fourUnitRun, [event({ id: 'e3', event_ts_utc: null })])
-    ).toEqual([]);
+  it.each([
+    ['there are no events', fourUnitRun, []],
+    ['the run data has no origin', { ...fourUnitRun, origin_ts_utc: null, origin_kind: null }, EVENTS],
+    ['an event carries no timestamp', fourUnitRun, [event({ id: 'e3', event_ts_utc: null })]],
+    [
+      'an event falls outside the plotted span',
+      fourUnitRun,
+      [event({ id: 'e4', event_ts_utc: '2025-01-01T00:00:00Z' })],
+    ],
+  ])('places nothing when %s', (_name, data, events) => {
+    expect(runEventMarkers(data, events)).toEqual([]);
   });
 
   // `Math.min(...times)` throws RangeError past ~125k arguments.
@@ -79,12 +76,6 @@ describe('runEventMarkers', () => {
       { hours: 0, label: 'Inoculation' },
       { hours: 2, label: 'Feed start' },
     ]);
-  });
-
-  it('drops an event outside the plotted time span', () => {
-    const outside = event({ id: 'e4', event_ts_utc: '2025-01-01T00:00:00Z' });
-
-    expect(runEventMarkers(fourUnitRun, [outside])).toEqual([]);
   });
 
   it('uses the run-data origin that defines curve time', () => {
