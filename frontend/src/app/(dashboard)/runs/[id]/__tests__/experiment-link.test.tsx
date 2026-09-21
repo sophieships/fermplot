@@ -147,17 +147,14 @@ describe('run detail experiment link', () => {
     }
   });
 
-  it('keeps the link when the experiment cannot be read', async () => {
-    state.getExperiment.mockRejectedValue(new APIError(404, 'Not Found'));
-
-    renderPage();
-
-    await waitFor(() => expect(state.getExperiment).toHaveBeenCalled());
-    await expectExperimentLinks('ffffffff');
-  });
-
-  it('falls back to the id prefix for an experiment with a blank name', async () => {
-    state.getExperiment.mockResolvedValue(experiment({ name: '   ' }));
+  it.each([
+    ['cannot be read', () => state.getExperiment.mockRejectedValue(new APIError(404, 'Not Found'))],
+    [
+      'has a blank name',
+      () => state.getExperiment.mockResolvedValue(experiment({ name: '   ' })),
+    ],
+  ])('keeps the link on the id prefix when the experiment %s', async (_case, stubExperiment) => {
+    stubExperiment();
 
     renderPage();
 

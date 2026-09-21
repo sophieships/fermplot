@@ -222,20 +222,14 @@ describe('archive from run detail', () => {
     expect(state.archive).not.toHaveBeenCalled();
   });
 
-  it('says the run stays reachable', async () => {
+  it.each([
+    ['names the run it is about to archive', 'Archive run Run A?'],
+    ['says the run stays reachable', /It stays in Compare and exports until it is restored/],
+  ])('%s', async (_name, shown) => {
     renderPage();
     await openArchiveForm('');
 
-    expect(
-      screen.getByText(/It stays in Compare and exports until it is restored/)
-    ).toBeInTheDocument();
-  });
-
-  it('names the run it is about to archive', async () => {
-    renderPage();
-    await openArchiveForm('');
-
-    expect(screen.getByText('Archive run Run A?')).toBeInTheDocument();
+    expect(screen.getByText(shown)).toBeInTheDocument();
   });
 
   it('keeps the form usable inside the menu', async () => {
