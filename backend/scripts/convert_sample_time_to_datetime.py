@@ -52,7 +52,7 @@ def convert_file(src: Path, dst: Path, start_ts: pd.Timestamp) -> None:
                 return np.nan
             try:
                 hours = float(val)
-            except Exception:
+            except (TypeError, ValueError):
                 return np.nan
             ts = start_ts + pd.to_timedelta(hours, unit="h")
             return ts.tz_convert("UTC").isoformat().replace("+00:00", "Z")

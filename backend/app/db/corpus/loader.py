@@ -473,7 +473,7 @@ def _load_or_resume_entry(
             write = _adopt_retained_source(
                 db, completed_run, base_dir, entry, storage_root=storage_root
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - one bad entry is recorded and the load continues
             db.rollback()
             _record_failed_item(db, ledger_id, key, exc)
             summary.failed += 1
@@ -536,7 +536,7 @@ def _load_or_resume_entry(
                 before_commit=lambda: _complete_item(item, existing_run, "adopted"),
             )
             summary.adopted += 1
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - one bad entry is recorded and the load continues
         db.rollback()
         if write is not None:
             _release_failed_write(db, write, storage_root=storage_root, summary=summary, key=key)
@@ -675,7 +675,7 @@ def _settle_source_write(
             retained_paths=write.paths,
             storage_root=storage_root,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - accounting runs after the commit and must not fail it
         summary.warnings.append(f"{key}: retained byte accounting needs reconciliation: {exc}")
 
 
@@ -695,7 +695,7 @@ def _release_failed_write(
             cleaned_paths=cleaned_paths,
             storage_root=storage_root,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - accounting runs after the commit and must not fail it
         summary.warnings.append(f"{key}: retained byte reservation kept for reconciliation: {exc}")
 
 

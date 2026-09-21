@@ -317,7 +317,7 @@ def main() -> int:
                     upload_path=upload_path,
                     bun=bun,
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - held so cleanup runs, then reported
             error = exc
         finally:
             try:
@@ -327,7 +327,7 @@ def main() -> int:
                         shutil.rmtree(entry)
                     else:
                         entry.unlink()
-            except Exception as cleanup_error:
+            except Exception as cleanup_error:  # noqa: BLE001 - cleanup failure is reported with the first error
                 if error is None:
                     error = cleanup_error
                 else:
