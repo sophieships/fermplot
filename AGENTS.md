@@ -15,8 +15,10 @@ needs fixing.
 - The test and CI targets run against guarded, disposable test databases. Run and
   rerun them without asking.
 - Hosted CI bills every job and starts on `ready_for_review`. Keep a PR draft while
-  iterating, run `make ci` once before the final push, then mark it ready. A green
-  local `make ci` is the merge evidence when the hosted run does not start.
+  iterating, run `make ci` once before the final push, then mark it ready. When
+  the hosted run never starts, `make ci-attest` runs `make ci` on the clean, pushed head
+  and posts `CI success` for it; it refuses once any hosted job has started, so it is
+  never a way past a slow or red run.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
