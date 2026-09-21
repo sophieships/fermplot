@@ -22,16 +22,13 @@ describe('canonicalWell', () => {
 });
 
 describe('plate geometry', () => {
-  it('gives 96 positions as A–H by 1–12', () => {
-    expect(plateRows('96')).toHaveLength(8);
-    expect(plateColumns('96')).toHaveLength(12);
-    expect(wellAt('H', 12)).toBe('H12');
-  });
-
-  it('gives 384 positions as A–P by 1–24', () => {
-    expect(plateRows('384')).toHaveLength(16);
-    expect(plateColumns('384')).toHaveLength(24);
-    expect(wellAt('P', 24)).toBe('P24');
+  it.each([
+    ['96', 8, 12, 'H', 'H12'],
+    ['384', 16, 24, 'P', 'P24'],
+  ] as const)('gives %s positions, %s rows by %s columns', (format, rows, columns, lastRow, lastWell) => {
+    expect(plateRows(format)).toHaveLength(rows);
+    expect(plateColumns(format)).toHaveLength(columns);
+    expect(wellAt(lastRow, columns)).toBe(lastWell);
   });
 });
 

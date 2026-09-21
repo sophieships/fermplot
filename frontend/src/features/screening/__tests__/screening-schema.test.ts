@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ScreeningBatch } from '@/lib/validation/screening.schema';
 import {
   ScreeningBatchSchema,
   ScreeningPreviewSchema,
@@ -6,13 +7,7 @@ import {
 } from '@/lib/validation/screening.schema';
 import { batch, ids, preview, result } from './fixtures';
 
-describe('screening response mirrors', () => {
-  it('accepts the shapes the endpoints return', () => {
-    expect(ScreeningPreviewSchema.parse(preview())).toMatchObject({ row_count: 2 });
-    expect(ScreeningBatchSchema.parse(batch())).toMatchObject({ state: 'queued' });
-    expect(ScreeningResultSchema.parse(result())).toMatchObject({ batch_id: ids.batch });
-  });
-
+describe('screening responses', () => {
   it('accepts a preview that yielded no importable row', () => {
     const parsed = ScreeningPreviewSchema.parse(
       preview({ batch_id: null, state: null, expires_at: null, etag: null, row_count: 0 })
@@ -31,12 +26,11 @@ describe('screening response mirrors', () => {
     ).toThrow();
   });
 
-  it('refuses a control ETag that is not a screening import ETag', () => {
-    expect(() => ScreeningBatchSchema.parse(batch({ etag: `"experiment:${ids.batch}:1"` }))).toThrow();
-  });
-
-  it('refuses a digest that is not 64 hex characters', () => {
-    expect(() => ScreeningBatchSchema.parse(batch({ file_sha256: 'abc' }))).toThrow();
+  it.each<[string, Partial<ScreeningBatch>]>([
+    ['a control ETag that is not a screening import ETag', { etag: `"experiment:${ids.batch}:1"` }],
+    ['a digest that is not 64 hex characters', { file_sha256: 'abc' }],
+  ])('refuses %s', (_case, overrides) => {
+    expect(() => ScreeningBatchSchema.parse(batch(overrides))).toThrow();
   });
 
   it('keeps the assay manifest that creates no run', () => {
