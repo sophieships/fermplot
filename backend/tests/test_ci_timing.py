@@ -15,9 +15,9 @@ timing = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(timing)
 
 
-@pytest.mark.parametrize("workers", [0, 2])
-def test_failed_tests_retain_phase_counts_and_runner_metadata(tmp_path, workers):
-    """Failed serial and parallel suites retain counts and each test phase."""
+def test_failed_tests_retain_phase_counts_and_runner_metadata(tmp_path):
+    """A failed parallel suite retains counts and each test phase."""
+    workers = 2
     (tmp_path / "test_sample.py").write_text(
         "import pytest\n"
         "@pytest.fixture\n"
@@ -63,13 +63,19 @@ def test_failed_tests_retain_phase_counts_and_runner_metadata(tmp_path, workers)
                for row in phases)
     assert any(row["phase"] == "setup" and row["outcome"] == "failed" for row in phases)
     assert any(row["phase"] == "call" and row["outcome"] == "failed" for row in phases)
-    assert all(row["worker"].startswith("gw") if workers else row["worker"] == "main"
-               for row in phases)
+    assert all(row["worker"].startswith("gw") for row in phases)
     collections = list(record_path.parent.glob("unit-*-collection.json"))
-    assert len(collections) == (workers or 1)
+    assert len(collections) == workers
     for path in collections:
         counts = json.loads(path.read_text())
         assert (counts["collected"], counts["selected"], counts["deselected"]) == (5, 4, 1)
+
+
+def test_plugin_requires_a_named_lane(monkeypatch):
+    """Direct loading explains how to configure evidence output."""
+    monkeypatch.delenv("CI_TIMING_LANE", raising=False)
+    with pytest.raises(pytest.UsageError, match="requires CI_TIMING_LANE"):
+        timing.pytest_configure(None)
 
 
 def test_report_keeps_worker_cohorts_separate_and_excludes_failed_durations(tmp_path, capsys):

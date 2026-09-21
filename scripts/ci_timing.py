@@ -59,6 +59,12 @@ def _record_path(explicit: str | None) -> Path:
 
 def pytest_configure(config):
     """Record pytest phases on the controller, including reports from xdist workers."""
+    if not os.environ.get("CI_TIMING_LANE"):
+        import pytest
+
+        raise pytest.UsageError(
+            "ci_timing requires CI_TIMING_LANE; use ci_timing.py run --lane NAME"
+        )
     config.pluginmanager.register(TestTimings(config), "ci-test-timings")
 
 
