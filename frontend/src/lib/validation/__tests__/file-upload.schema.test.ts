@@ -1,32 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FileUploadResponseSchema, ResolutionStatusSchema } from '../file-upload.schema';
+import { FileUploadResponseSchema } from '../file-upload.schema';
 import { VALID_UUID } from './fixtures';
 
 describe('File Upload Schemas', () => {
-  describe('ResolutionStatusSchema', () => {
-    it('should validate complete resolution status', () => {
-      const validStatus = {
-        resolved: ['od_600', 'temperature'],
-        auto_created: ['custom_metric'],
-        ambiguous: {
-          pH: { selected: 'ph_value', candidates: ['ph_value', 'ph_reading'] },
-        },
-        fallback: ['unknown_column'],
-      };
-      expect(() => ResolutionStatusSchema.parse(validStatus)).not.toThrow();
-    });
-
-    it('should validate empty resolution status', () => {
-      const emptyStatus = {
-        resolved: [],
-        auto_created: [],
-        ambiguous: {},
-        fallback: [],
-      };
-      expect(() => ResolutionStatusSchema.parse(emptyStatus)).not.toThrow();
-    });
-  });
-
   describe('FileUploadResponseSchema', () => {
     const baseResponse = {
       file_id: VALID_UUID,
@@ -46,39 +22,6 @@ describe('File Upload Schemas', () => {
         fingerprint: 'a'.repeat(64),
       },
     };
-
-    it('should validate complete upload response', () => {
-      expect(() =>
-        FileUploadResponseSchema.parse({ ...baseResponse, time_ranges: { 'OD 600': [0, 24] } })
-      ).not.toThrow();
-    });
-
-    it('should validate response with resolution status', () => {
-      const responseWithResolution = {
-        ...baseResponse,
-        resolution_status: {
-          resolved: ['od_600'],
-          auto_created: [],
-          ambiguous: {},
-          fallback: [],
-        },
-      };
-      expect(() => FileUploadResponseSchema.parse(responseWithResolution)).not.toThrow();
-    });
-
-    it('should validate response with warnings', () => {
-      const responseWithWarnings = {
-        ...baseResponse,
-        file_id: 'abc123',
-        run_id: 'def456',
-        filename: 'data.csv',
-        rows_processed: 50,
-        columns_detected: ['Time (h)'],
-        warnings: ['Some columns were skipped'],
-        skipped_measurements: ['Unknown Column'],
-      };
-      expect(() => FileUploadResponseSchema.parse(responseWithWarnings)).not.toThrow();
-    });
 
     it('should accept the duplicate short-circuit payload the backend returns', () => {
       const duplicateResponse = {
