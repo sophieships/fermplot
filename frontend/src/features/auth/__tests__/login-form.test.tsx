@@ -106,24 +106,17 @@ describe('LoginForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid email address.');
   });
 
-  it('honours a same-origin ?next= after sign-in', async () => {
-    navigation.search = 'next=%2Fruns%2Fabc%3Ftab%3Ddata';
+  it.each([
+    ['same-origin', 'next=%2Fruns%2Fabc%3Ftab%3Ddata', '/runs/abc?tab=data'],
+    ['external', 'next=https%3A%2F%2Fevil.example', '/runs'],
+  ])('resolves the %s ?next= after sign-in', async (_case, search, destination) => {
+    navigation.search = search;
     vi.mocked(authAPI.login).mockResolvedValue(principal);
     render(<LoginForm />);
 
     await fillAndSubmit();
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs/abc?tab=data'));
-  });
-
-  it('falls back to /runs for an external ?next=', async () => {
-    navigation.search = 'next=https%3A%2F%2Fevil.example';
-    vi.mocked(authAPI.login).mockResolvedValue(principal);
-    render(<LoginForm />);
-
-    await fillAndSubmit();
-
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith(destination));
   });
 
   it('sends an already-signed-in visitor on to next', async () => {

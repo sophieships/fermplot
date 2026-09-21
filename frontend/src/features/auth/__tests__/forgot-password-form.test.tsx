@@ -34,23 +34,17 @@ describe('ForgotPasswordForm', () => {
     expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/login');
   });
 
-  it('tells the person to wait on a 429', async () => {
-    vi.mocked(authAPI.forgotPassword).mockRejectedValue(new APIError(429, 'Too Many'));
+  it.each([
+    [429, 'Too Many', /too many attempts/i],
+    [503, 'Unavailable', /not available right now/i],
+  ])('explains a %i and acknowledges nothing', async (status, statusText, message) => {
+    vi.mocked(authAPI.forgotPassword).mockRejectedValue(new APIError(status, statusText));
     render(<ForgotPasswordForm />);
 
     await submit();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/too many attempts/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(screen.queryByText(RECEIVED_MESSAGE)).not.toBeInTheDocument();
-  });
-
-  it('says the feature is unavailable on a 503', async () => {
-    vi.mocked(authAPI.forgotPassword).mockRejectedValue(new APIError(503, 'Unavailable'));
-    render(<ForgotPasswordForm />);
-
-    await submit();
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(/not available right now/i);
   });
 
   it('asks for a valid address when client validation refuses it', async () => {
