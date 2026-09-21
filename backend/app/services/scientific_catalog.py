@@ -1,12 +1,10 @@
 """Stable identity for mutable catalog inputs to scientific representations."""
 
-import hashlib
-import json
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, ScientificCatalogEpoch, Unit
+from app.services.catalogue_json import canonical_digest
 
 
 class CatalogueEpochChanged(RuntimeError):
@@ -59,8 +57,7 @@ def scientific_catalog_fingerprint(db: Session) -> str:
         table = model.__table__
         rows = db.execute(select(table).order_by(table.c.id)).mappings().all()
         catalog[table.name] = [dict(row) for row in rows]
-    encoded = json.dumps(catalog, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(encoded.encode()).hexdigest()
+    return canonical_digest(catalog, default=str)
 
 
 def scientific_metric_definitions(db: Session) -> list[dict]:

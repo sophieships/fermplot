@@ -1,7 +1,5 @@
 """Server capability gates and the current session's effective operation projection."""
 
-import hashlib
-import json
 import os
 from typing import get_args
 
@@ -28,6 +26,7 @@ from app.schemas.capabilities import (
 )
 from app.schemas.experiment_responses import RESPONSE_BATCH_MAX
 from app.schemas.report_publication import CHART_PANEL_MAX, PUBLICATION_ITEM_MAX
+from app.services.catalogue_json import canonical_digest
 
 PLANNING_LIMITS = {
     "home_runs": 500,
@@ -227,9 +226,8 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             "reports": REPORT_LIMITS,
         },
     }
-    digest = hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
     return SessionCapabilities(
-        schema_digest=digest,
+        schema_digest=canonical_digest(contract, compact=False),
         workspace_id=workspace.id if ready else None,
         context_required=principal.context_required,
         capabilities=states,

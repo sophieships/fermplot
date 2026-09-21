@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import hashlib
-import json
 import logging
 from typing import cast
 from uuid import UUID, uuid4
@@ -33,6 +32,7 @@ from app.services.analysis_results import AnalysisService
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JsonValue, derived_metric_materialization_snapshot
+from app.services.catalogue_json import canonical_digest
 
 
 logger = logging.getLogger(__name__)
@@ -226,8 +226,7 @@ class DerivedMetricService:
             for row in rows
             if quality_matches_filter(row.quality, effective_quality_filter)
         ]
-        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-        return hashlib.sha256(encoded).hexdigest()
+        return canonical_digest(payload)
 
     def latest_for_run(
         self,
