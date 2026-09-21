@@ -5,6 +5,7 @@ import { IconArchive, IconArrowsLeftRight, IconDownload } from '@tabler/icons-re
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { pluralize } from '@/lib/count-label';
 
 interface SelectionToolbarProps {
   selectedCount: number;
@@ -40,7 +41,7 @@ export function SelectionToolbar({
   const compareReason = overCap
     ? `${capSentence} ${selectedCount} are selected.`
     : undefined;
-  const runsWord = selectedCount === 1 ? 'run' : 'runs';
+  const runsWord = pluralize(selectedCount, 'run');
 
   return (
     <ToolbarPrimitive.Root

@@ -7,6 +7,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { ExperimentsListParams } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
+import { pluralize } from '@/lib/count-label';
 import { ExperimentsNoMatches, ExperimentsOnboarding } from './components/experiments-empty-state';
 import { ExperimentsSkeleton, ExperimentsTableSkeleton } from './components/experiments-skeleton';
 import { ExperimentsTable } from './components/experiments-table';
@@ -57,11 +59,7 @@ function ExperimentsViewContent() {
   }, [correctPage, page, query.isPlaceholderData, response]);
 
   const firstLoad = query.isPending;
-  const errorMessage = query.error
-    ? query.error instanceof Error
-      ? query.error.message
-      : 'Failed to load experiments'
-    : null;
+  const errorMessage = query.error ? getApiErrorMessage(query.error) : null;
   const onboarding = Boolean(response) && total === 0 && !hasActiveFilters;
   const experiments = response?.experiments ?? [];
 
@@ -83,12 +81,12 @@ function ExperimentsViewContent() {
           ) : hasActiveFilters ? (
             <>
               <span className="font-mono tabular-nums">{total.toLocaleString('en-GB')}</span>{' '}
-              {total === 1 ? 'experiment matches' : 'experiments match'} these filters
+              {pluralize(total, 'experiment matches', 'experiments match')} these filters
             </>
           ) : (
             <>
               <span className="font-mono tabular-nums">{total.toLocaleString('en-GB')}</span>{' '}
-              {total === 1 ? 'experiment' : 'experiments'} in this workspace
+              {pluralize(total, 'experiment')} in this workspace
             </>
           )}
         </p>

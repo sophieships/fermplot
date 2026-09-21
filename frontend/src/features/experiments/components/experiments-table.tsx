@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
-import { formatRunDate, runTimestampTitle } from '@/features/runs/lib/run-utils';
+import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 
@@ -112,13 +112,13 @@ export function ExperimentsTable({
                     {experiment.run_count.toLocaleString('en-GB')}
                   </td>
                   <td className={cn(CELL_CLASS, 'group-hover/row:bg-accent/55')}>
-                    <span className={DATE_CLASS} title={runTimestampTitle(experiment.updated_at)}>
-                      {formatRunDate(experiment.updated_at)}
+                    <span className={DATE_CLASS} title={timestampTitle(experiment.updated_at)}>
+                      {formatDate(experiment.updated_at)}
                     </span>
                   </td>
                   <td className={cn(CELL_CLASS, 'group-hover/row:bg-accent/55')}>
-                    <span className={DATE_CLASS} title={runTimestampTitle(experiment.created_at)}>
-                      {formatRunDate(experiment.created_at)}
+                    <span className={DATE_CLASS} title={timestampTitle(experiment.created_at)}>
+                      {formatDate(experiment.created_at)}
                     </span>
                   </td>
                 </tr>

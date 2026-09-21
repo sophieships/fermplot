@@ -25,6 +25,7 @@ import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import { AssayEntryForm } from './assay-entry-form';
 
 const TABLE_PAGE_SIZE = 100;
@@ -55,12 +56,6 @@ interface AssayRow {
   dilution: number | null;
   quality: Quality;
   createdAt: string;
-}
-
-function formatTimestamp(value: string | null | undefined): string {
-  if (!value) return '--';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '--' : date.toLocaleString();
 }
 
 function displayValue(row: AssayRow): string {

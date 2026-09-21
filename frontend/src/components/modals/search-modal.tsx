@@ -31,6 +31,7 @@ import { readStoredJson, writeStoredJson } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import type { RunFacets } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { countLabel } from '@/lib/count-label';
 
 const RUN_RESULT_LIMIT = 8;
 const FILTER_RESULT_LIMIT = 5;
@@ -193,7 +194,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
             id: `filter:${field}:${bucket.value}`,
             label: `Filter runs by ${field}: ${bucket.value}`,
             href: `/runs?${field}=${encodeURIComponent(bucket.value)}`,
-            hint: `${bucket.count} run${bucket.count === 1 ? '' : 's'}`,
+            hint: countLabel(bucket.count, 'run'),
             icon: IconFilter,
           }))
       ).slice(0, FILTER_RESULT_LIMIT);

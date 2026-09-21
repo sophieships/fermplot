@@ -8,6 +8,7 @@ import type { ComparisonExclusionGroup } from '../lib/comparison-exclusions';
 import { exclusionSentence } from '../lib/comparison-exclusions';
 import type { ComparisonWarningGroup } from '../lib/comparison-warnings';
 import type { RunComparisonSeries } from '@/lib/validation/runs.schema';
+import { pluralize } from '@/lib/count-label';
 
 interface CompareAxisNoteProps {
   alignment: CompareAlignment;
@@ -57,7 +58,7 @@ export function CompareAxisNote({
         <span data-testid="metric-cap-note">
           Plotting the first <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span>{' '}
           metrics; <span className="font-mono tabular-nums">{cappedOut}</span>{' '}
-          {cappedOut === 1 ? 'is' : 'are'} not plotted — remove a chip to swap one in.
+          {pluralize(cappedOut, 'is', 'are')} not plotted — remove a chip to swap one in.
         </span>
       )}
     </p>

@@ -30,6 +30,7 @@ import type {
   RunEventSummary,
 } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import { countLabel } from '@/lib/count-label';
 
 const RunTimeSeriesChart = dynamic(
   () =>
@@ -158,7 +159,7 @@ export function RunOverlayChart({
             .map((axis) => `${labelOf(axis.axisId)}: ${axis.omitted}`)
             .join(', ');
           logNotes.push(
-            `${omittedTotal} nonpositive ${omittedTotal === 1 ? 'point' : 'points'} not drawn on the log axis${
+            `${countLabel(omittedTotal, 'nonpositive point')} not drawn on the log axis${
               logSummaries.length > 1 ? ` (${perAxis})` : ''
             }.`
           );

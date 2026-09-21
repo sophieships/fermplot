@@ -14,16 +14,12 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { formatTimestamp } from '@/lib/format-timestamp';
 
 export interface IssuedInvite {
   email: string;
   inviteUrl: string;
   expiresAt: string;
-}
-
-function formatExpiry(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
 /** Always shown even though the server emails the link: in the SES sandbox the email may never arrive. */
@@ -62,7 +58,7 @@ export function InviteLinkDialog({
           <DialogTitle>Invite link for {invite?.email}</DialogTitle>
           <DialogDescription>
             An invite email was sent if mail is configured; forward this link if it doesn&apos;t
-            arrive. It can be used once and expires {invite ? formatExpiry(invite.expiresAt) : ''}.
+            arrive. It can be used once and expires {invite ? formatTimestamp(invite.expiresAt, invite.expiresAt) : ''}.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">

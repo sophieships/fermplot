@@ -39,6 +39,7 @@ import type {
   CurationAction,
   CurationMutationResponse,
 } from '@/lib/validation/curation.schema';
+import { formatTimestamp } from '@/lib/format-timestamp';
 
 type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_deviation_note';
 
@@ -59,12 +60,6 @@ function splitMeasurementIds(value: string): string[] {
     .split(/[,\s]+/)
     .map((id) => id.trim())
     .filter(Boolean);
-}
-
-function formatTimestamp(value: string | null | undefined): string {
-  if (!value) return '--';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '--' : date.toLocaleString();
 }
 
 function actionLabel(actionType: string): string {
@@ -180,7 +175,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       const response = await curationAPI.listRunActions(runId);
       setActions(response.actions);
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to load curation actions';
+      const errorMessage = getApiErrorMessage(err);
       setError(errorMessage);
       throw new Error(errorMessage);
     } finally {
@@ -242,7 +237,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         result ? mutationRevision(result, runId) : undefined
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Curation action failed');
+      setError(getApiErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -274,7 +269,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setEditValue('');
       await finishMutation('Value edit applied.', mutationRevision(result, runId));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Value edit failed');
+      setError(getApiErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -288,7 +283,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       await finishMutation('Curation action reversed.', mutationRevision(result, runId));
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Reverse failed');
+      setError(getApiErrorMessage(err));
       return false;
     } finally {
       setSubmitting(false);

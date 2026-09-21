@@ -1,6 +1,7 @@
 'use client';
 
 import { isAccessRefusal } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { ExperimentDesignExport } from './components/experiment-design-export';
 import { ExperimentRunsSection } from './components/experiment-runs-section';
 import { ExperimentMove } from './components/experiment-move';
@@ -20,9 +21,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExperimentDesign } from './components/experiment-design';
 import { ExperimentResponses } from './components/experiment-responses';
 import { StudyResults } from './components/study-results';
-import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
+import { pluralize } from '@/lib/count-label';
 import {
   ExperimentDetailSkeleton,
   ExperimentLoadError,
@@ -32,11 +34,7 @@ import { ExperimentStatusBadge } from './components/experiment-status-badge';
 import { ExperimentAuthoring } from './components/experiment-authoring';
 import { ExperimentActivity } from './components/experiment-activity';
 import { isExperimentNotFound, useExperiment } from './hooks/use-experiment';
-import {
-  errorMessage,
-  experimentDisplayName,
-  experimentRunsHref,
-} from './lib/experiment-utils';
+import { experimentDisplayName, experimentRunsHref } from './lib/experiment-utils';
 
 function DescriptionSection({ experiment }: { experiment: Experiment }) {
   const description = experiment.description?.trim();
@@ -85,7 +83,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   if (query.error) {
     return (
       <ExperimentLoadError
-        message={errorMessage(query.error, 'Failed to load experiment')}
+        message={getApiErrorMessage(query.error)}
         onRetry={() => void query.refetch()}
       />
     );
@@ -95,13 +93,13 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   const meta = [
     {
       label: 'Created',
-      value: formatRunTimestamp(experiment.created_at),
-      title: runTimestampTitle(experiment.created_at),
+      value: formatTimestamp(experiment.created_at),
+      title: timestampTitle(experiment.created_at),
     },
     {
       label: 'Updated',
-      value: formatRunTimestamp(experiment.updated_at),
-      title: runTimestampTitle(experiment.updated_at),
+      value: formatTimestamp(experiment.updated_at),
+      title: timestampTitle(experiment.updated_at),
     },
     ...(
       [
@@ -111,7 +109,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
       ] as const
     ).flatMap(([label, timestamp]) =>
       timestamp
-        ? [{ label, value: formatRunTimestamp(timestamp), title: runTimestampTitle(timestamp) }]
+        ? [{ label, value: formatTimestamp(timestamp), title: timestampTitle(timestamp) }]
         : []
     ),
   ];
@@ -156,7 +154,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
             <span className="font-mono tabular-nums">
               {experiment.run_count.toLocaleString('en-GB')}
             </span>{' '}
-            {experiment.run_count === 1 ? 'run' : 'runs'}
+            {pluralize(experiment.run_count, 'run')}
           </span>
         </div>
         <dl className="mt-[13px] flex min-w-0 flex-wrap gap-x-[26px] gap-y-2.5">

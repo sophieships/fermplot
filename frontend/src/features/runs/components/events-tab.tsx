@@ -11,9 +11,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import { logError } from '@/lib/error-utils';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { RunEventsResponse } from '@/lib/validation/runs.schema';
 
 export function EventsTab({ runId }: { runId: string }) {
@@ -37,7 +37,7 @@ export function EventsTab({ runId }: { runId: string }) {
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err, { runId, operation: 'fetchEvents' });
-      setError(err instanceof Error ? err.message : 'Failed to load events');
+      setError(getApiErrorMessage(err));
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
@@ -81,8 +81,8 @@ export function EventsTab({ runId }: { runId: string }) {
         {events.events.map((event) => (
           <TableRow key={event.id}>
             <TableCell className="font-medium">{event.event_type}</TableCell>
-            <TableCell title={runTimestampTitle(event.event_ts_utc)}>
-              {formatRunTimestamp(event.event_ts_utc)}
+            <TableCell title={timestampTitle(event.event_ts_utc)}>
+              {formatTimestamp(event.event_ts_utc)}
             </TableCell>
             <TableCell>{event.description ?? '--'}</TableCell>
             <TableCell>{event.created_by ?? '--'}</TableCell>

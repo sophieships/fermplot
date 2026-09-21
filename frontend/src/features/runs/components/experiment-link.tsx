@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useExperiment } from '@/features/experiments/hooks/use-experiment';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
+import { countLabel } from '@/lib/count-label';
 
 export function ExperimentLink({ experimentId }: { experimentId: string }) {
   const { data: experiment } = useExperiment(experimentId);
@@ -25,7 +26,7 @@ export function ExperimentLink({ experimentId }: { experimentId: string }) {
       <TooltipContent data-testid="run-detail-experiment-tooltip">
         {experiment.description && <span className="block max-w-xs">{experiment.description}</span>}
         <span className="block">
-          {experiment.run_count} {experiment.run_count === 1 ? 'run' : 'runs'}
+          {countLabel(experiment.run_count, 'run')}
         </span>
       </TooltipContent>
     </Tooltip>

@@ -35,6 +35,7 @@ import {
   type DelegatedCredentialSummary,
 } from '@/lib/validation/delegated-credentials.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { countLabel } from '@/lib/count-label';
 import { CreateCredentialDialog } from './components/create-credential-dialog';
 import { CredentialSecretDialog } from './components/credential-secret-dialog';
 import {
@@ -44,11 +45,10 @@ import {
   useCredentialCommands,
 } from './hooks/use-agent-credentials';
 import { canManageAgentCredentials } from './lib/credential-management';
+import { formatTimestamp } from '@/lib/format-timestamp';
 
 function when(iso: string | null): string {
-  if (!iso) return 'Never';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+  return formatTimestamp(iso, iso ?? 'Never');
 }
 
 function StatusBadge({ credential }: { credential: DelegatedCredentialSummary }) {
@@ -164,7 +164,7 @@ export default function AgentCredentialsView(): React.ReactElement {
                       {RESOURCE_MODE_LABELS[credential.resource_mode]}
                       {credential.resource_mode === 'runs' && (
                         <span className="text-muted-foreground block text-xs">
-                          {credential.run_ids.length} {credential.run_ids.length === 1 ? 'run' : 'runs'}
+                          {countLabel(credential.run_ids.length, 'run')}
                         </span>
                       )}
                     </TableCell>

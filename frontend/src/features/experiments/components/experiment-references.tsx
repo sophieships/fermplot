@@ -26,7 +26,7 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { designReadOnlyReason } from '../lib/design-utils';
-import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import {
   ExperimentActionFeedback,
   ExperimentWriteAvailability,
@@ -293,7 +293,7 @@ function ReferenceSession({
                     </Link>
                     <p className="text-muted-foreground text-xs">
                       {reference.removed_at
-                        ? `Removed ${formatRunTimestamp(reference.removed_at)}`
+                        ? `Removed ${formatTimestamp(reference.removed_at)}`
                         : reference.historical
                           ? 'Historical · archived run · excluded from live comparisons'
                           : 'Active reference'}

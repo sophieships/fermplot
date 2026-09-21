@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { readStoredJson, writeStoredJson } from '@/lib/storage';
+import { countLabel } from '@/lib/count-label';
 
 const STORAGE_KEY = 'fermplot.compare.recent-cohorts';
 
@@ -42,12 +43,12 @@ export function openedAgo(openedAt: number, now = Date.now()): string {
   if (hours < 1) return 'opened just now';
   if (hours < 24) {
     const whole = Math.round(hours);
-    return `opened ${whole} hour${whole === 1 ? '' : 's'} ago`;
+    return `opened ${countLabel(whole, 'hour')} ago`;
   }
   const days = Math.round(hours / 24);
-  if (days < 14) return `opened ${days} day${days === 1 ? '' : 's'} ago`;
+  if (days < 14) return `opened ${countLabel(days, 'day')} ago`;
   const weeks = Math.round(days / 7);
-  return `opened ${weeks} week${weeks === 1 ? '' : 's'} ago`;
+  return `opened ${countLabel(weeks, 'week')} ago`;
 }
 
 export function cohortLabel(runNames: readonly string[]): string {

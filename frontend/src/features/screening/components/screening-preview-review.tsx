@@ -9,6 +9,7 @@ import {
   SCREENING_REPORTED_PROBLEMS,
   type ScreeningPreview,
 } from '@/lib/validation/screening.schema';
+import { pluralize } from '@/lib/count-label';
 import {
   commitBlock,
   commitBlockMessage,
@@ -32,7 +33,7 @@ function ProblemTable({ preview }: { preview: ScreeningPreview }) {
         <span className="font-mono tabular-nums">
           {preview.problem_total.toLocaleString('en-GB')}
         </span>{' '}
-        {preview.problem_total === 1 ? 'problem' : 'problems'} in this file.{' '}
+        {pluralize(preview.problem_total, 'problem')} in this file.{' '}
         {hidden > 0
           ? `The first ${SCREENING_REPORTED_PROBLEMS} are listed; ${hidden.toLocaleString('en-GB')} more are not.`
           : 'All of them are listed.'}

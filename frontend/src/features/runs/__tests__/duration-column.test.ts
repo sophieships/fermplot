@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { formatDuration } from '@/features/runs/lib/run-utils';
 import {
-  formatDuration,
-  formatRunDate,
-  formatRunTimestamp,
+  formatDate,
+  formatTimestamp,
   NO_TIMESTAMP,
-  runTimestampTitle,
-} from '@/features/runs/lib/run-utils';
+  timestampTitle,
+} from '@/lib/format-timestamp';
 
 describe('formatDuration', () => {
   it('says nothing when the server could not derive one', () => {
@@ -41,25 +41,25 @@ describe('run timestamp formatters', () => {
   const INSTANT = '2025-02-19T12:00:00Z';
 
   it('prints a date alone for the list column', () => {
-    expect(formatRunDate(INSTANT)).toBe('19 Feb 2025');
+    expect(formatDate(INSTANT)).toBe('19 Feb 2025');
   });
 
   it('prints day, month, year, minutes and a zone for detail surfaces', () => {
-    expect(formatRunTimestamp(INSTANT)).toMatch(/^19 Feb 2025, \d{2}:\d{2} .+$/);
-    expect(formatRunTimestamp(INSTANT)).not.toMatch(/:\d{2}:\d{2}/);
+    expect(formatTimestamp(INSTANT)).toMatch(/^19 Feb 2025, \d{2}:\d{2} .+$/);
+    expect(formatTimestamp(INSTANT)).not.toMatch(/:\d{2}:\d{2}/);
   });
 
   it('hands the exact instant to the title attribute, offset included', () => {
-    expect(runTimestampTitle(INSTANT)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+    expect(timestampTitle(INSTANT)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
   });
 
   it.each([undefined, null, '', 'not-a-date'])('leaves %s as the tables dash', (value) => {
-    expect(formatRunDate(value)).toBe(NO_TIMESTAMP);
-    expect(formatRunTimestamp(value)).toBe(NO_TIMESTAMP);
-    expect(runTimestampTitle(value)).toBeUndefined();
+    expect(formatDate(value)).toBe(NO_TIMESTAMP);
+    expect(formatTimestamp(value)).toBe(NO_TIMESTAMP);
+    expect(timestampTitle(value)).toBeUndefined();
   });
 
   it('accepts a Date as well as a wire string, so the table need not re-serialise', () => {
-    expect(formatRunDate(new Date(INSTANT))).toBe(formatRunDate(INSTANT));
+    expect(formatDate(new Date(INSTANT))).toBe(formatDate(INSTANT));
   });
 });

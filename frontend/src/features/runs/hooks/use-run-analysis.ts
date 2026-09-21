@@ -9,6 +9,7 @@ import { qualityParam } from '@/lib/quality';
 import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { countLabel } from '@/lib/count-label';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 // Query keys embed scopeKey so a workspace switch does not serve the previous workspace's rows.
@@ -91,9 +92,7 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
       if (warnings.length > 0) {
         // A run with no mappable measurement roles returns 200 "completed" and produces nothing.
         toast.warning(
-          `Analysis run recorded with ${warnings.length} ${
-            warnings.length === 1 ? 'warning' : 'warnings'
-          }.${firstWarningMessage(warnings)}`
+          `Analysis run recorded with ${countLabel(warnings.length, 'warning')}.${firstWarningMessage(warnings)}`
         );
         return;
       }
@@ -120,7 +119,7 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
         toast.warning(`Recompute produced no derived metrics.${firstWarningMessage(warnings)}`);
         return;
       }
-      toast.success(`Recomputed ${count} derived ${count === 1 ? 'metric' : 'metrics'}.`);
+      toast.success(`Recomputed ${countLabel(count, 'derived metric')}.`);
     },
     onError: onWriteError('recompute'),
   });

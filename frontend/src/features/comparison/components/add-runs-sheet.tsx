@@ -26,6 +26,7 @@ import { useRunLibrary } from '@/features/comparison/hooks/use-run-library';
 import { formatDuration } from '@/features/runs/lib/run-utils';
 import { RUN_STATUS_META } from '@/lib/status';
 import type { RunSummary } from '@/lib/validation/runs.schema';
+import { countLabel } from '@/lib/count-label';
 import type { CohortRun } from './cohort-strip';
 
 /** A Radix Select item may not hold the empty string, so "no filter" is a word. */
@@ -231,7 +232,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
             }}
             data-testid="apply-cohort"
           >
-            {added > 0 ? `Add ${added} ${added === 1 ? 'run' : 'runs'}` : 'Apply'}
+            {added > 0 ? `Add ${countLabel(added, 'run')}` : 'Apply'}
           </Button>
         </SheetFooter>
       </SheetContent>

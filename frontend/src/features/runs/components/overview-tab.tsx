@@ -13,8 +13,9 @@ import {
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
 import { CORPUS_DETAILS, corpusValue } from '@/features/runs/lib/run-corpus';
-import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import type { RunDetail } from '@/lib/validation/runs.schema';
+import { countLabel } from '@/lib/count-label';
 
 function LatestAnalysisSummary({ runId }: { runId: string }) {
   // limit 1: every listed run carries its whole nested `results` tree.
@@ -37,8 +38,8 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
     summary = (
       <span>
         {latest.analysis_type} &middot; {latest.status} &middot;{' '}
-        {formatRunTimestamp(latest.created_at)}
-        {warningCount > 0 && ` · ${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`}
+        {formatTimestamp(latest.created_at)}
+        {warningCount > 0 && ` · ${countLabel(warningCount, 'warning')}`}
       </span>
     );
   }
@@ -105,26 +106,26 @@ export function OverviewTab({ run }: { run: RunDetail }) {
             </div>
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Start Time</dt>
-              <dd className={detailValueClassName} title={runTimestampTitle(run.run_start_ts_utc)}>
-                {formatRunTimestamp(run.run_start_ts_utc)}
+              <dd className={detailValueClassName} title={timestampTitle(run.run_start_ts_utc)}>
+                {formatTimestamp(run.run_start_ts_utc)}
               </dd>
             </div>
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>End Time</dt>
-              <dd className={detailValueClassName} title={runTimestampTitle(run.run_end_ts_utc)}>
-                {formatRunTimestamp(run.run_end_ts_utc)}
+              <dd className={detailValueClassName} title={timestampTitle(run.run_end_ts_utc)}>
+                {formatTimestamp(run.run_end_ts_utc)}
               </dd>
             </div>
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Created</dt>
-              <dd className={detailValueClassName} title={runTimestampTitle(run.created_at)}>
-                {formatRunTimestamp(run.created_at)}
+              <dd className={detailValueClassName} title={timestampTitle(run.created_at)}>
+                {formatTimestamp(run.created_at)}
               </dd>
             </div>
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Updated</dt>
-              <dd className={detailValueClassName} title={runTimestampTitle(run.updated_at)}>
-                {formatRunTimestamp(run.updated_at)}
+              <dd className={detailValueClassName} title={timestampTitle(run.updated_at)}>
+                {formatTimestamp(run.updated_at)}
               </dd>
             </div>
             {run.experiment_id && (

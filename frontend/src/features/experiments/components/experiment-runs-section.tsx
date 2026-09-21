@@ -8,12 +8,14 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { MAX_COMPARISON_RUNS, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { countLabel } from '@/lib/count-label';
 import { EXPERIMENT_RUNS_PAGE_SIZE, useExperimentRuns } from '../hooks/use-experiment-runs';
 import { designReadOnlyReason } from '../lib/design-utils';
-import { errorMessage, compareHref, experimentRunsHref, runCountLabel } from '../lib/experiment-utils';
+import { compareHref, experimentRunsHref } from '../lib/experiment-utils';
 import { ExperimentRunBinding } from './experiment-run-binding';
 import { ExperimentRunUnassign } from './experiment-run-unassign';
 import { ExperimentRunsTable } from './experiment-runs-table';
@@ -144,7 +146,7 @@ function RunsSection({
             data-testid="experiment-compare-all"
           >
             <IconArrowsLeftRight aria-hidden="true" />
-            Compare {runCountLabel(compareIds.length)}
+            Compare {countLabel(compareIds.length, 'run')}
           </Button>
         ) : total > MAX_COMPARISON_RUNS ? (
           <p className="text-muted-foreground text-xs" data-testid="experiment-compare-cap">
@@ -193,7 +195,7 @@ function RunsSection({
         <Alert variant="error" className="flex items-center gap-3">
           <AlertDescription className="flex-1">
             {response ? 'Could not refresh runs: ' : 'Could not load runs: '}
-            {errorMessage(query.error, 'Failed to load runs')}
+            {getApiErrorMessage(query.error)}
           </AlertDescription>
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
             Retry

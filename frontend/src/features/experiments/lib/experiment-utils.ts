@@ -6,10 +6,6 @@ export function experimentDisplayName(experiment: Pick<Experiment, 'id' | 'name'
   return experiment.name.trim() || experimentIdLabel(experiment.id);
 }
 
-export function runCountLabel(count: number): string {
-  return `${count.toLocaleString('en-GB')} ${count === 1 ? 'run' : 'runs'}`;
-}
-
 export function experimentRunsHref(experimentId: string): string {
   return `/runs?experiment_id=${encodeURIComponent(experimentId)}`;
 }
@@ -23,8 +19,4 @@ export function compareHref(runIds: readonly string[]): string {
   const params = new URLSearchParams();
   params.set('runs', runIds.join(','));
   return `/analytics/compare?${params.toString()}`;
-}
-
-export function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
 }

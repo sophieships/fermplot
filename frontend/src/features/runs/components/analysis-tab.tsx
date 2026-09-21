@@ -25,6 +25,8 @@ import {
 import { DEFAULT_QUALITY_FILTER } from '@/lib/quality';
 import type { AnalysisWarning, DerivedMetricRead } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
+import { countLabel } from '@/lib/count-label';
+import { formatTimestamp } from '@/lib/format-timestamp';
 
 const QUALITY_OPTIONS: readonly { value: Quality; label: string }[] = [
   { value: 'good', label: 'Good' },
@@ -33,12 +35,6 @@ const QUALITY_OPTIONS: readonly { value: Quality; label: string }[] = [
 ];
 
 const STALE_EXPLANATION = 'curation changed since this was computed';
-
-function formatTimestamp(value: string | null | undefined): string {
-  if (!value) return '--';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '--' : date.toLocaleString();
-}
 
 function filterLabel(qualities: readonly Quality[]): string {
   return qualities.join(', ');
@@ -98,7 +94,7 @@ function WarningDisclosure({
   return (
     <Collapsible>
       <CollapsibleTrigger className="text-sm underline underline-offset-4">
-        {warnings.length} {warnings.length === 1 ? 'warning' : 'warnings'}
+        {countLabel(warnings.length, 'warning')}
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ul className="mt-1 space-y-1 text-sm text-muted-foreground">

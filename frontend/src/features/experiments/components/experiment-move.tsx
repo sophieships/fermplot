@@ -16,6 +16,7 @@ import type { ExecutionMoveBatch } from '@/lib/validation/experiment-actions.sch
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { countLabel } from '@/lib/count-label';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useMoveReview } from '../hooks/use-move-review';
 import { bindingDraft, runBindingLabel } from '../lib/binding-drafts';
@@ -445,7 +446,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                   ? 'Moving…'
                   : command.pending
                     ? 'Retry saved request'
-                    : `Move ${rows.length} ${rows.length === 1 ? 'run' : 'runs'}`}
+                    : `Move ${countLabel(rows.length, 'run')}`}
               </Button>
             </div>
           </form>

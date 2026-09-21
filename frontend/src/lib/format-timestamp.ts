@@ -1,0 +1,52 @@
+export const NO_TIMESTAMP = '--';
+
+// `en-GB`, not the browser's locale: the design writes `19 Feb 2025, 20:00` and an `en-US`
+// machine would print `Feb 19, 2025`. The zone is still the reader's.
+const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+
+const TIMESTAMP_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+  timeZoneName: 'short',
+});
+
+function toDate(value: string | Date | null | undefined): Date | null {
+  if (value === null || value === undefined || value === '') return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatDate(
+  value: string | Date | null | undefined,
+  fallback: string = NO_TIMESTAMP
+): string {
+  const date = toDate(value);
+  return date ? DATE_FORMAT.format(date) : fallback;
+}
+
+export function formatTimestamp(
+  value: string | Date | null | undefined,
+  fallback: string = NO_TIMESTAMP
+): string {
+  const date = toDate(value);
+  return date ? TIMESTAMP_FORMAT.format(date) : fallback;
+}
+
+export function timestampTitle(value: string | Date | null | undefined): string | undefined {
+  const date = toDate(value);
+  if (!date) return undefined;
+  const offsetMinutes = -date.getTimezoneOffset();
+  const sign = offsetMinutes < 0 ? '-' : '+';
+  const absolute = Math.abs(offsetMinutes);
+  const pad = (part: number) => String(part).padStart(2, '0');
+  const wallClock = new Date(date.getTime() + offsetMinutes * 60_000).toISOString().slice(0, 16);
+  return `${wallClock}${sign}${pad(Math.floor(absolute / 60))}:${pad(absolute % 60)}`;
+}

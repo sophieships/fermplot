@@ -19,6 +19,7 @@ import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import { formatUnitSymbol } from '@/lib/units';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
+import { countLabel, pluralize } from '@/lib/count-label';
 
 // Container query, not viewport. The stop is under the design's 920px content width
 // because the container is measured before the grid's own gutter comes out of it.
@@ -178,7 +179,7 @@ export function CohortPanelGrid({
             <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
             <span>
               <b className="font-medium">
-                {failedCount} of {panels.length} {panels.length === 1 ? 'panel' : 'panels'} failed
+                {failedCount} of {countLabel(panels.length, 'panel')} failed
                 to draw.
               </b>{' '}
               The rest are current.
@@ -186,7 +187,7 @@ export function CohortPanelGrid({
             <span className="flex-1" />
             <Button variant="ghost" size="sm" className="text-error" onClick={retryFailed}>
               <IconRefresh aria-hidden="true" />
-              Retry {failedCount === 1 ? 'failed panel' : 'failed panels'}
+              Retry {pluralize(failedCount, 'failed panel')}
             </Button>
           </div>
         )}
@@ -215,10 +216,10 @@ export function CohortPanelGrid({
                         <span className="font-mono tabular-nums">
                           {runCount}
                         </span>{' '}
-                        {runCount === 1 ? 'run' : 'runs'}
+                        {pluralize(runCount, 'run')}
                       </span>
                     }
-                    plotLabel={`${panel.name}: ${panel.series.length} independent series in ${runCount} ${runCount === 1 ? 'run' : 'runs'} against ${panel.coordinateLabel}`}
+                    plotLabel={`${panel.name}: ${panel.series.length} independent series in ${countLabel(runCount, 'run')} against ${panel.coordinateLabel}`}
                     footnote={
                       <>
                         {cohortPanelFootnote(panel)} · {panel.coordinateLabel}
@@ -228,9 +229,7 @@ export function CohortPanelGrid({
                     onCursorChange={setCursorHours}
                     onExportPng={() => onExportPanel(panel.code)}
                     onExportCsv={() => onExportCsv(panel.code)}
-                    exportCsvLabel={`Export CSV, ${runCount} ${
-                      runCount === 1 ? 'run' : 'runs'
-                    }`}
+                    exportCsvLabel={`Export CSV, ${countLabel(runCount, 'run')}`}
                     onViewAsTable={() => onViewAsTable(panel.code)}
                   />
                 </div>

@@ -12,7 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
-import { getErrorMessage, logError } from '@/lib/error-utils';
+import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { readStored, writeStored } from '@/lib/storage';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -37,6 +37,7 @@ import { exportRuns } from './lib/export';
 import { FOOTER_CONTROLS_WIDTH } from './lib/narrow-container';
 import { DEFAULT_RUNS_SORT } from './lib/run-sort';
 import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
+import { countLabel } from '@/lib/count-label';
 import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
 import { buildSummaryColumns } from './lib/summary-columns';
 import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
@@ -214,8 +215,7 @@ function RunsViewContent() {
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err);
-      const message = err instanceof Error ? err.message : 'Failed to load runs';
-      setError(message);
+      setError(getApiErrorMessage(err));
     } finally {
       if (requestControllerRef.current === controller) {
         requestControllerRef.current = null;
@@ -352,7 +352,7 @@ function RunsViewContent() {
         );
         toast.error(`Archived ${archived} of ${selectedRuns.length} runs. ${clauses.join(' ')}`);
       } else {
-        toast.success(`Archived ${archived} ${archived === 1 ? 'run' : 'runs'}.`);
+        toast.success(`Archived ${countLabel(archived, 'run')}.`);
       }
       // `retainSelection`, not `updateSelection`: the latter takes the current page's selection,
       // so a cross-page selection would keep archived off-page rows and drop failed ones.

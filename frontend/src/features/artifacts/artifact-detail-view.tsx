@@ -22,6 +22,7 @@ import {
   type ArtifactMaterializationRead,
   RENDERER_PROFILE,
 } from '@/lib/validation/artifacts.schema';
+import { countLabel } from '@/lib/count-label';
 import { ArtifactEvidence } from './components/artifact-evidence';
 import { ArtifactHistory } from './components/artifact-history';
 import { ArtifactJobs } from './components/artifact-jobs';
@@ -169,7 +170,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
       <div className="space-y-5">
         <PageHeader
           title={artifact.title}
-          description={`${KIND_LABELS[artifact.kind]} · revision ${artifact.record_revision} · ${artifact.version_count} version${artifact.version_count === 1 ? '' : 's'}`}
+          description={`${KIND_LABELS[artifact.kind]} · revision ${artifact.record_revision} · ${countLabel(artifact.version_count, 'version')}`}
           actions={
             <div className="flex flex-wrap gap-2">
               <ArtifactVersionDialog

@@ -51,6 +51,7 @@ import {
 import { useChartTheme } from '@/lib/chart-theme';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { pluralize } from '@/lib/count-label';
 
 interface DataTabProps {
   runId: string;
@@ -478,8 +479,8 @@ export function DataTab({
                 Plotting the first{' '}
                 <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> metrics;{' '}
                 <span className="font-mono tabular-nums">{cappedOut}</span>{' '}
-                {cappedOut === 1 ? 'is' : 'are'} not plotted — remove a chip and use Add metric to
-                swap one in.
+                {pluralize(cappedOut, 'is', 'are')} not plotted — remove a chip and use Add
+                metric to swap one in.
               </span>
             )}
           </p>

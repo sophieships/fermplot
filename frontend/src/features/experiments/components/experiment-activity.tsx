@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designFieldLabels } from '../lib/design-utils';
-import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
+import { formatTimestamp } from '@/lib/format-timestamp';
 
 const operationLabels: Record<string, string> = {
   'experiment.create': 'Created experiment',
@@ -284,7 +284,7 @@ export function ExperimentActivity({ experimentId }: { experimentId: string }) {
                         className="text-muted-foreground font-mono text-xs"
                         dateTime={change.created_at}
                       >
-                        {formatRunTimestamp(change.created_at)}
+                        {formatTimestamp(change.created_at)}
                       </time>
                     </div>
                     {change.reason && <p>{change.reason}</p>}

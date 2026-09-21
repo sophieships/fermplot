@@ -24,6 +24,7 @@ import { formatDuration } from '@/features/runs/lib/run-utils';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
 import type { RunSummary } from '@/lib/validation/runs.schema';
+import { pluralize } from '@/lib/count-label';
 import { AddColumnPopover } from './add-column-popover';
 import type { CohortRun } from './cohort-strip';
 
@@ -247,7 +248,7 @@ export function CohortSummaryTable({
         <h2 className="shrink-0 text-sm font-medium">Cohort summary</h2>
         <span className="truncate text-xs text-muted-foreground max-sm:hidden">
           · <span className="font-mono tabular-nums">{cohort.length}</span>{' '}
-          {cohort.length === 1 ? 'run' : 'runs'}
+          {pluralize(cohort.length, 'run')}
         </span>
         <span className="flex-1" />
         <AddColumnPopover

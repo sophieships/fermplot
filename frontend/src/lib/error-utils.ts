@@ -49,7 +49,7 @@ export function serializeError(error: unknown): Record<string, unknown> {
 
 const MAX_LOGGED_DETAIL_LENGTH = 500;
 
-function detailEntryText(entry: unknown): string | null {
+export function detailEntryText(entry: unknown): string | null {
   if (typeof entry === 'string') return entry || null;
   if (!entry || typeof entry !== 'object') return null;
   const record = entry as Record<string, unknown>;
@@ -132,23 +132,10 @@ function firstZodIssueMessage(errors: unknown): string | null {
   return `${path}${first.message}`;
 }
 
-function apiBodyMessage(body: unknown): string | null {
-  if (typeof body === 'string' && body.trim()) return body;
-  if (!body || typeof body !== 'object') return null;
-  const detail = (body as { detail?: unknown }).detail;
-  if (typeof detail === 'string') return detail;
-  if (Array.isArray(detail) && detail.length > 0) {
-    const first = detail[0] as { msg?: unknown };
-    if (typeof first.msg === 'string') return first.msg;
-  }
-  const message = (body as { message?: unknown }).message;
-  return typeof message === 'string' ? message : null;
-}
-
 export function getApiErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     if (error.name === 'APIError') {
-      const detail = apiBodyMessage((error as { body?: unknown }).body);
+      const detail = describeApiBody((error as { body?: unknown }).body);
       if (detail) return detail;
     }
     if (error.name === 'ValidationError') {
