@@ -12,9 +12,7 @@ from sqlalchemy.orm import Session
 import pytest
 
 from app.api.endpoints import upload
-from app.core.auth import require_auth
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
-from app.main import app
 from app.models.domain import (
     CommandReceipt,
     Experiment,
@@ -206,7 +204,9 @@ def test_destination_upload_is_new_run_only_and_private(planning, monkeypatch, t
 
 
 @pytest.mark.parametrize("credential", ["revoked_session", "signed_expiry", "rotated_key"])
-def test_destination_upload_rechecks_original_credential(planning, monkeypatch, tmp_path, credential):
+def test_destination_upload_rechecks_original_credential(
+    planning, monkeypatch, tmp_path, credential, api_client
+):
 
     client, engine, actor, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
     if credential == "rotated_key":
@@ -220,7 +220,7 @@ def test_destination_upload_rechecks_original_credential(planning, monkeypatch, 
         actor = Principal(id=service_id, display_name="Uploader", principal_type="service",
             roles=[], credential_type="api_key", api_key_hash="f" * 64,
             active_workspace=actor.active_workspace)
-        app.dependency_overrides[require_auth] = lambda: actor
+        api_client(principal=actor, client=client)
     else:
         with Session(engine) as db:
             actor.session_id = uuid4()

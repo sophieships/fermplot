@@ -4,14 +4,12 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
-from app.main import app
 from app.models.domain import (
     Board,
     CommandReceipt,
@@ -155,7 +153,7 @@ def register_worker(engine, *, profile=PROFILE, age_seconds=0.0) -> None:
 
 
 @pytest.fixture
-def exports(guarded_database, monkeypatch):
+def exports(guarded_database, monkeypatch, api_client):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -194,15 +192,13 @@ def exports(guarded_database, monkeypatch):
         active_workspace=WorkspaceAccess(**sandbox, role="viewer"),
     )
     state = None
-    app.dependency_overrides[require_auth] = lambda: state.actor
+    client = api_client(overrides={require_auth: lambda: state.actor})
     try:
-        with TestClient(app) as client:
-            state = Exports(
-                client, engine, manifest, technician, viewer,
-                guarded_database.database_url,
-            )
-            state.manifest = state.publish(manifest)
-            yield state
+        state = Exports(
+            client, engine, manifest, technician, viewer,
+            guarded_database.database_url,
+        )
+        state.manifest = state.publish(manifest)
+        yield state
     finally:
-        app.dependency_overrides.clear()
         engine.dispose()

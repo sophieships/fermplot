@@ -14,7 +14,6 @@ from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPER_USER_ID,
 )
-from app.main import app
 from app.models.domain import (
     Acquisition,
     AssayResult,
@@ -928,7 +927,7 @@ def test_a_crash_before_publication_returns_the_batch_to_the_queue(screening):
     assert _counts(engine, experiment_id)["runs"] == 1
 
 
-def test_a_service_identity_cannot_preview_a_screening_file(screening):
+def test_a_service_identity_cannot_preview_a_screening_file(screening, api_client):
     client, engine, catalogue = screening
     experiment_id = _study(engine, placements=["P1/A01"])
     service_id = uuid4()
@@ -958,7 +957,7 @@ def test_a_service_identity_cannot_preview_a_screening_file(screening):
             id=WORKSPACE, slug="development-sandbox", name="Sandbox", role="technician"
         ),
     )
-    app.dependency_overrides[require_auth] = lambda: service
+    api_client(principal=service, client=client)
 
     refused = _preview(
         client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
@@ -1072,7 +1071,7 @@ def test_screening_database_refuses_a_second_published_sample_replicate(screenin
         assert connection.execute(text("SELECT count(*) FROM screening_import_items WHERE published_sample_id IS NOT NULL")).scalar_one() == 1
 
 
-def test_screening_publication_checks_the_committer_not_the_previewer(screening):
+def test_screening_publication_checks_the_committer_not_the_previewer(screening, api_client):
     client, engine, catalogue = screening
     experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
     body = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue)).json()
@@ -1088,7 +1087,7 @@ def test_screening_publication_checks_the_committer_not_the_previewer(screening)
                       credential_type="session", session_id=session_id,
                       credential_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
                       active_workspace=WorkspaceAccess(id=WORKSPACE, slug="development-sandbox", name="Sandbox", role="scientist"))
-    app.dependency_overrides[require_auth] = lambda: actor
+    api_client(principal=actor, client=client)
     assert _commit(client, body).status_code == 202
     with Session(engine) as db:
         batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
@@ -1307,7 +1306,7 @@ def test_screening_retained_destination_is_a_regular_file_in_its_directory(scree
         assert path.parent.name == str(batch.uploaded_file_id)
 
 
-def test_screening_concurrent_first_previews_retain_one_file(screening, tmp_path):
+def test_screening_concurrent_first_previews_retain_one_file(screening, tmp_path, api_client):
     import threading
     from concurrent.futures import ThreadPoolExecutor
 
@@ -1325,7 +1324,7 @@ def test_screening_concurrent_first_previews_retain_one_file(screening, tmp_path
             ready.wait(timeout=10)
             yield db
 
-    app.dependency_overrides[get_db] = request_session
+    api_client(client=client, overrides={get_db: request_session})
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(_preview, client, experiment_id, TWO_WELL_CSV, _mapping(catalogue))
                    for _ in range(2)]
@@ -1342,7 +1341,7 @@ def test_screening_concurrent_first_previews_retain_one_file(screening, tmp_path
     assert paths == {retained.resolve()}
 
 
-def test_screening_capability_gate_authenticates_first(screening, monkeypatch):
+def test_screening_capability_gate_authenticates_first(screening, monkeypatch, api_client):
     from fastapi import HTTPException
 
     client, _, _ = screening
@@ -1351,7 +1350,7 @@ def test_screening_capability_gate_authenticates_first(screening, monkeypatch):
     def unauthenticated():
         raise HTTPException(401, detail="authentication required")
 
-    app.dependency_overrides[require_auth] = unauthenticated
+    api_client(client=client, overrides={require_auth: unauthenticated})
     response = client.get(f"/api/imports/{uuid4()}")
     assert response.status_code == 401
     assert response.json()["detail"] == "authentication required"

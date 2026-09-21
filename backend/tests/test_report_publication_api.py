@@ -9,9 +9,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
-from app.main import app
 from app.models.domain import (
     Board,
     ExperimentResponseResult,
@@ -232,10 +230,10 @@ def test_items_with_different_run_revisions_are_incoherent(study):
     assert _publish(study, [_pin("new", second, second_head)]).status_code == 201
 
 
-def test_only_a_human_scientist_may_publish(study):
+def test_only_a_human_scientist_may_publish(study, api_client):
     items = _document(study)
     _place(study, items)
-    human = app.dependency_overrides[require_auth]()
+    human = study.actor
 
     with Session(study.engine) as db:
         membership = db.scalar(
@@ -275,7 +273,7 @@ def test_only_a_human_scientist_may_publish(study):
         api_key_hash="f" * 64,
         active_workspace=human.active_workspace,
     )
-    app.dependency_overrides[require_auth] = lambda: agent
+    api_client(principal=agent, client=study.client)
     service_response = _publish(study, items)
     assert service_response.status_code == 403, service_response.text
     assert service_response.json()["detail"]["code"] == "human_publisher_required"
@@ -293,7 +291,7 @@ def test_only_a_human_scientist_may_publish(study):
             "credential_expires_at": datetime.now(timezone.utc) + timedelta(minutes=10),
         }
     )
-    app.dependency_overrides[require_auth] = lambda: signed_in
+    api_client(principal=signed_in, client=study.client)
     published = _published(study, items)
     edition = _detail(study, published.json()["result"]["id"])["publication"]
     assert edition["publisher"]["credential_kind"] == "session"
@@ -585,7 +583,7 @@ def test_viewer_can_read_but_cannot_publish_an_edition(study):
     items = [_pin("chart", artifact, head)]
     _place(study, items)
     identity = _published(study, items).json()["result"]["id"]
-    human = app.dependency_overrides[require_auth]()
+    human = study.actor
     with Session(study.engine) as db:
         membership = db.scalar(select(WorkspaceMembership).where(
             WorkspaceMembership.user_id == human.id,

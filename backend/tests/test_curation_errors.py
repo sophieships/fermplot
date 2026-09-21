@@ -6,7 +6,6 @@ import json
 from types import SimpleNamespace
 from uuid import uuid4
 
-from starlette.requests import Request
 
 from app.main import app
 from app.services.curation_errors import (
@@ -18,62 +17,48 @@ from app.services.curation_errors import (
 )
 
 
-def _request() -> Request:
-    scope = {
-        "type": "http",
-        "method": "POST",
-        "path": "/api/curation/test",
-        "headers": [],
-        "query_string": b"",
-        "client": ("127.0.0.1", 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    return Request(scope)
-
-
-def _mapped_response(exc: CurationError):
+def _mapped_response(http_request, exc: CurationError):
     handler = app.exception_handlers[CurationError]
-    return handler(_request(), exc)
+    return handler(http_request("POST", "/api/curation/test"), exc)
 
 
-def test_curation_not_found_error_preserves_legacy_detail(monkeypatch):
+def test_curation_not_found_error_preserves_legacy_detail(monkeypatch, http_request):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-    response = _mapped_response(CurationNotFoundError("Measurement", "m-1"))
+    response = _mapped_response(http_request, CurationNotFoundError("Measurement", "m-1"))
 
     assert response.status_code == 404
     assert json.loads(response.body) == {"detail": "Measurement m-1 not found"}
 
 
-def test_curation_not_found_error_is_generic_when_enforced(monkeypatch):
+def test_curation_not_found_error_is_generic_when_enforced(monkeypatch, http_request):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    response = _mapped_response(CurationNotFoundError("Measurement", "m-1"))
+    response = _mapped_response(http_request, CurationNotFoundError("Measurement", "m-1"))
 
     assert response.status_code == 404
     assert json.loads(response.body) == {"detail": {"code": "not_found"}}
 
 
-def test_curation_validation_error_maps_to_422():
-    response = _mapped_response(CurationValidationError("bad request"))
+def test_curation_validation_error_maps_to_422(http_request):
+    response = _mapped_response(http_request, CurationValidationError("bad request"))
 
     assert response.status_code == 422
     assert json.loads(response.body) == {"detail": "bad request"}
 
 
-def test_curation_conflict_error_maps_to_409():
-    response = _mapped_response(CurationConflictError("already reversed"))
+def test_curation_conflict_error_maps_to_409(http_request):
+    response = _mapped_response(http_request, CurationConflictError("already reversed"))
 
     assert response.status_code == 409
     assert json.loads(response.body) == {"detail": "already reversed"}
 
 
-def test_remap_metric_error_preserves_failed_action_payload():
+def test_remap_metric_error_preserves_failed_action_payload(http_request):
     action = SimpleNamespace(
         id=uuid4(),
         action_type="remap_metric",
         status="failed",
     )
-    response = _mapped_response(RemapMetricError("reprocess failed", action))
+    response = _mapped_response(http_request, RemapMetricError("reprocess failed", action))
 
     assert response.status_code == 500
     assert json.loads(response.body) == {

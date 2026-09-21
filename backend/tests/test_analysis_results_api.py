@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
-from starlette.requests import Request
 
 from app.api.endpoints import analysis
 from app.models.domain import (
@@ -22,7 +21,6 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.analysis_results import AnalysisRunCreate, DerivedMetricRecomputeRequest
-from app.schemas.auth import Principal
 from app.services.analysis_results import AnalysisService
 from app.services.audit_context import AuditContext
 from app.services.derived_metrics import (
@@ -32,29 +30,6 @@ from app.services.derived_metrics import (
     value_unit,
 )
 from tests.db_doubles import FakeQuery
-
-
-def _principal() -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="tester",
-        principal_type="service",
-        roles=["admin"],
-    )
-
-
-def _request(path: str = "/api/analysis-runs") -> Request:
-    scope = {
-        "type": "http",
-        "method": "POST",
-        "path": path,
-        "headers": [],
-        "query_string": b"",
-        "client": ("127.0.0.1", 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    return Request(scope)
 
 
 class FakeAnalysisDB:
@@ -1398,7 +1373,7 @@ def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(capl
     assert sum("recorded no selected_variables" in message for message in messages) == 1
 
 
-def test_create_analysis_run_returns_persisted_results(monkeypatch):
+def test_create_analysis_run_returns_persisted_results(monkeypatch, principal_factory, http_request):
     file_record = SimpleNamespace(id=uuid4(), filename="analysis.csv")
     now = datetime.now(timezone.utc)
     analysis_run = AnalysisRun(
@@ -1433,9 +1408,9 @@ def test_create_analysis_run_returns_persisted_results(monkeypatch):
     )
 
     response = analysis.create_analysis_run(
-        request=_request(),
+        request=http_request("POST", "/api/analysis-runs"),
         payload=AnalysisRunCreate(file_id=file_record.id, quality="good"),
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 
@@ -1443,7 +1418,7 @@ def test_create_analysis_run_returns_persisted_results(monkeypatch):
     assert response.results[0].result_type == "growth_rate"
 
 
-def test_create_analysis_run_accepts_run_input(monkeypatch):
+def test_create_analysis_run_accepts_run_input(monkeypatch, principal_factory, http_request):
     run_record = SimpleNamespace(id=uuid4())
     now = datetime.now(timezone.utc)
     analysis_run = AnalysisRun(
@@ -1469,9 +1444,9 @@ def test_create_analysis_run_accepts_run_input(monkeypatch):
     )
 
     response = analysis.create_analysis_run(
-        request=_request(),
+        request=http_request("POST", "/api/analysis-runs"),
         payload=AnalysisRunCreate(run_id=run_record.id),
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 
@@ -1479,7 +1454,7 @@ def test_create_analysis_run_accepts_run_input(monkeypatch):
     assert response.input_query == {"run_id": str(run_record.id), "source": "run"}
 
 
-def test_get_analysis_run_returns_nested_results():
+def test_get_analysis_run_returns_nested_results(principal_factory, http_request):
     now = datetime.now(timezone.utc)
     analysis_run = AnalysisRun(
         id=uuid4(),
@@ -1500,9 +1475,9 @@ def test_get_analysis_run_returns_nested_results():
     db = FakeAnalysisDB(analysis_runs=[analysis_run])
 
     response = analysis.get_analysis_run(
-        request=_request(f"/api/analysis-runs/{analysis_run.id}"),
+        request=http_request("POST", f"/api/analysis-runs/{analysis_run.id}"),
         analysis_run_id=analysis_run.id,
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 
@@ -1510,7 +1485,7 @@ def test_get_analysis_run_returns_nested_results():
     assert response.results[0].scalar_outputs == {"yield": 0.8}
 
 
-def test_list_run_derived_metrics_returns_freshness(monkeypatch):
+def test_list_run_derived_metrics_returns_freshness(monkeypatch, principal_factory, http_request):
     run_record = SimpleNamespace(id=uuid4())
     metric = _derived_metric(run_record.id, lineage_hash="stored-hash")
     db = FakeAnalysisDB(run_record=run_record)
@@ -1530,10 +1505,10 @@ def test_list_run_derived_metrics_returns_freshness(monkeypatch):
     )
 
     response = analysis.list_run_derived_metrics(
-        request=_request(f"/api/runs/{run_record.id}/derived-metrics"),
+        request=http_request("POST", f"/api/runs/{run_record.id}/derived-metrics"),
         run_id=run_record.id,
         quality=None,
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 
@@ -1545,7 +1520,7 @@ def test_list_run_derived_metrics_returns_freshness(monkeypatch):
     assert response.metrics[0].computed_quality_filter == ["good", "suspect"]
 
 
-def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatch):
+def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatch, principal_factory, http_request):
     run_record = SimpleNamespace(id=uuid4())
     warning = {"code": "unit_mismatch", "message": "Yield inputs disagree.", "detail": {}}
     labelled = _derived_metric(
@@ -1598,10 +1573,10 @@ def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatch):
     )
 
     response = analysis.list_run_derived_metrics(
-        request=_request(f"/api/runs/{run_record.id}/derived-metrics"),
+        request=http_request("POST", f"/api/runs/{run_record.id}/derived-metrics"),
         run_id=run_record.id,
         quality=None,
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 
@@ -1613,7 +1588,7 @@ def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatch):
     assert response.metrics[2].unit is None
 
 
-def test_recompute_run_derived_metrics_labels_units_from_its_own_run(monkeypatch):
+def test_recompute_run_derived_metrics_labels_units_from_its_own_run(monkeypatch, principal_factory, http_request):
     run_record = SimpleNamespace(id=uuid4())
     analysis_run = AnalysisRun(
         id=uuid4(),
@@ -1647,17 +1622,17 @@ def test_recompute_run_derived_metrics_labels_units_from_its_own_run(monkeypatch
     )
 
     response = analysis.recompute_run_derived_metrics(
-        request=_request(f"/api/runs/{run_record.id}/derived-metrics/recompute"),
+        request=http_request("POST", f"/api/runs/{run_record.id}/derived-metrics/recompute"),
         run_id=run_record.id,
         payload=DerivedMetricRecomputeRequest(),
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 
     assert response.metrics[0].unit == "g/L/h"
 
 
-def test_recompute_run_derived_metrics_returns_created_versions(monkeypatch):
+def test_recompute_run_derived_metrics_returns_created_versions(monkeypatch, principal_factory, http_request):
     run_record = SimpleNamespace(id=uuid4())
     analysis_run = AnalysisRun(
         id=uuid4(),
@@ -1691,10 +1666,10 @@ def test_recompute_run_derived_metrics_returns_created_versions(monkeypatch):
     )
 
     response = analysis.recompute_run_derived_metrics(
-        request=_request(f"/api/runs/{run_record.id}/derived-metrics/recompute"),
+        request=http_request("POST", f"/api/runs/{run_record.id}/derived-metrics/recompute"),
         run_id=run_record.id,
         payload=DerivedMetricRecomputeRequest(),
-        actor=_principal(),
+        actor=principal_factory(),
         db=db,
     )
 
@@ -1735,49 +1710,49 @@ def _listed_analysis_run(run_id, uploaded_file_id=None) -> AnalysisRun:
     )
 
 
-def _list_analysis_runs(items, run_id, file_id=None):
+def _list_analysis_runs(http_request, principal_factory, items, run_id, file_id=None):
     return analysis.list_analysis_runs(
-        request=_request("/api/analysis-runs"),
+        request=http_request("POST", "/api/analysis-runs"),
         file_id=file_id,
         run_id=run_id,
         limit=50,
         offset=0,
-        actor=_principal(),
+        actor=principal_factory(),
         db=FakeAnalysisDB(query_sequence=[FilteringQuery(items=items)]),
     )
 
 
-def test_list_analysis_runs_filters_by_run_id():
+def test_list_analysis_runs_filters_by_run_id(http_request, principal_factory):
     target_run_id = uuid4()
     target = _listed_analysis_run(target_run_id)
     other = _listed_analysis_run(uuid4())
 
-    response = _list_analysis_runs([target, other], target_run_id)
+    response = _list_analysis_runs(http_request, principal_factory, [target, other], target_run_id)
 
     assert response.total == 1
     assert [item.id for item in response.analysis_runs] == [target.id]
     assert response.has_more is False
 
 
-def test_list_analysis_runs_returns_empty_list_for_unknown_run_id():
+def test_list_analysis_runs_returns_empty_list_for_unknown_run_id(http_request, principal_factory):
     existing = _listed_analysis_run(uuid4())
 
-    response = _list_analysis_runs([existing], uuid4())
+    response = _list_analysis_runs(http_request, principal_factory, [existing], uuid4())
 
     assert response.total == 0
     assert response.analysis_runs == []
     assert response.has_more is False
 
 
-def test_list_analysis_runs_narrows_by_file_and_run_together():
+def test_list_analysis_runs_narrows_by_file_and_run_together(http_request, principal_factory):
     file_id = uuid4()
     run_id = uuid4()
     matching = _listed_analysis_run(run_id, uploaded_file_id=file_id)
     same_file_other_run = _listed_analysis_run(uuid4(), uploaded_file_id=file_id)
     items = [matching, same_file_other_run]
 
-    both = _list_analysis_runs(items, run_id, file_id=file_id)
-    mismatched = _list_analysis_runs(items, uuid4(), file_id=file_id)
+    both = _list_analysis_runs(http_request, principal_factory, items, run_id, file_id=file_id)
+    mismatched = _list_analysis_runs(http_request, principal_factory, items, uuid4(), file_id=file_id)
 
     # The filters narrow together; a second `elif` branch would ignore one.
     assert [item.id for item in both.analysis_runs] == [matching.id]

@@ -293,13 +293,9 @@ class TestMetricsEndpointsWithMocks:
         assert result.total == 1
         assert len(result.metrics) == 1
 
-    def test_metric_responses_serialize_display_name(self):
-        from fastapi.testclient import TestClient
+    def test_metric_responses_serialize_display_name(self, api_client, principal_factory):
 
-        from app.core.auth import require_auth
-        from app.db.database import get_db
         from app.main import app
-        from app.schemas.auth import Principal
 
         metric = self._create_mock_metric(
             code="glucose_conc",
@@ -317,23 +313,16 @@ class TestMetricsEndpointsWithMocks:
         mock_db = MagicMock()
         mock_db.query.side_effect = [list_query, detail_query]
 
-        app.dependency_overrides[get_db] = lambda: mock_db
-        app.dependency_overrides[require_auth] = lambda: Principal(
-            id=uuid4(),
-            display_name="Test User",
-            principal_type="user",
-            roles=[],
+        client = api_client(
+            db=mock_db,
+            principal=principal_factory(display_name="Test User", principal_type="user", roles=[]),
         )
-        try:
-            with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
-                with TestClient(app) as client:
-                    list_response = client.get(
-                        "/api/metrics",
-                        params={"include_inactive": True, "include_unreviewed": True},
-                    )
-                    detail_response = client.get("/api/metrics/glucose_conc")
-        finally:
-            app.dependency_overrides.clear()
+        with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
+            list_response = client.get(
+                "/api/metrics",
+                params={"include_inactive": True, "include_unreviewed": True},
+            )
+            detail_response = client.get("/api/metrics/glucose_conc")
 
         assert list_response.status_code == 200
         list_item = list_response.json()["metrics"][0]
@@ -770,12 +759,8 @@ class TestMetricsEndpointsWithMocks:
         assert metric.current_version == 2
         mock_db.commit.assert_called_once()
 
-    def test_quality_rule_endpoint_rejects_invalid_semantic_params(self):
-        from fastapi.testclient import TestClient
+    def test_quality_rule_endpoint_rejects_invalid_semantic_params(self, api_client):
 
-        from app.core.auth import require_auth
-        from app.db.database import get_db
-        from app.main import app
         from app.schemas.auth import Principal
 
         actor = Principal(
@@ -784,30 +769,21 @@ class TestMetricsEndpointsWithMocks:
             principal_type="user",
             roles=["admin"],
         )
-        app.dependency_overrides[require_auth] = lambda: actor
-        app.dependency_overrides[get_db] = lambda: MagicMock()
-        try:
-            with TestClient(app) as client:
-                response = client.put(
-                    f"/api/metric-types/{uuid4()}/quality-rules",
-                    json={
-                        "quality_rules": [
-                            {"rule": "spike", "params": {"window": 0}, "severity": "warn"}
-                        ]
-                    },
-                )
-        finally:
-            app.dependency_overrides.clear()
+        client = api_client(principal=actor, db=MagicMock())
+        response = client.put(
+            f"/api/metric-types/{uuid4()}/quality-rules",
+            json={
+                "quality_rules": [
+                    {"rule": "spike", "params": {"window": 0}, "severity": "warn"}
+                ]
+            },
+        )
 
         assert response.status_code == 422
         assert "spike.window must be a positive integer" in response.text
 
-    def test_quality_rule_endpoint_rejects_unknown_params(self):
-        from fastapi.testclient import TestClient
+    def test_quality_rule_endpoint_rejects_unknown_params(self, api_client):
 
-        from app.core.auth import require_auth
-        from app.db.database import get_db
-        from app.main import app
         from app.schemas.auth import Principal
 
         actor = Principal(
@@ -816,24 +792,19 @@ class TestMetricsEndpointsWithMocks:
             principal_type="user",
             roles=["admin"],
         )
-        app.dependency_overrides[require_auth] = lambda: actor
-        app.dependency_overrides[get_db] = lambda: MagicMock()
-        try:
-            with TestClient(app) as client:
-                response = client.put(
-                    f"/api/metric-types/{uuid4()}/quality-rules",
-                    json={
-                        "quality_rules": [
-                            {
-                                "rule": "spike",
-                                "params": {"window": 5, "windwo": 5},
-                                "severity": "warn",
-                            }
-                        ]
-                    },
-                )
-        finally:
-            app.dependency_overrides.clear()
+        client = api_client(principal=actor, db=MagicMock())
+        response = client.put(
+            f"/api/metric-types/{uuid4()}/quality-rules",
+            json={
+                "quality_rules": [
+                    {
+                        "rule": "spike",
+                        "params": {"window": 5, "windwo": 5},
+                        "severity": "warn",
+                    }
+                ]
+            },
+        )
 
         assert response.status_code == 422
         assert "spike rule does not accept params: windwo" in response.text

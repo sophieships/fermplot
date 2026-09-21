@@ -13,14 +13,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException, Request
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints.api_tokens import MANAGEMENT_ROLE, require_agent_access
 from app.core import delegated_policy
-from app.core.authorization import WORKSPACE_ROLE_LEVEL, get_authorization_context
+from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_credentials import (
     SECRET_PATTERN,
     fingerprint_of,
@@ -191,25 +190,21 @@ def test_every_credential_management_route_runs_the_agent_access_gate():
 
 
 def test_credential_management_is_unavailable_to_a_scientist_while_agent_access_is_off(
-    agent_access_off,
+    agent_access_off, api_client
 ):
-    app.dependency_overrides[get_authorization_context] = _scientist_session
-    try:
-        client = TestClient(app)
-        listed = client.get("/api/api-tokens")
-        minted = client.post(
-            "/api/api-tokens",
-            headers={"Idempotency-Key": str(uuid4())},
-            json={
-                "name": "local agent",
-                "scopes": ["data:read"],
-                "role_ceiling": "viewer",
-                "resource_mode": "workspace",
-            },
-        )
-        revoked = client.post(f"/api/api-tokens/{uuid4()}/revoke")
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(authorization=_scientist_session(), lifespan=False)
+    listed = client.get("/api/api-tokens")
+    minted = client.post(
+        "/api/api-tokens",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "name": "local agent",
+            "scopes": ["data:read"],
+            "role_ceiling": "viewer",
+            "resource_mode": "workspace",
+        },
+    )
+    revoked = client.post(f"/api/api-tokens/{uuid4()}/revoke")
 
     for answered in (listed, minted, revoked):
         assert answered.status_code == 404, answered.text

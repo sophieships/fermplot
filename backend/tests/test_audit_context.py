@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from starlette.requests import Request
+import pytest
 
 from app.models.domain import AuditAction, AuditLog
-from app.schemas.auth import Principal
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 
@@ -25,35 +24,22 @@ class FakeAuditDb:
         return None
 
 
-def _request() -> Request:
-    scope = {
-        "type": "http",
-        "method": "POST",
-        "path": "/api/curation/measurements/mark-invalid",
-        "headers": [(b"user-agent", b"pytest-agent")],
-        "query_string": b"",
-        "client": ("127.0.0.21", 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    request = Request(scope)
-    request.state.request_id = "req-123"
+@pytest.fixture
+def curation_request(http_request):
+    request = http_request(
+        "POST",
+        "/api/curation/measurements/mark-invalid",
+        headers=[(b"user-agent", b"pytest-agent")],
+        client_ip="127.0.0.21",
+        request_id="req-123",
+        user_agent="pytest-state-agent",
+    )
     request.state.client_ip = "127.0.0.99"
-    request.state.user_agent = "pytest-state-agent"
     return request
 
 
-def _principal(name: str = "Curator") -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name=name,
-        principal_type="service",
-        roles=["admin"],
-    )
-
-
-def test_from_request_resolves_actor_and_http_metadata():
-    ctx = AuditContext.from_request(_request(), _principal())
+def test_from_request_resolves_actor_and_http_metadata(curation_request, principal_factory):
+    ctx = AuditContext.from_request(curation_request, principal_factory(display_name="Curator"))
 
     assert ctx.actor_name == "Curator"
     assert ctx.source == "http"
@@ -81,9 +67,9 @@ def test_system_context_uses_system_actor():
     assert ctx.request_id is None
 
 
-def test_worker_audit_row_matches_http_business_payload_except_context_metadata():
+def test_worker_audit_row_matches_http_business_payload_except_context_metadata(curation_request, principal_factory):
     target_id = str(uuid4())
-    http_ctx = AuditContext.from_request(_request(), _principal("same-actor"))
+    http_ctx = AuditContext.from_request(curation_request, principal_factory(display_name="same-actor"))
     worker_ctx = AuditContext.from_worker("same-actor", job_id=uuid4())
 
     http_db = FakeAuditDb()

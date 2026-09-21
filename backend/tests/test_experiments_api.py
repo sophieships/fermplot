@@ -17,36 +17,17 @@ from sqlalchemy.orm import Session
 
 from app.api.endpoints import experiments as experiments_endpoints
 from app.api.endpoints.experiments import _run_count_column
-from app.core.auth import require_auth
 from app.core.authorization import require_workspace_viewer
-from app.db.database import get_db
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import Experiment, Run
-from app.schemas.auth import Principal, WorkspaceAccess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PERMISSION_PATH = REPO_ROOT / "docs" / "contracts" / "workspace-route-permissions.json"
 READ_SCOPE_PATH = REPO_ROOT / "docs" / "contracts" / "workspace-read-scopes.json"
 LIST_OPERATION = "GET /api/experiments"
 DETAIL_OPERATION = "GET /api/experiments/{experiment_id}"
-
-
-def _principal(*, workspace: bool = False) -> Principal:
-    access = (
-        WorkspaceAccess(id=uuid4(), slug="sandbox", name="Sandbox", role="viewer")
-        if workspace
-        else None
-    )
-    return Principal(
-        id=uuid4(),
-        display_name="tester",
-        principal_type="service",
-        roles=["admin"],
-        workspaces=[access] if access else [],
-        active_workspace=access,
-    )
 
 
 def _experiment(**overrides) -> SimpleNamespace:
@@ -132,22 +113,16 @@ class FakeExperimentDB:
         return self.query_object
 
 
-def _get(path: str, db: FakeExperimentDB, principal: Principal):
-    app.dependency_overrides[require_auth] = lambda: principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            return client.get(path)
-    finally:
-        app.dependency_overrides.clear()
+def _get(api_client, path: str, db: FakeExperimentDB, principal):
+    return api_client(principal=principal, db=db).get(path)
 
 
-def test_list_experiments_returns_identity_status_and_run_count():
+def test_list_experiments_returns_identity_status_and_run_count(principal_factory, api_client):
     experiment = _experiment()
     archived = _experiment(name="DOE-0", status="archived", description=None)
     db = FakeExperimentDB([(experiment, 3), (archived, 0)])
 
-    response = _get("/api/experiments", db, _principal())
+    response = _get(api_client, "/api/experiments", db, principal_factory())
 
     assert response.status_code == 200
     body = response.json()
@@ -196,12 +171,12 @@ def test_list_experiments_returns_identity_status_and_run_count():
     }
 
 
-def test_list_experiments_pages_within_the_bounded_limit():
+def test_list_experiments_pages_within_the_bounded_limit(principal_factory, api_client):
     rows = [(_experiment(name=f"DOE-{index}"), index) for index in range(3)]
     db = FakeExperimentDB(rows)
 
-    paged = _get("/api/experiments?limit=1&offset=1", db, _principal())
-    unbounded = _get("/api/experiments?limit=201", db, _principal())
+    paged = _get(api_client, "/api/experiments?limit=1&offset=1", db, principal_factory())
+    unbounded = _get(api_client, "/api/experiments?limit=201", db, principal_factory())
 
     assert paged.status_code == 200
     assert [item["name"] for item in paged.json()["experiments"]] == ["DOE-1"]
@@ -214,11 +189,11 @@ def test_list_experiments_pages_within_the_bounded_limit():
     assert unbounded.status_code == 422
 
 
-def test_list_experiments_escapes_wildcards_in_the_search_term():
+def test_list_experiments_escapes_wildcards_in_the_search_term(principal_factory, api_client):
     """Unescaped, `search=50%` matches every experiment; asserted on the compiled criterion."""
     db = FakeExperimentDB([])
 
-    assert _get("/api/experiments?search=50%25_a", db, _principal()).status_code == 200
+    assert _get(api_client, "/api/experiments?search=50%25_a", db, principal_factory()).status_code == 200
 
     compiled = [
         str(criterion.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
@@ -231,16 +206,18 @@ def test_list_experiments_escapes_wildcards_in_the_search_term():
     assert any("experiments.description ILIKE" in text for text in compiled), compiled
 
 
-def test_list_experiments_rejects_a_status_outside_the_vocabulary():
+def test_list_experiments_rejects_a_status_outside_the_vocabulary(principal_factory, api_client):
     db = FakeExperimentDB([])
 
-    response = _get("/api/experiments?status=deleted", db, _principal())
+    response = _get(api_client, "/api/experiments?status=deleted", db, principal_factory())
 
     assert response.status_code == 422
 
 
 def test_experiment_reads_scope_their_query_to_the_workspace_column(
     monkeypatch: pytest.MonkeyPatch,
+    principal_factory,
+    api_client,
 ):
     scoped: list[object] = []
 
@@ -252,8 +229,9 @@ def test_experiment_reads_scope_their_query_to_the_workspace_column(
     experiment = _experiment()
     db = FakeExperimentDB([(experiment, 1)])
 
-    assert _get("/api/experiments", db, _principal()).status_code == 200
-    assert _get(f"/api/experiments/{experiment.id}", db, _principal()).status_code == 200
+    assert _get(api_client, "/api/experiments", db, principal_factory()).status_code == 200
+    detail = _get(api_client, f"/api/experiments/{experiment.id}", db, principal_factory())
+    assert detail.status_code == 200
     assert [column is Experiment.workspace_id for column in scoped] == [True, True]
 
 
@@ -271,11 +249,11 @@ def test_run_count_excludes_archived_runs():
     assert "runs.workspace_id = experiments.workspace_id" in sql
 
 
-def test_get_experiment_returns_the_detail_record():
+def test_get_experiment_returns_the_detail_record(principal_factory, api_client):
     experiment = _experiment()
     db = FakeExperimentDB([(experiment, 7)])
 
-    response = _get(f"/api/experiments/{experiment.id}", db, _principal())
+    response = _get(api_client, f"/api/experiments/{experiment.id}", db, principal_factory())
 
     assert response.status_code == 200
     assert response.json()["id"] == str(experiment.id)
@@ -284,26 +262,25 @@ def test_get_experiment_returns_the_detail_record():
 
 def test_get_experiment_hides_a_foreign_or_unknown_id_behind_one_response(
     monkeypatch: pytest.MonkeyPatch,
+    principal_factory,
+    api_client,
 ):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    principal = _principal(workspace=True)
+    principal = principal_factory(
+        "viewer", workspace_slug="sandbox", workspace_name="Sandbox", in_workspaces=True
+    )
     db = FakeExperimentDB([])
-    app.dependency_overrides[require_workspace_viewer] = lambda: principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/experiments/{uuid4()}")
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(db=db, overrides={require_workspace_viewer: lambda: principal})
+    response = client.get(f"/api/experiments/{uuid4()}")
 
     assert response.status_code == 404
     assert response.json() == {"detail": {"code": "not_found"}}
 
 
-def test_get_experiment_rejects_a_malformed_identifier():
+def test_get_experiment_rejects_a_malformed_identifier(principal_factory, api_client):
     db = FakeExperimentDB([])
 
-    response = _get("/api/experiments/not-a-uuid", db, _principal())
+    response = _get(api_client, "/api/experiments/not-a-uuid", db, principal_factory())
 
     assert response.status_code == 422
 

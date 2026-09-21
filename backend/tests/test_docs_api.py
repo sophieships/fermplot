@@ -12,8 +12,6 @@ from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 
 from app.api.endpoints import docs
-from app.core.auth import require_auth
-from app.main import app
 from app.schemas.auth import Principal
 
 
@@ -156,13 +154,9 @@ class TestBuildDocumentation:
 
 
 @pytest.fixture
-def authenticated_client(client):
+def authenticated_client(client, api_client):
     """Override auth so endpoint tests exercise docs behavior after auth passes."""
-    app.dependency_overrides[require_auth] = lambda: make_principal()
-    try:
-        yield client
-    finally:
-        app.dependency_overrides.pop(require_auth, None)
+    return api_client(principal=make_principal(), client=client)
 
 
 def test_get_table_summary_quotes_table_identifiers(monkeypatch):

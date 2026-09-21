@@ -3,7 +3,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -152,6 +154,135 @@ def client():
     # Rate limiting is disabled here; test_rate_limit_configuration.py re-enables it locally.
     limiter.enabled = False
     return TestClient(app)
+
+
+@pytest.fixture
+def principal_factory():
+    """Build principals with an optional active workspace membership."""
+    from app.schemas.auth import Principal, WorkspaceAccess
+
+    def build(
+        role: str | None = None,
+        *,
+        display_name: str = "tester",
+        principal_type: str = "service",
+        roles: list[str] | None = None,
+        workspace_id: UUID | None = None,
+        workspace_slug: str = "lab",
+        workspace_name: str = "Lab",
+        in_workspaces: bool = False,
+        **fields,
+    ):
+        workspace = (
+            WorkspaceAccess(
+                id=workspace_id or uuid4(),
+                slug=workspace_slug,
+                name=workspace_name,
+                role=role,
+            )
+            if role is not None
+            else None
+        )
+        if in_workspaces and workspace is not None:
+            fields.setdefault("workspaces", [workspace])
+        return Principal(
+            id=fields.pop("id", None) or uuid4(),
+            display_name=display_name,
+            principal_type=principal_type,
+            roles=["admin"] if roles is None else roles,
+            active_workspace=workspace,
+            **fields,
+        )
+
+    return build
+
+
+@pytest.fixture
+def http_request():
+    """Build ASGI requests for handlers exercised without a transport."""
+    from fastapi import Request
+
+    def build(
+        method: str = "GET",
+        path: str = "/",
+        *,
+        headers: list[tuple[bytes, bytes]] | None = None,
+        client_ip: str = "127.0.0.1",
+        **state,
+    ) -> "Request":
+        request = Request(
+            {
+                "type": "http",
+                "method": method,
+                "path": path,
+                "headers": headers or [],
+                "query_string": b"",
+                "client": (client_ip, 12345),
+                "server": ("testserver", 80),
+                "scheme": "http",
+            }
+        )
+        for name, value in state.items():
+            setattr(request.state, name, value)
+        return request
+
+    return build
+
+
+def _returning(value):
+    # A default argument would become a FastAPI parameter and be deep-copied per request.
+    def dependency():
+        return value
+
+    return dependency
+
+
+@pytest.fixture
+def api_client():
+    """Build test clients whose dependency overrides are removed on teardown."""
+    from app.core.auth import require_auth
+    from app.core.authorization import get_authorization_context
+    from app.db.database import get_db, get_scientific_db
+    from app.main import app
+
+    restore = dict(app.dependency_overrides)
+    stack = ExitStack()
+
+    def build(
+        *,
+        principal=None,
+        db=None,
+        scientific_db=None,
+        authorization=None,
+        overrides=None,
+        client=None,
+        lifespan: bool = True,
+        **client_options,
+    ) -> TestClient:
+        named = {
+            require_auth: principal,
+            get_db: db,
+            get_scientific_db: scientific_db,
+            get_authorization_context: authorization,
+        }
+        for dependency, value in named.items():
+            if value is not None:
+                app.dependency_overrides[dependency] = _returning(value)
+        for dependency, value in (overrides or {}).items():
+            app.dependency_overrides[dependency] = value
+        if client is not None:
+            return client
+        test_client = TestClient(app, **client_options)
+        return stack.enter_context(test_client) if lifespan else test_client
+
+    try:
+        yield build
+    finally:
+        try:
+            stack.close()
+        finally:
+            app.dependency_overrides.clear()
+            app.dependency_overrides.update(restore)
 
 
 def pytest_sessionfinish(session, exitstatus):

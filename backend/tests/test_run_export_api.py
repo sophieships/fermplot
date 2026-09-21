@@ -10,16 +10,10 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.api.endpoints import runs
 from app.api.endpoints.runs import _PreparedBundleResponse
-from app.core.auth import require_auth
-from app.core.authorization import get_authorization_context
-from app.db.database import get_db
-from app.main import app
 from app.models.domain import Run
-from app.schemas.auth import Principal, WorkspaceAccess
 
 from tests.run_export_fixtures import FakeExportDB, _measurement_row
 from tests.db_doubles import FakeQuery
@@ -56,16 +50,6 @@ class FakeExportRequestDB(FakeExportDB):
         return super().query(*entities)
 
 
-def _principal(role: str = "viewer") -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="tester",
-        principal_type="service",
-        roles=["admin"],
-        active_workspace=WorkspaceAccess(id=uuid4(), slug="lab", name="Lab", role=role),
-    )
-
-
 def _run():
     return SimpleNamespace(
         id=uuid4(),
@@ -86,23 +70,16 @@ def _run():
     )
 
 
-def _get(db, path, principal=None):
-    actor = principal or _principal()
-    app.dependency_overrides[require_auth] = lambda: actor
-    app.dependency_overrides[get_authorization_context] = lambda: actor
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            return client.get(path)
-    finally:
-        app.dependency_overrides.clear()
+def _get(api_client, principal_factory, db, path, actor=None):
+    actor = actor or principal_factory("viewer")
+    return api_client(principal=actor, authorization=actor, db=db).get(path)
 
 
 def _archive(response):
     return zipfile.ZipFile(io.BytesIO(response.content))
 
 
-def test_export_streams_a_zip_bundle_with_attachment_name():
+def test_export_streams_a_zip_bundle_with_attachment_name(principal_factory, api_client):
     run = _run()
     db = FakeExportRequestDB(
         run,
@@ -110,7 +87,7 @@ def test_export_streams_a_zip_bundle_with_attachment_name():
         metric_versions=[("od600", 1)],
     )
 
-    response = _get(db, f"/api/runs/{run.id}/export?include=timeseries,metadata")
+    response = _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include=timeseries,metadata")
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/zip"
@@ -128,31 +105,31 @@ def test_export_streams_a_zip_bundle_with_attachment_name():
     assert json.loads(archive.read("run.json"))["id"] == str(run.id)
 
 
-def test_export_omits_audit_for_a_scientist_and_includes_it_for_an_admin():
+def test_export_omits_audit_for_a_scientist_and_includes_it_for_an_admin(principal_factory, api_client):
     run = _run()
     db = FakeExportRequestDB(run, audit_logs=[])
 
     scientist = _archive(
-        _get(db, f"/api/runs/{run.id}/export?include=audit", _principal("scientist"))
+        _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include=audit", principal_factory("scientist"))
     )
-    admin = _archive(_get(db, f"/api/runs/{run.id}/export?include=audit", _principal("admin")))
+    admin = _archive(_get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include=audit", principal_factory("admin")))
 
     assert scientist.namelist() == ["manifest.json"]
     assert set(admin.namelist()) == {"manifest.json", "audit.jsonl"}
 
 
 @pytest.mark.parametrize("include", ["everything", "timeseries,everything", ""])
-def test_export_rejects_unknown_include_components(include):
+def test_export_rejects_unknown_include_components(include, principal_factory, api_client):
     run = _run()
     db = FakeExportRequestDB(run)
 
-    response = _get(db, f"/api/runs/{run.id}/export?include={include}")
+    response = _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include={include}")
 
     assert response.status_code == 422
     assert "unknown export components" in response.json()["detail"]
 
 
-def test_export_default_include_carries_the_documented_members():
+def test_export_default_include_carries_the_documented_members(principal_factory, api_client):
     run = _run()
     db = FakeExportRequestDB(
         run,
@@ -166,7 +143,7 @@ def test_export_default_include_carries_the_documented_members():
         data_source_uploads=[],
     )
 
-    response = _get(db, f"/api/runs/{run.id}/export", _principal("admin"))
+    response = _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export", principal_factory("admin"))
 
     assert set(_archive(response).namelist()) == {
         "manifest.json",
@@ -180,25 +157,25 @@ def test_export_default_include_carries_the_documented_members():
     }
 
 
-def test_export_answers_404_when_the_scoped_lookup_finds_nothing():
+def test_export_answers_404_when_the_scoped_lookup_finds_nothing(principal_factory, api_client):
     db = FakeExportRequestDB(None)
 
-    response = _get(db, f"/api/runs/{uuid4()}/export")
+    response = _get(api_client, principal_factory, db, f"/api/runs/{uuid4()}/export")
 
     assert response.status_code == 404
 
 
-def test_export_404_uses_the_generic_envelope_under_enforcement(monkeypatch):
+def test_export_404_uses_the_generic_envelope_under_enforcement(monkeypatch, principal_factory, api_client):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     db = FakeExportRequestDB(None)
 
-    response = _get(db, f"/api/runs/{uuid4()}/export")
+    response = _get(api_client, principal_factory, db, f"/api/runs/{uuid4()}/export")
 
     assert response.status_code == 404
     assert response.json()["detail"] == {"code": "not_found"}
 
 
-def test_export_releases_snapshot_before_delivery_and_removes_file(monkeypatch):
+def test_export_releases_snapshot_before_delivery_and_removes_file(monkeypatch, principal_factory, api_client):
 
     state = {"open": False, "path": None}
 
@@ -221,7 +198,7 @@ def test_export_releases_snapshot_before_delivery_and_removes_file(monkeypatch):
     monkeypatch.setattr(runs, "scientific_read_session", snapshot)
     monkeypatch.setattr(runs._PreparedBundleResponse, "__call__", send_prepared)
     run = _run()
-    response = _get(FakeExportRequestDB(run), f"/api/runs/{run.id}/export?include=metadata")
+    response = _get(api_client, principal_factory, FakeExportRequestDB(run), f"/api/runs/{run.id}/export?include=metadata")
     assert response.status_code == 200
     assert state["path"] is not None and not state["path"].exists()
 

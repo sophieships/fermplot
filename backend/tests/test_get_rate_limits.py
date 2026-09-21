@@ -15,11 +15,9 @@ from sqlalchemy.pool import StaticPool
 
 from app.api.endpoints import curation, data, docs, ingestion, metrics, runs, settings
 from app.services import series_queries
-from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
 from tests.test_runs_api import _test_acquisition
 from uuid import uuid5, NAMESPACE_URL
-from app.db.database import get_db, get_scientific_db
 from app.main import app
 from app.models.domain import (
     CurationAction,
@@ -33,7 +31,6 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.models.settings import SystemSetting
-from app.schemas.auth import Principal
 from app.services.retained_measurements import (
     RetainedMeasurementResult,
     RetainedMeasurementRow,
@@ -91,15 +88,6 @@ class RateLimitCase:
     name: str
     path: str
     setup_name: str
-
-
-def _principal() -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="rate-limit-tester",
-        principal_type="service",
-        roles=["admin"],
-    )
 
 
 def _build_data_db() -> FakeDB:
@@ -540,13 +528,6 @@ def _get_route(path: str) -> APIRoute:
 
 
 @pytest.fixture(autouse=True)
-def clear_dependency_overrides():
-    app.dependency_overrides.clear()
-    yield
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture(autouse=True)
 def _enable_rate_limiter():
     """Re-enable the rate limiter for this module (disabled globally in conftest)."""
     limiter.enabled = True
@@ -576,14 +557,15 @@ def test_get_routes_return_429_after_exceeding_data_limit(
     client,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    api_client,
+    principal_factory,
 ):
-    app.dependency_overrides[require_auth] = _principal
+    api_client(principal=principal_factory(display_name="rate-limit-tester"), client=client)
 
     setup_result = SETUPS[case.setup_name](monkeypatch, tmp_path)
     try:
         if isinstance(setup_result, FakeDB):
-            app.dependency_overrides[get_db] = lambda db=setup_result: db
-            app.dependency_overrides[get_scientific_db] = lambda db=setup_result: db
+            api_client(db=setup_result, scientific_db=setup_result, client=client)
 
         headers = {"X-Forwarded-For": f"198.51.100.{RATE_LIMIT_CASES.index(case) + 1}"}
 

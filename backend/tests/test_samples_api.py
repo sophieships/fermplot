@@ -4,23 +4,9 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
 
-from app.core.auth import require_auth
-from app.db.database import get_db
-from app.main import app
 from app.models.domain import Run
-from app.schemas.auth import Principal
 from tests.db_doubles import FakeLookupDB
-
-
-def _principal() -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="tester",
-        principal_type="service",
-        roles=["admin"],
-    )
 
 
 def _sample(**overrides):
@@ -47,17 +33,12 @@ def _sample(**overrides):
     return SimpleNamespace(**values)
 
 
-def test_list_run_samples_returns_time_source_and_phase():
+def test_list_run_samples_returns_time_source_and_phase(api_client, principal_factory):
     run = SimpleNamespace(id=uuid4())
     sample = _sample(run_id=run.id)
     db = FakeLookupDB([sample], gets={Run: [run]})
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/runs/{run.id}/samples")
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.get(f"/api/runs/{run.id}/samples")
 
     assert response.status_code == 200
     body = response.json()
@@ -68,21 +49,16 @@ def test_list_run_samples_returns_time_source_and_phase():
     assert body["samples"][0]["metadata"] == {"vessel": "A1"}
 
 
-def test_list_run_samples_cursor_returns_stable_next_id():
+def test_list_run_samples_cursor_returns_stable_next_id(api_client, principal_factory):
     run = SimpleNamespace(id=uuid4())
     first = _sample(run_id=run.id, sample_code="S-001")
     second = _sample(run_id=run.id, sample_code="S-002")
     db = FakeLookupDB([first, second], gets={Run: [run]})
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(
-                f"/api/runs/{run.id}/samples",
-                params={"cursor": "true", "limit": 1},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.get(
+        f"/api/runs/{run.id}/samples",
+        params={"cursor": "true", "limit": 1},
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -93,31 +69,21 @@ def test_list_run_samples_cursor_returns_stable_next_id():
     assert body["offset"] == 0
 
 
-def test_get_sample_returns_one_sample():
+def test_get_sample_returns_one_sample(api_client, principal_factory):
     run = SimpleNamespace(id=uuid4())
     sample = _sample(run_id=run.id)
     db = FakeLookupDB([sample], gets={Run: [run]})
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/samples/{sample.id}")
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.get(f"/api/samples/{sample.id}")
 
     assert response.status_code == 200
     assert response.json()["id"] == str(sample.id)
 
 
-def test_list_run_samples_404s_for_missing_run():
+def test_list_run_samples_404s_for_missing_run(api_client, principal_factory):
     run = SimpleNamespace(id=uuid4())
     db = FakeLookupDB([], gets={Run: [run]})
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/runs/{uuid4()}/samples")
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.get(f"/api/runs/{uuid4()}/samples")
 
     assert response.status_code == 404

@@ -4,16 +4,11 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 import pytest
 
-from app.core.auth import require_auth
-from app.db.database import get_db
-from app.main import app
 from app.models.domain import AssayResult, MeasurementType, Run, Sample, Unit
-from app.schemas.auth import Principal
 from app.services.run_data_revisions import RunDataRevision
 
 
@@ -35,15 +30,6 @@ def _revision_bump(monkeypatch):
         fake_bump,
     )
     return calls
-
-
-def _principal() -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="tester",
-        principal_type="service",
-        roles=["admin"],
-    )
 
 
 class FakeResolveQuery:
@@ -131,29 +117,20 @@ class FakeWriteDB:
         self.rolled_back = True
 
 
-def _client(db):
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    return TestClient(app)
-
-
-def test_create_run_sample_persists_and_audits(_revision_bump):
+def test_create_run_sample_persists_and_audits(_revision_bump, api_client, principal_factory):
     run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeWriteDB(run=run)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/runs/{run.id}/samples",
-                json={
-                    "sample_code": "S-100",
-                    "sample_name": "Feed sample",
-                    "sample_time_hours": 8.0,
-                    "phase_label": "feed",
-                    "metadata": {"vessel": "A1"},
-                },
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/runs/{run.id}/samples",
+        json={
+            "sample_code": "S-100",
+            "sample_name": "Feed sample",
+            "sample_time_hours": 8.0,
+            "phase_label": "feed",
+            "metadata": {"vessel": "A1"},
+        },
+    )
 
     assert response.status_code == 201
     body = response.json()
@@ -168,48 +145,39 @@ def test_create_run_sample_persists_and_audits(_revision_bump):
     assert isinstance(db.added[0], Sample)
 
 
-def test_create_run_sample_404_for_missing_run():
+def test_create_run_sample_404_for_missing_run(api_client, principal_factory):
     db = FakeWriteDB(run=None)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/runs/{uuid4()}/samples",
-                json={"sample_code": "S-1", "sample_time_hours": 1.0},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/runs/{uuid4()}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 1.0},
+    )
 
     assert response.status_code == 404
     assert db.committed is False
 
 
-def test_create_run_sample_422_without_time_anchor():
+def test_create_run_sample_422_without_time_anchor(api_client, principal_factory):
     run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeWriteDB(run=run)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/runs/{run.id}/samples",
-                json={"sample_code": "S-1"},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/runs/{run.id}/samples",
+        json={"sample_code": "S-1"},
+    )
 
     assert response.status_code == 422
 
 
-def test_create_run_sample_409_on_duplicate_code():
+def test_create_run_sample_409_on_duplicate_code(api_client, principal_factory):
     run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     duplicate = IntegrityError("INSERT", {}, Exception("uq_samples_run_code"))
     db = FakeWriteDB(run=run, flush_error=duplicate)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/runs/{run.id}/samples",
-                json={"sample_code": "S-1", "sample_time_hours": 1.0},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/runs/{run.id}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 1.0},
+    )
 
     assert response.status_code == 409
     assert db.committed is False
@@ -230,26 +198,23 @@ def _assay_fixture():
     return run, sample, metric, unit
 
 
-def test_create_assay_result_round_trips_method_prep_dilution():
+def test_create_assay_result_round_trips_method_prep_dilution(api_client, principal_factory):
     run, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                json={
-                    "measurement_type_code": "glucose",
-                    "unit_symbol": "g/L",
-                    "value_numeric": 4.2,
-                    "method": "HPLC",
-                    "preparation": "filtered supernatant",
-                    "dilution_factor": 5.0,
-                    "note": "diluted before assay",
-                    "metadata": {"instrument": "hplc-01"},
-                },
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        json={
+            "measurement_type_code": "glucose",
+            "unit_symbol": "g/L",
+            "value_numeric": 4.2,
+            "method": "HPLC",
+            "preparation": "filtered supernatant",
+            "dilution_factor": 5.0,
+            "note": "diluted before assay",
+            "metadata": {"instrument": "hplc-01"},
+        },
+    )
 
     assert response.status_code == 201
     body = response.json()
@@ -267,153 +232,129 @@ def test_create_assay_result_round_trips_method_prep_dilution():
     assert len([row for row in db.added if isinstance(row, AssayResult)]) == 1
 
 
-def test_create_assay_result_404_for_missing_sample():
+def test_create_assay_result_404_for_missing_sample(api_client, principal_factory):
     _, _, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=None, metric=metric, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{uuid4()}/assay-results",
-                json={
-                    "measurement_type_code": "glucose",
-                    "unit_symbol": "g/L",
-                    "value_numeric": 1.0,
-                },
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{uuid4()}/assay-results",
+        json={
+            "measurement_type_code": "glucose",
+            "unit_symbol": "g/L",
+            "value_numeric": 1.0,
+        },
+    )
 
     assert response.status_code == 404
     assert db.committed is False
 
 
-def test_create_assay_result_422_for_unknown_metric():
+def test_create_assay_result_422_for_unknown_metric(api_client, principal_factory):
     run, sample, _, unit = _assay_fixture()
     db = FakeWriteDB(run=run, sample=sample, metric=None, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                json={
-                    "measurement_type_code": "not_a_metric",
-                    "unit_symbol": "g/L",
-                    "value_numeric": 1.0,
-                },
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        json={
+            "measurement_type_code": "not_a_metric",
+            "unit_symbol": "g/L",
+            "value_numeric": 1.0,
+        },
+    )
 
     assert response.status_code == 422
     assert db.committed is False
 
 
-def test_create_assay_result_422_for_unknown_unit():
+def test_create_assay_result_422_for_unknown_unit(api_client, principal_factory):
     run, sample, metric, _ = _assay_fixture()
     db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=None)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                json={
-                    "measurement_type_code": "glucose",
-                    "unit_symbol": "unknown",
-                    "value_numeric": 1.0,
-                },
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        json={
+            "measurement_type_code": "glucose",
+            "unit_symbol": "unknown",
+            "value_numeric": 1.0,
+        },
+    )
 
     assert response.status_code == 422
     assert db.committed is False
 
 
-def test_create_assay_result_resolves_unit_by_id():
+def test_create_assay_result_resolves_unit_by_id(api_client, principal_factory):
     run, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                json={
-                    "measurement_type_code": "glucose",
-                    "unit_id": str(unit.id),
-                    "value_numeric": 2.0,
-                },
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        json={
+            "measurement_type_code": "glucose",
+            "unit_id": str(unit.id),
+            "value_numeric": 2.0,
+        },
+    )
 
     assert response.status_code == 201
     assert response.json()["unit_symbol"] == "g/L"
     assert db.audit_target_types == ["assay_result"]
 
 
-def test_create_assay_result_422_requires_single_value():
+def test_create_assay_result_422_requires_single_value(api_client, principal_factory):
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                json={
-                    "measurement_type_code": "glucose",
-                    "unit_symbol": "g/L",
-                    "value_numeric": 1.0,
-                    "value_text": "also set",
-                },
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        json={
+            "measurement_type_code": "glucose",
+            "unit_symbol": "g/L",
+            "value_numeric": 1.0,
+            "value_text": "also set",
+        },
+    )
 
     assert response.status_code == 422
 
 
-def test_create_assay_result_422_without_value_field():
+def test_create_assay_result_422_without_value_field(api_client, principal_factory):
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                json={"measurement_type_code": "glucose", "unit_symbol": "g/L"},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        json={"measurement_type_code": "glucose", "unit_symbol": "g/L"},
+    )
 
     assert response.status_code == 422
 
 
-def test_create_assay_result_422_when_both_unit_selectors():
+def test_create_assay_result_422_when_both_unit_selectors(api_client, principal_factory):
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                json={
-                    "measurement_type_code": "glucose",
-                    "unit_id": str(unit.id),
-                    "unit_symbol": "g/L",
-                    "value_numeric": 1.0,
-                },
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        json={
+            "measurement_type_code": "glucose",
+            "unit_id": str(unit.id),
+            "unit_symbol": "g/L",
+            "value_numeric": 1.0,
+        },
+    )
 
     assert response.status_code == 422
 
 
-def test_create_assay_result_422_when_no_unit_selector():
+def test_create_assay_result_422_when_no_unit_selector(api_client, principal_factory):
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                json={"measurement_type_code": "glucose", "value_numeric": 1.0},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        json={"measurement_type_code": "glucose", "value_numeric": 1.0},
+    )
 
     assert response.status_code == 422
 
@@ -423,19 +364,16 @@ def test_create_assay_result_422_when_no_unit_selector():
 _JSON_HEADERS = {"content-type": "application/json"}
 
 
-def test_create_run_sample_422_for_non_finite_time():
+def test_create_run_sample_422_for_non_finite_time(api_client, principal_factory):
     """Manual entry must not be a way to put an infinity on the run timeline (#649)."""
     run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeWriteDB(run=run)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/runs/{run.id}/samples",
-                content='{"sample_code": "S-1", "sample_time_hours": 1e999}',
-                headers=_JSON_HEADERS,
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/runs/{run.id}/samples",
+        content='{"sample_code": "S-1", "sample_time_hours": 1e999}',
+        headers=_JSON_HEADERS,
+    )
 
     assert response.status_code == 422
     # The 422 echoes the rejected input, and JSON cannot carry an infinity: without a
@@ -444,60 +382,51 @@ def test_create_run_sample_422_for_non_finite_time():
 
 
 @pytest.mark.parametrize("bad", ["1e999", "-1e999", "NaN", "Infinity"])
-def test_create_assay_result_422_for_non_finite_value(bad):
+def test_create_assay_result_422_for_non_finite_value(bad, api_client, principal_factory):
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                content=(
-                    '{"measurement_type_code": "glucose", "unit_symbol": "g/L", '
-                    f'"value_numeric": {bad}}}'
-                ),
-                headers=_JSON_HEADERS,
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        content=(
+            '{"measurement_type_code": "glucose", "unit_symbol": "g/L", '
+            f'"value_numeric": {bad}}}'
+        ),
+        headers=_JSON_HEADERS,
+    )
 
     assert response.status_code == 422
 
 
-def test_create_assay_result_422_for_infinite_dilution():
+def test_create_assay_result_422_for_infinite_dilution(api_client, principal_factory):
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/samples/{sample.id}/assay-results",
-                content=(
-                    '{"measurement_type_code": "glucose", "unit_symbol": "g/L", '
-                    '"value_numeric": 1.0, "dilution_factor": 1e999}'
-                ),
-                headers=_JSON_HEADERS,
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/samples/{sample.id}/assay-results",
+        content=(
+            '{"measurement_type_code": "glucose", "unit_symbol": "g/L", '
+            '"value_numeric": 1.0, "dilution_factor": 1e999}'
+        ),
+        headers=_JSON_HEADERS,
+    )
 
     assert response.status_code == 422
 
 
 @pytest.mark.parametrize("known_origin", [True, False])
 @pytest.mark.parametrize("timestamp", ["2025-01-01T02:00:00Z", "2025-01-01T02:00:00"])
-def test_timestamp_only_sample_uses_known_run_origin(_revision_bump, known_origin, timestamp):
+def test_timestamp_only_sample_uses_known_run_origin(_revision_bump, known_origin, timestamp, api_client, principal_factory):
     origin = datetime(2025, 1, 1, tzinfo=timezone.utc)
     run = SimpleNamespace(
         id=uuid4(), workspace_id=uuid4(), origin_ts_utc=origin if known_origin else None
     )
     db = FakeWriteDB(run=run)
-    try:
-        with _client(db) as client:
-            response = client.post(
-                f"/api/runs/{run.id}/samples",
-                json={"sample_code": "timestamp-only", "sample_ts_utc": timestamp},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.post(
+        f"/api/runs/{run.id}/samples",
+        json={"sample_code": "timestamp-only", "sample_ts_utc": timestamp},
+    )
     assert response.status_code == 201, response.text
     assert response.json()["sample_time_hours"] == (2.0 if known_origin else None)
     assert _revision_bump == [(run.workspace_id, [run.id])]

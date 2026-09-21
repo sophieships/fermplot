@@ -5,11 +5,10 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
-from app.core.auth import JWT_ACCESS_COOKIE, require_auth
+from app.core.auth import JWT_ACCESS_COOKIE
 from app.core.passwords import verify_password
 from app.core.rate_limit import limiter
 from app.core.tokens import (
@@ -19,9 +18,7 @@ from app.core.tokens import (
     issue_invite_token,
     password_fingerprint,
 )
-from app.db.database import get_db
 from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
-from app.main import app
 from app.models.domain import (
     AccessRequest,
     User,
@@ -96,30 +93,9 @@ def _rate_limiter_disabled():
     limiter.enabled = previous
 
 
-@pytest.fixture
-def client():
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-
-
-def _as_public(db: FakeIdentityDB) -> None:
-    app.dependency_overrides[get_db] = lambda: db
-
-
-def _as_admin(db: FakeIdentityDB) -> None:
-    app.dependency_overrides[get_db] = lambda: db
-    app.dependency_overrides[require_auth] = lambda: _principal(["admin"])
-
-
-def _as_member(db: FakeIdentityDB) -> None:
-    app.dependency_overrides[get_db] = lambda: db
-    app.dependency_overrides[require_auth] = lambda: _principal([])
-
-
-def test_request_access_records_a_row_and_notifies_the_administrator(client: TestClient):
+def test_request_access_records_a_row_and_notifies_the_administrator(api_client):
     db = FakeIdentityDB()
-    _as_public(db)
+    client = api_client(db=db)
 
     with patch(SENT, return_value=True) as send:
         response = client.post(
@@ -147,10 +123,10 @@ def test_request_access_records_a_row_and_notifies_the_administrator(client: Tes
     assert "https://beta.example/admin/access-requests" in kwargs["text"]
 
 
-def test_request_access_for_a_pending_address_is_a_silent_no_op(client: TestClient):
+def test_request_access_for_a_pending_address_is_a_silent_no_op(api_client):
     existing = _request()
     db = FakeIdentityDB(access_requests=[existing])
-    _as_public(db)
+    client = api_client(db=db)
 
     with patch(SENT, return_value=True) as send:
         response = client.post(
@@ -163,9 +139,9 @@ def test_request_access_for_a_pending_address_is_a_silent_no_op(client: TestClie
     send.assert_not_called()
 
 
-def test_request_access_for_an_existing_account_is_a_silent_no_op(client: TestClient):
+def test_request_access_for_an_existing_account_is_a_silent_no_op(api_client):
     db = FakeIdentityDB(users=[_user()])
-    _as_public(db)
+    client = api_client(db=db)
 
     with patch(SENT, return_value=True) as send:
         response = client.post(
@@ -178,9 +154,9 @@ def test_request_access_for_an_existing_account_is_a_silent_no_op(client: TestCl
     send.assert_not_called()
 
 
-def test_request_access_after_a_decline_opens_a_new_request(client: TestClient):
+def test_request_access_after_a_decline_opens_a_new_request(api_client):
     db = FakeIdentityDB(access_requests=[_request(status="declined")])
-    _as_public(db)
+    client = api_client(db=db)
 
     with patch(SENT, return_value=True):
         response = client.post(
@@ -192,9 +168,9 @@ def test_request_access_after_a_decline_opens_a_new_request(client: TestClient):
     assert [row.status for row in db.tables[AccessRequest]] == ["declined", "pending"]
 
 
-def test_request_access_survives_a_failed_notification(client: TestClient):
+def test_request_access_survives_a_failed_notification(api_client):
     db = FakeIdentityDB()
-    _as_public(db)
+    client = api_client(db=db)
 
     # send_email never raises itself; breaking that contract proves the request was recorded first.
     with patch(SENT, return_value=False):
@@ -216,9 +192,9 @@ def test_request_access_survives_a_failed_notification(client: TestClient):
         {"email": "ada@example.com"},
     ],
 )
-def test_request_access_refuses_a_malformed_body(client: TestClient, payload: dict):
+def test_request_access_refuses_a_malformed_body(api_client, payload: dict):
     db = FakeIdentityDB()
-    _as_public(db)
+    client = api_client(db=db)
 
     with patch(SENT, return_value=True) as send:
         response = client.post("/api/auth/request-access", json=payload)
@@ -244,9 +220,9 @@ def test_request_access_strips_blank_optional_fields_to_null():
     assert row.reason is None
 
 
-def test_review_routes_require_a_platform_admin(client: TestClient):
+def test_review_routes_require_a_platform_admin(api_client):
     db = FakeIdentityDB(access_requests=[_request()])
-    _as_member(db)
+    client = api_client(db=db, principal=_principal([]))
     request_id = db.tables[AccessRequest][0].id
 
     assert client.get("/api/access-requests").status_code == 403
@@ -254,12 +230,12 @@ def test_review_routes_require_a_platform_admin(client: TestClient):
     assert client.post(f"/api/access-requests/{request_id}/decline").status_code == 403
 
 
-def test_list_defaults_to_pending_newest_first(client: TestClient):
+def test_list_defaults_to_pending_newest_first(api_client):
     older = _request(email="old@example.com", created_at=datetime(2026, 8, 1, tzinfo=UTC))
     newer = _request(email="new@example.com", created_at=datetime(2026, 8, 2, tzinfo=UTC))
     declined = _request(email="no@example.com", status="declined")
     db = FakeIdentityDB(access_requests=[older, declined, newer])
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     response = client.get("/api/access-requests")
 
@@ -284,7 +260,7 @@ def test_list_defaults_to_pending_newest_first(client: TestClient):
         ("all", ["no@example.com", "ada@example.com"]),
     ],
 )
-def test_list_honours_the_status_filter(client: TestClient, status_filter: str, expected: list):
+def test_list_honours_the_status_filter(api_client, status_filter: str, expected: list):
     db = FakeIdentityDB(
         access_requests=[
             _request(created_at=datetime(2026, 8, 1, tzinfo=UTC)),
@@ -295,7 +271,7 @@ def test_list_honours_the_status_filter(client: TestClient, status_filter: str, 
             ),
         ]
     )
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     response = client.get("/api/access-requests", params={"status": status_filter})
 
@@ -303,17 +279,17 @@ def test_list_honours_the_status_filter(client: TestClient, status_filter: str, 
     assert [entry["email"] for entry in response.json()["requests"]] == expected
 
 
-def test_list_refuses_an_unknown_status(client: TestClient):
-    _as_admin(FakeIdentityDB())
+def test_list_refuses_an_unknown_status(api_client):
+    client = api_client(db=FakeIdentityDB(), principal=_principal(["admin"]))
 
     assert client.get("/api/access-requests", params={"status": "bogus"}).status_code == 422
 
 
-def test_approve_creates_the_account_its_workspace_and_an_invite(client: TestClient):
+def test_approve_creates_the_account_its_workspace_and_an_invite(api_client):
     demo = _workspace(DEMO_WORKSPACE_SLUG, "Demo Lab")
     pending = _request()
     db = FakeIdentityDB(workspaces=[demo], access_requests=[pending])
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     with patch(SENT, return_value=True) as send:
         response = client.post(f"/api/access-requests/{pending.id}/approve", json={})
@@ -380,11 +356,11 @@ def test_approve_creates_the_account_its_workspace_and_an_invite(client: TestCli
     assert body["invite_url"] in kwargs["text"]
 
 
-def test_approve_options_grant_platform_admin_and_skip_the_demo(client: TestClient):
+def test_approve_options_grant_platform_admin_and_skip_the_demo(api_client):
     demo = _workspace(DEMO_WORKSPACE_SLUG)
     pending = _request()
     db = FakeIdentityDB(workspaces=[demo], access_requests=[pending])
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     with patch(SENT, return_value=True):
         response = client.post(
@@ -446,10 +422,10 @@ def test_approve_deduplicates_the_workspace_slug():
     assert result.workspace.slug == "analytical-engines-3"
 
 
-def test_approve_refuses_a_request_already_decided(client: TestClient):
+def test_approve_refuses_a_request_already_decided(api_client):
     decided = _request(status="approved")
     db = FakeIdentityDB(access_requests=[decided])
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     with patch(SENT, return_value=True) as send:
         response = client.post(f"/api/access-requests/{decided.id}/approve")
@@ -461,10 +437,10 @@ def test_approve_refuses_a_request_already_decided(client: TestClient):
     send.assert_not_called()
 
 
-def test_approve_refuses_when_the_address_gained_an_account(client: TestClient):
+def test_approve_refuses_when_the_address_gained_an_account(api_client):
     pending = _request()
     db = FakeIdentityDB(users=[_user()], access_requests=[pending])
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     response = client.post(f"/api/access-requests/{pending.id}/approve")
 
@@ -474,19 +450,18 @@ def test_approve_refuses_when_the_address_gained_an_account(client: TestClient):
     assert db.rolled_back == 1
 
 
-def test_approve_mints_the_invite_before_committing(monkeypatch: pytest.MonkeyPatch):
+def test_approve_mints_the_invite_before_committing(monkeypatch: pytest.MonkeyPatch, api_client):
     """JWT_SECRET is checked only at start-up in jwt mode, so approval can meet a bad secret."""
     pending = _request()
     db = FakeIdentityDB(access_requests=[pending])
-    _as_admin(db)
-
     def _refuse(*_args, **_kwargs):
         raise RuntimeError("JWT_SECRET must be set")
 
     monkeypatch.setattr("app.services.access_requests.issue_invite_token", _refuse)
-    with TestClient(app, raise_server_exceptions=False) as raw_client:
-        response = raw_client.post(f"/api/access-requests/{pending.id}/approve")
-    app.dependency_overrides.clear()
+    raw_client = api_client(
+        db=db, principal=_principal(["admin"]), raise_server_exceptions=False
+    )
+    response = raw_client.post(f"/api/access-requests/{pending.id}/approve")
 
     assert response.status_code == 500
     assert db.committed == 0
@@ -515,13 +490,13 @@ def test_approve_truncates_a_fallback_workspace_name_to_the_column():
     assert len(result.workspace.slug) <= 80
 
 
-def test_approve_translates_a_concurrent_write_into_409(client: TestClient):
+def test_approve_translates_a_concurrent_write_into_409(api_client):
     pending = _request()
     db = FakeIdentityDB(
         access_requests=[pending],
         flush_error=IntegrityError("INSERT", {}, Exception("duplicate key")),
     )
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     with patch(SENT, return_value=True) as send:
         response = client.post(f"/api/access-requests/{pending.id}/approve")
@@ -554,8 +529,8 @@ def test_concurrent_decisions_cannot_both_win():
     assert seen.status == "pending"
 
 
-def test_approve_unknown_request_is_404(client: TestClient):
-    _as_admin(FakeIdentityDB())
+def test_approve_unknown_request_is_404(api_client):
+    client = api_client(db=FakeIdentityDB(), principal=_principal(["admin"]))
 
     response = client.post(f"/api/access-requests/{uuid4()}/approve")
 
@@ -563,10 +538,10 @@ def test_approve_unknown_request_is_404(client: TestClient):
     assert response.json()["detail"] == {"code": "access_request_not_found"}
 
 
-def test_decline_marks_the_request_and_tells_no_one(client: TestClient):
+def test_decline_marks_the_request_and_tells_no_one(api_client):
     pending = _request()
     db = FakeIdentityDB(access_requests=[pending])
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     with patch(SENT, return_value=True) as send:
         response = client.post(f"/api/access-requests/{pending.id}/decline")
@@ -589,10 +564,10 @@ def test_decline_marks_the_request_and_tells_no_one(client: TestClient):
     assert row["after_json"]["email"] == "ada@example.com"
 
 
-def test_decline_refuses_a_request_already_decided(client: TestClient):
+def test_decline_refuses_a_request_already_decided(api_client):
     decided = _request(status="declined")
     db = FakeIdentityDB(access_requests=[decided])
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     response = client.post(f"/api/access-requests/{decided.id}/decline")
 
@@ -653,10 +628,10 @@ def test_invite_is_refused_when_not_an_invite():
         resolve_invite(FakeIdentityDB(users=[user]), issue_access_token(user.id))
 
 
-def test_get_invite_previews_the_account(client: TestClient):
+def test_get_invite_previews_the_account(api_client):
     user = _user()
     db = FakeIdentityDB(users=[user])
-    _as_public(db)
+    client = api_client(db=db)
     invite = issue_invite(user)
 
     response = client.get("/api/auth/invite", params={"token": invite.token})
@@ -665,10 +640,10 @@ def test_get_invite_previews_the_account(client: TestClient):
     assert response.json() == {"email": "ada@example.com", "display_name": "Ada Lovelace"}
 
 
-def test_get_invite_refuses_a_bad_token(client: TestClient):
+def test_get_invite_refuses_a_bad_token(api_client):
     user = _user()
     db = FakeIdentityDB(users=[user])
-    _as_public(db)
+    client = api_client(db=db)
     expired = issue_invite_token(
         user.id,
         password_fingerprint=password_fingerprint(None),
@@ -681,7 +656,7 @@ def test_get_invite_refuses_a_bad_token(client: TestClient):
     assert response.json()["detail"] == {"code": "invalid_invite"}
 
 
-def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
+def test_accept_invite_sets_the_password_and_signs_in(api_client):
     user = _user()
     workspace = _workspace("lab")
     db = FakeIdentityDB(
@@ -697,7 +672,7 @@ def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
             )
         ],
     )
-    _as_public(db)
+    client = api_client(db=db)
     invite = issue_invite(user)
 
     response = client.post(
@@ -732,12 +707,12 @@ def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
     assert second.json()["detail"] == {"code": "invalid_invite"}
 
 
-def test_accept_invite_starts_a_session_and_closes_any_older_one(client: TestClient):
+def test_accept_invite_starts_a_session_and_closes_any_older_one(api_client):
     user = _user()
     stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
     db = FakeIdentityDB(users=[user])
     db.tables[UserSession] = [stale]
-    _as_public(db)
+    client = api_client(db=db)
     invite = issue_invite(user)
 
     response = client.post(
@@ -755,10 +730,10 @@ def test_accept_invite_starts_a_session_and_closes_any_older_one(client: TestCli
     assert claims.token_id == session.current_token_id
 
 
-def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(client: TestClient):
+def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(api_client):
     user = _user()
     db = FakeIdentityDB(users=[user])
-    _as_public(db)
+    client = api_client(db=db)
     invite = issue_invite(user)
 
     response = client.post(
@@ -773,10 +748,10 @@ def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(clien
     assert client.get("/api/auth/invite", params={"token": invite.token}).status_code == 200
 
 
-def test_accept_invite_refuses_a_used_token(client: TestClient):
+def test_accept_invite_refuses_a_used_token(api_client):
     user = _user(password_hash="$argon2id$already-set")
     db = FakeIdentityDB(users=[user])
-    _as_public(db)
+    client = api_client(db=db)
     stale = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
 
     response = client.post(
@@ -789,11 +764,11 @@ def test_accept_invite_refuses_a_used_token(client: TestClient):
     assert user.password_hash == "$argon2id$already-set"
 
 
-def test_invite_routes_need_session_mode(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+def test_invite_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("API_KEY_HASH", "0" * 64)
     user = _user()
-    _as_public(FakeIdentityDB(users=[user]))
+    client = api_client(db=FakeIdentityDB(users=[user]))
     invite = issue_invite(user)
 
     assert client.get("/api/auth/invite", params={"token": invite.token}).status_code == 503
@@ -805,10 +780,10 @@ def test_invite_routes_need_session_mode(client: TestClient, monkeypatch: pytest
     )
 
 
-def test_users_invite_reissues_and_mails_a_link(client: TestClient):
+def test_users_invite_reissues_and_mails_a_link(api_client):
     user = _user(password_hash="$argon2id$already-set")
     db = FakeIdentityDB(users=[user])
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     with patch(SENT, return_value=True) as send:
         response = client.post(f"/api/users/{user.id}/invite")
@@ -827,11 +802,11 @@ def test_users_invite_reissues_and_mails_a_link(client: TestClient):
     assert db.committed == 1
 
 
-def test_users_invite_refuses_an_inactive_account(client: TestClient):
+def test_users_invite_refuses_an_inactive_account(api_client):
     user = _user()
     user.is_active = False
     db = FakeIdentityDB(users=[user])
-    _as_admin(db)
+    client = api_client(db=db, principal=_principal(["admin"]))
 
     with patch(SENT, return_value=True) as send:
         response = client.post(f"/api/users/{user.id}/invite")
@@ -841,8 +816,8 @@ def test_users_invite_refuses_an_inactive_account(client: TestClient):
     send.assert_not_called()
 
 
-def test_users_invite_unknown_account_is_404(client: TestClient):
-    _as_admin(FakeIdentityDB())
+def test_users_invite_unknown_account_is_404(api_client):
+    client = api_client(db=FakeIdentityDB(), principal=_principal(["admin"]))
 
     response = client.post(f"/api/users/{uuid4()}/invite")
 

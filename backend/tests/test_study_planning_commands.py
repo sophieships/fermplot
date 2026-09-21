@@ -10,8 +10,6 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 import pytest
 
-from app.core.auth import require_auth
-from app.core.authorization import get_authorization_context
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     COMPANY_SCIENTIST_USER_ID,
@@ -20,7 +18,6 @@ from app.db.seeds.workspaces import (
     membership_id,
     WORKSPACE_ADMIN_USER_ID,
 )
-from app.main import app
 from app.models.domain import (
     CommandReceipt,
     Experiment,
@@ -163,17 +160,17 @@ def test_hidden_references_are_generic_404_even_for_viewer(planning, field, fore
         assert db.query(CommandReceipt).count() == 0
 
 
-def test_visible_insufficient_permission_is_403(planning):
+def test_visible_insufficient_permission_is_403(planning, api_client):
     client, engine, actor = planning
     actor.active_workspace.role = "viewer"
-    app.dependency_overrides[get_authorization_context] = lambda: actor
+    api_client(authorization=actor, client=client)
     response = _create(client)
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "workspace_permission_denied"
     assert _counts(engine) == (0, 0, 0, 0)
 
 
-def test_inactive_owner_is_retained_but_cannot_be_assigned(planning):
+def test_inactive_owner_is_retained_but_cannot_be_assigned(planning, api_client):
     client, engine, _ = planning
     owner_id = membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
     first = _create(client, owner_membership_id=str(owner_id))
@@ -187,7 +184,7 @@ def test_inactive_owner_is_retained_but_cannot_be_assigned(planning):
     actor = Principal(
         id=WORKSPACE_ADMIN_USER_ID, display_name="Admin", principal_type="user", roles=["admin"]
     )
-    app.dependency_overrides[require_auth] = lambda: actor
+    api_client(principal=actor, client=client)
     headers = {"X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID)}
     detail = client.get(f"/api/experiments/{first.json()['result']['id']}", headers=headers)
     assert detail.status_code == 200, detail.text
@@ -205,7 +202,7 @@ def test_inactive_owner_is_retained_but_cannot_be_assigned(planning):
     "revocation",
     ["workspace", "user", "membership", "role", "session", "expired", "missing_session"],
 )
-def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation):
+def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation, api_client):
     client, engine, actor = planning
     session_id = uuid4()
     with Session(engine) as db:
@@ -216,7 +213,7 @@ def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation)
     actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
     first = _create(client)
     assert first.status_code == 201, first.text
-    app.dependency_overrides[get_authorization_context] = lambda: actor
+    api_client(authorization=actor, client=client)
     with Session(engine) as db:
         if revocation == "workspace":
             db.get(Workspace, DEVELOPMENT_SANDBOX_ID).status = "archived"
@@ -414,7 +411,7 @@ def test_noneditable_studies_reject_metadata_mutation(planning, status, legacy, 
     assert _counts(engine) == (1, 0, 0, 0)
 
 
-def test_service_key_rotation_revokes_command_replay(planning):
+def test_service_key_rotation_revokes_command_replay(planning, api_client):
 
     client, engine, _ = planning
     service_id = uuid4()
@@ -440,13 +437,13 @@ def test_service_key_rotation_revokes_command_replay(planning):
             id=DEVELOPMENT_SANDBOX_ID, slug="sandbox", name="Sandbox", role="scientist"
         ),
     )
-    app.dependency_overrides[require_auth] = lambda: actor
+    api_client(principal=actor, client=client)
     first = _create(client)
     assert first.status_code == 201, first.text
     with Session(engine) as db:
         db.get(ServicePrincipal, service_id).api_key_hash = "b" * 64
         db.commit()
-    app.dependency_overrides[get_authorization_context] = lambda: actor
+    api_client(authorization=actor, client=client)
     replay = _create(client)
     assert replay.status_code == 401
     assert _counts(engine) == (1, 1, 1, 1)
