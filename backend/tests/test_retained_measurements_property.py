@@ -26,8 +26,8 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Measurement, MeasurementType, Run
 from app.schemas.auth import Principal, WorkspaceAccess
-from tests.downsample_reference import downsample_series, gap_after_flags
 from app.services.retained_measurements import select_retained_measurements
+from tests.downsample_reference import downsample_series, gap_after_flags
 
 
 _DEFAULT_MAX_EXAMPLES = 200
