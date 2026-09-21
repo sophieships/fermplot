@@ -24,7 +24,6 @@ from app.schemas.auth import Principal, WorkspaceAccess
 
 BUSY_DAY = datetime(2026, 5, 14, tzinfo=timezone.utc)
 QUIET_DAY = BUSY_DAY + timedelta(days=1)
-# Above the 200-row page cap the dashboard used to bucket client-side (#534).
 BUSY_DAY_RUNS = 205
 BUSY_DAY_JOBS = 203
 # A different figure for the neighbouring workspace, so a leak shows as a wrong number.

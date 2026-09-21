@@ -1,8 +1,6 @@
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
 import type { RunDataVariable } from '@/lib/validation/runs.schema';
 
-// Test-only: the legacy one-axis-per-unit assignment, a fixture since #568 removed its caller.
-
 const NO_UNIT_KEY = '—';
 
 const MAX_AXES = 4;

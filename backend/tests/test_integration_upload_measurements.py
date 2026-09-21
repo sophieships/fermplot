@@ -749,7 +749,6 @@ def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
 def test_a_missing_source_file_surfaces_its_code_through_the_job_resource(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """#650: the code the rollback used to discard reaches GET /ingestions/{job_id}."""
     api_key = "test-missing-source-key"
     _set_api_key(monkeypatch, api_key)
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
