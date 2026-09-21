@@ -2,39 +2,9 @@
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from app.services.metric_resolver import MetricResolver
-
-
-class TestNormalize:
-    """Unit tests for _normalize method (no DB required)."""
-
-    def test_normalize_removes_unit_suffix(self):
-        resolver = MagicMock(spec=MetricResolver)
-        resolver._normalize = MetricResolver._normalize
-
-        assert resolver._normalize(resolver, "Temperature (°C)") == "temperature"
-        assert resolver._normalize(resolver, "DO (%)") == "do"
-        assert resolver._normalize(resolver, "Glucose (g/L)") == "glucose"
-
-    def test_normalize_handles_no_unit(self):
-        resolver = MagicMock(spec=MetricResolver)
-        resolver._normalize = MetricResolver._normalize
-
-        assert resolver._normalize(resolver, "Temperature") == "temperature"
-        assert resolver._normalize(resolver, "pH") == "ph"
-
-    def test_normalize_handles_special_chars(self):
-        resolver = MagicMock(spec=MetricResolver)
-        resolver._normalize = MetricResolver._normalize
-
-        assert resolver._normalize(resolver, "  Temperature  ") == "temperature"
-        assert resolver._normalize(resolver, "OD 600") == "od 600"
-
-    def test_normalize_preserves_internal_parens(self):
-        resolver = MagicMock(spec=MetricResolver)
-        resolver._normalize = MetricResolver._normalize
-
-        assert resolver._normalize(resolver, "OD (600nm)") == "od"
 
 
 class TestResolveWithMockedDB:
@@ -52,6 +22,41 @@ class TestResolveWithMockedDB:
         metric.assay_type = None
         metric.is_active = True
         return metric
+
+    @pytest.mark.parametrize(
+        ("column_name", "expected_code"),
+        [
+            ("Temperature (°C)", "temperature"),
+            ("DO (%)", "dissolved_oxygen"),
+            ("Glucose (g/L)", "glucose"),
+            ("Temperature", "temperature"),
+            ("pH", "ph_online"),
+            ("  Temperature  ", "temperature"),
+            ("OD 600", "od_600"),
+            ("OD (600nm)", "optical_density"),
+        ],
+    )
+    def test_column_headers_match_once_their_unit_suffix_and_spacing_are_dropped(
+        self, column_name, expected_code
+    ):
+        mock_db = MagicMock()
+        catalog = [
+            self._create_mock_metric("temperature", "Temperature"),
+            self._create_mock_metric("dissolved_oxygen", "DO"),
+            self._create_mock_metric("glucose", "Glucose"),
+            self._create_mock_metric("ph_online", "pH"),
+            self._create_mock_metric("od_600", "OD 600"),
+            self._create_mock_metric("optical_density", "OD"),
+        ]
+
+        mock_query = MagicMock()
+        mock_query.filter.return_value.all.return_value = catalog
+        mock_db.query.return_value = mock_query
+
+        result = MetricResolver(mock_db).resolve(column_name)
+
+        assert result.metric.code == expected_code
+        assert result.confidence == 100.0
 
     def test_exact_match_by_code(self):
         mock_db = MagicMock()
