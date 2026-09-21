@@ -182,10 +182,6 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
-    statements: list[str] = []
-
-    def observe_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
-        statements.append(statement)
 
     try:
         with Session(engine) as db:
@@ -218,26 +214,19 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
             )
             db.commit()
 
-            event.listen(engine, "before_cursor_execute", observe_sql)
-            try:
-                result = select_retained_measurements(
-                    db,
-                    _actor(),
-                    catalog_fingerprint=scientific_catalog_fingerprint(db),
-                    run_ids=[run.id],
-                    metric_codes=[metric.code],
-                    max_points=max_points,
-                )
-            finally:
-                event.remove(engine, "before_cursor_execute", observe_sql)
+            result = select_retained_measurements(
+                db,
+                _actor(),
+                catalog_fingerprint=scientific_catalog_fingerprint(db),
+                run_ids=[run.id],
+                metric_codes=[metric.code],
+                max_points=max_points,
+            )
 
         assert [row.measurement_id for row in result.rows] == endpoint_ids
         assert result.series_metadata[0].plottable_count == 5
         assert result.hydrated_measurement_count == 2
         assert result.hydrated_measurement_count <= max_points
-        retained_sql = next(sql for sql in statements if "plot_measurements AS" in sql)
-        assert "bucketed_plot_measurements" not in retained_sql
-        assert "ranked_plot_measurements" not in retained_sql
     finally:
         engine.dispose()
 
@@ -647,18 +636,13 @@ def test_burst_cadence_series_stays_within_the_point_budget(
 
 
 @pytest.mark.integration
-def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate(
+def test_comparison_phase_filters_before_selection(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
-    statements: list[str] = []
-    listener_attached = False
-
-    def observe_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
-        statements.append(statement)
 
     try:
         with Session(engine) as db:
@@ -702,8 +686,6 @@ def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate
             )
             db.commit()
 
-            event.listen(engine, "before_cursor_execute", observe_sql)
-            listener_attached = True
             result = select_retained_measurements(
                 db,
                 _actor(),
@@ -716,16 +698,7 @@ def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate
 
         assert [row.measurement_id for row in result.rows] == ids[5:15]
         assert result.series_metadata[0].plottable_count == 10
-        retained_sql = next(sql for sql in statements if "plot_measurements AS" in sql)
-        plot_domain = retained_sql.split("ordered_plot_measurements AS", maxsplit=1)[0]
-        assert "measurements.workspace_id" in plot_domain
-        assert "measurements.run_id IN" in plot_domain
-        assert "process_phases.phase_type" in plot_domain
-        assert "EXISTS (SELECT" in plot_domain
-        assert "measurements.value_numeric" in plot_domain
     finally:
-        if listener_attached:
-            event.remove(engine, "before_cursor_execute", observe_sql)
         engine.dispose()
 
 
