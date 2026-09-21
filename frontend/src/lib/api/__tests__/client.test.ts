@@ -25,38 +25,19 @@ describe('APIClient', () => {
   afterEach(() => vi.restoreAllMocks());
 
   describe('request building', () => {
-    it('should build URL with base URL', async () => {
-      mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ data: 'test' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      );
-
-      await client.get('/test');
-
-      expect(mockFetch).toHaveBeenCalledWith('https://api.example.com/test', expect.any(Object));
-    });
-
-    it('should append query parameters', async () => {
-      mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ data: 'test' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      );
-
-      await client.get('/test', {
-        params: { foo: 'bar', num: 123, bool: true },
-      });
-
-      expect(mockFetch).toHaveBeenCalledWith(
+    it.each([
+      ['/test', undefined, 'https://api.example.com/test'],
+      [
+        '/test',
+        { foo: 'bar', num: 123, bool: true },
         'https://api.example.com/test?foo=bar&num=123&bool=true',
-        expect.any(Object)
-      );
-    });
-
-    it('repeats array query parameters', async () => {
+      ],
+      [
+        '/runs',
+        { tag: ['late-stage', 'priority'] },
+        'https://api.example.com/runs?tag=late-stage&tag=priority',
+      ],
+    ])('builds %s with %j as %s', async (path, params, url) => {
       mockFetch.mockResolvedValueOnce(
         new Response(JSON.stringify({ data: 'test' }), {
           status: 200,
@@ -64,14 +45,9 @@ describe('APIClient', () => {
         })
       );
 
-      await client.get('/runs', {
-        params: { tag: ['late-stage', 'priority'] },
-      });
+      await client.get(path, params ? { params } : undefined);
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://api.example.com/runs?tag=late-stage&tag=priority',
-        expect.any(Object)
-      );
+      expect(mockFetch).toHaveBeenCalledWith(url, expect.any(Object));
     });
 
     it('captures the active workspace when a request starts', async () => {
@@ -325,31 +301,19 @@ describe('APIClient', () => {
   });
 
   describe('error handling', () => {
-    it('rejects with a TimeoutError when fetch honours the abort', async () => {
-      mockFetch.mockImplementationOnce(
+    it.each([
+      [
+        'honours the abort',
         (_url: string, init: RequestInit) =>
           new Promise((_resolve, reject) => {
             init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
               once: true,
             });
-          })
-      );
-
-      try {
-        await client.get('/runs', { timeout: 20, retry: { times: 1 } });
-        expect.fail('Should have timed out');
-      } catch (error) {
-        expect(error).toMatchObject({
-          name: 'TimeoutError',
-          message: 'Request timed out after 20ms',
-          timeout: 20,
-        });
-        expect(isTimeoutError(error)).toBe(true);
-      }
-    });
-
-    it('rejects with a TimeoutError when fetch ignores the signal', async () => {
-      mockFetch.mockImplementationOnce(() => new Promise(() => undefined));
+          }),
+      ],
+      ['ignores the signal', () => new Promise(() => undefined)],
+    ])('rejects with a TimeoutError when fetch %s', async (_name, implementation) => {
+      mockFetch.mockImplementationOnce(implementation);
 
       try {
         await client.get('/runs', { timeout: 20, retry: { times: 1 } });
