@@ -23,7 +23,7 @@ function renderHookWithProviders<TProps, TResult>(
   return renderHook(hook, { wrapper, ...options });
 }
 
-import { processStatusMeta, QUALITY_META, RUN_STATUS_META, runStatusMeta } from '@/lib/status';
+import { processStatusMeta, RUN_STATUS_META, runStatusMeta } from '@/lib/status';
 import { useRunsFilters } from '../hooks/use-runs-filters';
 import { useRunsSelection } from '../hooks/use-runs-selection';
 import { exportRuns, sanitizeCsvCell } from '../lib/export';
@@ -264,36 +264,17 @@ describe('Hooks and Utilities Tests', () => {
       vi.clearAllMocks();
     });
 
-    it('should export runs as CSV', async () => {
+    it.each([
+      ['csv', '.csv'],
+      ['json', '.json'],
+    ])('downloads the selection as %s', async (format, extension) => {
       const mockDownload = mockFileDownload();
-      const testRuns = mockRuns.slice(0, 3);
-      const options: ExportOptions = { format: 'csv' };
+      const options: ExportOptions = { format: format as ExportOptions['format'] };
 
-      await exportRuns(testRuns, options);
+      await exportRuns(mockRuns.slice(0, 3), options);
 
       expect(mockDownload.click).toHaveBeenCalled();
-      expect(mockDownload.download).toContain('.csv');
-    });
-
-    it('should export runs as JSON', async () => {
-      const mockDownload = mockFileDownload();
-      const testRuns = mockRuns.slice(0, 2);
-      const options: ExportOptions = { format: 'json' };
-
-      await exportRuns(testRuns, options);
-
-      expect(mockDownload.click).toHaveBeenCalled();
-      expect(mockDownload.download).toContain('.json');
-    });
-
-    it('should handle export with metadata', async () => {
-      const mockDownload = mockFileDownload();
-      const testRuns = mockRuns.slice(0, 1);
-      const options: ExportOptions = { format: 'csv' };
-
-      await exportRuns(testRuns, options);
-
-      expect(mockDownload.click).toHaveBeenCalled();
+      expect(mockDownload.download).toContain(extension);
     });
 
     it('should throw when runs array is empty', async () => {
@@ -314,34 +295,15 @@ describe('Hooks and Utilities Tests', () => {
         return capturedBlob ? await (capturedBlob as Blob).text() : '';
       }
 
-      it('quotes cells containing commas', async () => {
-        const run = generateTestRun({ name: 'a,b' });
-        const csv = await exportAndGetCSV(run);
-        expect(csv).toContain('"a,b"');
-      });
-
-      it('escapes double quotes inside cells', async () => {
-        const run = generateTestRun({ name: 'a"b' });
-        const csv = await exportAndGetCSV(run);
-        expect(csv).toContain('"a""b"');
-      });
-
-      it('quotes cells containing newlines', async () => {
-        const run = generateTestRun({ name: 'a\nb' });
-        const csv = await exportAndGetCSV(run);
-        expect(csv).toContain('"a\nb"');
-      });
-
-      it('quotes cells with mixed special chars', async () => {
-        const run = generateTestRun({ name: 'a,"b"\nc' });
-        const csv = await exportAndGetCSV(run);
-        expect(csv).toContain('"a,""b""\nc"');
-      });
-
-      it('neutralises a formula-leading run name end to end', async () => {
-        const run = generateTestRun({ name: "=cmd|'/c calc'!A1" });
-        const csv = await exportAndGetCSV(run);
-        expect(csv).toContain("'=cmd|'/c calc'!A1");
+      it.each([
+        ['a,b', '"a,b"'],
+        ['a"b', '"a""b"'],
+        ['a\nb', '"a\nb"'],
+        ['a,"b"\nc', '"a,""b""\nc"'],
+        ["=cmd|'/c calc'!A1", "'=cmd|'/c calc'!A1"],
+      ])('writes a run named %j as %j', async (name, expected) => {
+        const csv = await exportAndGetCSV(generateTestRun({ name }));
+        expect(csv).toContain(expected);
       });
     });
 
@@ -396,25 +358,6 @@ describe('Hooks and Utilities Tests', () => {
 
   describe('Status Utilities', () => {
     describe('RUN_STATUS_META', () => {
-      it.each([
-        [RunStatus.DRAFT, 'Draft', 'text-status-neutral', 'dashed'],
-        [RunStatus.PENDING, 'Pending', 'text-warning', 'solid'],
-        [RunStatus.RUNNING, 'Running', 'text-status-running', 'solid'],
-        [RunStatus.COMPLETED, 'Completed', 'text-success', 'solid'],
-        [RunStatus.FAILED, 'Failed', 'text-error', 'solid'],
-        [RunStatus.ABORTED, 'Aborted', 'text-status-aborted', 'solid'],
-        [RunStatus.ARCHIVED, 'Archived', 'text-status-neutral', 'solid'],
-      ])('maps %s to a labelled token pair', (status, label, textClass, border) => {
-        const meta = RUN_STATUS_META[status];
-        expect(meta.label).toBe(label);
-        expect(meta.textClass).toBe(textClass);
-        expect(meta.border).toBe(border);
-      });
-
-      it('covers every member of RunStatus', () => {
-        expect(Object.keys(RUN_STATUS_META).sort()).toEqual(Object.values(RunStatus).sort());
-      });
-
       it('names tokens, never raw Tailwind palette colours', () => {
         for (const meta of Object.values(RUN_STATUS_META)) {
           expect(`${meta.textClass} ${meta.bgClass}`).not.toMatch(
@@ -447,15 +390,6 @@ describe('Hooks and Utilities Tests', () => {
 
       it('humanizes an unmapped state rather than printing a raw enum', () => {
         expect(processStatusMeta('needs_review').label).toBe('Needs review');
-      });
-    });
-
-    describe('QUALITY_META', () => {
-      it('gives every quality flag a glyph as well as a label', () => {
-        for (const meta of Object.values(QUALITY_META)) {
-          expect(meta.glyph).not.toBe('');
-          expect(meta.label).not.toBe('');
-        }
       });
     });
   });

@@ -986,16 +986,6 @@ describe('DataTab assay overlay reads', () => {
   });
 });
 
-describe('DataTab grid footnote', () => {
-  it('omits coordinate implementation prose', async () => {
-    state.search = 'preset=process';
-    renderTab();
-
-    await screen.findAllByTestId('metric-panel');
-    expect(screen.queryByText(/Each acquisition is plotted separately/)).not.toBeInTheDocument();
-  });
-});
-
 describe('DataTab phase bands', () => {
   it('bands the production phase on every panel, and nothing else', async () => {
     vi.mocked(runsAPI.getData).mockResolvedValue(

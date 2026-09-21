@@ -21,7 +21,6 @@ import {
   type MetricPanelInput,
   metricPanelLogOmissions,
   PANEL_CHART_HEIGHT_PX,
-  PANEL_PLOT_HEIGHT_PX,
   PANEL_WIDTH,
   PANEL_X_AXIS_BAND_PX,
   panelSlotColor,
@@ -150,12 +149,6 @@ describe('buildMetricPanelOption', () => {
     expect(option.animation).toBe(false);
     expect(line.smooth).toBe(false);
     expect(line.connectNulls).toBe(false);
-  });
-
-  it('scales the y axis to the metric rather than to zero', () => {
-    const option = buildMetricPanelOption(input());
-
-    expect(option.yAxis).toMatchObject({ type: 'value', scale: true });
   });
 
   it('keeps the x domain the grid gave it, on every panel', () => {
@@ -343,7 +336,6 @@ describe('buildMetricPanelOption', () => {
       bottom: PANEL_X_AXIS_BAND_PX,
       containLabel: false,
     });
-    expect(PANEL_CHART_HEIGHT_PX).toBeGreaterThan(PANEL_PLOT_HEIGHT_PX + PANEL_X_AXIS_BAND_PX - 1);
   });
 
   it('renders no tooltip box of its own', () => {

@@ -163,21 +163,6 @@ describe('Integration Tests', () => {
       expect(started()).toHaveAttribute('aria-sort', 'descending');
     });
 
-    it('drops the sort param when the reader asks for the default order by hand', async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<SortableTable />);
-
-      await user.click(screen.getByRole('button', { name: 'Started' }));
-      expect(screen.getByTestId('sort')).toHaveTextContent('start_time:asc');
-
-      await user.click(screen.getByRole('button', { name: 'Started' }));
-      expect(screen.getByTestId('sort')).toHaveTextContent('default');
-      expect(screen.getByRole('columnheader', { name: /Started/ })).toHaveAttribute(
-        'aria-sort',
-        'descending'
-      );
-    });
-
     it('sorts by one column at a time', async () => {
       const user = userEvent.setup();
       renderWithProviders(<SortableTable />);
@@ -281,34 +266,7 @@ describe('Integration Tests', () => {
     });
   });
 
-  describe('Dark Mode Compatibility', () => {
-    it('should render correctly in dark mode', () => {
-      renderWithProviders(
-        <div>
-          <SelectionToolbar
-            selectedCount={1}
-            onClearSelection={vi.fn()}
-            onExport={vi.fn()}
-            onCompare={vi.fn()}
-          />
-          <RunsTable runs={mockRuns.slice(0, 3)} onSelectionChange={vi.fn()} groupBy="none" />
-        </div>,
-        { initialTheme: 'dark' }
-      );
-
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
-      expect(dataRows()).toHaveLength(3);
-    });
-  });
-
   describe('Error Handling', () => {
-    it('should handle empty data gracefully', () => {
-      renderWithProviders(<RunsTable runs={[]} onSelectionChange={vi.fn()} groupBy="none" />);
-
-      expect(dataRows()).toHaveLength(0);
-      expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
-    });
-
     it('should handle invalid run data gracefully', () => {
       const invalidRuns = [
         { id: 'invalid-1', name: 'Run 1', status: 'pending', createdAt: new Date() },

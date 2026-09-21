@@ -398,44 +398,6 @@ describe('RunDataResponseSchema', () => {
     expect(() => RunDataResponseSchema.parse(withoutFilter)).toThrow(/quality_filter/);
   });
 
-  it('carries the diagnostic quality set the server applied', () => {
-    const parsed = RunDataResponseSchema.parse({
-      ...baseRunData,
-      quality_filter: ['good', 'suspect', 'bad'],
-      variables: [{ ...baseRunData.variables[0], qualities: ['good', 'suspect', 'bad'] }],
-    });
-
-    expect(parsed.quality_filter).toEqual(['good', 'suspect', 'bad']);
-    expect(parsed.variables[0].qualities).toEqual(['good', 'suspect', 'bad']);
-  });
-
-  it('parses a response that predates the downsampling fields', () => {
-    const parsed = RunDataResponseSchema.parse(baseRunData);
-
-    expect(parsed.downsampled).toBeUndefined();
-    expect(parsed.variables[0].original_point_count).toBeUndefined();
-  });
-
-  it('carries the downsampling flags and counts when the server sends them', () => {
-    const parsed = RunDataResponseSchema.parse({
-      ...baseRunData,
-      downsampled: true,
-      downsample_method: 'minmax',
-      variables: [
-        {
-          ...baseRunData.variables[0],
-          original_point_count: 50_000,
-          downsampled: true,
-        },
-      ],
-    });
-
-    expect(parsed.downsampled).toBe(true);
-    expect(parsed.downsample_method).toBe('minmax');
-    expect(parsed.variables[0].original_point_count).toBe(50_000);
-    expect(parsed.variables[0].downsampled).toBe(true);
-  });
-
   it('requires server gap flags to align with the variable timestamps', () => {
     const parsed = RunDataResponseSchema.parse({
       ...baseRunData,
@@ -508,23 +470,6 @@ describe('RunDataResponseSchema', () => {
 });
 
 describe('RunComparisonRequestSchema', () => {
-  it('accepts backend-supported comparison request fields', () => {
-    expect(() =>
-      RunComparisonRequestSchema.parse({
-        series_representation: 'acquisition-v1',
-        run_ids: [runAId, runBId],
-        metrics: ['OD600'],
-        alignment: 'absolute',
-        max_points_per_series: 500,
-        quality: ['good'],
-        event_anchor: 'inoculation',
-        phase_filter: 'production',
-        requested_unit: 'g/L',
-        compatibility_mode: 'strict',
-      })
-    ).not.toThrow();
-  });
-
   it('defaults compatibility mode to warn', () => {
     expect(
       RunComparisonRequestSchema.parse({

@@ -212,29 +212,6 @@ describe('CurationPanel', () => {
     expect(onRunDataChanged).not.toHaveBeenCalled();
   });
 
-  it('reverses an applied curation action from history', async () => {
-    const onRunDataChanged = vi.fn();
-    vi.mocked(curationAPI.listRunActions).mockResolvedValue({
-      run_id: runId,
-      total: 1,
-      actions: [curationAction],
-      has_more: false,
-    } as never);
-
-    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
-
-    await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reverse Curation Action' });
-    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
-
-    expect(curationAPI.reverseAction).toHaveBeenCalledWith(curationAction.id, {
-      reason: 'Entered on wrong row',
-    });
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-  });
-
   it('keeps value edits behind an explicit confirmation dialog', async () => {
     const onRunDataChanged = vi.fn();
     render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);

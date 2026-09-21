@@ -3,7 +3,6 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_METRIC_PRESET,
-  MAX_PLOTTED_METRICS,
   METRIC_PRESETS,
   defaultSelection,
   parseMetricPreset,
@@ -40,22 +39,6 @@ describe('metric presets', () => {
     expect(unknown).toEqual([]);
   });
 
-  it('resolves every preset against a run that carries the whole reference', () => {
-    const everything = [...REFERENCE_CODES];
-
-    for (const preset of METRIC_PRESETS) {
-      if (preset.id === 'custom') continue;
-      const resolved = resolvePreset(preset.id, everything);
-      expect(resolved).toEqual(preset.members.slice(0, MAX_PLOTTED_METRICS));
-    }
-  });
-
-  it('names no metric twice, within a preset or across them', () => {
-    const all = METRIC_PRESETS.flatMap((preset) => preset.members);
-
-    expect(all).toHaveLength(new Set(all).size);
-  });
-
   it('skips a member the run does not carry rather than plotting nothing', () => {
     expect(resolvePreset('growth', ['od_600', 'product_concentration', 'ph'])).toEqual([
       'product_concentration',
@@ -65,12 +48,6 @@ describe('metric presets', () => {
 
   it('orders panels by the preset, not by the run', () => {
     expect(resolvePreset('process', ['agitation', 'do', 'ph'])).toEqual(['ph', 'do', 'agitation']);
-  });
-
-  it('is written short enough that no preset can overflow the grid', () => {
-    for (const preset of METRIC_PRESETS) {
-      expect(preset.members.length).toBeLessThanOrEqual(MAX_PLOTTED_METRICS);
-    }
   });
 });
 

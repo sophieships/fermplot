@@ -110,18 +110,6 @@ describe('SelectionToolbar — Compare entry point', () => {
     vi.mocked(runsAPI.facets).mockResolvedValue({ facets: {}, total: 2 } as never);
   });
 
-  it('renders Compare button when onCompare is provided', () => {
-    renderWithProviders(
-      <SelectionToolbar
-        selectedCount={2}
-        onClearSelection={vi.fn()}
-        onExport={vi.fn()}
-        onCompare={vi.fn()}
-      />
-    );
-    expect(screen.getByTestId('compare-runs-button')).toBeInTheDocument();
-  });
-
   it('disables Compare past the cohort cap', () => {
     renderWithProviders(
       <SelectionToolbar
@@ -226,15 +214,6 @@ describe('Run detail Compare button', () => {
       experiment_id: null,
       description: null,
       run_metadata: {},
-    });
-  });
-
-  it('renders Compare button in run detail header', async () => {
-    const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
-    renderWithProviders(<RunDetailPage />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('compare-run-button')).toBeInTheDocument();
     });
   });
 

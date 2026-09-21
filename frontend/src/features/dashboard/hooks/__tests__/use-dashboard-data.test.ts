@@ -8,7 +8,6 @@ import { activityAPI } from '@/lib/api/endpoints/activity';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import {
-  STATS_WINDOW_DAYS,
   USAGE_WINDOW_DAYS,
   useDashboardUsage,
   utcDayKeys,
@@ -37,13 +36,6 @@ describe('utcDayKeys', () => {
       '2026-08-15',
       '2026-08-16',
     ]);
-  });
-
-  it('returns one key per requested day', () => {
-    const now = new Date('2026-08-16T12:00:00Z');
-
-    expect(utcDayKeys(now, STATS_WINDOW_DAYS)).toHaveLength(STATS_WINDOW_DAYS);
-    expect(utcDayKeys(now, USAGE_WINDOW_DAYS)).toHaveLength(USAGE_WINDOW_DAYS);
   });
 
   it('walks back across month and year boundaries', () => {

@@ -101,24 +101,14 @@ describe('completion response manifest', () => {
 });
 
 describe('completion acknowledgment refusal', () => {
-  it('reads every completion acknowledgment reason', () => {
-    const parsed = CompletionAcknowledgmentDetailSchema.parse({
-      code: 'completion_acknowledgment_required',
-      reasons: ['unexecuted_units', 'stale_response'],
-    });
-    expect(parsed).toEqual({
-      code: 'completion_acknowledgment_required',
-      reasons: ['unexecuted_units', 'stale_response'],
-    });
-  });
-
-  it('accepts the unavailable-responses refusal and refuses an empty reason list', () => {
+  it('reads every completion acknowledgment reason and refuses an empty list', () => {
+    const reasons = ['unexecuted_units', 'stale_response', 'responses_unavailable'];
     expect(
       CompletionAcknowledgmentDetailSchema.parse({
         code: 'completion_acknowledgment_required',
-        reasons: ['responses_unavailable'],
+        reasons,
       }).reasons
-    ).toEqual(['responses_unavailable']);
+    ).toEqual(reasons);
     expect(
       CompletionAcknowledgmentDetailSchema.safeParse({
         code: 'completion_acknowledgment_required',

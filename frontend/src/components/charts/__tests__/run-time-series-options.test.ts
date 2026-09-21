@@ -25,6 +25,8 @@ function layoutFor(data: RunDataResponse) {
   return defaultAxisAssignment(data.variables);
 }
 
+type RunSeriesEntry = ReturnType<typeof buildRunTimeSeriesSeries>[number];
+
 const runData: RunDataResponse = {
   ...fixtureRunReadFields,
   run_id: 'run-1',
@@ -303,34 +305,26 @@ describe('axis assignment', () => {
     expect(series.map((entry) => entry.yAxisIndex)).toEqual([0, 1, 2, 3]);
   });
 
-  it('keeps every variable of a shared unit on one axis', () => {
+  it.each<[string, (entry: RunSeriesEntry) => unknown, unknown[]]>([
+    ['keeps every variable of a shared unit on one axis', (entry) => entry.yAxisIndex, [0, 0]],
+    [
+      'drops markers on series past the legacy 50-point cutoff',
+      (entry) => 'showSymbol' in entry && entry.showSymbol,
+      [false, true],
+    ],
+    [
+      'gives two series on the same axis different marker symbols',
+      (entry) => 'symbol' in entry && entry.symbol,
+      ['circle', 'rect'],
+    ],
+  ])('%s', (_name, read, expected) => {
     const series = buildRunTimeSeriesSeries(
       singleUnitRun,
       TEST_CHART_THEME,
       layoutFor(singleUnitRun)
     );
 
-    expect(series.map((entry) => entry.yAxisIndex)).toEqual([0, 0]);
-  });
-
-  it('drops markers on series past the legacy 50-point cutoff', () => {
-    const series = buildRunTimeSeriesSeries(
-      singleUnitRun,
-      TEST_CHART_THEME,
-      layoutFor(singleUnitRun)
-    );
-
-    expect(series.map((entry) => 'showSymbol' in entry && entry.showSymbol)).toEqual([false, true]);
-  });
-
-  it('gives two series on the same axis different marker symbols', () => {
-    const series = buildRunTimeSeriesSeries(
-      singleUnitRun,
-      TEST_CHART_THEME,
-      layoutFor(singleUnitRun)
-    );
-
-    expect(series.map((entry) => 'symbol' in entry && entry.symbol)).toEqual(['circle', 'rect']);
+    expect(series.map(read)).toEqual(expected);
   });
 
   it('counts only non-null points towards the marker cutoff', () => {

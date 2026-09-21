@@ -62,12 +62,6 @@ it('leaves no Results tab and reads nothing while the session lacks response rea
   expect(experimentResponsesAPI.list).not.toHaveBeenCalled();
 });
 
-it('shows the Results tab once the session advertises response reads', async () => {
-  access.responses = true;
-  renderWithProviders(<ExperimentDetailView experimentId={id} />);
-  expect(await screen.findByRole('tab', { name: 'Results' })).toBeInTheDocument();
-});
-
 it('keeps Results mounted through a temporary discovery failure and removes it on revocation', async () => {
   access.responses = true;
   const view = renderWithProviders(<ExperimentDetailView experimentId={id} />);

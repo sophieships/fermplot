@@ -222,33 +222,21 @@ describe('RunDetailPage request ownership', () => {
     expect(screen.queryByText('Run A event')).not.toBeInTheDocument();
   });
 
-  it('hides a prior 404 state in the route-change render', async () => {
+  it.each([
+    ['404', new APIError(404, 'Not Found'), 'Run not found'],
+    ['error', new Error('Run A failed'), 'Run A failed'],
+  ])('hides a prior %s state in the route-change render', async (_case, failure, shown) => {
     const secondRun = deferred<RunDetail>();
     state.get.mockImplementation((runId: string) =>
-      runId === 'run-a' ? Promise.reject(new APIError(404, 'Not Found')) : secondRun.promise
+      runId === 'run-a' ? Promise.reject(failure) : secondRun.promise
     );
 
     const view = renderPage();
-    expect(await screen.findByText('Run not found')).toBeInTheDocument();
+    expect(await screen.findByText(shown)).toBeInTheDocument();
 
     state.runId = 'run-b';
     view.rerender(<RunDetailPage />);
 
-    expect(screen.queryByText('Run not found')).not.toBeInTheDocument();
-  });
-
-  it('hides a prior error state in the route-change render', async () => {
-    const secondRun = deferred<RunDetail>();
-    state.get.mockImplementation((runId: string) =>
-      runId === 'run-a' ? Promise.reject(new Error('Run A failed')) : secondRun.promise
-    );
-
-    const view = renderPage();
-    expect(await screen.findByText('Run A failed')).toBeInTheDocument();
-
-    state.runId = 'run-b';
-    view.rerender(<RunDetailPage />);
-
-    expect(screen.queryByText('Run A failed')).not.toBeInTheDocument();
+    expect(screen.queryByText(shown)).not.toBeInTheDocument();
   });
 });

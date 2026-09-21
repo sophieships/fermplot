@@ -25,17 +25,14 @@ function cellText(plateKey: string, well: string): string {
 }
 
 describe('CulturePlateReview', () => {
-  it('lays out every position of a 96 plate', () => {
-    render(<CulturePlateReview format="96" cells={fourStates} />);
+  it.each([
+    ['96', 96, 'H12'],
+    ['384', 384, 'P24'],
+  ] as const)('lays out every position of a %s plate', (format, positions, lastWell) => {
+    render(<CulturePlateReview format={format} cells={fourStates} />);
     const grid = screen.getByTestId('plate-grid-scroll');
-    expect(within(grid).getAllByRole('cell')).toHaveLength(96);
-    expect(cellText('P1', 'H12')).toBe('not named by this file');
-  });
-
-  it('lays out every position of a 384 plate', () => {
-    render(<CulturePlateReview format="384" cells={fourStates} />);
-    expect(within(screen.getByTestId('plate-grid-scroll')).getAllByRole('cell')).toHaveLength(384);
-    expect(screen.getByTestId('plate-cell-P1-P24')).toBeInTheDocument();
+    expect(within(grid).getAllByRole('cell')).toHaveLength(positions);
+    expect(cellText('P1', lastWell)).toBe('not named by this file');
   });
 
   it('tells the four states apart in text, not by fill alone', () => {

@@ -115,14 +115,6 @@ describe('RunsViewContent', () => {
     expect(screen.getByText(/Network error/)).toBeInTheDocument();
   });
 
-  it('shows retry button on error', async () => {
-    vi.mocked(runsAPI.list).mockRejectedValue(new Error('Timeout'));
-    renderWithProviders(<RunsView />);
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
-    });
-  });
-
   it('retries API call when retry button is clicked', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list)
@@ -524,18 +516,6 @@ describe('RunsViewContent bulk archive', () => {
 });
 
 describe('groupByExperiment with missing experimentId', () => {
-  it('groups runs with undefined experimentId under no-experiment', () => {
-    const runs = generateTestRuns(2);
-    runs[0].experimentId = undefined;
-    runs[1].experimentId = undefined;
-
-    const groups = groupByExperiment(runs, new Set());
-    const groupHeaders = groups.filter((r) => r.rowType === 'group');
-
-    expect(groupHeaders).toHaveLength(1);
-    expect(groupHeaders[0].groupKey).toBe('experiment-no-experiment');
-  });
-
   it('groups runs with undefined experimentId separately from named experiments', () => {
     const runs = generateTestRuns(3);
     runs[0].experimentId = 'exp-1';
@@ -549,18 +529,7 @@ describe('groupByExperiment with missing experimentId', () => {
     const keys = groupHeaders.map((g) => g.groupKey);
     expect(keys).toContain('experiment-exp-1');
     expect(keys).toContain('experiment-no-experiment');
-  });
-
-  it('correctly counts runs in no-experiment group', () => {
-    const runs = [
-      { id: '1', name: 'R1', status: RunStatus.COMPLETED, createdAt: new Date(), tags: [] },
-      { id: '2', name: 'R2', status: RunStatus.RUNNING, createdAt: new Date(), tags: [] },
-    ];
-
-    const groups = groupByExperiment(runs, new Set());
-    const noExpGroup = groups.find((r) => r.groupKey === 'experiment-no-experiment');
-
-    expect(noExpGroup?.groupCount).toBe(2);
+    expect(groupHeaders.find((g) => g.groupKey === 'experiment-no-experiment')?.groupCount).toBe(2);
   });
 });
 

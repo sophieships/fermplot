@@ -328,16 +328,6 @@ describe('runsAPI.update', () => {
     );
   });
 
-  it('rejects an empty body before reaching the network', async () => {
-    await expect(runsAPI.update(runAId, {})).rejects.toThrow(ValidationError);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('rejects a body whose only key is explicitly undefined', async () => {
-    await expect(runsAPI.update(runAId, { name: undefined })).rejects.toThrow(ValidationError);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
   it('measures the name the server will see, not the one that was typed', async () => {
     mockFetch.mockResolvedValueOnce(
       new Response(JSON.stringify(runDetail), {
@@ -354,29 +344,17 @@ describe('runsAPI.update', () => {
     );
   });
 
-  it('rejects a name the server would refuse as too long', async () => {
-    await expect(runsAPI.update(runAId, { name: 'a'.repeat(256) })).rejects.toThrow(
+  it.each([
+    ['an empty body', {}],
+    ['a body whose only key is explicitly undefined', { name: undefined }],
+    ['a name the server would refuse as too long', { name: 'a'.repeat(256) }],
+    ['a blank rename', { name: '   ' }],
+    ['a status the PATCH route does not accept', { status: 'archived' }],
+    ['an unknown field the server would 422', { nickname: 'x' }],
+  ])('rejects %s before reaching the network', async (_name, body) => {
+    await expect(runsAPI.update(runAId, body as unknown as { name: string })).rejects.toThrow(
       ValidationError
     );
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('rejects a blank rename before reaching the network', async () => {
-    await expect(runsAPI.update(runAId, { name: '   ' })).rejects.toThrow(ValidationError);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('rejects a status the PATCH route does not accept', async () => {
-    await expect(
-      runsAPI.update(runAId, { status: 'archived' } as unknown as { status: 'completed' })
-    ).rejects.toThrow(ValidationError);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('rejects an unknown field the server would 422', async () => {
-    await expect(
-      runsAPI.update(runAId, { nickname: 'x' } as unknown as { name: string })
-    ).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });

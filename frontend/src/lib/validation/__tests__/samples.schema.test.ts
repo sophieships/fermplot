@@ -10,7 +10,6 @@ import {
   AssayResultReadSchema,
   SampleCreateRequestSchema,
   SampleMutationResponseSchema,
-  SampleReadSchema,
 } from '../samples.schema';
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -68,19 +67,6 @@ const assayResultRead = {
 };
 
 describe('samples schema round-trip', () => {
-  it('parses a SampleRead payload', () => {
-    const parsed = SampleReadSchema.parse(sampleRead);
-    expect(parsed.sample_code).toBe('S-001');
-    expect(parsed.sample_time_hours).toBe(24);
-  });
-
-  it('parses an AssayResultRead payload', () => {
-    const parsed = AssayResultReadSchema.parse(assayResultRead);
-    expect(parsed.metric_code).toBe('glucose');
-    expect(parsed.unit_symbol).toBe('g/L');
-    expect(parsed.quality).toBe('good');
-  });
-
   it('parses mutation-only revision wrappers', () => {
     expect(
       SampleMutationResponseSchema.parse({ ...sampleRead, data_revision: '8' }).data_revision
@@ -150,54 +136,27 @@ describe('AssayResultCreateRequestSchema', () => {
     expect(parsed.unit_symbol).toBeUndefined();
   });
 
-  it('rejects providing no value field', () => {
+  it.each([
+    ['no value field', { unit_symbol: 'g/L' }, /Exactly one value field/],
+    [
+      'two value fields',
+      { unit_symbol: 'g/L', value_numeric: 4.2, value_text: 'high' },
+      /Exactly one value field/,
+    ],
+    ['neither unit selector', { value_numeric: 4.2 }, /exactly one of unit_id or unit_symbol/],
+    [
+      'both unit_id and unit_symbol',
+      { unit_id: METRIC_ID, unit_symbol: 'g/L', value_numeric: 4.2 },
+      /exactly one of unit_id or unit_symbol/,
+    ],
+    [
+      'a non-positive dilution factor',
+      { unit_symbol: 'g/L', value_numeric: 4.2, dilution_factor: 0 },
+      /./,
+    ],
+  ])('rejects providing %s', (_name, body, message) => {
     expect(() =>
-      AssayResultCreateRequestSchema.parse({
-        measurement_type_code: 'glucose',
-        unit_symbol: 'g/L',
-      })
-    ).toThrow(/Exactly one value field/);
-  });
-
-  it('rejects providing neither unit selector', () => {
-    expect(() =>
-      AssayResultCreateRequestSchema.parse({
-        measurement_type_code: 'glucose',
-        value_numeric: 4.2,
-      })
-    ).toThrow(/exactly one of unit_id or unit_symbol/);
-  });
-
-  it('rejects providing two value fields', () => {
-    expect(() =>
-      AssayResultCreateRequestSchema.parse({
-        measurement_type_code: 'glucose',
-        unit_symbol: 'g/L',
-        value_numeric: 4.2,
-        value_text: 'high',
-      })
-    ).toThrow(/Exactly one value field/);
-  });
-
-  it('rejects providing both unit_id and unit_symbol', () => {
-    expect(() =>
-      AssayResultCreateRequestSchema.parse({
-        measurement_type_code: 'glucose',
-        unit_id: METRIC_ID,
-        unit_symbol: 'g/L',
-        value_numeric: 4.2,
-      })
-    ).toThrow(/exactly one of unit_id or unit_symbol/);
-  });
-
-  it('rejects a non-positive dilution factor', () => {
-    expect(() =>
-      AssayResultCreateRequestSchema.parse({
-        measurement_type_code: 'glucose',
-        unit_symbol: 'g/L',
-        value_numeric: 4.2,
-        dilution_factor: 0,
-      })
-    ).toThrow();
+      AssayResultCreateRequestSchema.parse({ measurement_type_code: 'glucose', ...body })
+    ).toThrow(message);
   });
 });

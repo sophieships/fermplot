@@ -162,7 +162,7 @@ describe('export bundle dialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('refuses to request an empty bundle', async () => {
+  it('refuses to request an empty bundle, and says why', async () => {
     const user = await openDialog();
     // Scoped to the dialog: "Events" is also a tab on the page behind it.
     const dialog = within(await screen.findByRole('dialog'));
@@ -172,6 +172,7 @@ describe('export bundle dialog', () => {
     }
 
     expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
+    expect(dialog.getByText('Select at least one component to export.')).toBeInTheDocument();
     expect(state.getBlob).not.toHaveBeenCalled();
   });
 
@@ -226,7 +227,7 @@ describe('export bundle dialog', () => {
     expect(state.downloadBlob).not.toHaveBeenCalled();
   });
 
-  it('explains a 403 rather than showing the status line', async () => {
+  it('explains a 403 rather than saving the error page', async () => {
     state.getBlob.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
     const user = await openDialog();
 
@@ -237,6 +238,7 @@ describe('export bundle dialog', () => {
         'Exporting this run needs access to its workspace.'
       )
     );
+    expect(state.downloadBlob).not.toHaveBeenCalled();
   });
 
   it('tells a non-admin the audit trail is withheld', async () => {
@@ -281,26 +283,6 @@ describe('export bundle dialog', () => {
     expect(state.toastError).not.toHaveBeenCalled();
   });
 
-  it('closes once the archive has been handed over', async () => {
-    const user = await openDialog();
-
-    await user.click(await screen.findByRole('button', { name: 'Download' }));
-
-    await waitFor(() => expect(state.downloadBlob).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  });
-
-  it('says why Download is disabled with nothing ticked', async () => {
-    const user = await openDialog();
-    const dialog = within(await screen.findByRole('dialog'));
-
-    for (const checkbox of dialog.getAllByRole('checkbox')) {
-      await user.click(checkbox);
-    }
-
-    expect(dialog.getByText('Select at least one component to export.')).toBeInTheDocument();
-  });
-
   it.each([
     [
       new APIError(500, 'Server Error', { detail: '<html>gateway</html>' }),
@@ -321,16 +303,6 @@ describe('export bundle dialog', () => {
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
     await waitFor(() => expect(state.toastError).toHaveBeenCalledWith(expected));
-  });
-
-  it('reports a rejected download instead of saving an error page', async () => {
-    state.getBlob.mockRejectedValue(new APIError(403, 'Forbidden', { detail: 'nope' }));
-    const user = await openDialog();
-
-    await user.click(await screen.findByRole('button', { name: 'Download' }));
-
-    await waitFor(() => expect(state.toastError).toHaveBeenCalled());
-    expect(state.downloadBlob).not.toHaveBeenCalled();
   });
 
   it('says the bundle is building while it streams', async () => {
