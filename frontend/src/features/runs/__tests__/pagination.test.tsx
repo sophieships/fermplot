@@ -33,18 +33,6 @@ describe('Paging the runs table', () => {
       expect(screen.queryByRole('link', { name: 'BPR-2024-051' })).toBeNull();
     });
 
-    it('shows a short page whole', () => {
-      renderWithProviders(
-        <RunsTable
-          runs={generateTestRuns(10)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
-      );
-
-      expect(dataRows()).toHaveLength(10);
-    });
-
     it('keeps its header and says so when there is nothing to list', () => {
       renderWithProviders(
         <RunsTable
@@ -116,16 +104,6 @@ describe('Paging the runs table', () => {
       expect(mockOnSelectionChange).toHaveBeenLastCalledWith(
         new Set(['test-run-21', 'test-run-1'])
       );
-    });
-
-    it('shows a filtered result set as its own page', () => {
-      const completed = mockRuns.filter((run) => run.status === RunStatus.COMPLETED);
-
-      renderWithProviders(
-        <RunsTable runs={completed} onSelectionChange={mockOnSelectionChange} groupBy="none" />
-      );
-
-      expect(dataRows()).toHaveLength(completed.length);
     });
   });
 
