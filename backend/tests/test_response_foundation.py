@@ -19,11 +19,7 @@ from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.response_jobs import job_request_hash
-from app.services.scientific_admission import (
-    PAIR_LIMIT_PER_COMMAND,
-    AdmissionRefused,
-    assert_queue_capacity,
-)
+from app.services.scientific_admission import AdmissionRefused, assert_queue_capacity
 from app.workers import process_identity
 from app.workers.response_control import (
     AttemptRefused,
@@ -139,11 +135,11 @@ def test_plan_coverage_requires_the_metric_and_the_exact_output_identity():
 
 def test_pair_limit_refuses_before_any_database_count():
     with pytest.raises(AdmissionRefused) as caught:
-        assert_queue_capacity(None, uuid4(), PAIR_LIMIT_PER_COMMAND + 1)
+        assert_queue_capacity(None, uuid4(), 6145)
     assert caught.value.detail == {
         "code": "selection_too_large",
-        "requested": PAIR_LIMIT_PER_COMMAND + 1,
-        "limit": PAIR_LIMIT_PER_COMMAND,
+        "requested": 6145,
+        "limit": 6144,
     }
 
 

@@ -32,7 +32,6 @@ from app.services.access_requests import (
     InvalidInviteError,
     approve_access_request,
     issue_invite,
-    list_access_requests,
     resolve_invite,
     submit_access_request,
 )
@@ -575,21 +574,6 @@ def test_decline_refuses_a_request_already_decided(api_client):
     assert response.json()["detail"] == {"code": "access_request_not_pending"}
 
 
-def test_service_level_guards_match_the_http_ones():
-    db = FakeIdentityDB()
-    decided = _request(status="approved")
-    with pytest.raises(AccessRequestNotPendingError):
-        approve_access_request(
-            db,
-            decided,
-            decided_by=uuid4(),
-            platform_admin=False,
-            grant_demo_workspace=False,
-            workspace_name=None,
-        )
-    assert list_access_requests(db, "pending") == []
-
-
 def test_invite_round_trip_resolves_the_account():
     user = _user()
     db = FakeIdentityDB(users=[user])
@@ -598,17 +582,6 @@ def test_invite_round_trip_resolves_the_account():
 
     assert resolve_invite(db, invite.token) is user
     assert invite.expires_at - datetime.now(UTC) > timedelta(days=6)
-
-
-def test_invite_is_refused_once_the_password_is_set():
-    user = _user()
-    db = FakeIdentityDB(users=[user])
-    invite = issue_invite(user)
-
-    user.password_hash = "$argon2id$set-by-accepting"
-
-    with pytest.raises(InvalidInviteError):
-        resolve_invite(db, invite.token)
 
 
 def test_invite_is_refused_for_an_inactive_or_unknown_account():

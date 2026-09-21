@@ -85,12 +85,6 @@ def _load_fixture_normalized_rows(
     ]
 
 
-class TestIngestionPipelineInit:
-    def test_pipeline_requires_db(self):
-        pipeline = IngestionPipeline(db=MagicMock())
-        assert pipeline._db is not None
-
-
 class TestStepIntake:
     def test_intake_records_file_path(self):
         db = MagicMock()

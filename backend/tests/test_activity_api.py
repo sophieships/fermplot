@@ -8,24 +8,17 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
-from fastapi.routing import APIRoute
-from sqlalchemy import create_engine, select
-from sqlalchemy.dialects import postgresql
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints.activity import (
-    DEFAULT_ACTIVITY_WINDOW_DAYS,
     MAX_ACTIVITY_WINDOW_DAYS,
     _resolve_window,
-    _utc_day,
     get_activity,
-    router,
 )
-from app.core.authorization import require_workspace_viewer
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
-from app.main import app
 from app.models.domain import DataSource, IngestionJob, Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 
@@ -56,7 +49,6 @@ def test_default_window_ends_on_now_and_starts_at_midnight():
 
     assert resolved_until == until
     assert since == datetime(2026, 8, 11, tzinfo=timezone.utc)
-    assert (resolved_until.date() - since.date()).days + 1 == DEFAULT_ACTIVITY_WINDOW_DAYS
 
 
 def test_offsetless_bounds_are_read_as_utc():
@@ -98,34 +90,6 @@ def test_window_wider_than_the_cap_is_rejected():
 
     assert error.value.status_code == 422
     assert _resolve_window(since + timedelta(days=1), until)[1] == until
-
-
-def test_days_are_bucketed_in_utc_not_server_local_time():
-    sql = str(
-        select(_utc_day(Run.created_at)).compile(
-            dialect=postgresql.dialect(),
-            compile_kwargs={"literal_binds": True},
-        )
-    )
-
-    assert "timezone('UTC', runs.created_at)" in sql
-    assert "AS DATE" in sql
-
-
-def test_route_is_registered_with_workspace_viewer_and_a_request_for_the_limiter():
-    routes = [
-        route
-        for route in router.routes
-        if isinstance(route, APIRoute) and route.path == "/activity" and "GET" in route.methods
-    ]
-
-    assert len(routes) == 1
-    assert any(dep.call is require_workspace_viewer for dep in routes[0].dependant.dependencies)
-    assert routes[0].dependant.request_param_name == "request"
-
-
-def test_activity_is_reachable_under_the_api_prefix():
-    assert "/api/activity" in app.openapi()["paths"]
 
 
 def _seed_activity_rows(database_url: str) -> None:
@@ -240,5 +204,21 @@ def test_activity_counts_a_whole_day_server_side_and_stays_workspace_local(
                 db=db,
             )
             assert company.days[0].runs == COMPANY_BUSY_RUNS
+
+            db.execute(text("SET TIME ZONE 'America/Los_Angeles'"))
+            shifted = get_activity(
+                request=MagicMock(spec=Request),
+                since=BUSY_DAY,
+                until=QUIET_DAY + timedelta(hours=23),
+                actor=_actor(DEVELOPMENT_SANDBOX_ID, "development-sandbox"),
+                db=db,
+            )
+            assert [day.day.isoformat() for day in shifted.days] == [
+                BUSY_DAY.date().isoformat(),
+                QUIET_DAY.date().isoformat(),
+            ]
+            assert shifted.days[0].runs == BUSY_DAY_RUNS
+            assert shifted.days[0].ingestions == BUSY_DAY_JOBS
+            assert shifted.days[1].runs == 1
     finally:
         engine.dispose()

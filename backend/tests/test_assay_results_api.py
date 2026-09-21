@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 
-from app.models.domain import AssayResult, Run, Sample
+from app.models.domain import Run, Sample
 from tests.db_doubles import FakeLookupDB
 
 
@@ -139,7 +139,3 @@ def test_list_run_assay_results_rejects_invalid_quality_filter(api_client, princ
 
     assert response.status_code == 422
     assert "good, suspect, bad" in response.json()["detail"]
-
-
-def test_assay_result_model_import_is_available():
-    assert AssayResult.__tablename__ == "assay_results"

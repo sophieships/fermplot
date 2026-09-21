@@ -7,7 +7,6 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import IngestionJob
-from app.services.audit_snapshots import UNCLASSIFIED_FAILURE_CODE
 from app.services.ingestion_pipeline import AssayRowResolutionError
 from app.workers.failure_envelope import FailureEnvelope, capture_failure_envelope
 
@@ -86,7 +85,7 @@ def test_an_unnamed_failure_takes_the_unclassified_code(caplog):
     with caplog.at_level("WARNING"):
         envelope = capture_failure_envelope(job, KeyError("variables"), attempt=3)
 
-    assert envelope.code == UNCLASSIFIED_FAILURE_CODE
+    assert envelope.code == "ingestion_worker_failed"
     assert envelope.step == "curate"
     assert envelope.policy.automatic_retry is True
     assert "no classified code" in caplog.text

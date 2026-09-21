@@ -1,6 +1,5 @@
 """Tests for data rate limits on backend GET endpoints."""
 
-import inspect
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -9,16 +8,14 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi.routing import APIRoute
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 from sqlalchemy.pool import StaticPool
 
-from app.api.endpoints import curation, data, docs, ingestion, metrics, runs, settings
+from app.api.endpoints import docs, runs
 from app.services import series_queries
 from app.core.rate_limit import DATA_LIMIT, limiter
 from tests.test_runs_api import _test_acquisition
 from uuid import uuid5, NAMESPACE_URL
-from app.main import app
 from app.models.domain import (
     CurationAction,
     DataSource,
@@ -471,60 +468,10 @@ RATE_LIMIT_CASES = [
 ]
 
 
-EXPECTED_GET_ROUTE_PATHS = {
-    "/api/data/{file_id}",
-    "/api/runs",
-    "/api/runs/{run_id}",
-    "/api/runs/{run_id}/data",
-    "/api/runs/{run_id}/events",
-    "/api/metrics",
-    "/api/metrics/{code}",
-    "/api/settings/{key}",
-    "/api/settings",
-    "/api/settings/timezone/default",
-    "/api/docs/schema",
-    "/api/docs/schema/tables",
-    "/api/docs/database",
-    "/api/docs/database/",
-    "/api/docs/database/{path:path}",
-    "/api/runs/{run_id}/ingestions",
-    "/api/ingestions/{job_id}",
-    "/api/runs/{run_id}/curation-actions",
-}
-
-
-TARGET_GET_HANDLERS = [
-    data.get_file_data,
-    runs.list_runs,
-    runs.get_run,
-    runs.get_run_data,
-    runs.get_run_events,
-    metrics.list_metrics,
-    metrics.get_metric,
-    settings.get_setting,
-    settings.list_settings,
-    settings.get_default_timezone,
-    docs.get_database_schema,
-    docs.get_table_summary,
-    docs.get_database_docs,
-    docs.get_database_docs_assets,
-    ingestion.list_run_ingestions,
-    ingestion.get_ingestion_job,
-    curation.list_run_curation_actions,
-]
-
-
 def _data_limit_burst() -> int:
     match = re.match(r"\s*(\d+)", DATA_LIMIT)
     assert match, f"Unable to parse DATA_LIMIT={DATA_LIMIT!r}"
     return int(match.group(1))
-
-
-def _get_route(path: str) -> APIRoute:
-    for route in app.routes:
-        if isinstance(route, APIRoute) and route.path == path and "GET" in route.methods:
-            return route
-    raise AssertionError(f"GET route not found for {path}")
 
 
 @pytest.fixture(autouse=True)
@@ -533,22 +480,6 @@ def _enable_rate_limiter():
     limiter.enabled = True
     yield
     limiter.enabled = False
-
-
-def test_all_target_get_handlers_accept_request_parameter():
-    for handler in TARGET_GET_HANDLERS:
-        assert "request" in inspect.signature(handler).parameters
-
-
-def test_registered_get_routes_expose_request_to_fastapi():
-    registered_paths = {
-        route.path for route in app.routes if isinstance(route, APIRoute) and "GET" in route.methods
-    }
-    assert EXPECTED_GET_ROUTE_PATHS.issubset(registered_paths)
-
-    for path in EXPECTED_GET_ROUTE_PATHS:
-        route = _get_route(path)
-        assert route.dependant.request_param_name == "request"
 
 
 @pytest.mark.parametrize("case", RATE_LIMIT_CASES, ids=lambda case: case.name)

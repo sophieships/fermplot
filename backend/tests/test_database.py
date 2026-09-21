@@ -43,35 +43,32 @@ def load_database_module(monkeypatch: pytest.MonkeyPatch, **env_vars: str):
                 delattr(original_package, "database")
 
 
-def test_engine_uses_default_pool_configuration(monkeypatch: pytest.MonkeyPatch):
-    with load_database_module(monkeypatch) as (module, fake_engine, captured):
+@pytest.mark.parametrize(
+    ("env_vars", "expected_pool"),
+    [
+        pytest.param({}, (10, 20, 30), id="defaults"),
+        pytest.param(
+            {"POOL_SIZE": "15", "POOL_MAX_OVERFLOW": "25", "POOL_TIMEOUT": "45"},
+            (15, 25, 45),
+            id="env-overrides",
+        ),
+    ],
+)
+def test_engine_pool_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+    env_vars: dict[str, str],
+    expected_pool: tuple[int, int, int],
+):
+    pool_size, max_overflow, pool_timeout = expected_pool
+
+    with load_database_module(monkeypatch, **env_vars) as (module, fake_engine, captured):
         assert module.engine is fake_engine
         assert captured == {
             "url": TEST_DATABASE_URL,
             "kwargs": {
-                "pool_size": 10,
-                "max_overflow": 20,
-                "pool_timeout": 30,
-                "pool_pre_ping": True,
-                "hide_parameters": True,
-            },
-        }
-
-
-def test_engine_uses_env_override_pool_configuration(monkeypatch: pytest.MonkeyPatch):
-    with load_database_module(
-        monkeypatch,
-        POOL_SIZE="15",
-        POOL_MAX_OVERFLOW="25",
-        POOL_TIMEOUT="45",
-    ) as (module, fake_engine, captured):
-        assert module.engine is fake_engine
-        assert captured == {
-            "url": TEST_DATABASE_URL,
-            "kwargs": {
-                "pool_size": 15,
-                "max_overflow": 25,
-                "pool_timeout": 45,
+                "pool_size": pool_size,
+                "max_overflow": max_overflow,
+                "pool_timeout": pool_timeout,
                 "pool_pre_ping": True,
                 "hide_parameters": True,
             },

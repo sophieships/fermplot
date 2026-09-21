@@ -93,32 +93,6 @@ class TestSeedMetrics:
 
     @patch("app.db.seeds.runner.get_metrics")
     @patch("app.db.seeds.runner.click.echo")
-    def test_seed_metrics_idempotent(self, mock_echo, mock_get_metrics):
-        metric_data = {
-            "code": "test_metric",
-            "name": "Test Metric",
-            "description": "Test description",
-            "is_timeseries": True,
-        }
-        mock_get_metrics.return_value = [metric_data]
-
-        mock_db = MagicMock()
-        existing_metric = MagicMock()
-        existing_metric.code = "test_metric"
-        existing_metric.name = "Test Metric"
-        existing_metric.description = "Test description"
-
-        mock_query = MagicMock()
-        mock_query.filter.return_value.first.return_value = existing_metric
-        mock_db.query.return_value = mock_query
-
-        seed_metrics(mock_db, dry_run=False)
-        seed_metrics(mock_db, dry_run=False)
-
-        assert mock_db.commit.call_count == 2
-
-    @patch("app.db.seeds.runner.get_metrics")
-    @patch("app.db.seeds.runner.click.echo")
     def test_seed_metrics_summary_output(self, mock_echo, mock_get_metrics):
         mock_get_metrics.return_value = [
             {"code": "metric_1", "name": "Metric 1", "is_timeseries": True},

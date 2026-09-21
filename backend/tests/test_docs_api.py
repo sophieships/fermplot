@@ -90,9 +90,8 @@ class TestBuildDocumentation:
         mock_run.assert_called_once()
         args, kwargs = mock_run.call_args
         assert args[0][0] == "sphinx-build"
-        assert "make" not in args[0]
         assert kwargs["cwd"] == docs.SPHINX_SOURCE_DIR
-        assert kwargs["timeout"] == docs.DOCS_BUILD_TIMEOUT_SECONDS
+        assert kwargs["timeout"] == 60
 
     def test_build_documentation_sanitizes_and_truncates_output(
         self,

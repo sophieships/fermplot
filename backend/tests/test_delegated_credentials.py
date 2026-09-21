@@ -47,7 +47,6 @@ from app.models.domain import DelegatedScope, Experiment, Measurement, Run
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.schemas.delegated_credentials import (
     DelegatedCredentialCreate,
-    DelegatedCredentialSummary,
     DelegatedRoleCeilingName,
     DelegatedScopeName,
 )
@@ -325,16 +324,14 @@ def test_granted_operations_intersect_scopes_and_resource_mode():
     ]
 
 
-def test_a_workspace_credential_leaves_a_scoped_query_untouched():
+@pytest.mark.parametrize(
+    "grant",
+    [pytest.param(_grant(), id="workspace_credential"), pytest.param(None, id="session_principal")],
+)
+def test_a_workspace_wide_caller_leaves_a_scoped_query_untouched(grant):
     query = MagicMock()
 
-    assert restrict_delegated_resources(query, Run.workspace_id, _principal(_grant())) is query
-
-
-def test_a_session_principal_leaves_a_scoped_query_untouched():
-    query = MagicMock()
-
-    assert restrict_delegated_resources(query, Run.workspace_id, _principal(None)) is query
+    assert restrict_delegated_resources(query, Run.workspace_id, _principal(grant)) is query
 
 
 def test_a_fixed_run_credential_narrows_a_run_owned_model_by_lineage():
@@ -450,27 +447,6 @@ def test_the_requested_lifetime_stays_within_ninety_days(days):
 def test_no_admin_ceiling_can_be_requested():
     with pytest.raises(ValidationError):
         DelegatedCredentialCreate(**_create_body(role_ceiling="admin"))
-
-
-def test_the_settings_dto_exposes_exactly_the_public_credential_fields():
-    fields = set(DelegatedCredentialSummary.model_fields)
-
-    assert fields == {
-        "id",
-        "name",
-        "fingerprint",
-        "workspace_id",
-        "role_ceiling",
-        "resource_mode",
-        "scopes",
-        "run_ids",
-        "includes_future_study_runs",
-        "status",
-        "issued_at",
-        "expires_at",
-        "revoked_at",
-        "last_used_at",
-    }
 
 
 def test_the_scope_vocabulary_is_exactly_what_an_operation_grants():

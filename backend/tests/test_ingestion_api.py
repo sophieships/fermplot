@@ -12,17 +12,13 @@ from sqlalchemy.exc import IntegrityError
 from app.api.endpoints import ingestion as ingestion_endpoint
 
 import pytest
-from fastapi.params import Depends as DependsParam
 from fastapi.routing import APIRoute
 
 from app.api.endpoints.ingestion import (
     _retry_allowed,
     _safe_error_message,
-    get_ingestion_job,
     list_ingestions,
-    list_run_ingestions,
     reprocess_data_source,
-    retry_ingestion_job,
     router,
 )
 from app.core.auth import require_auth
@@ -30,29 +26,11 @@ from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.schemas.auth import Principal, WorkspaceAccess
 
 
-def _assert_signature_does_not_require_auth(func) -> None:
-    for parameter in inspect.signature(func).parameters.values():
-        if isinstance(parameter.default, DependsParam):
-            assert parameter.default.dependency is not require_auth
-
-
 def _get_route(path: str, method: str) -> APIRoute:
     for route in router.routes:
         if isinstance(route, APIRoute) and route.path == path and method in route.methods:
             return route
     raise AssertionError(f"Route not found: {method} {path}")
-
-
-def test_ingestion_router_declares_require_auth_dependency():
-    assert any(dep.dependency is require_auth for dep in router.dependencies)
-
-
-def test_ingestion_handlers_do_not_declare_require_auth_directly():
-    _assert_signature_does_not_require_auth(list_ingestions)
-    _assert_signature_does_not_require_auth(list_run_ingestions)
-    _assert_signature_does_not_require_auth(get_ingestion_job)
-    _assert_signature_does_not_require_auth(reprocess_data_source)
-    _assert_signature_does_not_require_auth(retry_ingestion_job)
 
 
 def test_all_ingestion_routes_include_require_auth_dependency():

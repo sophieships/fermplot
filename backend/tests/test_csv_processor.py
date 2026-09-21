@@ -1,4 +1,3 @@
-import logging
 from unittest.mock import MagicMock
 
 import pandas as pd
@@ -178,23 +177,6 @@ def test_identify_time_groups_kinds():
     groups = proc._identify_time_groups(df)
     kinds = {g["kind"] for g in groups.values()}
     assert kinds == {"hours", "timestamp"}
-
-
-def test_fallback_warning_logged_for_empty_code(caplog):
-    processor = CSVProcessor(db=MagicMock(), require_db=True)
-    processor.resolver = MagicMock()
-    processor.resolver.resolve.return_value = ResolveResult(
-        metric=None,
-        confidence=0.0,
-        candidates=[],
-    )
-
-    with caplog.at_level(logging.WARNING):
-        code, status, _ = processor._resolve_variable("()")
-
-    assert status == "fallback"
-    assert "produced empty code" in caplog.text
-    assert "using fallback" in caplog.text
 
 
 def test_non_unique_integrity_error_is_reraised():

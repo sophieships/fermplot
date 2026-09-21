@@ -78,6 +78,9 @@ def test_history_comparison_classifies_every_scalar_and_science_field():
     )
     assert not response_history.SCALAR_SCIENCE_FIELDS & response_history.SCALAR_METADATA_FIELDS
     assert response_history.HISTORY_SCIENCE_FIELDS == set(ResponseHistoryScience.model_fields)
+
+
+def test_history_comparison_keeps_implementation_and_runtime_changes_non_scientific():
     before = _entry()
     after = before.model_copy(update={
         "job_id": uuid4(), "analysis_run_id": uuid4(), "input_manifest_id": uuid4(),

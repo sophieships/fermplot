@@ -2,7 +2,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.core.screening_limits import MAX_ROWS, REPORTED_PROBLEM_LIMIT
+from app.core.screening_limits import MAX_ROWS
 from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import ScreeningImportMode, ScreeningPlateFormat
 from app.services.screening_csv import (
@@ -322,7 +322,7 @@ def test_only_the_first_hundred_problems_are_reported_and_all_are_counted():
     )
 
     assert manifest.problem_total == 192
-    assert len(manifest.problems) == REPORTED_PROBLEM_LIMIT
+    assert len(manifest.problems) == 100
 
 
 def test_sample_assay_rows_carry_replicate_identity():

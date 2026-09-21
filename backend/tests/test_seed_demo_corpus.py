@@ -8,15 +8,12 @@ from pathlib import Path
 import pytest
 
 from app.db.seed_demo_corpus import (
-    COMPANY_FULL_PROFILE,
     CORPUS_FILES,
     DEMO_WORKSPACE_SLUG,
     DemoCorpusError,
     DemoSeedApi,
     RemoteTarget,
     Response,
-    FULL_CORPUS_NAME,
-    QA_PROFILE,
     STATUS_MARKER,
     _parse_args,
     _split_poll_output,
@@ -277,9 +274,9 @@ class _Runner:
 
 
 def test_the_qa_profile_is_the_default_and_company_full_is_opt_in():
-    assert _parse_args([]).profile == QA_PROFILE
-    assert _parse_args(["--profile", "company-full"]).profile == COMPANY_FULL_PROFILE
-    assert _parse_args([]).corpus_dir.name == FULL_CORPUS_NAME
+    assert _parse_args([]).profile == "qa"
+    assert _parse_args(["--profile", "company-full"]).profile == "company-full"
+    assert _parse_args([]).corpus_dir.name == "company_history_1k"
 
 
 def test_an_already_generated_corpus_is_not_regenerated(tmp_path, capsys):

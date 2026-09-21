@@ -5,11 +5,12 @@ from fractions import Fraction
 import pytest
 
 from app.core.exact_ratio import (
-    INT64_MAX,
     parse_ratio,
     ratio_from_columns,
     ratio_to_columns,
 )
+
+BIGINT_MAX = 9223372036854775807
 
 
 @pytest.mark.parametrize(
@@ -50,9 +51,9 @@ def test_ratio_columns_round_trip_in_lowest_terms():
 
 def test_ratio_columns_reject_bigint_overflow_and_half_pairs():
     with pytest.raises(ValueError, match="does not fit in bigint"):
-        ratio_to_columns(Fraction(1, INT64_MAX + 1))
+        ratio_to_columns(Fraction(1, BIGINT_MAX + 1))
     with pytest.raises(ValueError, match="does not fit in bigint"):
-        ratio_to_columns(Fraction(INT64_MAX + 1))
-    assert ratio_to_columns(Fraction(INT64_MAX)) == (INT64_MAX, 1)
+        ratio_to_columns(Fraction(BIGINT_MAX + 1))
+    assert ratio_to_columns(Fraction(BIGINT_MAX)) == (BIGINT_MAX, 1)
     with pytest.raises(ValueError, match="set together"):
         ratio_from_columns(5, None)

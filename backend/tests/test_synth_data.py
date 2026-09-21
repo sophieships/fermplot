@@ -47,12 +47,7 @@ from scripts.synth_data.campaign_factory import (
     generated_campaign_names,
 )
 from scripts.synth_data.generate import _load_campaign
-from scripts.synth_data.models import (
-    GENERATOR_REVISION,
-    MANIFEST_SCHEMA_VERSION,
-    PathologySpec,
-    RunRecipe,
-)
+from scripts.synth_data.models import PathologySpec, RunRecipe
 from scripts.synth_data.organisms.ecoli_glucose import (
     _clean_trajectory_carbon_audit,
     simulate_clean,
@@ -241,7 +236,14 @@ def test_committed_preview_phases_cover_real_time():
             )
 
 
-def test_read_manifest_rejects_invalid_vocabulary(tmp_path):
+@pytest.mark.parametrize(
+    "read_manifest",
+    [
+        pytest.param(_read_corpus_manifest, id="corpus-loader"),
+        pytest.param(_read_manifest, id="visual-qa"),
+    ],
+)
+def test_read_manifest_rejects_invalid_vocabulary(tmp_path, read_manifest):
     base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
     entry = base[0]
     entry["anomaly_profile"] = "low_product"
@@ -249,7 +251,7 @@ def test_read_manifest_rejects_invalid_vocabulary(tmp_path):
     bad_manifest.write_text(json.dumps(entry) + "\n")
 
     with pytest.raises(ValidationError):
-        _read_corpus_manifest(bad_manifest)
+        read_manifest(bad_manifest)
 
 
 @pytest.mark.parametrize("event_type", ["temperature_shift", "production_start"])
@@ -271,17 +273,6 @@ def test_read_manifest_accepts_production_transition_types(tmp_path, event_type)
 
     assert _read_corpus_manifest(manifest)[0]["events"][0]["event_type"] == event_type
     assert EventWindow(kind="event", event_type=event_type).event_type == event_type
-
-
-def test_visual_qa_read_manifest_rejects_invalid_vocabulary(tmp_path):
-    base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
-    entry = base[0]
-    entry["anomaly_profile"] = "low_product"
-    bad_manifest = tmp_path / "manifest.jsonl"
-    bad_manifest.write_text(json.dumps(entry) + "\n")
-
-    with pytest.raises(ValidationError):
-        _read_manifest(bad_manifest)
 
 
 @pytest.mark.parametrize(
@@ -328,13 +319,7 @@ def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
             row["generator_revision"],
         )
         for row in manifest_rows
-    } == {
-        (
-            MANIFEST_SCHEMA_VERSION,
-            "company_history_preview",
-            GENERATOR_REVISION,
-        )
-    }
+    } == {(2, "company_history_preview", "v4-mechanistic-2")}
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
     assert all(row["expected_measurement_count"] > 0 for row in manifest_rows)
