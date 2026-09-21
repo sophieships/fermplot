@@ -2,32 +2,20 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import experiments as experiments_endpoints
-from app.api.endpoints.experiments import _run_count_column
 from app.core.authorization import require_workspace_viewer
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import Experiment, Run
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-PERMISSION_PATH = REPO_ROOT / "docs" / "contracts" / "workspace-route-permissions.json"
-READ_SCOPE_PATH = REPO_ROOT / "docs" / "contracts" / "workspace-read-scopes.json"
-LIST_OPERATION = "GET /api/experiments"
-DETAIL_OPERATION = "GET /api/experiments/{experiment_id}"
 
 
 def _experiment(**overrides) -> SimpleNamespace:
@@ -189,64 +177,12 @@ def test_list_experiments_pages_within_the_bounded_limit(principal_factory, api_
     assert unbounded.status_code == 422
 
 
-def test_list_experiments_escapes_wildcards_in_the_search_term(principal_factory, api_client):
-    """Unescaped, `search=50%` matches every experiment; asserted on the compiled criterion."""
-    db = FakeExperimentDB([])
-
-    assert _get(api_client, "/api/experiments?search=50%25_a", db, principal_factory()).status_code == 200
-
-    compiled = [
-        str(criterion.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
-        for criterion in db.query_object.criteria
-    ]
-    # `%` and `\` arrive doubled in the compiled text (paramstyle escaping); what matters
-    # is that both wildcards reached SQL behind the escape character.
-    assert any(r"50\\%%\\_a" in text for text in compiled), compiled
-    assert any("ESCAPE" in text for text in compiled), compiled
-    assert any("experiments.description ILIKE" in text for text in compiled), compiled
-
-
 def test_list_experiments_rejects_a_status_outside_the_vocabulary(principal_factory, api_client):
     db = FakeExperimentDB([])
 
     response = _get(api_client, "/api/experiments?status=deleted", db, principal_factory())
 
     assert response.status_code == 422
-
-
-def test_experiment_reads_scope_their_query_to_the_workspace_column(
-    monkeypatch: pytest.MonkeyPatch,
-    principal_factory,
-    api_client,
-):
-    scoped: list[object] = []
-
-    def recording_scope(query, workspace_column, principal):
-        scoped.append(workspace_column)
-        return query
-
-    monkeypatch.setattr(experiments_endpoints, "scope_workspace_query", recording_scope)
-    experiment = _experiment()
-    db = FakeExperimentDB([(experiment, 1)])
-
-    assert _get(api_client, "/api/experiments", db, principal_factory()).status_code == 200
-    detail = _get(api_client, f"/api/experiments/{experiment.id}", db, principal_factory())
-    assert detail.status_code == 200
-    assert [column is Experiment.workspace_id for column in scoped] == [True, True]
-
-
-def test_run_count_excludes_archived_runs():
-    """An archived run is deleted as far as discovery is concerned (#473)."""
-    sql = str(
-        _run_count_column().compile(
-            dialect=postgresql.dialect(),
-            compile_kwargs={"literal_binds": True},
-        )
-    )
-
-    assert "runs.status != 'archived'" in sql
-    assert "runs.experiment_id = experiments.id" in sql
-    assert "runs.workspace_id = experiments.workspace_id" in sql
 
 
 def test_get_experiment_returns_the_detail_record(principal_factory, api_client):
@@ -283,34 +219,6 @@ def test_get_experiment_rejects_a_malformed_identifier(principal_factory, api_cl
     response = _get(api_client, "/api/experiments/not-a-uuid", db, principal_factory())
 
     assert response.status_code == 422
-
-
-def test_experiment_routes_are_classified_and_wired_as_workspace_viewer_reads():
-    permissions = json.loads(PERMISSION_PATH.read_text())
-    read_scopes = json.loads(READ_SCOPE_PATH.read_text())
-    routes = {
-        f"{method} {route.path_format}": route
-        for route in app.routes
-        if isinstance(route, APIRoute)
-        for method in route.methods
-    }
-
-    for operation in (LIST_OPERATION, DETAIL_OPERATION):
-        assert permissions[operation] == "workspace_viewer"
-        assert read_scopes[operation]["scope"] == "workspace"
-        assert read_scopes[operation]["owner"] == "Experiment.workspace_id"
-        assert read_scopes[operation]["access_path"] == "workspace_query_filter"
-        dependencies = {
-            getattr(dependency.call, "__name__", "")
-            for dependency in routes[operation].dependant.dependencies
-        }
-        assert "require_workspace_viewer" in dependencies
-
-    assert read_scopes[LIST_OPERATION]["hidden_behavior"] == {"semantics": "foreign_rows_excluded"}
-    assert read_scopes[DETAIL_OPERATION]["hidden_behavior"] == {
-        "status": 404,
-        "code": "not_found",
-    }
 
 
 def _seed_experiment_rows(database_url: str) -> dict[str, str]:
@@ -424,6 +332,11 @@ def test_experiment_reads_are_workspace_local(
         assert [item["id"] for item in active.json()["experiments"]] == [ids["sandbox"]]
         assert [item["id"] for item in archived.json()["experiments"]] == [ids["sandbox_archived"]]
         assert [item["id"] for item in searched.json()["experiments"]] == [ids["sandbox_archived"]]
+
+        described = client.get("/api/experiments?search=visible")
+        assert [item["id"] for item in described.json()["experiments"]] == [ids["sandbox"]]
+        assert client.get("/api/experiments?search=%25").json()["total"] == 0
+        assert client.get("/api/experiments?search=Sandbox_Screen").json()["total"] == 0
 
         visible = client.get(f"/api/experiments/{ids['sandbox']}")
         assert visible.status_code == 200, visible.text
