@@ -725,3 +725,18 @@ statistics, never the file's current canonical measurements. Missing statistics
 are unknown, not zero. Superseded jobs retain their own counts; assay jobs show
 samples and assay results. A retry resumes the same job and clears its previous
 attempt statistics under the existing operator-retry rule.
+
+
+## Rejected parse values amendment (2026-09-20)
+
+The parse step records which cells it skipped, not only how many. Alongside
+`skipped_non_numeric` and `skipped_time_parsing`, the step detail carries
+`skipped_values`: the first twenty skipped cells, each naming the one-based `row`,
+the zero-based `row_index`, the `column`, the `field` (`value` or `time_hours`)
+and the cell `value` as it appeared in the file. Counters stay the totals, so a
+file with more than twenty skipped cells reports every count and the first twenty
+values.
+
+The `no_rows_parsed` detail carries the same list, and its message names the
+rejected cells after the counts. A file whose values are all non-numeric now tells
+the person which text the parser refused instead of only how many cells it lost.

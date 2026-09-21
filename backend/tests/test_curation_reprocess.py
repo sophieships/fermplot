@@ -42,7 +42,8 @@ from app.schemas.curation import DataSourceColumnMetricRemapRequest
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import (
-    CurationConflictError, CurationNotFoundError, RemapMetricError, SynchronousRemapError,
+    CurationConflictError, CurationNotFoundError, CurationValidationError,
+    RemapMetricError, SynchronousRemapError,
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
@@ -1232,3 +1233,150 @@ def test_initial_ingestion_without_parsed_rows_is_terminal(
         assert uploaded.status == "failed"
         assert uploaded.upload_metadata["ingestion_error_code"] == "no_rows_parsed"
         assert db.query(Measurement).filter(Measurement.run_id == run.id).count() == 0
+
+
+@pytest.mark.integration
+def test_reversal_names_the_identity_value_it_rejects(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(
+        client,
+        monkeypatch,
+        tmp_path,
+        filename="rejected-primary-identity.csv",
+    )
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).mark_invalid(
+            [target.id],
+            ctx=_ctx(),
+            reason="Confirmed glucose probe fault",
+        )
+        identity = dict(action.target_identity[0])
+        identity["primary"] = dict(identity["primary"], data_source_id="source-7")
+        action.target_identity = [identity]
+        action_id = action.id
+        db.commit()
+
+    with SessionLocal() as db:
+        with pytest.raises(CurationValidationError, match="'source-7'"):
+            CorrectionService(
+                db,
+                workspace_id=LEGACY_QUARANTINE_ID,
+            ).reverse_action(
+                action_id,
+                ctx=_ctx(),
+                reason="Reversing a correction with a corrupt identity",
+            )
+
+
+@pytest.mark.integration
+def test_reversal_names_the_timestamp_it_rejects(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(
+        client,
+        monkeypatch,
+        tmp_path,
+        filename="rejected-secondary-identity.csv",
+    )
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).mark_invalid(
+            [target.id],
+            ctx=_ctx(),
+            reason="Confirmed glucose probe fault",
+        )
+        identity = dict(action.target_identity[0])
+        identity.pop("primary", None)
+        identity["secondary"] = dict(identity["secondary"], ts_utc="hour 0")
+        action.target_identity = [identity]
+        action_id = action.id
+        db.commit()
+
+    with SessionLocal() as db:
+        with pytest.raises(CurationValidationError, match="'hour 0'"):
+            CorrectionService(
+                db,
+                workspace_id=LEGACY_QUARANTINE_ID,
+            ).reverse_action(
+                action_id,
+                ctx=_ctx(),
+                reason="Reversing a correction with a corrupt identity",
+            )
+
+
+@pytest.mark.integration
+def test_replay_orphans_a_rejected_identity_and_records_the_value(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(
+        client,
+        monkeypatch,
+        tmp_path,
+        filename="replay-rejected-identity.csv",
+    )
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).mark_invalid(
+            [target.id],
+            ctx=_ctx(),
+            reason="Confirmed glucose probe fault",
+        )
+        identity = dict(action.target_identity[0])
+        identity["primary"] = dict(identity["primary"], row_index=999)
+        identity["secondary"] = dict(identity["secondary"], ts_utc="hour 0")
+        action.target_identity = [identity]
+        action_id = str(action.id)
+        db.commit()
+
+    replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
+    completed = _run_reprocess()
+    assert completed.id == replacement_job_id
+    assert completed.status == "completed"
+
+    with SessionLocal() as db:
+        job = db.get(IngestionJob, replacement_job_id)
+        assert job.step_details["curation_replay"]["orphaned_action_ids"] == [action_id]
+        orphan = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.after_json["event"].astext == "curation_orphaned",
+                AuditLog.target_id == action_id,
+            )
+            .one()
+        )
+        assert "'hour 0'" in orphan.after_json["rejected_identity"]
