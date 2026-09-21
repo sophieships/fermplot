@@ -13,11 +13,6 @@ describe('formatMeasurementValue', () => {
     [18.42, '18.42'],
     [1234.5, '1235'],
     [1e7, '1.0e7'],
-  ])('formats %p as %s', (value, expected) => {
-    expect(formatMeasurementValue(value)).toBe(expected);
-  });
-
-  it.each([
     [0, '0'],
     [0.001, '0.001'],
     [999999, '1000000'],
@@ -27,7 +22,7 @@ describe('formatMeasurementValue', () => {
     [18.420000000000002, '18.42'],
     [100, '100'],
     [7, '7'],
-  ])('formats the edge case %p as %s', (value, expected) => {
+  ])('formats %p as %s', (value, expected) => {
     expect(formatMeasurementValue(value)).toBe(expected);
   });
 
