@@ -92,6 +92,7 @@ def test_recompute_selection_is_unique_and_bounded():
 def test_spec_digest_is_canonical_and_request_hash_pins_plan_and_implementation():
     first = canonical_spec_digest({"b": 1, "a": {"y": 2, "x": 3}})
     assert first == canonical_spec_digest({"a": {"x": 3, "y": 2}, "b": 1})
+    assert first == "96b6ecf59e64f1f6373dbf140a3601e112106bb8ac6ef0c5ca1950b57d5c5d70"
     base = dict(
         run_id=uuid4(), spec_version_id=uuid4(), spec_digest="a" * 64, method="max:v1",
         implementation_digest="b" * 64, plan_digest="c" * 64,

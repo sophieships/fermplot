@@ -51,6 +51,7 @@ def test_command_identity_canonicalizes_body_order_but_includes_path_and_precond
     common = dict(path={"experiment_id": "one"}, precondition='"experiment:one:1"')
     first = canonical_request_hash(body={"name": "Study", "program": "A"}, **common)
     assert first == canonical_request_hash(body={"program": "A", "name": "Study"}, **common)
+    assert first == "7321812d4d7e696b01db2e20490f417489a1ec289c985dbe0b4650132c4eb5e6"
     assert first != canonical_request_hash(
         body={"name": "Study", "program": "A"},
         path={"experiment_id": "two"},
