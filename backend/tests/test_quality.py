@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from app.core.quality import (
-    QUALITY_VALUES,
     build_validation_flag,
     normalize_quality_filter,
     parse_quality_filter,
@@ -29,7 +28,7 @@ def _flag(**overrides) -> dict:
 
 
 
-@pytest.mark.parametrize("value", QUALITY_VALUES)
+@pytest.mark.parametrize("value", ["good", "suspect", "bad"])
 def test_validate_quality_value_accepts_vocabulary(value):
     assert validate_quality_value(value) == value
 
