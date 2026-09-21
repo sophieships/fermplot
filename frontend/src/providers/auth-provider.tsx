@@ -25,6 +25,7 @@ import {
   setDevPersonaCookie,
 } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
+import { readStored, removeStored, writeStored } from '@/lib/storage';
 import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import type { UserRole } from '@/lib/validation/user.schema';
 
@@ -100,14 +101,10 @@ interface RememberedSession {
 }
 
 function readRememberedSession(): RememberedSession | null {
-  try {
-    const principalId = localStorage.getItem(LAST_PRINCIPAL_STORAGE_KEY);
-    if (!principalId) return null;
-    const workspaceId = localStorage.getItem(workspaceStorageKey(principalId));
-    return workspaceId ? { principalId, workspaceId } : null;
-  } catch {
-    return null;
-  }
+  const principalId = readStored(LAST_PRINCIPAL_STORAGE_KEY);
+  if (!principalId) return null;
+  const workspaceId = readStored(workspaceStorageKey(principalId));
+  return workspaceId ? { principalId, workspaceId } : null;
 }
 
 function throwIfTransitionAborted(signal: AbortSignal): void {
@@ -119,30 +116,18 @@ function throwIfTransitionAborted(signal: AbortSignal): void {
 
 function rememberValidatedWorkspace(principal: Principal): void {
   if (!principal.active_workspace) return;
-  try {
-    localStorage.setItem(workspaceStorageKey(principal.id), principal.active_workspace.id);
-    localStorage.setItem(LAST_PRINCIPAL_STORAGE_KEY, principal.id);
-  } catch {
-    // Storage can be unavailable in private or restricted browser contexts.
-  }
+  writeStored(workspaceStorageKey(principal.id), principal.active_workspace.id);
+  writeStored(LAST_PRINCIPAL_STORAGE_KEY, principal.id);
 }
 
 function forgetLastPrincipal(): void {
-  try {
-    localStorage.removeItem(LAST_PRINCIPAL_STORAGE_KEY);
-  } catch {
-    // Storage can be unavailable in private or restricted browser contexts.
-  }
+  removeStored(LAST_PRINCIPAL_STORAGE_KEY);
 }
 
 function forgetRememberedWorkspace(principalId: string): void {
-  try {
-    localStorage.removeItem(workspaceStorageKey(principalId));
-    if (localStorage.getItem(LAST_PRINCIPAL_STORAGE_KEY) === principalId) {
-      localStorage.removeItem(LAST_PRINCIPAL_STORAGE_KEY);
-    }
-  } catch {
-    // Storage can be unavailable in private or restricted browser contexts.
+  removeStored(workspaceStorageKey(principalId));
+  if (readStored(LAST_PRINCIPAL_STORAGE_KEY) === principalId) {
+    removeStored(LAST_PRINCIPAL_STORAGE_KEY);
   }
 }
 

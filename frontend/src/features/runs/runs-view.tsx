@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { getErrorMessage, logError } from '@/lib/error-utils';
+import { readStored, writeStored } from '@/lib/storage';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
@@ -92,22 +93,12 @@ export function toRunView(summary: RunSummary): RunView {
 const DENSITY_STORAGE_KEY = 'runs_density';
 
 function getDensityFromStorage(): RunsDensity {
-  if (typeof window === 'undefined') return 'comfortable';
-  try {
-    const value = localStorage.getItem(DENSITY_STORAGE_KEY);
-    return value === 'comfortable' || value === 'compact' ? value : 'comfortable';
-  } catch (e) {
-    logError(e);
-    return 'comfortable';
-  }
+  const value = readStored(DENSITY_STORAGE_KEY);
+  return value === 'comfortable' || value === 'compact' ? value : 'comfortable';
 }
 
 function storeDensity(density: RunsDensity): void {
-  try {
-    localStorage.setItem(DENSITY_STORAGE_KEY, density);
-  } catch (e) {
-    logError(e);
-  }
+  writeStored(DENSITY_STORAGE_KEY, density);
 }
 
 function RunsViewContent() {
