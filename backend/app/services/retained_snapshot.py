@@ -510,7 +510,11 @@ def observation_records(
                 try:
                     origin = ORIGIN_ADAPTER.validate_python(proof["origin"])
                 except ValidationError:
-                    pass
+                    # origin_valid and ORIGIN_ADAPTER encode the same rule in SQL and in
+                    # Python; disagreement means they have drifted and the snapshot is
+                    # untrustworthy. A row origin_valid already rejected has an exclusion.
+                    if row["origin_valid"]:
+                        raise
             exclusion = row["exclusion"]
             if exclusion is None and origin is None:
                 exclusion = "observation_origin_unresolved"
