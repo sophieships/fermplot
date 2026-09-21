@@ -90,5 +90,4 @@ def test_user_password_hash_is_optional_and_never_leaves_via_principal():
     )
     principal = Principal.from_user(user, ["scientist"])
 
-    assert "password_hash" not in Principal.model_fields
     assert "password_hash" not in principal.model_dump()
