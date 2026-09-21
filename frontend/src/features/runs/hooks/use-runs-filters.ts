@@ -1,8 +1,8 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useDebounce, useDebouncedCallback } from 'use-debounce';
+import { useCallback, useMemo } from 'react';
+import { useDebounce } from 'use-debounce';
+import { FIRST_PAGE, pageFromQuery, useUrlQueryState } from '@/hooks/use-url-query-state';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import {
   type RunSortField,
@@ -22,18 +22,16 @@ import { hasActiveFilters as computeHasActiveFilters } from '../lib/run-filters'
 import type { RunsFilterState } from '../types';
 import { EMPTY_RUN_FILTERS, RunStatus } from '../types';
 
-const FIRST_PAGE = 1;
-
-type HistoryMode = 'push' | 'replace';
-
 export type RunSortState = { field: RunSortField; order: RunSortOrder } | null;
 
-function filtersToQueryString(
-  filters: RunsFilterState,
-  page: number,
-  sort: RunSortState,
-  metricColumns: readonly MetricColumn[] = []
-): string {
+interface RunsQueryState {
+  filters: RunsFilterState;
+  page: number;
+  sort: RunSortState;
+  metricColumns: MetricColumn[];
+}
+
+function toQueryString({ filters, page, sort, metricColumns }: RunsQueryState): string {
   const params = new URLSearchParams();
 
   for (const status of filters.status) params.append('status', status);
@@ -69,13 +67,6 @@ function initialSort(searchParams: URLSearchParams): RunSortState {
   if (!field.success) return null;
   const order = RunSortOrderSchema.safeParse(searchParams.get('order'));
   return { field: field.data, order: order.success ? order.data : 'asc' };
-}
-
-// `?page=abc`, `?page=0` or a float degrades to the first page rather than an offset the
-// list cannot show (#538).
-function initialPage(searchParams: URLSearchParams): number {
-  const value = Number(searchParams.get('page'));
-  return Number.isInteger(value) && value >= FIRST_PAGE ? value : FIRST_PAGE;
 }
 
 // Sent as `scale_l_min`/`scale_l_max`; the backend 422s on a non-finite bound and a 422
@@ -125,146 +116,69 @@ function initialFilters(searchParams: URLSearchParams): RunsFilterState {
   };
 }
 
-export function useRunsFilters() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
-  const [filters, setFilters] = useState<RunsFilterState>(() => initialFilters(searchParams));
-  const [page, setPageState] = useState<number>(() => initialPage(searchParams));
-  const [sort, setSortState] = useState<RunSortState>(() => initialSort(searchParams));
-  const [metricColumns, setMetricColumnsState] = useState<MetricColumn[]>(() => {
-    const fromUrl = parseMetricColumns(searchParams.getAll(METRIC_COLUMNS_PARAM));
-    return fromUrl.length > 0 ? fromUrl : readStoredMetricColumns();
-  });
-  const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
-  // The query string this hook last wrote or mounted with; any other value on the URL came
-  // from outside (palette, pasted link, back/forward) and wins.
-  const syncedQueryRef = useRef(searchParams.toString());
-
-  // Filter edits replace: they are debounced and a push per keystroke would fill history.
-  // Page moves push so Back walks the pages (#538).
-  const writeUrl = useCallback(
-    (queryString: string, history: HistoryMode) => {
-      syncedQueryRef.current = queryString;
-      const url = queryString ? `${pathname}?${queryString}` : pathname;
-      if (history === 'push') {
-        router.push(url);
-      } else {
-        router.replace(url);
-      }
-    },
-    [pathname, router]
-  );
-
-  const updateUrl = useDebouncedCallback(
-    (
-      newFilters: RunsFilterState,
-      newPage: number,
-      newSort: RunSortState,
-      newColumns: readonly MetricColumn[]
-    ) => writeUrl(filtersToQueryString(newFilters, newPage, newSort, newColumns), 'replace'),
-    300
-  );
-
-  // /runs is already mounted when the palette pushes /runs?program=…, so the lazy useState
-  // initializers never run again; this effect re-seeds state from the URL (#470).
-  const queryString = searchParams.toString();
-  useEffect(() => {
-    if (queryString === syncedQueryRef.current) return;
-    // A pending debounced write would rewrite the URL from pre-navigation state.
-    updateUrl.cancel();
-    syncedQueryRef.current = queryString;
-    const params = new URLSearchParams(queryString);
-    setFilters(initialFilters(params));
-    setPageState(initialPage(params));
-    setSortState(initialSort(params));
+function fromQuery(searchParams: URLSearchParams): RunsQueryState {
+  const urlColumns = parseMetricColumns(searchParams.getAll(METRIC_COLUMNS_PARAM));
+  return {
+    filters: initialFilters(searchParams),
+    page: pageFromQuery(searchParams),
+    sort: initialSort(searchParams),
     // A URL that names no columns must not drop the stored set.
-    const urlColumns = parseMetricColumns(params.getAll(METRIC_COLUMNS_PARAM));
-    setMetricColumnsState(urlColumns.length > 0 ? urlColumns : readStoredMetricColumns());
-  }, [queryString, updateUrl]);
+    metricColumns: urlColumns.length > 0 ? urlColumns : readStoredMetricColumns(),
+  };
+}
+
+export function useRunsFilters() {
+  // Filter edits replace after a pause: a push per keystroke would fill history.
+  const { state, commit, commitDebounced } = useUrlQueryState(fromQuery, toQueryString, 300);
+  const { filters, page, sort, metricColumns } = state;
+  const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
 
   const updateFilters = useCallback(
-    (partialFilters: Partial<RunsFilterState>) => {
-      const newFilters = { ...filters, ...partialFilters };
-      setFilters(newFilters);
-      setPageState(FIRST_PAGE);
-      updateUrl(newFilters, FIRST_PAGE, sort, metricColumns);
-    },
-    [filters, metricColumns, sort, updateUrl]
+    (partialFilters: Partial<RunsFilterState>) =>
+      commitDebounced((current) => ({
+        ...current,
+        filters: { ...current.filters, ...partialFilters },
+        page: FIRST_PAGE,
+      })),
+    [commitDebounced]
   );
 
-  // Ref so `setPage` keeps a stable identity: the runs view's load effect depends on it and
-  // would refetch on every render otherwise.
-  const latest = useRef({ filters, sort, writeUrl, metricColumns });
-  useEffect(() => {
-    latest.current = { filters, sort, writeUrl, metricColumns };
-  });
-
-  // Cancel the pending filter write first: it closes over the old page and would put the
-  // URL back on it.
-  const movePage = useCallback(
-    (nextPage: number, history: HistoryMode) => {
-      setPageState(nextPage);
-      updateUrl.cancel();
-      latest.current.writeUrl(
-        filtersToQueryString(
-          latest.current.filters,
-          nextPage,
-          latest.current.sort,
-          latest.current.metricColumns
-        ),
-        history
-      );
-    },
-    [updateUrl]
+  // Page moves push so Back walks the pages (#538).
+  const setPage = useCallback(
+    (nextPage: number) => commit((current) => ({ ...current, page: nextPage }), 'push'),
+    [commit]
   );
-
-  const setPage = useCallback((nextPage: number) => movePage(nextPage, 'push'), [movePage]);
 
   // Replace, not push: pushing a correction of an unusable URL traps Back on this page.
-  const correctPage = useCallback((nextPage: number) => movePage(nextPage, 'replace'), [movePage]);
+  const correctPage = useCallback(
+    (nextPage: number) => commit((current) => ({ ...current, page: nextPage }), 'replace'),
+    [commit]
+  );
 
   const setSort = useCallback(
-    (nextSort: RunSortState) => {
-      setSortState(nextSort);
-      setPageState(FIRST_PAGE);
-      updateUrl.cancel();
-      latest.current.writeUrl(
-        filtersToQueryString(
-          latest.current.filters,
-          FIRST_PAGE,
-          nextSort,
-          latest.current.metricColumns
-        ),
-        'push'
-      );
-    },
-    [updateUrl]
+    (nextSort: RunSortState) =>
+      commit((current) => ({ ...current, sort: nextSort, page: FIRST_PAGE }), 'push'),
+    [commit]
   );
 
   const setMetricColumns = useCallback(
     (next: readonly MetricColumn[]) => {
       const columns = [...next];
-      setMetricColumnsState(columns);
       storeMetricColumns(columns);
-      updateUrl.cancel();
-      latest.current.writeUrl(
-        filtersToQueryString(latest.current.filters, page, latest.current.sort, columns),
-        'replace'
-      );
+      commit((current) => ({ ...current, metricColumns: columns }), 'replace');
     },
-    [page, updateUrl]
+    [commit]
   );
 
-  const clearFilters = useCallback(() => {
-    const clearedFilters = EMPTY_RUN_FILTERS;
-    setFilters(clearedFilters);
-    setPageState(FIRST_PAGE);
-    // Sort and columns survive a clear: neither is a filter.
-    updateUrl.cancel();
-    writeUrl(filtersToQueryString(clearedFilters, FIRST_PAGE, sort, metricColumns), 'replace');
-  }, [metricColumns, sort, updateUrl, writeUrl]);
+  // Sort and columns survive a clear: neither is a filter.
+  const clearFilters = useCallback(
+    () =>
+      commit(
+        (current) => ({ ...current, filters: EMPTY_RUN_FILTERS, page: FIRST_PAGE }),
+        'replace'
+      ),
+    [commit]
+  );
 
   const hasActiveFilters = useMemo(() => computeHasActiveFilters(filters), [filters]);
 

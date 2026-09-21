@@ -1,23 +1,24 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useDebounce, useDebouncedCallback } from 'use-debounce';
+import { useCallback } from 'react';
+import { useDebounce } from 'use-debounce';
+import { FIRST_PAGE, pageFromQuery, useUrlQueryState } from '@/hooks/use-url-query-state';
 import {
   type ExperimentStatusFilter,
   ExperimentStatusFilterSchema,
 } from '@/lib/validation/experiments.schema';
-
-const FIRST_PAGE = 1;
-
-type HistoryMode = 'push' | 'replace';
 
 export interface ExperimentsFilterState {
   searchQuery: string;
   status: ExperimentStatusFilter | null;
 }
 
-function toQueryString(filters: ExperimentsFilterState, page: number): string {
+interface ExperimentsQueryState {
+  filters: ExperimentsFilterState;
+  page: number;
+}
+
+function toQueryString({ filters, page }: ExperimentsQueryState): string {
   const params = new URLSearchParams();
   if (filters.searchQuery) params.set('search', filters.searchQuery);
   if (filters.status) params.set('status', filters.status);
@@ -32,97 +33,57 @@ function initialStatus(searchParams: URLSearchParams): ExperimentStatusFilter | 
   return parsed.success ? parsed.data : null;
 }
 
-function initialPage(searchParams: URLSearchParams): number {
-  const value = Number(searchParams.get('page'));
-  return Number.isInteger(value) && value >= FIRST_PAGE ? value : FIRST_PAGE;
-}
-
-function initialFilters(searchParams: URLSearchParams): ExperimentsFilterState {
-  return { searchQuery: searchParams.get('search') || '', status: initialStatus(searchParams) };
+function fromQuery(searchParams: URLSearchParams): ExperimentsQueryState {
+  return {
+    filters: {
+      searchQuery: searchParams.get('search') || '',
+      status: initialStatus(searchParams),
+    },
+    page: pageFromQuery(searchParams),
+  };
 }
 
 export function useExperimentsFilters() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
-  const [filters, setFilters] = useState<ExperimentsFilterState>(() =>
-    initialFilters(searchParams)
-  );
-  const [page, setPageState] = useState<number>(() => initialPage(searchParams));
-  const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
-  // The query string this hook last wrote or mounted with; any other value came from
-  // outside (palette, pasted link, back/forward) and wins.
-  const syncedQueryRef = useRef(searchParams.toString());
-
-  const writeUrl = useCallback(
-    (queryString: string, history: HistoryMode) => {
-      syncedQueryRef.current = queryString;
-      const url = queryString ? `${pathname}?${queryString}` : pathname;
-      if (history === 'push') router.push(url);
-      else router.replace(url);
-    },
-    [pathname, router]
-  );
-
   // Search edits replace after a pause: a push per keystroke would fill history.
-  const writeSearchUrl = useDebouncedCallback(
-    (next: ExperimentsFilterState) => writeUrl(toQueryString(next, FIRST_PAGE), 'replace'),
-    300
-  );
-
-  const queryString = searchParams.toString();
-  useEffect(() => {
-    if (queryString === syncedQueryRef.current) return;
-    writeSearchUrl.cancel();
-    syncedQueryRef.current = queryString;
-    const params = new URLSearchParams(queryString);
-    setFilters(initialFilters(params));
-    setPageState(initialPage(params));
-  }, [queryString, writeSearchUrl]);
+  const { state, commit, commitDebounced } = useUrlQueryState(fromQuery, toQueryString, 300);
+  const { filters, page } = state;
+  const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
 
   const setSearchQuery = useCallback(
-    (searchQuery: string) => {
-      const next = { ...filters, searchQuery };
-      setFilters(next);
-      setPageState(FIRST_PAGE);
-      writeSearchUrl(next);
-    },
-    [filters, writeSearchUrl]
+    (searchQuery: string) =>
+      commitDebounced((current) => ({
+        filters: { ...current.filters, searchQuery },
+        page: FIRST_PAGE,
+      })),
+    [commitDebounced]
   );
 
   const setStatus = useCallback(
-    (status: ExperimentStatusFilter | null) => {
-      const next = { ...filters, status };
-      setFilters(next);
-      setPageState(FIRST_PAGE);
-      writeSearchUrl.cancel();
-      writeUrl(toQueryString(next, FIRST_PAGE), 'replace');
-    },
-    [filters, writeSearchUrl, writeUrl]
+    (status: ExperimentStatusFilter | null) =>
+      commit(
+        (current) => ({ filters: { ...current.filters, status }, page: FIRST_PAGE }),
+        'replace'
+      ),
+    [commit]
   );
 
-  // Page moves push so Back walks the pages; a pending search write closes over page one
-  // and would put the URL back on it.
-  const movePage = useCallback(
-    (nextPage: number, history: HistoryMode) => {
-      setPageState(nextPage);
-      writeSearchUrl.cancel();
-      writeUrl(toQueryString(filters, nextPage), history);
-    },
-    [filters, writeSearchUrl, writeUrl]
+  // Page moves push so Back walks the pages.
+  const setPage = useCallback(
+    (nextPage: number) => commit((current) => ({ ...current, page: nextPage }), 'push'),
+    [commit]
   );
 
-  const setPage = useCallback((nextPage: number) => movePage(nextPage, 'push'), [movePage]);
   // Replace, not push: pushing a correction of an unusable URL traps Back on this page.
-  const correctPage = useCallback((nextPage: number) => movePage(nextPage, 'replace'), [movePage]);
+  const correctPage = useCallback(
+    (nextPage: number) => commit((current) => ({ ...current, page: nextPage }), 'replace'),
+    [commit]
+  );
 
-  const clearFilters = useCallback(() => {
-    setFilters({ searchQuery: '', status: null });
-    setPageState(FIRST_PAGE);
-    writeSearchUrl.cancel();
-    writeUrl('', 'replace');
-  }, [writeSearchUrl, writeUrl]);
+  const clearFilters = useCallback(
+    () =>
+      commit(() => ({ filters: { searchQuery: '', status: null }, page: FIRST_PAGE }), 'replace'),
+    [commit]
+  );
 
   const hasActiveFilters = filters.searchQuery.trim().length > 0 || filters.status !== null;
 
