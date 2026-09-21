@@ -24,9 +24,8 @@ pytestmark = pytest.mark.core
 @pytest.fixture(autouse=True)
 def _catalog_fingerprint(monkeypatch):
     """Keep endpoint tests focused on bundle transmission."""
-    monkeypatch.setattr(
-        "app.services.run_export.scientific_catalog_fingerprint", lambda db: "a" * 64
-    )
+    for module in ("app.services.run_export", "app.services.series_queries"):
+        monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
     monkeypatch.setattr(
         "app.api.endpoints.runs.scientific_read_session", lambda db: nullcontext(db)
     )
@@ -105,6 +104,28 @@ def test_export_streams_a_zip_bundle_with_attachment_name(principal_factory, api
         "timeseries.csv",
     }
     assert json.loads(archive.read("run.json"))["id"] == str(run.id)
+
+
+def test_exported_run_payload_carries_the_origin_the_detail_route_reports(
+    monkeypatch, principal_factory, api_client
+):
+    monkeypatch.setattr(
+        "app.api.endpoints.runs.scientific_catalog_fingerprint", lambda db: "a" * 64
+    )
+    run = _run()
+    db = FakeExportRequestDB(run, curation_actions=[])
+
+    exported = json.loads(
+        _archive(
+            _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include=metadata")
+        ).read("run.json")
+    )
+    detail = _get(api_client, principal_factory, db, f"/api/runs/{run.id}").json()
+
+    assert detail["origin_kind"] == "declared"
+    assert detail["origin_ts_utc"] is not None
+    assert exported["origin_kind"] == detail["origin_kind"]
+    assert exported["origin_ts_utc"] == detail["origin_ts_utc"]
 
 
 def test_export_omits_audit_for_a_scientist_and_includes_it_for_an_admin(principal_factory, api_client):

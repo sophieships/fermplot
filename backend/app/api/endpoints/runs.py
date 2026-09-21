@@ -148,6 +148,7 @@ from app.services.series_queries import (
     read_cohort_events,
     read_run_companions,
     resolve_series_scope,
+    run_detail_read,
     run_event_summary,
 )
 from app.services.run_data_revisions import (
@@ -864,26 +865,6 @@ def _validate_phase_interval(
             status_code=422,
             detail="end_time_hours must be greater than or equal to start_time_hours",
         )
-
-
-def _run_detail(run: Run, db: Session) -> RunDetail:
-    return RunDetail(
-        catalog_fingerprint=scientific_catalog_fingerprint(db),
-        id=str(run.id),
-        name=run.name,
-        description=run.description,
-        status=run.status,
-        data_revision=run.data_revision,
-        timezone=run.timezone,
-        origin_ts_utc=run.origin_ts_utc,
-        origin_kind=run.origin_kind,
-        run_start_ts_utc=run.run_start_ts_utc,
-        run_end_ts_utc=run.run_end_ts_utc,
-        metadata=run.run_metadata,
-        experiment_id=str(run.experiment_id) if run.experiment_id else None,
-        created_at=run.created_at,
-        updated_at=run.updated_at,
-    )
 
 
 # Fields the server sets in response to a patched one, which the patch schema
@@ -1668,7 +1649,7 @@ def get_run(
     for name, value in cache_headers.items():
         response.headers[name] = value
 
-    return _run_detail(run, db)
+    return run_detail_read(db, run)
 
 
 @router.patch(
@@ -1707,7 +1688,7 @@ def update_run(
     if after == before and not origin_published:
         # No state change, so no audit row: before == after would claim a mutation that
         # never ran.
-        return _run_detail(run, db)
+        return run_detail_read(db, run)
     db.flush()
 
     ctx = AuditContext.from_request(request, actor)
@@ -1741,7 +1722,7 @@ def update_run(
     db.commit()
     db.refresh(run)
 
-    return _run_detail(run, db)
+    return run_detail_read(db, run)
 
 
 @router.delete(
