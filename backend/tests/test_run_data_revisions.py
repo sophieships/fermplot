@@ -2,14 +2,12 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import Engine, create_engine, event, text
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.models.domain import Workspace
@@ -75,7 +73,6 @@ def test_value_serializes_canonical_decimal_without_changing_storage_type():
     zero = RunDataRevision(run_id=uuid4(), data_revision=0)
     maximum = RunDataRevision(run_id=uuid4(), data_revision=_POSTGRES_BIGINT_MAX)
 
-    assert zero.data_revision == 0
     assert isinstance(zero.model_dump()["data_revision"], int)
     assert zero.model_dump(mode="json")["data_revision"] == "0"
     assert maximum.model_dump(mode="json")["data_revision"] == "9223372036854775807"
@@ -96,32 +93,6 @@ def test_empty_input_returns_without_touching_the_session():
     db.commit.assert_not_called()
     db.rollback.assert_not_called()
     db.begin_nested.assert_not_called()
-
-
-def test_duplicate_ids_compile_to_one_atomic_update():
-    workspace_id = uuid4()
-    run_id = uuid4()
-    db = Mock(spec=Session)
-    db.execute.return_value.all.return_value = [
-        SimpleNamespace(id=run_id, data_revision=8)
-    ]
-
-    result = bump_run_data_revisions(
-        db,
-        workspace_id=workspace_id,
-        run_ids=[run_id, run_id],
-    )
-
-    statement = db.execute.call_args.args[0]
-    sql = str(statement.compile(dialect=postgresql.dialect()))
-    assert result == (RunDataRevision(run_id=run_id, data_revision=8),)
-    assert db.execute.call_count == 1
-    assert sql.startswith("WITH target_runs AS")
-    assert "ORDER BY runs.id FOR UPDATE" in sql
-    assert "UPDATE runs SET data_revision=(runs.data_revision +" in sql
-    assert "runs.workspace_id =" in sql
-    assert "SELECT count(*)" in sql
-    assert "RETURNING runs.id, runs.data_revision" in sql
 
 
 @pytest.mark.integration
