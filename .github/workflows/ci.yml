@@ -2,8 +2,7 @@ name: CI
 
 on:
   # No paths filter on pull_request: "CI success" is the required check on main and
-  # only resolves if the workflow runs. Draft PRs are skipped per job instead; the
-  # ready_for_review event runs the full suite once the author promotes the PR.
+  # only resolves if the workflow runs.
   pull_request:
     types: [ opened, synchronize, reopened, ready_for_review ]
   push:
@@ -32,9 +31,39 @@ concurrency:
 # are gated on runner.environment so the hosted fallback stays complete.
 
 jobs:
+  pr-state:
+    name: PR state
+    # A push and `gh pr ready` a second apart start two runs in one concurrency group
+    # and either can be the survivor. The `synchronize` payload still says draft: true,
+    # so every other job gates on the draft status this job reads from the live pull
+    # request when the run starts, never on `github.event.pull_request.draft`.
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      draft: ${{ steps.live.outputs.draft }}
+    steps:
+      - name: Read draft status from the live pull request
+        id: live
+        uses: actions/github-script@v9
+        with:
+          script: |
+            if (context.eventName !== 'pull_request') {
+              core.setOutput('draft', 'false');
+              return;
+            }
+            const pull = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+            core.setOutput('draft', String(pull.data.draft));
+
   detect-changes:
     name: Detect changed areas
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: pr-state
+    if: needs.pr-state.outputs.draft == 'false'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
@@ -465,20 +494,28 @@ jobs:
     # path-gated and cannot resolve on a diff that skips them. EVERY job in this file
     # must be listed in needs; one missing here can fail while this stays green.
     needs:
+      - pr-state
       - detect-changes
       - backend
       - scientific
       - frontend
       - response-containment
       - export-containment
-    # always(): path-skipped upstream jobs must not skip the gate. The draft guard
-    # mirrors detect-changes.
-    if: >-
-      always() &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    # always(): path-skipped upstream jobs must not skip the gate. The gate is skipped
+    # only for a pull request pr-state read as a draft; an unreadable draft status runs
+    # it and fails, because a skipped gate satisfies the required check.
+    if: always() && needs.pr-state.outputs.draft != 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
+      - name: Fail if draft status could not be read
+        if: needs.pr-state.result != 'success'
+        env:
+          PR_STATE_RESULT: ${{ needs.pr-state.result }}
+        run: |
+          echo "::error::pr-state did not succeed (result=$PR_STATE_RESULT); draft gating cannot be trusted."
+          exit 1
+
       - name: Fail if change detection did not succeed
         if: needs.detect-changes.result != 'success'
         env:
