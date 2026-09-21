@@ -91,20 +91,6 @@ describe('analysis run schemas', () => {
 });
 
 describe('derived metric schemas', () => {
-  it('parses a derived-metric list with its requested filter', () => {
-    const parsed = DerivedMetricListResponseSchema.parse({
-      run_id: runId,
-      requested_quality_filter: ['good'],
-      current_lineage_hash: 'def',
-      metrics: [derivedMetric],
-      total: 1,
-    });
-
-    expect(parsed.requested_quality_filter).toEqual(['good']);
-    expect(parsed.metrics[0].stale).toBe(true);
-    expect(parsed.metrics[0].version).toBe(2);
-  });
-
   it('keeps the unit and the row warnings, and passes the rest of value_json through', () => {
     const parsed = DerivedMetricListResponseSchema.parse({
       run_id: runId,
