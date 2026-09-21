@@ -423,7 +423,7 @@ def test_log_event_raises_for_unsupported_db_object_when_strict():
             )
 
 
-def test_log_event_handles_payload_serialization_error_when_not_strict():
+def test_log_event_raises_on_payload_serialization_error_when_not_strict():
 
     class UnserializableStr:
         def __str__(self):
@@ -431,34 +431,7 @@ def test_log_event_handles_payload_serialization_error_when_not_strict():
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", "false")
-        errors: list[str] = []
-
-        def _capture(message, *args, **kwargs):
-            errors.append(message % args)
-
-        monkeypatch.setattr("app.services.audit.logger.error", _capture)
-        log_event(
-            MagicMock(),
-            ctx=_ctx("svc-audit"),
-            action=AuditAction.CREATE,
-            target_type="upload",
-            target_id="t-1",
-            before={"bad": UnserializableStr()},
-        )
-
-    assert errors
-    assert errors[0].startswith("Failed to build audit payload values")
-
-
-def test_log_event_raises_on_payload_serialization_error_when_strict():
-
-    class UnserializableStr:
-        def __str__(self):
-            raise RuntimeError("cannot stringify")
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("AUDIT_STRICT", "true")
-        with pytest.raises(Exception):
+        with pytest.raises(RuntimeError, match="cannot stringify"):
             log_event(
                 MagicMock(),
                 ctx=_ctx("svc-audit"),
@@ -469,30 +442,11 @@ def test_log_event_raises_on_payload_serialization_error_when_strict():
             )
 
 
-def test_log_event_catches_unexpected_error_in_write_path_when_not_strict():
+def test_log_event_raises_unexpected_write_error_when_not_strict():
     db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", "false")
-        with patch.object(audit_module.logger, "error") as mock_log:
-            log_event(
-                db,
-                ctx=_ctx("svc-test"),
-                action=AuditAction.CREATE,
-                target_type="upload",
-                target_id="t-1",
-            )
-            assert any(
-                "Unexpected error writing audit log" in str(call)
-                for call in mock_log.call_args_list
-            )
-
-
-def test_log_event_raises_unexpected_error_in_write_path_when_strict():
-    db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("AUDIT_STRICT", "true")
         with pytest.raises(TypeError, match="unexpected column type"):
             log_event(
                 db,
@@ -501,8 +455,6 @@ def test_log_event_raises_unexpected_error_in_write_path_when_strict():
                 target_type="upload",
                 target_id="t-1",
             )
-
-
 
 
 def test_log_event_returns_false_on_db_error_when_not_strict():
@@ -551,43 +503,6 @@ def test_log_event_returns_false_for_unsupported_db_when_not_strict():
             action=AuditAction.CREATE,
             target_type="upload",
             target_id="upload-1",
-        )
-
-    assert result is False
-
-
-def test_log_event_returns_false_on_payload_serialization_error_when_not_strict():
-
-    class UnserializableStr:
-        def __str__(self):
-            raise RuntimeError("cannot stringify")
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("AUDIT_STRICT", "false")
-        monkeypatch.setattr("app.services.audit.logger.error", lambda *a, **kw: None)
-        result = log_event(
-            MagicMock(),
-            ctx=_ctx("svc-audit"),
-            action=AuditAction.CREATE,
-            target_type="upload",
-            target_id="t-1",
-            before={"bad": UnserializableStr()},
-        )
-
-    assert result is False
-
-
-def test_log_event_returns_false_on_unexpected_write_error_when_not_strict():
-    db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("AUDIT_STRICT", "false")
-        result = log_event(
-            db,
-            ctx=_ctx("svc-test"),
-            action=AuditAction.CREATE,
-            target_type="upload",
-            target_id="t-1",
         )
 
     assert result is False
