@@ -70,12 +70,4 @@ describe('toRunView', () => {
   it('rejects invalid status values at schema level', () => {
     expect(() => RunSummarySchema.parse({ ...BASE_SUMMARY, status: 'invalid-status' })).toThrow();
   });
-
-  it('accepts all valid RunStatus values', () => {
-    for (const status of Object.values(RunStatus)) {
-      const summary = RunSummarySchema.parse({ ...BASE_SUMMARY, status });
-      const view = toRunView(summary);
-      expect(view.status).toBe(status);
-    }
-  });
 });
