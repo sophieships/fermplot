@@ -3,24 +3,20 @@
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
     DEVELOPER_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
-from app.main import app
 from app.models.domain import (
     Board,
     MeasurementType,
     Unit,
 )
-from app.schemas.auth import Principal, WorkspaceAccess
 from tests.artifact_fixtures import (
     _kpi_spec,
     _markdown_spec,
@@ -33,7 +29,7 @@ BOARD = UUID("7d5b2a1c-4e3f-4a6b-9c8d-1e2f3a4b5c6d")
 
 
 @pytest.fixture
-def study(guarded_database, monkeypatch, tmp_path):
+def study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory):
     limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
@@ -65,21 +61,19 @@ def study(guarded_database, monkeypatch, tmp_path):
                      actor_name="Developer", credential_kind="development"))
         db.commit()
         catalogue = dict(unit_id=unit.id, metric_id=metric.id)
-    actor = Principal(
+    actor = principal_factory(
+        "scientist",
         id=DEVELOPER_USER_ID,
         display_name="Developer",
         principal_type="user",
         roles=["scientist"],
-        active_workspace=WorkspaceAccess(
-            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
-        ),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        workspace_slug="development-sandbox",
+        workspace_name="Sandbox",
     )
-    app.dependency_overrides[require_auth] = lambda: actor
     try:
-        with TestClient(app) as client:
-            yield build_study(client, engine, actor, catalogue, tmp_path)
+        yield build_study(api_client(principal=actor), engine, actor, catalogue, tmp_path)
     finally:
-        app.dependency_overrides.clear()
         engine.dispose()
 
 

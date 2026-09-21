@@ -4,17 +4,13 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
-from app.main import app
 from app.models.domain import MeasurementType, Run, Unit, UnitAlias
-from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
@@ -26,7 +22,7 @@ HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_ins
 
 
 @pytest.fixture
-def responses(guarded_database, monkeypatch):
+def responses(guarded_database, monkeypatch, api_client, principal_factory):
     limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
@@ -48,18 +44,19 @@ def responses(guarded_database, monkeypatch):
         db.add(metric)
         db.commit()
         catalogue = dict(unit_id=unit.id, metric_id=metric.id)
-    actor = Principal(
-        id=DEVELOPER_USER_ID, display_name="Developer", principal_type="user", roles=["scientist"],
-        active_workspace=WorkspaceAccess(
-            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
-        ),
+    actor = principal_factory(
+        "scientist",
+        id=DEVELOPER_USER_ID,
+        display_name="Developer",
+        principal_type="user",
+        roles=["scientist"],
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        workspace_slug="development-sandbox",
+        workspace_name="Sandbox",
     )
-    app.dependency_overrides[require_auth] = lambda: actor
     try:
-        with TestClient(app) as client:
-            yield client, engine, actor, catalogue
+        yield api_client(principal=actor), engine, actor, catalogue
     finally:
-        app.dependency_overrides.clear()
         engine.dispose()
         limiter.reset()
 

@@ -4,17 +4,14 @@ from datetime import datetime, timezone
 from uuid import uuid4
 import json
 
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 import pytest
 
 from app.api.endpoints import upload
-from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
-from app.main import app
 from app.models.domain import (
     AuditLog,
     CommandReceipt,
@@ -25,11 +22,10 @@ from app.models.domain import (
     Run,
     RunEvent,
 )
-from app.schemas.auth import Principal, WorkspaceAccess
 
 
 @pytest.fixture
-def planning(guarded_database, monkeypatch):
+def planning(guarded_database, monkeypatch, api_client, principal_factory):
     limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
@@ -41,21 +37,19 @@ def planning(guarded_database, monkeypatch):
     with Session(engine) as db:
         seed_development(db)
         db.commit()
-    actor = Principal(
+    actor = principal_factory(
+        "scientist",
         id=DEVELOPER_USER_ID,
         display_name="Developer",
         principal_type="user",
         roles=["scientist"],
-        active_workspace=WorkspaceAccess(
-            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
-        ),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        workspace_slug="development-sandbox",
+        workspace_name="Sandbox",
     )
-    app.dependency_overrides[require_auth] = lambda: actor
     try:
-        with TestClient(app) as client:
-            yield client, engine, actor
+        yield api_client(principal=actor), engine, actor
     finally:
-        app.dependency_overrides.clear()
         engine.dispose()
         limiter.reset()
 
