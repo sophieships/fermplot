@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
@@ -23,21 +24,20 @@ def _client() -> TestClient:
     return TestClient(app)
 
 
-def test_client_ip_prefers_the_proxys_real_ip_header():
-    response = _client().get(
-        "/whoami",
-        headers={"X-Real-IP": "203.0.113.9", "X-Forwarded-For": "198.51.100.1, 203.0.113.9"},
-    )
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param(
+            {"X-Real-IP": "203.0.113.9", "X-Forwarded-For": "198.51.100.1, 203.0.113.9"},
+            id="real_ip_header",
+        ),
+        pytest.param({"X-Forwarded-For": "198.51.100.1, 203.0.113.9"}, id="nearest_forwarded_hop"),
+    ],
+)
+def test_client_ip_comes_from_the_proxy_headers(headers: dict[str, str]):
+    response = _client().get("/whoami", headers=headers)
 
     assert response.status_code == 200
-    assert response.json()["client_ip"] == "203.0.113.9"
-
-
-def test_client_ip_falls_back_to_the_nearest_forwarded_hop():
-    response = _client().get(
-        "/whoami", headers={"X-Forwarded-For": "198.51.100.1, 203.0.113.9"}
-    )
-
     assert response.json()["client_ip"] == "203.0.113.9"
 
 
