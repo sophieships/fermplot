@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session
 from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import ScientificReadUnavailable
 from app.models.domain import RunEvent
-from app.schemas.auth import Principal, WorkspaceAccess
 from app.services import run_export
 from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
@@ -48,21 +47,6 @@ def _catalog_fingerprint(monkeypatch):
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
 
-def _principal(role: str | None = None) -> Principal:
-    workspace = (
-        WorkspaceAccess(id=uuid4(), slug="lab", name="Lab", role=role)
-        if role is not None
-        else None
-    )
-    return Principal(
-        id=uuid4(),
-        display_name="tester",
-        principal_type="service",
-        roles=["admin"],
-        active_workspace=workspace,
-    )
-
-
 def _run(**overrides):
     values = {
         "id": uuid4(),
@@ -85,8 +69,8 @@ def _run(**overrides):
     return SimpleNamespace(**values)
 
 
-def _bundle(db, run, include, actor=None):
-    chunks = list(iter_run_bundle(db, actor or _principal("admin"), run, include))
+def _bundle(principal_factory, db, run, include, actor=None):
+    chunks = list(iter_run_bundle(db, actor or principal_factory("admin"), run, include))
     archive = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
     assert archive.testzip() is None
     return chunks, archive
@@ -96,7 +80,7 @@ def _manifest(archive):
     return json.loads(archive.read("manifest.json"))
 
 
-def test_default_bundle_carries_every_component():
+def test_default_bundle_carries_every_component(principal_factory):
     run = _run()
     db = FakeExportDB(
         measurements=[_measurement_row(0.0), _measurement_row(1.0)],
@@ -190,7 +174,7 @@ def test_default_bundle_carries_every_component():
         data_source_uploads=[],
     )
 
-    _, archive = _bundle(db, run, set(BUNDLE_COMPONENTS))
+    _, archive = _bundle(principal_factory, db, run, set(BUNDLE_COMPONENTS))
 
     assert set(archive.namelist()) == {
         "manifest.json",
@@ -226,11 +210,11 @@ def test_default_bundle_carries_every_component():
     }
 
 
-def test_include_selects_components_and_manifest_records_omissions():
+def test_include_selects_components_and_manifest_records_omissions(principal_factory):
     run = _run()
     db = FakeExportDB(measurements=[_measurement_row(0.0)], metric_versions=[("od600", 1)])
 
-    _, archive = _bundle(db, run, {"timeseries"})
+    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     assert set(archive.namelist()) == {"manifest.json", "timeseries.csv"}
     components = _manifest(archive)["components"]
@@ -238,12 +222,12 @@ def test_include_selects_components_and_manifest_records_omissions():
     assert components["metadata"] == {"included": False, "reason": NOT_REQUESTED}
 
 
-def test_timeseries_keeps_every_measurement_at_full_resolution():
+def test_timeseries_keeps_every_measurement_at_full_resolution(principal_factory):
     run = _run()
     rows = [_measurement_row(index * 0.01, value_numeric=index) for index in range(2500)]
     db = FakeExportDB(measurements=rows, metric_versions=[("od600", 1)])
 
-    _, archive = _bundle(db, run, {"timeseries"})
+    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     lines = archive.read("timeseries.csv").decode().splitlines()
     assert len(lines) == len(rows) + 1
@@ -285,7 +269,7 @@ def test_keyset_pages_carry_every_row_once_in_identity_order(monkeypatch):
         engine.dispose()
 
 
-def test_timeseries_neutralises_formula_cells_without_touching_numbers():
+def test_timeseries_neutralises_formula_cells_without_touching_numbers(principal_factory):
     run = _run()
     db = FakeExportDB(
         measurements=[
@@ -297,7 +281,7 @@ def test_timeseries_neutralises_formula_cells_without_touching_numbers():
         metric_versions=[],
     )
 
-    _, archive = _bundle(db, run, {"timeseries"})
+    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     rows = archive.read("timeseries.csv").decode().splitlines()[1:]
     assert rows[0].startswith("-1.5,'=cmd|' /C calc'!A0,OD 600,AU,-2.5,good,")
@@ -320,7 +304,7 @@ def _stored(relative_path, payload=b"time,od600\n0,0.1\n"):
     return path
 
 
-def test_sources_carry_stored_files_and_name_them_in_the_manifest():
+def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_factory):
     data_source_id = str(uuid4())
     stored = _stored(f"{data_source_id}/run.csv")
     run = _run()
@@ -330,7 +314,7 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest():
         ]
     )
 
-    _, archive = _bundle(db, run, {"sources"})
+    _, archive = _bundle(principal_factory, db, run, {"sources"})
 
     assert archive.read("sources/run.csv") == stored.read_bytes()
     assert _manifest(archive)["components"]["sources"] == {
@@ -356,12 +340,12 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest():
         (None, NO_DURABLE_UPLOAD),
     ],
 )
-def test_sources_report_each_reason_a_file_cannot_travel(upload, reason):
+def test_sources_report_each_reason_a_file_cannot_travel(upload, reason, principal_factory):
     run = _run()
     data_source = _data_source()
     db = FakeExportDB(data_source_uploads=[(data_source, upload)])
 
-    _, archive = _bundle(db, run, {"sources"})
+    _, archive = _bundle(principal_factory, db, run, {"sources"})
 
     entry = _manifest(archive)["components"]["sources"]
     assert entry["members"] == []
@@ -375,7 +359,7 @@ def test_sources_report_each_reason_a_file_cannot_travel(upload, reason):
     ]
 
 
-def test_same_named_uploads_stay_distinct_and_traceable():
+def test_same_named_uploads_stay_distinct_and_traceable(principal_factory):
     first_id, second_id = str(uuid4()), str(uuid4())
     _stored(f"{first_id}/run.csv", b"first\n")
     _stored(f"{second_id}/run.csv", b"second\n")
@@ -387,7 +371,7 @@ def test_same_named_uploads_stay_distinct_and_traceable():
         ]
     )
 
-    _, archive = _bundle(db, run, {"sources"})
+    _, archive = _bundle(principal_factory, db, run, {"sources"})
 
     assert archive.read("sources/run.csv") == b"first\n"
     assert archive.read("sources/run-2.csv") == b"second\n"
@@ -395,7 +379,7 @@ def test_same_named_uploads_stay_distinct_and_traceable():
     assert [entry["filename"] for entry in members] == ["run.csv", "run.csv"]
 
 
-def test_source_member_names_cannot_escape_the_sources_directory():
+def test_source_member_names_cannot_escape_the_sources_directory(principal_factory):
     data_source_id = str(uuid4())
     _stored(f"{data_source_id}/evil.csv")
     run = _run()
@@ -405,7 +389,7 @@ def test_source_member_names_cannot_escape_the_sources_directory():
         ]
     )
 
-    _, archive = _bundle(db, run, {"sources"})
+    _, archive = _bundle(principal_factory, db, run, {"sources"})
 
     member = archive.namelist()[-1]
     assert member == "sources/.._.._evil.csv"
@@ -413,7 +397,7 @@ def test_source_member_names_cannot_escape_the_sources_directory():
     assert "/" not in tail and "\\" not in tail
 
 
-def test_large_run_streams_lazily_within_a_bounded_buffer():
+def test_large_run_streams_lazily_within_a_bounded_buffer(principal_factory):
     total_rows = 30000
     consumed = 0
 
@@ -426,7 +410,7 @@ def test_large_run_streams_lazily_within_a_bounded_buffer():
     run = _run()
     db = FakeExportDB(measurements=rows(), metric_versions=[("od600", 1)])
 
-    stream = iter_run_bundle(db, _principal("admin"), run, {"timeseries"})
+    stream = iter_run_bundle(db, principal_factory("admin"), run, {"timeseries"})
     first = next(stream)
     rows_before_first_chunk = consumed
     chunks = [first, *stream]
@@ -439,18 +423,18 @@ def test_large_run_streams_lazily_within_a_bounded_buffer():
     assert len(archive.read("timeseries.csv").decode().splitlines()) == total_rows + 1
 
 
-def test_archive_members_use_data_descriptors():
+def test_archive_members_use_data_descriptors(principal_factory):
     run = _run()
     db = FakeExportDB(measurements=[_measurement_row(0.0)], metric_versions=[("od600", 1)])
 
-    _, archive = _bundle(db, run, {"timeseries"})
+    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     # 0x08 is set only when zipfile could not seek back to patch the local header.
     assert archive.getinfo("timeseries.csv").flag_bits & 0x08
 
 
 @pytest.mark.parametrize("component", BUNDLE_COMPONENTS)
-def test_manifest_only_claims_members_the_archive_holds(component):
+def test_manifest_only_claims_members_the_archive_holds(component, principal_factory):
     run = _run()
     db = FakeExportDB(
         measurements=[_measurement_row(0.0)],
@@ -463,7 +447,7 @@ def test_manifest_only_claims_members_the_archive_holds(component):
         data_source_uploads=[],
     )
 
-    _, archive = _bundle(db, run, {component})
+    _, archive = _bundle(principal_factory, db, run, {component})
 
     entry = _manifest(archive)["components"][component]
     claimed = [
@@ -484,11 +468,11 @@ def test_manifest_only_claims_members_the_archive_holds(component):
         (None, False),
     ],
 )
-def test_audit_member_travels_only_for_a_workspace_admin(role, expected):
+def test_audit_member_travels_only_for_a_workspace_admin(role, expected, principal_factory):
     run = _run()
     db = FakeExportDB(audit_logs=[])
 
-    _, archive = _bundle(db, run, {"audit"}, actor=_principal(role))
+    _, archive = _bundle(principal_factory, db, run, {"audit"}, actor=principal_factory(role))
 
     assert ("audit.jsonl" in archive.namelist()) is expected
     if not expected:
@@ -498,12 +482,12 @@ def test_audit_member_travels_only_for_a_workspace_admin(role, expected):
         }
 
 
-def test_manifest_states_its_format_and_escaping_rule():
+def test_manifest_states_its_format_and_escaping_rule(principal_factory):
     """#477 parses this header, so its shape is part of the contract."""
     run = _run()
     db = FakeExportDB(measurements=[], metric_versions=[])
 
-    _, archive = _bundle(db, run, {"timeseries"})
+    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     manifest = _manifest(archive)
     assert manifest["bundle_format_version"] == BUNDLE_FORMAT_VERSION
@@ -515,7 +499,7 @@ def test_manifest_states_its_format_and_escaping_rule():
     }
 
 
-def test_legacy_rows_export_without_curated_identity_or_unit():
+def test_legacy_rows_export_without_curated_identity_or_unit(principal_factory):
     run = _run()
     legacy = (
         SimpleNamespace(
@@ -559,7 +543,7 @@ def test_legacy_rows_export_without_curated_identity_or_unit():
         ],
     )
 
-    _, archive = _bundle(db, run, {"timeseries", "assays"})
+    _, archive = _bundle(principal_factory, db, run, {"timeseries", "assays"})
 
     assert archive.read("timeseries.csv").decode().splitlines()[1] == (
         "1.0,legacy_od,legacy_od,,,suspect,,,,null,acquisition_unresolved"
@@ -587,7 +571,7 @@ def test_parse_bundle_components_accepts_known_components():
 
 
 @pytest.mark.parametrize("failure", ["size", "deadline", "checksum"])
-def test_prepared_bundle_failure_removes_private_artifact(tmp_path, monkeypatch, failure):
+def test_prepared_bundle_failure_removes_private_artifact(tmp_path, monkeypatch, failure, principal_factory):
 
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     data_source_id = str(uuid4())
@@ -608,11 +592,13 @@ def test_prepared_bundle_failure_removes_private_artifact(tmp_path, monkeypatch,
         data_source_uploads=[(source, _upload("run.csv", f"{data_source_id}/run.csv"))]
     )
     with pytest.raises(error):
-        run_export.prepare_run_bundle(db, _principal("admin"), _run(), frozenset({"sources"}))
+        run_export.prepare_run_bundle(
+            db, principal_factory("admin"), _run(), frozenset({"sources"})
+        )
     assert list(tmp_path.glob("fermplot-run-*.zip")) == []
 
 
-def test_source_checksum_is_verified_from_copied_bytes():
+def test_source_checksum_is_verified_from_copied_bytes(principal_factory):
 
     data_source_id = str(uuid4())
     payload = b"time,probe\n0,1\n"
@@ -622,7 +608,7 @@ def test_source_checksum_is_verified_from_copied_bytes():
     db = FakeExportDB(
         data_source_uploads=[(source, _upload("run.csv", f"{data_source_id}/run.csv"))]
     )
-    _, archive = _bundle(db, _run(), {"sources"})
+    _, archive = _bundle(principal_factory, db, _run(), {"sources"})
     member = _manifest(archive)["components"]["sources"]["members"][0]
     assert member["integrity"] == "verified_sha256"
     assert member["checksum_sha256"] == hashlib.sha256(archive.read(member["member"])).hexdigest()
