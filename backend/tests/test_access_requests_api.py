@@ -39,41 +39,11 @@ from app.services.access_requests import (
     resolve_invite,
     submit_access_request,
 )
-from tests.identity_doubles import FakeQuery, matches_criterion
-from tests.test_users_api import ROLE_IDS, _principal
-from tests.test_users_api import FakeIdentityDB as _UsersFakeDB
+from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
+from tests.test_users_api import _principal
 
 PASSWORD = "a-perfectly-good-password"
 SENT = "app.core.mail.send_email"
-
-
-class _UpdatableQuery(FakeQuery):
-    """The sign-up queue's query double, which also evaluates the conditional UPDATE."""
-
-    def filter(self, *criteria):
-        rows = self._rows
-        for criterion in criteria:
-            rows = [row for row in rows if matches_criterion(row, criterion)]
-        return _UpdatableQuery(rows)
-
-    def update(self, values, synchronize_session="auto"):
-        for row in self._rows:
-            for column, value in values.items():
-                setattr(row, column.key, value)
-        return len(self._rows)
-
-
-class FakeIdentityDB(_UsersFakeDB):
-    """The users-surface double plus the sign-up queue."""
-
-    def __init__(self, *args, access_requests=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.tables[AccessRequest] = list(access_requests or [])
-
-    def query(self, *entities):
-        if entities[0] is AccessRequest:
-            return _UpdatableQuery(self.tables[AccessRequest])
-        return super().query(*entities)
 
 
 def _request(
@@ -145,8 +115,6 @@ def _as_admin(db: FakeIdentityDB) -> None:
 def _as_member(db: FakeIdentityDB) -> None:
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[require_auth] = lambda: _principal([])
-
-
 
 
 def test_request_access_records_a_row_and_notifies_the_administrator(client: TestClient):
@@ -274,8 +242,6 @@ def test_request_access_strips_blank_optional_fields_to_null():
     assert row is not None
     assert row.organization is None
     assert row.reason is None
-
-
 
 
 def test_review_routes_require_a_platform_admin(client: TestClient):
@@ -649,8 +615,6 @@ def test_service_level_guards_match_the_http_ones():
     assert list_access_requests(db, "pending") == []
 
 
-
-
 def test_invite_round_trip_resolves_the_account():
     user = _user()
     db = FakeIdentityDB(users=[user])
@@ -839,8 +803,6 @@ def test_invite_routes_need_session_mode(client: TestClient, monkeypatch: pytest
         ).status_code
         == 503
     )
-
-
 
 
 def test_users_invite_reissues_and_mails_a_link(client: TestClient):

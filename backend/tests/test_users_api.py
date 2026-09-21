@@ -1,16 +1,14 @@
 """Tests for the platform-admin user management API, with workspace enforcement forced on."""
 
-from contextlib import nullcontext
 from datetime import UTC, datetime
 from unittest.mock import patch
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy.sql.dml import Insert
 
 from app.core.auth import require_auth
 from app.db.bootstrap_admin import bootstrap_admin
@@ -20,8 +18,6 @@ from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import (
-    AuditLog,
-    Role,
     User,
     UserRole,
     UserSession,
@@ -29,159 +25,9 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.schemas.auth import Principal
-from tests.identity_doubles import FakeQuery, JoinedRow, matches_criterion
+from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
 
 ADMIN_PASSWORD = "administrator-set-password"
-ROLE_IDS = {
-    "admin": UUID("00000000-0000-0000-0000-0000000000a1"),
-    "scientist": UUID("00000000-0000-0000-0000-0000000000a2"),
-    "technician": UUID("00000000-0000-0000-0000-0000000000a3"),
-    "viewer": UUID("00000000-0000-0000-0000-0000000000a4"),
-}
-
-
-class _Probe:
-    """Row stand-in used to assert a criterion really is the equality it looks like."""
-
-    def __init__(self, **fields):
-        self.__dict__.update(fields)
-
-
-class _RoleNameQuery:
-    """Stands in for the ``Role.name`` join principal resolution runs."""
-
-    def __init__(self, db):
-        self.db = db
-        self.user_id = None
-
-    def join(self, *_args, **_kwargs):
-        return self
-
-    def filter(self, *criteria):
-        for criterion in criteria:
-            if getattr(getattr(criterion, "left", None), "key", None) == "user_id":
-                assert matches_criterion(_Probe(user_id=criterion.right.value), criterion)
-                self.user_id = criterion.right.value
-        return self
-
-    def order_by(self, *_args):
-        return self
-
-    def all(self):
-        return [(name,) for name in sorted(self.db.role_names_for_user(self.user_id))]
-
-
-class _WorkspaceAccessQuery:
-    """Stands in for the membership join, evaluating the query's own criteria."""
-
-    def __init__(self, db):
-        self.db = db
-        self.criteria = []
-
-    def join(self, *_args, **_kwargs):
-        return self
-
-    def filter(self, *criteria):
-        self.criteria.extend(criteria)
-        return self
-
-    def order_by(self, *_args):
-        return self
-
-    def all(self):
-        rows = []
-        for membership in self.db.tables[WorkspaceMembership]:
-            workspace = self.db.get(Workspace, membership.workspace_id)
-            if workspace is None:
-                continue
-            candidate = JoinedRow(
-                workspace_memberships=membership,
-                workspaces=workspace,
-            )
-            if not all(matches_criterion(candidate, c) for c in self.criteria):
-                continue
-            rows.append((workspace, self.db.role_name(membership.role_id)))
-        return rows
-
-
-class FakeIdentityDB:
-    """In-memory stand-in for the identity tables the user surface writes."""
-
-    def __init__(
-        self,
-        users=None,
-        user_roles=None,
-        workspaces=None,
-        memberships=None,
-        roles=None,
-        flush_error=None,
-    ):
-        vocabulary = [Role(id=role_id, name=name) for name, role_id in ROLE_IDS.items()]
-        self.tables = {
-            User: list(users or []),
-            Role: vocabulary if roles is None else list(roles),
-            UserRole: list(user_roles or []),
-            Workspace: list(workspaces or []),
-            WorkspaceMembership: list(memberships or []),
-            UserSession: [],
-        }
-        self._pending = []
-        self.flush_error = flush_error
-        self.committed = 0
-        self.rolled_back = 0
-        self.audit_rows = []
-
-    def begin_nested(self):
-        return nullcontext()
-
-    def execute(self, statement):
-        if not isinstance(statement, Insert) or statement.table.name != AuditLog.__tablename__:
-            raise AssertionError(f"Unexpected statement against the identity double: {statement}")
-        self.audit_rows.append(dict(statement.compile().params))
-
-    def query(self, *entities):
-        # Never compare mapped attributes with ``==`` here: that builds a SQL
-        # expression instead of answering a question about the arguments.
-        first = entities[0]
-        if not isinstance(first, type):
-            return _RoleNameQuery(self)
-        if len(entities) > 1:
-            return _WorkspaceAccessQuery(self)
-        return FakeQuery(self.tables[first])
-
-    def get(self, model, object_id):
-        return next((row for row in self.tables[model] if row.id == object_id), None)
-
-    def add(self, obj):
-        self._pending.append(obj)
-
-    def flush(self):
-        if self.flush_error is not None:
-            error, self.flush_error = self.flush_error, None
-            raise error
-        for obj in self._pending:
-            if hasattr(type(obj), "id") and getattr(obj, "id", None) is None:
-                obj.id = uuid4()
-            self.tables[type(obj)].append(obj)
-        self._pending = []
-
-    def commit(self):
-        self.flush()
-        self.committed += 1
-
-    def rollback(self):
-        self._pending = []
-        self.rolled_back += 1
-
-    def role_name(self, role_id):
-        return next((role.name for role in self.tables[Role] if role.id == role_id), "unknown")
-
-    def role_names_for_user(self, user_id):
-        return [
-            self.role_name(assignment.role_id)
-            for assignment in self.tables[UserRole]
-            if assignment.user_id == user_id
-        ]
 
 
 def _workspace(slug: str = "lab") -> Workspace:

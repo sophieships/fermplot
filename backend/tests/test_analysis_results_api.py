@@ -31,6 +31,7 @@ from app.services.derived_metrics import (
     _advisory_lock_key,
     value_unit,
 )
+from tests.db_doubles import FakeQuery
 
 
 def _principal() -> Principal:
@@ -54,42 +55,6 @@ def _request(path: str = "/api/analysis-runs") -> Request:
         "scheme": "http",
     }
     return Request(scope)
-
-
-class FakeQuery:
-    """Minimal chainable query object for analysis tests."""
-
-    def __init__(self, items=None, first_item=None):
-        self.items = list(items or [])
-        self.first_item = first_item
-        self._offset = 0
-        self._limit = len(self.items)
-
-    def outerjoin(self, *args, **kwargs):
-        return self
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def offset(self, offset):
-        self._offset = offset
-        return self
-
-    def limit(self, limit):
-        self._limit = limit
-        return self
-
-    def first(self):
-        return self.first_item
-
-    def count(self):
-        return len(self.items)
-
-    def all(self):
-        return self.items[self._offset : self._offset + self._limit]
 
 
 class FakeAnalysisDB:
@@ -120,7 +85,7 @@ class FakeAnalysisDB:
         if self.query_sequence:
             return self.query_sequence.pop(0)
         if models == (UploadedFile,):
-            return FakeQuery(first_item=self.file_record)
+            return FakeQuery(first=self.file_record)
         if models == (AnalysisRun,):
             return FakeQuery(items=self.analysis_runs)
         if models == (DerivedMetric,):

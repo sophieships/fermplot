@@ -22,6 +22,7 @@ from app.models.domain import Run
 from app.schemas.auth import Principal, WorkspaceAccess
 
 from tests.run_export_fixtures import FakeExportDB, _measurement_row
+from tests.db_doubles import FakeQuery
 
 
 @pytest.fixture(autouse=True)
@@ -38,19 +39,6 @@ def _catalog_fingerprint(monkeypatch):
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
 
-class FakeRunQuery:
-    """Chainable run lookup double."""
-
-    def __init__(self, runs):
-        self._runs = list(runs)
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def first(self):
-        return self._runs[0] if self._runs else None
-
-
 class FakeExportRequestDB(FakeExportDB):
     """Export DB double that also answers the endpoint's run lookup."""
 
@@ -64,7 +52,7 @@ class FakeExportRequestDB(FakeExportDB):
     def query(self, *entities):
         # Identity, not equality: comparing ORM attributes builds SQL expressions.
         if len(entities) == 1 and entities[0] is Run:
-            return FakeRunQuery([self._run] if self._run is not None else [])
+            return FakeQuery([self._run] if self._run is not None else [])
         return super().query(*entities)
 
 

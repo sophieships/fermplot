@@ -22,6 +22,7 @@ from app.services.curation_errors import (
     CurationConflictError,
     CurationValidationError,
 )
+from tests.db_doubles import FakeQuery
 
 
 class FakeSession:
@@ -58,8 +59,8 @@ class FakeSession:
             and entities[0] is Measurement
             and entities[1] is MeasurementRaw
         ):
-            return _FakeQuery(self.current_target_rows)
-        return _FakeQuery(self.lineages)
+            return FakeQuery(self.current_target_rows)
+        return FakeQuery(self.lineages)
 
     def flush(self):
         self.flush_count += 1
@@ -74,29 +75,6 @@ class _NoopTransaction:
 
     def __exit__(self, exc_type, exc_value, traceback):
         return False
-
-
-class _FakeQuery:
-    def __init__(self, rows):
-        self.rows = rows
-
-    def join(self, *args):
-        return self
-
-    def outerjoin(self, *args):
-        return self
-
-    def filter(self, *args):
-        return self
-
-    def order_by(self, *args):
-        return self
-
-    def with_for_update(self, *args, **kwargs):
-        return self
-
-    def all(self):
-        return self.rows
 
 
 def _measurement(**overrides):

@@ -19,6 +19,7 @@ from app.schemas.auth import Principal
 from app.schemas.curation import EditValueRequest
 from app.services.curation_errors import CurationNotFoundError
 from app.services.run_data_revisions import RunDataRevision
+from tests.db_doubles import FakeQuery
 
 
 def _principal() -> Principal:
@@ -234,35 +235,6 @@ def test_curation_routes_require_auth(client):
     assert response.status_code == 401
 
 
-class FakeQuery:
-    """Minimal query object for list endpoint tests."""
-
-    def __init__(self, items):
-        self.items = list(items)
-        self.filters = []
-
-    def filter(self, *args, **kwargs):
-        self.filters.extend(args)
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def offset(self, offset):
-        self.items = self.items[offset:]
-        return self
-
-    def limit(self, limit):
-        self.items = self.items[:limit]
-        return self
-
-    def count(self):
-        return len(self.items)
-
-    def all(self):
-        return self.items
-
-
 class FakeDB:
     """Minimal DB object for run curation action list tests."""
 
@@ -306,7 +278,7 @@ def test_list_run_curation_actions_returns_action_summaries():
     assert result.actions[0].id == action.id
     assert result.actions[0].affected_count == 1
     assert result.has_more is False
-    assert len(db.action_query.filters) == 2
+    assert len(db.action_query.criteria) == 2
 
 
 @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])

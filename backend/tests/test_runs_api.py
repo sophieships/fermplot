@@ -58,6 +58,7 @@ from app.services.retained_measurements import (
 
 
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
+from tests.db_doubles import FakeQuery
 
 
 def _test_acquisition(run_id):
@@ -2739,28 +2740,6 @@ class TestRunEndpointsWithMocks:
 RUN_MUTATION_PATH = "/api/runs/{run_id}"
 
 
-class FakeRunMutationQuery:
-    """Chainable query double that records criteria and returns the given run without predicates."""
-
-    def __init__(self, run):
-        self.run = run
-        self.filter_calls = 0
-        self.criteria = []
-        self.locked = False
-
-    def filter(self, *args, **kwargs):
-        self.filter_calls += 1
-        self.criteria.extend(args)
-        return self
-
-    def with_for_update(self, *args, **kwargs):
-        self.locked = True
-        return self
-
-    def first(self):
-        return self.run
-
-
 class FakeRunMutationDB:
     """DB double recording staged audit rows, flushes, commits, and refreshes."""
 
@@ -2774,7 +2753,7 @@ class FakeRunMutationDB:
 
     def query(self, model):
         assert model is Run
-        self.query_object = FakeRunMutationQuery(self.run)
+        self.query_object = FakeQuery([self.run] if self.run is not None else [])
         return self.query_object
 
     def execute(self, statement):
