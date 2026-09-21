@@ -12,7 +12,6 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
 from app.core.delegated_credentials import fingerprint_of
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -20,7 +19,6 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
     WORKSPACE_ADMIN_USER_ID,
 )
-from app.main import app
 from app.models.domain import (
     Artifact,
     ArtifactDependency,
@@ -761,19 +759,22 @@ def test_a_dependency_edge_cannot_reach_outside_its_manifest_workspace(study):
         assert refusal.value.orig.diag.constraint_name == constraint
 
 
-def test_another_workspace_reads_no_evidence_and_no_freshness_reason(study):
+def test_another_workspace_reads_no_evidence_and_no_freshness_reason(study, api_client):
     artifact_id = _created_artifact(study, _timeseries_spec(study))
     detail = _detail(study, artifact_id)
     materialization_id = detail["head_materialization"]["id"]
     payload_hash = detail["head_materialization"]["payload_hash"]
 
-    app.dependency_overrides[require_auth] = lambda: Principal(
-        id=WORKSPACE_ADMIN_USER_ID,
-        display_name="Workspace admin",
-        principal_type="user",
-        roles=["admin"],
-        active_workspace=WorkspaceAccess(
-            id=COMPANY_HISTORY_ID, slug="company-history", name="History", role="admin"
+    api_client(
+        client=study.client,
+        principal=Principal(
+            id=WORKSPACE_ADMIN_USER_ID,
+            display_name="Workspace admin",
+            principal_type="user",
+            roles=["admin"],
+            active_workspace=WorkspaceAccess(
+                id=COMPANY_HISTORY_ID, slug="company-history", name="History", role="admin"
+            ),
         ),
     )
     elsewhere = {"X-Workspace-ID": str(COMPANY_HISTORY_ID)}
@@ -790,7 +791,7 @@ def test_another_workspace_reads_no_evidence_and_no_freshness_reason(study):
         assert listed.status_code == 200, listed.text
         assert listed.json()["items"] == []
     finally:
-        app.dependency_overrides[require_auth] = lambda: study.actor
+        api_client(principal=study.actor, client=study.client)
 
 
 def test_archiving_a_cited_artifact_makes_the_narrative_evidence_unavailable(study):
@@ -1023,7 +1024,7 @@ def test_direct_sql_refuses_a_source_edge_without_its_digest(study):
     assert refusal.value.orig.diag.constraint_name == "chk_artifact_dep_shape"
 
 
-def test_a_delegated_agent_publishes_an_attributed_definition(study):
+def test_a_delegated_agent_publishes_an_attributed_definition(study, api_client):
     artifact_id = _created_artifact(study, _timeseries_spec(study))
     expiry = datetime(2030, 1, 1, tzinfo=timezone.utc)
     credential_id = uuid4()
@@ -1066,7 +1067,7 @@ def test_a_delegated_agent_publishes_an_attributed_definition(study):
             role="scientist",
         ),
     )
-    app.dependency_overrides[require_auth] = lambda: delegated
+    api_client(principal=delegated, client=study.client)
     try:
         versioned = study.client.post(
             f"/api/artifacts/{artifact_id}/versions",
@@ -1075,7 +1076,7 @@ def test_a_delegated_agent_publishes_an_attributed_definition(study):
         )
         assert versioned.status_code == 200, versioned.text
     finally:
-        app.dependency_overrides[require_auth] = lambda: study.actor
+        api_client(principal=study.actor, client=study.client)
 
     with Session(study.engine) as db:
         version = db.get(ArtifactVersion, UUID(_detail(study, artifact_id)["artifact"][

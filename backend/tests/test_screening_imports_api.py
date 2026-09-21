@@ -928,7 +928,7 @@ def test_a_crash_before_publication_returns_the_batch_to_the_queue(screening):
     assert _counts(engine, experiment_id)["runs"] == 1
 
 
-def test_a_service_identity_cannot_preview_a_screening_file(screening):
+def test_a_service_identity_cannot_preview_a_screening_file(screening, api_client):
     client, engine, catalogue = screening
     experiment_id = _study(engine, placements=["P1/A01"])
     service_id = uuid4()
@@ -958,7 +958,7 @@ def test_a_service_identity_cannot_preview_a_screening_file(screening):
             id=WORKSPACE, slug="development-sandbox", name="Sandbox", role="technician"
         ),
     )
-    app.dependency_overrides[require_auth] = lambda: service
+    api_client(principal=service, client=client)
 
     refused = _preview(
         client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
@@ -1072,7 +1072,7 @@ def test_screening_database_refuses_a_second_published_sample_replicate(screenin
         assert connection.execute(text("SELECT count(*) FROM screening_import_items WHERE published_sample_id IS NOT NULL")).scalar_one() == 1
 
 
-def test_screening_publication_checks_the_committer_not_the_previewer(screening):
+def test_screening_publication_checks_the_committer_not_the_previewer(screening, api_client):
     client, engine, catalogue = screening
     experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
     body = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue)).json()
@@ -1088,7 +1088,7 @@ def test_screening_publication_checks_the_committer_not_the_previewer(screening)
                       credential_type="session", session_id=session_id,
                       credential_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
                       active_workspace=WorkspaceAccess(id=WORKSPACE, slug="development-sandbox", name="Sandbox", role="scientist"))
-    app.dependency_overrides[require_auth] = lambda: actor
+    api_client(principal=actor, client=client)
     assert _commit(client, body).status_code == 202
     with Session(engine) as db:
         batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
