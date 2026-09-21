@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 
-from app.services.downsample import downsample_series, gap_after_flags
+from tests.downsample_reference import downsample_series, gap_after_flags
 
 
 _BOUNDED_SELECTION_FIXTURE = (

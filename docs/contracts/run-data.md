@@ -60,7 +60,7 @@ carries.
   **may exceed `max_points`** — up to `max_points` times the number of
   variables. `max_points` is a per-variable cap, never a cap on `unified_time`.
 - Decimation is extrema-preserving min/max bucketing
-  (`backend/app/services/downsample.py`). The series is split into equal-count
+  (`backend/tests/downsample_reference.py`). The series is split into equal-count
   buckets and the minimum and maximum of each bucket are kept, along with the
   first and last sample. A single-sample excursion — a DO crash, a pH spike —
   therefore survives.
@@ -75,15 +75,12 @@ carries.
   `downsample_method`, which is `"minmax"` exactly when `downsampled` is true
   and `null` otherwise. Schema validators reject a flag that disagrees with the
   counts.
-- `GET /api/data/{file_id}/interpolated` is removed. It was the only endpoint
-  that fabricated values between samples, it had no caller, and its behaviour
-  contradicted the no-interpolation rule above.
 
 ### Enforcement (amended)
 
 | Surface | Where | What it enforces |
 | --- | --- | --- |
-| Downsampler | `backend/app/services/downsample.py` (`downsample_series`) | Output is at most `max_points` real samples, sorted ascending, retaining the first, last, global minimum and global maximum; missing values are dropped, never interpolated. |
+| Downsampler | `backend/tests/downsample_reference.py` (`downsample_series`) | Output is at most `max_points` real samples, sorted ascending, retaining the first, last, global minimum and global maximum; missing values are dropped, never interpolated. |
 | Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | Adds `original_point_count` >= returned points, `downsampled` consistent with those counts, and `downsample_method` set when and only when the response is downsampled — on top of the length, ordering and `unified_time` membership rules above. |
 | Backend endpoint | `backend/app/api/endpoints/runs.py` (`/runs/{run_id}/data`) | Applies `max_points` per variable through `downsample_series` and rebuilds `unified_time` from the kept timestamps. |
 | Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | Accepts the new fields as optional, so a response predating this amendment still parses. |
@@ -378,7 +375,7 @@ This amendment corrects the enforcement sites named by the per-variable min/max
 downsampling amendment without changing the selection rules. It supersedes these
 two enforcement-table lines:
 
-> | Downsampler | `backend/app/services/downsample.py` (`downsample_series`) |
+> | Downsampler | `backend/tests/downsample_reference.py` (`downsample_series`) |
 > Output is at most `max_points` real samples, sorted ascending, retaining the
 > first, last, global minimum and global maximum; missing values are dropped,
 > never interpolated. |
@@ -394,9 +391,9 @@ algebra, including the guarded `bucket_count` branch. The run-data and compariso
 paths use that selector. The run-summary sparkline uses the same `retained_cte`
 SQL selector with `SPARKLINE_MAX_POINTS = 40`.
 
-`backend/app/services/downsample.py` (`downsample_series`) is the independent
-Python reference oracle for the SQL selector. It is test-only and must have no
-production caller.
+`backend/tests/downsample_reference.py` (`downsample_series`) is the independent
+Python reference oracle for the SQL selector. It lives under `backend/tests/`, so
+it has no production caller.
 
 The selector excludes NULL and PostgreSQL NaN numeric values but does not filter
 positive or negative infinity. `downsample_series` follows that SQL rule and

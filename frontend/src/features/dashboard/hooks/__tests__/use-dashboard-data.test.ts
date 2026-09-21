@@ -85,8 +85,7 @@ describe('useDashboardUsage', () => {
     });
   });
 
-  it('no longer samples the capped list endpoints for the chart', async () => {
-    // Bucketing the 200-row list pages in the browser clipped a busy day at 200 (#534); the chart must not fetch them.
+  it('requests the aggregate endpoint once and nothing else', async () => {
     vi.mocked(activityAPI.get).mockResolvedValue({
       since: '2026-08-11T00:00:00Z',
       until: '2026-08-24T17:00:00Z',
@@ -96,8 +95,12 @@ describe('useDashboardUsage', () => {
     const { result } = renderHook(() => useDashboardUsage(), { wrapper: withQueryClient() });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(runsAPI.list).not.toHaveBeenCalled();
-    expect(ingestionsAPI.list).not.toHaveBeenCalled();
+    expect({
+      activity: vi.mocked(activityAPI.get).mock.calls.length,
+      runs: vi.mocked(runsAPI.list).mock.calls.length,
+      runFacets: vi.mocked(runsAPI.facets).mock.calls.length,
+      ingestions: vi.mocked(ingestionsAPI.list).mock.calls.length,
+    }).toEqual({ activity: 1, runs: 0, runFacets: 0, ingestions: 0 });
   });
 
   it('surfaces the failure instead of drawing a chart of zeros', async () => {

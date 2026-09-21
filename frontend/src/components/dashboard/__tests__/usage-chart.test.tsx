@@ -226,7 +226,6 @@ describe('UsageChart option', () => {
   });
 
   it('plots the aggregate the API returned without re-bucketing it', () => {
-    // Counting raw timestamps here capped a busy day at the 200-row page (#534).
     const option = buildUsageChartOption(TEST_CHART_THEME, [
       { day: '2026-08-24', ingestions: 619, runs: 609 },
     ]);

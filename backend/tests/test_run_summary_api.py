@@ -31,7 +31,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import MAX_SUMMARY_COLUMNS, SPARKLINE_MAX_POINTS
-from app.services.downsample import downsample_series
+from tests.downsample_reference import downsample_series
 
 # Points per seeded run for the headline metric; past SPARKLINE_MAX_POINTS so decimation runs.
 SERIES_POINTS = 240

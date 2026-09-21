@@ -589,7 +589,7 @@ and translates a losing `uq_ingestion_jobs_active_source` violation into the sam
 commit, so the unique index is what enforces the rule and the precondition only
 saves a doomed write. Any other integrity error is logged and re-raised.
 `POST /ingestions/{data_source_id}/reprocess` names the active `job_id` on its race
-path too, which it previously omitted.
+path too.
 
 `job_id` is null in one case: the winning generation reached a terminal state between
 the violation and the read that names it. The source has no active generation at that

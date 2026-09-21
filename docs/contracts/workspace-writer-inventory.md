@@ -251,13 +251,13 @@ revision.
 
 ## Identity audit correction (2026-09-02)
 
-The 2026-08-22 amendment says the identity writes "are **not** recorded in the
-audit chain" because `TargetType` had no `user` member. That is no longer the
-delivered state. `TargetType.USER` exists, `audit_logs_target_type_check` admits
-`user`, and `app/services/identity_audit.py` writes the rows: account creation
-and update, invite issue and acceptance, password reset, membership change, and
-access-request decisions, all under target type `user`. `app/api/endpoints/users.py`
-and `app/api/endpoints/auth.py` call it.
+This supersedes the 2026-08-22 amendment's statement that the identity writes
+"are **not** recorded in the audit chain". They are recorded. `TargetType.USER`
+exists, `audit_logs_target_type_check` admits `user`, and
+`app/services/identity_audit.py` writes the rows: account creation and update,
+invite issue and acceptance, password reset, membership change, and
+access-request decisions, all under target type `user`.
+`app/api/endpoints/users.py` and `app/api/endpoints/auth.py` call it.
 
 Two writers in that amendment's table still write no audit row: the opportunistic
 password rehash on `POST /api/auth/login` (`_rehash_password_if_needed`) and the
