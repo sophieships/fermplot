@@ -21,7 +21,6 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.db.database import get_db
 from app.main import app
 from app.schemas.auth import Principal, WorkspaceAccess
 
@@ -208,15 +207,11 @@ def test_company_scientist_cannot_reach_global_admin_surfaces(
     method: str,
     path: str,
     payload: dict | None,
+    api_client,
 ):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    app.dependency_overrides[require_auth] = lambda: _principal("scientist")
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-    try:
-        with TestClient(app) as client:
-            response = client.request(method, path, json=payload)
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=_principal("scientist"), db=MagicMock())
+    response = client.request(method, path, json=payload)
 
     assert response.status_code == 403
     assert response.json()["detail"] == {"code": "platform_admin_required"}

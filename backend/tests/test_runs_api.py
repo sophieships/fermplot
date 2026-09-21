@@ -12,7 +12,6 @@ from uuid import uuid5, NAMESPACE_URL, uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException, Response
 from fastapi.routing import APIRoute
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import inspect as sqlalchemy_inspect
 from sqlalchemy.dialects import postgresql
@@ -21,13 +20,11 @@ from starlette.requests import Request
 from app.core import performance
 from app.core.auth import (
     AuthMode,
-    require_auth,
     get_auth_mode,
     _verify_api_key,
 )
 from app.core.measurement_identity import measurement_metric_identity
 from app.core.quality import DEFAULT_QUALITY_FILTER
-from app.db.database import get_db, get_scientific_db
 from app.main import app
 from app.models.domain import AuditAction, Measurement, Run
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -774,7 +771,7 @@ class TestMIMEValidation:
         assert "text/plain" in ALLOWED_MIME_TYPES
         assert "application/csv" in ALLOWED_MIME_TYPES
 
-    def test_max_file_size(self):
+    def test_max_file_size(self, api_client, principal_factory):
         pytest.importorskip("magic", exc_type=ImportError)
 
 
@@ -1047,22 +1044,13 @@ class TestRunEndpointsWithMocks:
         return event
 
     @staticmethod
-    def _client_with_db(db):
-        app.dependency_overrides[get_db] = lambda: db
-        app.dependency_overrides[get_scientific_db] = lambda: db
-        app.dependency_overrides[require_auth] = lambda: Principal(
-            id=uuid4(),
-            display_name="test",
-            principal_type="service",
-            roles=["admin"],
+    def _client_with_db(api_client, principal_factory, db):
+        return api_client(
+            principal=principal_factory(display_name="test"),
+            db=db,
+            scientific_db=db,
+            lifespan=False,
         )
-        return TestClient(app)
-
-    @staticmethod
-    def _clear_overrides():
-        app.dependency_overrides.pop(get_db, None)
-        app.dependency_overrides.pop(get_scientific_db, None)
-        app.dependency_overrides.pop(require_auth, None)
 
     def test_list_runs_returns_runs(self):
         from app.api.endpoints.runs import RunDiscoveryFilters, list_runs
@@ -1229,13 +1217,10 @@ class TestRunEndpointsWithMocks:
         "query_string",
         ["sort=metadata", "sort=workspace_id", "sort=", "order=sideways", "order=DESC"],
     )
-    def test_list_runs_rejects_sort_outside_the_allowlist(self, query_string):
+    def test_list_runs_rejects_sort_outside_the_allowlist(self, query_string, api_client, principal_factory):
         mock_db = MagicMock()
-        try:
-            with self._client_with_db(mock_db) as client:
-                response = client.get(f"/api/runs?{query_string}")
-        finally:
-            self._clear_overrides()
+        client = self._client_with_db(api_client, principal_factory, mock_db)
+        response = client.get(f"/api/runs?{query_string}")
 
         assert response.status_code == 422
 
@@ -1640,16 +1625,13 @@ class TestRunEndpointsWithMocks:
         assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
 
     @pytest.mark.parametrize("component", [None, "acquisition-v0"])
-    def test_scientific_reads_reject_unaddressed_series_representation(self, component):
+    def test_scientific_reads_reject_unaddressed_series_representation(self, component, api_client, principal_factory):
         mock_db = MagicMock()
         params = {} if component is None else {"series_representation": component}
         payload = {"run_ids": [RUN_A_ID], **params}
-        try:
-            with self._client_with_db(mock_db) as client:
-                detail = client.get(f"/api/runs/{RUN_A_ID}/data", params=params)
-                comparison = client.post("/api/runs/compare", json=payload)
-        finally:
-            self._clear_overrides()
+        client = self._client_with_db(api_client, principal_factory, mock_db)
+        detail = client.get(f"/api/runs/{RUN_A_ID}/data", params=params)
+        comparison = client.post("/api/runs/compare", json=payload)
 
         assert detail.status_code == comparison.status_code == 422
         assert any(error["loc"][-1] == "series_representation" for error in detail.json()["detail"])
@@ -1658,44 +1640,35 @@ class TestRunEndpointsWithMocks:
         )
         mock_db.query.assert_not_called()
 
-    def test_get_run_data_rejects_max_points_below_boundary(self):
+    def test_get_run_data_rejects_max_points_below_boundary(self, api_client, principal_factory):
         mock_db = MagicMock()
-        try:
-            with self._client_with_db(mock_db) as client:
-                response = client.get(
-                    "/api/runs/run-1/data?series_representation=acquisition-v1&max_points=9"
-                )
-        finally:
-            self._clear_overrides()
+        client = self._client_with_db(api_client, principal_factory, mock_db)
+        response = client.get(
+            "/api/runs/run-1/data?series_representation=acquisition-v1&max_points=9"
+        )
 
         assert response.status_code == 422
 
-    def test_get_run_data_rejects_max_points_above_boundary(self):
+    def test_get_run_data_rejects_max_points_above_boundary(self, api_client, principal_factory):
         mock_db = MagicMock()
-        try:
-            with self._client_with_db(mock_db) as client:
-                response = client.get(
-                    "/api/runs/run-1/data?series_representation=acquisition-v1&max_points=10001"
-                )
-        finally:
-            self._clear_overrides()
+        client = self._client_with_db(api_client, principal_factory, mock_db)
+        response = client.get(
+            "/api/runs/run-1/data?series_representation=acquisition-v1&max_points=10001"
+        )
 
         assert response.status_code == 422
 
-    def test_get_run_data_rejects_invalid_quality_filter(self):
+    def test_get_run_data_rejects_invalid_quality_filter(self, api_client, principal_factory):
         run_id = uuid4()
         mock_db = MagicMock()
         run_query = MagicMock()
         run_query.filter.return_value.first.return_value = self._create_mock_run(id=run_id)
         mock_db.query.return_value = run_query
 
-        try:
-            with self._client_with_db(mock_db) as client:
-                response = client.get(
-                    f"/api/runs/{run_id}/data?series_representation=acquisition-v1&quality=questionable"
-                )
-        finally:
-            self._clear_overrides()
+        client = self._client_with_db(api_client, principal_factory, mock_db)
+        response = client.get(
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v1&quality=questionable"
+        )
 
         assert response.status_code == 422
         assert response.json()["detail"] == (
@@ -2574,20 +2547,17 @@ class TestRunEndpointsWithMocks:
             "run_ids": [RUN_MISSING_ID],
         }
 
-    def test_compare_runs_route_rejects_low_max_points(self):
+    def test_compare_runs_route_rejects_low_max_points(self, api_client, principal_factory):
         mock_db = MagicMock()
-        try:
-            with self._client_with_db(mock_db) as client:
-                response = client.post(
-                    "/api/runs/compare",
-                    json={
-                        "series_representation": "acquisition-v1",
-                        "run_ids": [RUN_A_ID],
-                        "max_points_per_series": 9,
-                    },
-                )
-        finally:
-            self._clear_overrides()
+        client = self._client_with_db(api_client, principal_factory, mock_db)
+        response = client.post(
+            "/api/runs/compare",
+            json={
+                "series_representation": "acquisition-v1",
+                "run_ids": [RUN_A_ID],
+                "max_points_per_series": 9,
+            },
+        )
 
         assert response.status_code == 422
 
