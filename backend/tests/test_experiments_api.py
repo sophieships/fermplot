@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import experiments as experiments_endpoints
 from app.api.endpoints.experiments import _run_count_column
 from app.core.authorization import require_workspace_viewer
-from app.db.database import get_db
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -264,17 +263,15 @@ def test_get_experiment_returns_the_detail_record(principal_factory, api_client)
 def test_get_experiment_hides_a_foreign_or_unknown_id_behind_one_response(
     monkeypatch: pytest.MonkeyPatch,
     principal_factory,
+    api_client,
 ):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    principal = principal_factory("viewer", workspace_slug="sandbox", workspace_name="Sandbox", in_workspaces=True)
+    principal = principal_factory(
+        "viewer", workspace_slug="sandbox", workspace_name="Sandbox", in_workspaces=True
+    )
     db = FakeExperimentDB([])
-    app.dependency_overrides[require_workspace_viewer] = lambda: principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/experiments/{uuid4()}")
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(db=db, overrides={require_workspace_viewer: lambda: principal})
+    response = client.get(f"/api/experiments/{uuid4()}")
 
     assert response.status_code == 404
     assert response.json() == {"detail": {"code": "not_found"}}
