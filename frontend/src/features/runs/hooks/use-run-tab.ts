@@ -1,8 +1,9 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useCallback } from 'react';
 import { DEFAULT_RUN_TAB, parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
+import { useQueryWriter } from '@/hooks/use-query-writer';
 
 export interface UseRunTabResult {
   activeTab: RunTab;
@@ -11,22 +12,13 @@ export interface UseRunTabResult {
 
 // `replace`, not `push`: switching tabs is not a step Back should walk through.
 export function useRunTab(runId: string): UseRunTabResult {
-  const router = useRouter();
   const searchParams = useSearchParams();
+  const write = useQueryWriter(`/runs/${runId}`);
   const activeTab = parseRunTab(searchParams.get('tab'));
 
   const selectTab = useCallback(
-    (value: RunTab) => {
-      const next = new URLSearchParams(searchParams.toString());
-      if (value === DEFAULT_RUN_TAB) {
-        next.delete('tab');
-      } else {
-        next.set('tab', value);
-      }
-      const query = next.toString();
-      router.replace(query ? `/runs/${runId}?${query}` : `/runs/${runId}`);
-    },
-    [router, runId, searchParams]
+    (value: RunTab) => write({ tab: value === DEFAULT_RUN_TAB ? null : value }),
+    [write]
   );
 
   return { activeTab, selectTab };

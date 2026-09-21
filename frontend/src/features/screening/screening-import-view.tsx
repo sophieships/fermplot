@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useExperiment } from '@/features/experiments/hooks/use-experiment';
+import { useQueryWriter } from '@/hooks/use-query-writer';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { logError } from '@/lib/error-utils';
 import { UuidSchema } from '@/lib/validation/common.schema';
@@ -29,9 +30,9 @@ function batchFromUrl(params: URLSearchParams): string | null {
 }
 
 export default function ScreeningImportView({ experimentId }: { experimentId: string }) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const write = useQueryWriter(pathname);
   const capabilities = useSessionCapabilities();
   const experiment = useExperiment(experimentId);
   const [draft, setDraft] = useState<MappingDraft>(EMPTY_MAPPING_DRAFT);
@@ -105,9 +106,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
   }
 
   function showBatch(id: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set(BATCH_PARAM, id);
-    router.replace(`${pathname}?${params.toString()}`);
+    write({ [BATCH_PARAM]: id });
   }
 
   async function commit() {
