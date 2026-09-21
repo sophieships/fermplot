@@ -249,34 +249,28 @@ def test_create_assay_result_404_for_missing_sample(api_client, principal_factor
     assert db.committed is False
 
 
-def test_create_assay_result_422_for_unknown_metric(api_client, principal_factory):
-    run, sample, _, unit = _assay_fixture()
-    db = FakeWriteDB(run=run, sample=sample, metric=None, unit=unit)
-    client = api_client(principal=principal_factory(), db=db)
-    response = client.post(
-        f"/api/samples/{sample.id}/assay-results",
-        json={
-            "measurement_type_code": "not_a_metric",
-            "unit_symbol": "g/L",
-            "value_numeric": 1.0,
-        },
-    )
-
-    assert response.status_code == 422
-    assert db.committed is False
-
-
-def test_create_assay_result_422_for_unknown_unit(api_client, principal_factory):
-    run, sample, metric, _ = _assay_fixture()
-    db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=None)
+@pytest.mark.parametrize(
+    "missing, overrides",
+    [
+        pytest.param("metric", {"measurement_type_code": "not_a_metric"}, id="unknown_metric"),
+        pytest.param("unit", {"unit_symbol": "unknown"}, id="unknown_unit"),
+    ],
+)
+def test_create_assay_result_422_for_an_unresolvable_reference(
+    missing, overrides, api_client, principal_factory
+):
+    run, sample, metric, unit = _assay_fixture()
+    resolved = {"metric": metric, "unit": unit} | {missing: None}
+    db = FakeWriteDB(run=run, sample=sample, **resolved)
     client = api_client(principal=principal_factory(), db=db)
     response = client.post(
         f"/api/samples/{sample.id}/assay-results",
         json={
             "measurement_type_code": "glucose",
-            "unit_symbol": "unknown",
+            "unit_symbol": "g/L",
             "value_numeric": 1.0,
-        },
+        }
+        | overrides,
     )
 
     assert response.status_code == 422
@@ -301,60 +295,42 @@ def test_create_assay_result_resolves_unit_by_id(api_client, principal_factory):
     assert db.audit_target_types == ["assay_result"]
 
 
-def test_create_assay_result_422_requires_single_value(api_client, principal_factory):
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            {
+                "measurement_type_code": "glucose",
+                "unit_symbol": "g/L",
+                "value_numeric": 1.0,
+                "value_text": "also set",
+            },
+            id="two_values",
+        ),
+        pytest.param(
+            {"measurement_type_code": "glucose", "unit_symbol": "g/L"},
+            id="no_value",
+        ),
+        pytest.param(
+            {
+                "measurement_type_code": "glucose",
+                "unit_id": "00000000-0000-4000-8000-000000000042",
+                "unit_symbol": "g/L",
+                "value_numeric": 1.0,
+            },
+            id="two_unit_selectors",
+        ),
+        pytest.param(
+            {"measurement_type_code": "glucose", "value_numeric": 1.0},
+            id="no_unit_selector",
+        ),
+    ],
+)
+def test_create_assay_result_422_for_an_unusable_body(body, api_client, principal_factory):
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
     client = api_client(principal=principal_factory(), db=db)
-    response = client.post(
-        f"/api/samples/{sample.id}/assay-results",
-        json={
-            "measurement_type_code": "glucose",
-            "unit_symbol": "g/L",
-            "value_numeric": 1.0,
-            "value_text": "also set",
-        },
-    )
-
-    assert response.status_code == 422
-
-
-def test_create_assay_result_422_without_value_field(api_client, principal_factory):
-    _, sample, metric, unit = _assay_fixture()
-    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    client = api_client(principal=principal_factory(), db=db)
-    response = client.post(
-        f"/api/samples/{sample.id}/assay-results",
-        json={"measurement_type_code": "glucose", "unit_symbol": "g/L"},
-    )
-
-    assert response.status_code == 422
-
-
-def test_create_assay_result_422_when_both_unit_selectors(api_client, principal_factory):
-    _, sample, metric, unit = _assay_fixture()
-    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    client = api_client(principal=principal_factory(), db=db)
-    response = client.post(
-        f"/api/samples/{sample.id}/assay-results",
-        json={
-            "measurement_type_code": "glucose",
-            "unit_id": str(unit.id),
-            "unit_symbol": "g/L",
-            "value_numeric": 1.0,
-        },
-    )
-
-    assert response.status_code == 422
-
-
-def test_create_assay_result_422_when_no_unit_selector(api_client, principal_factory):
-    _, sample, metric, unit = _assay_fixture()
-    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    client = api_client(principal=principal_factory(), db=db)
-    response = client.post(
-        f"/api/samples/{sample.id}/assay-results",
-        json={"measurement_type_code": "glucose", "value_numeric": 1.0},
-    )
+    response = client.post(f"/api/samples/{sample.id}/assay-results", json=body)
 
     assert response.status_code == 422
 
@@ -381,33 +357,23 @@ def test_create_run_sample_422_for_non_finite_time(api_client, principal_factory
     assert response.json()["detail"][0]["input"] == "inf"
 
 
-@pytest.mark.parametrize("bad", ["1e999", "-1e999", "NaN", "Infinity"])
-def test_create_assay_result_422_for_non_finite_value(bad, api_client, principal_factory):
+@pytest.mark.parametrize(
+    "numbers",
+    [
+        pytest.param('"value_numeric": 1e999', id="value_overflow"),
+        pytest.param('"value_numeric": -1e999', id="value_negative_overflow"),
+        pytest.param('"value_numeric": NaN', id="value_nan"),
+        pytest.param('"value_numeric": Infinity', id="value_infinity"),
+        pytest.param('"value_numeric": 1.0, "dilution_factor": 1e999', id="dilution_overflow"),
+    ],
+)
+def test_create_assay_result_422_for_a_non_finite_number(numbers, api_client, principal_factory):
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
     client = api_client(principal=principal_factory(), db=db)
     response = client.post(
         f"/api/samples/{sample.id}/assay-results",
-        content=(
-            '{"measurement_type_code": "glucose", "unit_symbol": "g/L", '
-            f'"value_numeric": {bad}}}'
-        ),
-        headers=_JSON_HEADERS,
-    )
-
-    assert response.status_code == 422
-
-
-def test_create_assay_result_422_for_infinite_dilution(api_client, principal_factory):
-    _, sample, metric, unit = _assay_fixture()
-    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
-    client = api_client(principal=principal_factory(), db=db)
-    response = client.post(
-        f"/api/samples/{sample.id}/assay-results",
-        content=(
-            '{"measurement_type_code": "glucose", "unit_symbol": "g/L", '
-            '"value_numeric": 1.0, "dilution_factor": 1e999}'
-        ),
+        content='{"measurement_type_code": "glucose", "unit_symbol": "g/L", ' + numbers + "}",
         headers=_JSON_HEADERS,
     )
 
