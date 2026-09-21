@@ -17,13 +17,15 @@ permissions:
   contents: read
 
 concurrency:
-  # Push runs are keyed by SHA: a push run classifies only its own before..sha diff,
-  # so cancelling one would leave its changes unvalidated.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'branch' }}
-  cancel-in-progress: true
+  # Pushes to main share one group that never cancels: the active full run finishes and
+  # GitHub keeps only the newest pending one, which validates the whole snapshot.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # Runner selection. The CI_RUNNER repository variable names the self-hosted runner
-# label (`fleet`, two runners on the runner host). Self-hosted minutes are free, so
+# label (`fleet`, two runners on the runner host). CI_RUNNER_FAST and CI_RUNNER_FULL split
+# them: one runner is reserved for the pull-request gate and the control jobs, and full
+# lanes queue on the other, so a full run never delays a fast gate. Self-hosted minutes are free, so
 # per-job minute rounding stops mattering there. If the host is down, flip the
 # variable to `ubuntu-latest` and every job moves back to GitHub-hosted runners:
 #   gh variable set CI_RUNNER -R sophieships/fermplot-redesign --body ubuntu-latest
@@ -37,7 +39,7 @@ jobs:
     # and either can be the survivor. The `synchronize` payload still says draft: true,
     # so every other job gates on the draft status this job reads from the live pull
     # request when the run starts, never on `github.event.pull_request.draft`.
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       pull-requests: read
@@ -64,7 +66,7 @@ jobs:
     name: Detect changed areas
     needs: pr-state
     if: needs.pr-state.outputs.draft == 'false'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -75,6 +77,7 @@ jobs:
       evidence_url: ${{ steps.evidence.outputs.evidence_url }}
       tree: ${{ steps.evidence.outputs.tree }}
       config: ${{ steps.evidence.outputs.config }}
+      mode: ${{ steps.mode.outputs.mode }}
       backend: ${{ steps.changes.outputs.backend }}
       frontend: ${{ steps.changes.outputs.frontend }}
       docstyle: ${{ steps.changes.outputs.docstyle }}
@@ -90,14 +93,21 @@ jobs:
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
-          CURRENT_SHA: ${{ github.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
+
+      - name: Choose the fast gate or the full lanes
+        id: mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
       - name: Look up green evidence for the checked-out tree
         id: evidence
+        if: steps.mode.outputs.mode == 'full'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CI_RUNNER_LABEL: ${{ vars.CI_RUNNER }}
@@ -110,20 +120,12 @@ jobs:
           --lane docs_build=${{ steps.changes.outputs.docs_build }}
           | tee -a "$GITHUB_OUTPUT"
 
-  backend:
-    name: Backend (unit, integration, security, docs)
+  pr-gate:
+    name: Pull-request gate (static, selected tests, core set)
     needs: detect-changes
-    # Every docs lane in scripts/ci_changed.py also enables `backend`, so gating on
-    # backend alone covers docstyle, docs_models and docs_build. Those lanes run as
-    # conditional steps below: they used to be three separate jobs that each paid a
-    # checkout, a uv install and a full billed minute for 10-40 seconds of work.
-    if: needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: backend
+    if: needs.detect-changes.outputs.mode == 'fast'
+    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
     services:
       postgres: &ci-postgres
         image: postgres:16-alpine
@@ -140,6 +142,64 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+    env:
+      CI_UNIT_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
+      CI_INTEGRATION_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
+      CI_VITEST_WORKERS: "2"
+      CI_TIMING_WORKLOAD: pr-gate
+      SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
+      SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-pr-gate
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Run the pull-request gate
+        run: make ci-pr BASE_REF="$PR_BASE_SHA"
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
+          TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
+
+      - name: Upload gate timing evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-timings-${{ github.run_id }}-${{ github.run_attempt }}-pr-gate
+          path: .ci-timings/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  backend:
+    name: Backend (unit, integration, security, docs)
+    needs: detect-changes
+    # Every docs lane in scripts/ci_changed.py also enables `backend`, so gating on
+    # backend alone covers docstyle, docs_models and docs_build. Those lanes run as
+    # conditional steps below: they used to be three separate jobs that each paid a
+    # checkout, a uv install and a full billed minute for 10-40 seconds of work.
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
+    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres: *ci-postgres
     # UV_NO_SYNC: an implicit `uv run` sync includes the dev group, whose docs deps
     # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
@@ -399,7 +459,7 @@ jobs:
       needs.detect-changes.outputs.backend == 'true' &&
       needs.detect-changes.outputs.reuse == 'true' &&
       needs.detect-changes.outputs.audit == 'run'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     defaults:
       run:
@@ -422,8 +482,8 @@ jobs:
   scientific:
     name: Scientific regression (focused)
     needs: detect-changes
-    if: needs.detect-changes.outputs.backend == 'false' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'false' && needs.detect-changes.outputs.reuse != 'true'
+    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     services:
       postgres: *ci-postgres
@@ -466,8 +526,8 @@ jobs:
   frontend:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
-    if: needs.detect-changes.outputs.frontend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true' && needs.detect-changes.outputs.reuse != 'true'
+    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     defaults:
       run:
@@ -514,8 +574,8 @@ jobs:
   response-containment:
     name: Response runtime containment (Linux)
     needs: detect-changes
-    if: needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
+    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     services:
       postgres: *ci-postgres
@@ -539,8 +599,8 @@ jobs:
   export-containment:
     name: Report export containment (Linux)
     needs: detect-changes
-    if: needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
+    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     services:
       postgres: *ci-postgres
@@ -569,6 +629,7 @@ jobs:
     needs:
       - pr-state
       - detect-changes
+      - pr-gate
       - backend
       - audit
       - scientific
@@ -579,8 +640,12 @@ jobs:
     # only for a pull request pr-state read as a draft; an unreadable draft status runs
     # it and fails, because a skipped gate satisfies the required check.
     if: always() && needs.pr-state.outputs.draft != 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - name: Fail if draft status could not be read
         if: needs.pr-state.result != 'success'
@@ -606,6 +671,7 @@ jobs:
 
       - name: Require exactly one successful scientific execution
         if: >-
+          needs.detect-changes.outputs.mode == 'full' &&
           needs.detect-changes.outputs.reuse != 'true' &&
           !((needs.backend.result == 'success' && needs.scientific.result == 'skipped') ||
           (needs.backend.result == 'skipped' && needs.scientific.result == 'success'))
@@ -620,14 +686,13 @@ jobs:
           TREE: ${{ needs.detect-changes.outputs.tree }}
         run: echo "Tree $TREE was already validated green by $EVIDENCE_URL" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Checkout the evidence script
-        if: needs.detect-changes.outputs.reuse != 'true'
+      - name: Checkout the gate scripts
         uses: actions/checkout@v6
         with:
           sparse-checkout: scripts
 
       - name: Record evidence for this tree
-        if: needs.detect-changes.outputs.reuse != 'true'
+        if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.reuse != 'true'
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: >-
@@ -644,7 +709,7 @@ jobs:
 
       # A lost upload only means the next run of this tree validates again.
       - name: Upload evidence
-        if: needs.detect-changes.outputs.reuse != 'true'
+        if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.reuse != 'true'
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
@@ -652,3 +717,17 @@ jobs:
           path: ${{ runner.temp }}/ci-evidence/evidence.json
           overwrite: true
           retention-days: 30
+
+      # The last step, so a pull request that is itself broken says so first and a green
+      # tree still records its evidence. Re-run this job once main is green again or the label is on.
+      - name: Fail while main is red, unless this pull request is labelled fix-main
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          python3 scripts/ci_main.py state --pr "$PR_NUMBER" | tee "$RUNNER_TEMP/main-state"
+          if grep -qx 'blocked=true' "$RUNNER_TEMP/main-state"; then
+            echo "::error::main is red, so no pull request merges until it is fixed. This pull request's own checks passed; the failing run is linked above as main_url."
+            exit 1
+          fi
