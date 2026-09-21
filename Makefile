@@ -86,8 +86,11 @@ ci-changed:
 	@targets="$$(python3 scripts/ci_changed.py --base-ref "$(BASE_REF)" --format targets)"; \
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) $$targets
 
+# CI_PR_DIFF=--github: the hosted job gates the diff that chose its mode, not one
+# recomputed against a base that moved.
+CI_PR_DIFF ?= --base-ref "$(BASE_REF)"
 ci-pr:
-	python3 scripts/test_changed.py --base-ref "$(BASE_REF)" --gate
+	python3 scripts/test_changed.py $(CI_PR_DIFF) --gate
 
 test-changed:
 	python3 scripts/test_changed.py --base-ref "$(BASE_REF)"
