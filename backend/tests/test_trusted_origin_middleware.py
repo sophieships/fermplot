@@ -58,24 +58,20 @@ def test_a_malformed_referer_without_origin_is_refused(client: TestClient):
     assert response.json()["detail"] == {"code": "untrusted_origin"}
 
 
-def test_the_deployments_own_origin_passes_the_check(client: TestClient):
-    response = client.post(UNSAFE_ROUTE, json={}, headers={"Origin": "http://testserver"})
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param({"Origin": "http://testserver"}, id="the_deployments_own_origin"),
+        pytest.param({"Origin": "https://app.example"}, id="a_configured_frontend"),
+        pytest.param({}, id="no_declared_origin"),
+    ],
+)
+def test_a_trusted_caller_passes_the_check(client: TestClient, headers: dict[str, str]):
+    response = client.post(UNSAFE_ROUTE, json={}, headers=headers)
 
     # Not 403: whatever the route answers next (401 without a session here) is
     # the route's business, not this middleware's.
     assert response.status_code != 403
-    assert response.status_code == 401
-
-
-def test_a_configured_cross_origin_frontend_passes_the_check(client: TestClient):
-    response = client.post(UNSAFE_ROUTE, json={}, headers={"Origin": "https://app.example"})
-
-    assert response.status_code == 401
-
-
-def test_a_client_that_declares_no_origin_passes_the_check(client: TestClient):
-    response = client.post(UNSAFE_ROUTE, json={})
-
     assert response.status_code == 401
 
 
