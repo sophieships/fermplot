@@ -8,7 +8,7 @@ import {
   shouldAttemptRefresh,
 } from '../auth-session';
 import { apiClient } from '../client';
-import { APIError } from '../errors';
+import { APIError, NetworkError, TimeoutError } from '../errors';
 
 const fetchMock = vi.fn();
 global.fetch = fetchMock;
@@ -76,6 +76,32 @@ describe('refresh-once-on-401', () => {
     await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
 
     expect(assign).toHaveBeenCalledWith('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
+  });
+
+  it('stays signed in and reports a network error when the refresh cannot be sent', async () => {
+    fetchMock
+      .mockResolvedValueOnce(unauthorized())
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    await expect(apiClient.get('/runs', { retry: { times: 1 } })).rejects.toBeInstanceOf(
+      NetworkError
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('stays signed in and reports a timeout when the refresh times out', async () => {
+    fetchMock
+      .mockResolvedValueOnce(unauthorized())
+      .mockRejectedValueOnce(new DOMException('The operation timed out', 'TimeoutError'));
+
+    await expect(apiClient.get('/runs', { retry: { times: 1 } })).rejects.toBeInstanceOf(
+      TimeoutError
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it('shares one refresh across concurrent 401s', async () => {
