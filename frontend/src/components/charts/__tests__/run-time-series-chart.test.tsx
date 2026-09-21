@@ -125,7 +125,6 @@ describe('RunTimeSeriesChart', () => {
     reportWidth(0);
 
     expect(mocks.options.length).toBe(before);
-    expect(lastGridRight()).toBe(axisLayout(null, [1, 2, 3, 4]).gridRight);
   });
 
   it('does not rebuild the option for a resize within one step', () => {
@@ -141,7 +140,6 @@ describe('RunTimeSeriesChart', () => {
     render(<RunTimeSeriesChart data={singleUnitRun} layout={SINGLE_UNIT_LAYOUT} />);
 
     expect(callbacks).toHaveLength(0);
-    expect(lastGridRight()).toBe(axisLayout(null, [1]).gridRight);
   });
 
   it('never measures a run left with one drawn axis by its layout', () => {

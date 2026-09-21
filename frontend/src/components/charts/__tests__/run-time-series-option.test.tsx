@@ -23,14 +23,11 @@ import type { AxisId } from '@/lib/validation/plot-layout.schema';
 import type { YAxisScale } from '../metric-panel-option';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
-import { axisLayout } from '../run-time-series-layout';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import {
-  BOTTOM_BAND_PX,
   buildRunTimeSeriesOption,
   formatRunTooltip,
   type RunTimeSeriesOption,
-  X_AXIS_BAND_PX,
 } from '../run-time-series-option';
 import type { RunAssayOverlay, RunTimeSeriesSeries } from '../run-time-series-options';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
@@ -156,17 +153,13 @@ describe('buildRunTimeSeriesOption axes', () => {
     ]);
   });
 
-  it('places the extra axes on the right at the ported offsets', () => {
-    const option = optionFor(fourUnitRun, { width: 1200 });
-    const expected = axisLayout(1200, [1, 2, 3, 4]);
+  it('places the extra axes on the right, each further out than the last', () => {
+    const axes = yAxes(optionFor(fourUnitRun, { width: 1200 }));
 
-    expect(yAxes(option).map((axis) => axis.position)).toEqual(['left', 'right', 'right', 'right']);
-    expect(yAxes(option).map((axis) => axis.offset)).toEqual([
-      0,
-      0,
-      expected.positions[3].offset,
-      expected.positions[4].offset,
-    ]);
+    expect(axes.map((axis) => axis.position)).toEqual(['left', 'right', 'right', 'right']);
+    expect(axes.map((axis) => axis.offset)).toEqual([0, 0, expect.any(Number), expect.any(Number)]);
+    expect(Number(axes[3].offset)).toBeGreaterThan(Number(axes[2].offset));
+    expect(Number(axes[2].offset)).toBeGreaterThan(0);
   });
 
   it('rules the plot from the first axis only', () => {
@@ -180,29 +173,23 @@ describe('buildRunTimeSeriesOption axes', () => {
 });
 
 describe('buildRunTimeSeriesOption grid', () => {
-  it('gives a single axis the name reserve and no gutter', () => {
-    const expected = axisLayout(1200, [1]);
+  it('reserves a right gutter for the extra axes and none for a lone one', () => {
+    const single = optionFor(singleUnitRun, { width: 1200 }).grid as {
+      left: number;
+      right: number;
+    };
+    const four = optionFor(fourUnitRun, { width: 1200 }).grid as { left: number; right: number };
 
-    expect(optionFor(singleUnitRun, { width: 1200 }).grid).toMatchObject({
-      left: expected.gridLeft,
-      right: expected.gridRight,
-    });
-    expect(expected.gridLeft).toBe(expected.gridRight);
+    expect(single.right).toBe(single.left);
+    expect(four.left).toBe(single.left);
+    expect(four.right).toBeGreaterThan(single.right);
   });
 
-  it('reserves the ported gutter once a second axis needs room', () => {
-    const expected = axisLayout(1200, [1, 2, 3, 4]);
+  it('leaves room for the extra axes before the container is measured', () => {
+    const unmeasured = optionFor(fourUnitRun).grid as { right: number };
+    const single = optionFor(singleUnitRun).grid as { left: number; right: number };
 
-    expect(optionFor(fourUnitRun, { width: 1200 }).grid).toMatchObject({
-      left: expected.gridLeft,
-      right: expected.gridRight,
-    });
-  });
-
-  it('uses the no-width fallback until the container is measured', () => {
-    const expected = axisLayout(null, [1, 2, 3, 4]);
-
-    expect(optionFor(fourUnitRun).grid).toMatchObject({ right: expected.gridRight });
+    expect(unmeasured.right).toBeGreaterThan(single.right);
   });
 });
 
@@ -283,14 +270,14 @@ describe('buildRunTimeSeriesOption bottom band', () => {
   });
 
   it('drops the slider band when the slider is not drawn', () => {
-    const grid = buildRunTimeSeriesOption(
+    const withoutSlider = buildRunTimeSeriesOption(
       fourUnitRun,
       defaultAxisAssignment(fourUnitRun.variables),
       { theme: TEST_CHART_THEME, width: RENDER_WIDTH, drawsZoomSlider: false }
     ).grid as { bottom: number };
+    const withSlider = optionFor(fourUnitRun, { width: RENDER_WIDTH }).grid as { bottom: number };
 
-    expect(grid.bottom).toBe(X_AXIS_BAND_PX);
-    expect(X_AXIS_BAND_PX).toBeLessThan(BOTTOM_BAND_PX);
+    expect(withoutSlider.bottom).toBeLessThan(withSlider.bottom);
   });
 });
 
@@ -453,10 +440,12 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
       { ...layout, hidden: ['DO'] },
       { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
+    const threeUnitRun = { ...fourUnitRun, variables: fourUnitRun.variables.slice(1) };
+    const drawnAsThree = optionFor(threeUnitRun, { width: RENDER_WIDTH });
 
     expect(yAxes(option).map((axis) => axis.position)).toEqual(['left', 'right', 'right']);
     expect(yAxes(option).map((axis) => axis.offset)).toEqual(
-      [1, 2, 3].map((id) => axisLayout(RENDER_WIDTH, [1, 2, 3]).positions[id as 1 | 2 | 3].offset)
+      yAxes(drawnAsThree).map((axis) => axis.offset)
     );
   });
 

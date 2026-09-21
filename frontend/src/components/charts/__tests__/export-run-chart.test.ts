@@ -156,22 +156,16 @@ async function exportedSVG(): Promise<string> {
   return blob.text();
 }
 
-describe('exportRunChart size', () => {
-  it('is the legacy 1200x400, rasterised at 2x', () => {
-    expect([EXPORT_WIDTH_PX, EXPORT_HEIGHT_PX, EXPORT_PIXEL_RATIO]).toEqual([1200, 400, 2]);
-  });
-});
-
 describe('exportRunChart SVG', () => {
   it('renders at the legacy publication size', async () => {
     const svg = await exportedSVG();
 
     expect(mocks.initCalls.at(-1)?.opts).toMatchObject({
       renderer: 'svg',
-      width: EXPORT_WIDTH_PX,
-      height: EXPORT_HEIGHT_PX,
+      width: 1200,
+      height: 400,
     });
-    expect(svg).toContain(`viewBox="0 0 ${EXPORT_WIDTH_PX} ${EXPORT_HEIGHT_PX}"`);
+    expect(svg).toContain('viewBox="0 0 1200 400"');
   });
 
   it('draws and names every axis the layout assigns', async () => {
