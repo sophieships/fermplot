@@ -60,6 +60,19 @@ material complexity), p95 does not regress, and the collected test count is unch
 `make ci-timing-report` reports p50 and p95 per lane from `.ci-timings/lanes.ndjson`.
 Record test counts beside durations so "faster" cannot mean "ran less".
 
+## Hosted test evidence
+
+Backend jobs retain `ci-timings-<run-id>-<attempt>-backend` for 14 days, including failures.
+`lanes.ndjson` records wall time, source/run/runner metadata and JUnit counts;
+`unit.xml` / `integration.xml` hold results, and `<lane>-phases.ndjson` holds each
+setup/call/teardown with worker identity. `<lane>-<worker>-collection.json` records
+collection counts; workers collect the same suite, so never sum their counts.
+`make ci-timing-report` separates machine/worker/workload/cache cohorts; downloaded
+records use `python3 scripts/ci_timing.py report --file <path>`. Cache warmth is unmeasured.
+After completion, `python3 scripts/ci_timing.py github-run --repo <owner/repo> --run-id <id>
+--attempt <n>` reports job creation-to-start waits, execution and final-gate latency.
+Compare identical inputs under comparable host load; phase totals are worker time.
+
 ## Next experiments, by expected payoff
 
 1. More CPUs for the Docker Desktop VM (Settings > Resources, a human setting). 4-6
