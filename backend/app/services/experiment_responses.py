@@ -1,7 +1,5 @@
 """Atomic response definition authoring with immutable spec versions."""
 
-import hashlib
-import json
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -16,6 +14,7 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.catalogue_json import canonical_digest
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -49,8 +48,7 @@ _NEW_DEFAULTS = {
 
 def canonical_spec_digest(spec: dict) -> str:
     """Return the SHA-256 of an effective spec's canonical JSON."""
-    encoded = json.dumps(spec, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return hashlib.sha256(encoded.encode()).hexdigest()
+    return canonical_digest(spec, allow_nan=False)
 
 
 def latest_spec_version(db: Session, response_id: UUID) -> ExperimentResponseSpecVersion:

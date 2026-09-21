@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -26,6 +25,7 @@ from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
 from app.services.audit_context import AuditContext
+from app.services.catalogue_json import canonical_digest
 
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
@@ -87,13 +87,8 @@ def canonical_request_hash(
     precondition: str | None,
 ) -> str:
     """Return the SHA-256 of the canonical JSON form of a command's request."""
-    payload = json.dumps(
-        {"path": dict(path), "body": dict(body), "precondition": precondition},
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    request = {"path": dict(path), "body": dict(body), "precondition": precondition}
+    return canonical_digest(request, default=str)
 
 
 def advisory_lock_key(*parts: object) -> int:
