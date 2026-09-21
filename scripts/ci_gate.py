@@ -46,6 +46,9 @@ LANES: dict[str, Lane] = {
         Lane("ci-backend-unit", deps=("backend-env",), cpu=4, expected=18),
         Lane("ci-integration", deps=("backend-env",), cpu=4, expected=40),
         Lane("ci-scientific", deps=("backend-env",), cpu=4, expected=40),
+        Lane("test-unit", deps=("backend-env",), cpu=4, expected=15),
+        Lane("test-integration", deps=("backend-env",), cpu=4, expected=40),
+        Lane("test-frontend", deps=("frontend-env",), cpu=4, expected=20),
         # The local PostgreSQL lanes run in sequence; containment owns its Docker runtime.
         Lane("ci-response-containment", deps=("ci-integration",), cpu=2, expected=240),
         Lane("ci-export-containment", deps=("ci-response-containment",), cpu=2, expected=300),
@@ -63,16 +66,19 @@ LANES: dict[str, Lane] = {
     )
 }
 
+# Run only by `make ci-pr`, which passes the test paths they need.
+PATH_SCOPED = {"test-unit", "test-integration", "test-frontend"}
+
 GATES: dict[str, tuple[str, ...]] = {
     "ci": tuple(
         name for name, lane in LANES.items()
-        if not lane.env and name != "ci-scientific"
+        if not lane.env and name not in PATH_SCOPED | {"ci-scientific"}
     ),
     "ci-fast": tuple(
         name
         for name, lane in LANES.items()
         if not lane.env
-        and name not in {
+        and name not in PATH_SCOPED | {
             "ci-integration", "ci-security", "ci-response-containment", "ci-export-containment",
             "ci-scientific",
         }
