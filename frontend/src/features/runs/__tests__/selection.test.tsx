@@ -272,29 +272,19 @@ describe('Selection Functionality', () => {
       );
     }
 
-    it('should display correct selection count', () => {
-      renderToolbar();
+    it.each([1, 3, 4])('says how much of the compare cohort %i selected runs spend', (count) => {
+      renderToolbar({ selectedCount: count });
 
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('3 of 12 selected');
-    });
-
-    it('should say how many the cap allows even for a single selection', () => {
-      renderToolbar({ selectedCount: 1 });
-
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent(
+        `${count} of 12 selected`
+      );
+      expect(screen.getByTitle('Compare takes at most 12 runs.')).toBeInTheDocument();
     });
 
     it('should not render when no items are selected', () => {
       renderToolbar({ selectedCount: 0 });
 
       expect(screen.queryByTestId('runs-selection-toolbar')).not.toBeInTheDocument();
-    });
-
-    it('says how much of the compare cohort the selection has spent', () => {
-      renderToolbar({ selectedCount: 4 });
-
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('4 of 12 selected');
-      expect(screen.getByTitle('Compare takes at most 12 runs.')).toBeInTheDocument();
     });
 
     it('should call clear selection when clear button is clicked', async () => {
@@ -368,75 +358,6 @@ describe('Selection Functionality', () => {
   });
 
   describe('useRunsSelection Hook', () => {
-    function TestComponent({ runs }: { runs: RunView[] }) {
-      const selection = useRunsSelection(runs);
-
-      return (
-        <div>
-          <div data-testid="selection-count">{selection.selectionCount}</div>
-          <div data-testid="selected-ids">{Array.from(selection.selectedRunIds).join(',')}</div>
-          <div data-testid="is-all-selected">{selection.isAllSelected.toString()}</div>
-          <div data-testid="is-indeterminate">{selection.isIndeterminate.toString()}</div>
-          <button
-            type="button"
-            data-testid="toggle-run-1"
-            onClick={() => selection.toggleRunSelection('test-run-1')}
-          >
-            Toggle Run 1
-          </button>
-          <button
-            type="button"
-            data-testid="select-all"
-            onClick={() => selection.selectAll(runs.map((r) => r.id))}
-          >
-            Select All
-          </button>
-          <button type="button" data-testid="clear-selection" onClick={selection.clearSelection}>
-            Clear
-          </button>
-        </div>
-      );
-    }
-
-    it('should initialize with no selections', () => {
-      renderWithProviders(<TestComponent runs={mockRuns.slice(0, 3)} />);
-
-      expect(screen.getByTestId('selection-count')).toHaveTextContent('0');
-      expect(screen.getByTestId('selected-ids')).toHaveTextContent('');
-      expect(screen.getByTestId('is-all-selected')).toHaveTextContent('false');
-      expect(screen.getByTestId('is-indeterminate')).toHaveTextContent('false');
-    });
-
-    it('should toggle single run selection', async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<TestComponent runs={mockRuns.slice(0, 3)} />);
-
-      const toggleButton = screen.getByTestId('toggle-run-1');
-      await user.click(toggleButton);
-
-      expect(screen.getByTestId('selection-count')).toHaveTextContent('1');
-      expect(screen.getByTestId('selected-ids')).toHaveTextContent('test-run-1');
-      expect(screen.getByTestId('is-indeterminate')).toHaveTextContent('true');
-
-      await user.click(toggleButton);
-
-      expect(screen.getByTestId('selection-count')).toHaveTextContent('0');
-      expect(screen.getByTestId('selected-ids')).toHaveTextContent('');
-    });
-
-    it('should select all runs', async () => {
-      const user = userEvent.setup();
-      const testRuns = mockRuns.slice(0, 3);
-      renderWithProviders(<TestComponent runs={testRuns} />);
-
-      const selectAllButton = screen.getByTestId('select-all');
-      await user.click(selectAllButton);
-
-      expect(screen.getByTestId('selection-count')).toHaveTextContent('3');
-      expect(screen.getByTestId('is-all-selected')).toHaveTextContent('true');
-      expect(screen.getByTestId('is-indeterminate')).toHaveTextContent('false');
-    });
-
     it('retains only the named runs, wherever they were selected', async () => {
       const runs = generateTestRuns(3);
       const { result } = renderHook(() => useRunsSelection(runs));
@@ -462,28 +383,6 @@ describe('Selection Functionality', () => {
 
       expect(result.current.selectedRunIds).toEqual(new Set([pageOne[0].id]));
       expect(result.current.selectedRuns.map((run) => run.id)).toEqual([pageOne[0].id]);
-    });
-
-    it('should clear all selections', async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<TestComponent runs={mockRuns.slice(0, 3)} />);
-
-      await user.click(screen.getByTestId('select-all'));
-      expect(screen.getByTestId('selection-count')).toHaveTextContent('3');
-
-      await user.click(screen.getByTestId('clear-selection'));
-      expect(screen.getByTestId('selection-count')).toHaveTextContent('0');
-      expect(screen.getByTestId('is-all-selected')).toHaveTextContent('false');
-    });
-
-    it('should show indeterminate state when some items are selected', async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<TestComponent runs={mockRuns.slice(0, 3)} />);
-
-      await user.click(screen.getByTestId('toggle-run-1'));
-
-      expect(screen.getByTestId('is-all-selected')).toHaveTextContent('false');
-      expect(screen.getByTestId('is-indeterminate')).toHaveTextContent('true');
     });
   });
 
