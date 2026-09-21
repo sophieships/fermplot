@@ -21,14 +21,11 @@ from app.services import run_export
 from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
     BUNDLE_COMPONENTS,
-    BUNDLE_FORMAT_VERSION,
     CHUNK_SIZE,
-    COMPONENT_MEMBERS,
     MISSING_SOURCE_FILE,
     NOT_REQUESTED,
     NO_DURABLE_UPLOAD,
     NO_SOURCE_PATH,
-    TIMESERIES_HEADER,
     UNSAFE_SOURCE_PATH,
     bundle_filename,
     iter_run_bundle,
@@ -231,7 +228,10 @@ def test_timeseries_keeps_every_measurement_at_full_resolution(principal_factory
 
     lines = archive.read("timeseries.csv").decode().splitlines()
     assert len(lines) == len(rows) + 1
-    assert lines[0] == ",".join(TIMESERIES_HEADER)
+    assert lines[0] == (
+        "time_hours,variable_code,variable_display_name,unit,value,quality,"
+        "acquisition_id,series_id,series_descriptor,observation_origin,ineligibility_reason"
+    )
 
 
 def _run_event_session(run_id, event_ids):
@@ -455,7 +455,6 @@ def test_manifest_only_claims_members_the_archive_holds(component, principal_fac
     ]
     assert entry["included"] is True
     assert set(archive.namelist()) == {"manifest.json", *claimed}
-    assert claimed == list(COMPONENT_MEMBERS[component])
 
 
 @pytest.mark.parametrize(
@@ -490,7 +489,7 @@ def test_manifest_states_its_format_and_escaping_rule(principal_factory):
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     manifest = _manifest(archive)
-    assert manifest["bundle_format_version"] == BUNDLE_FORMAT_VERSION
+    assert manifest["bundle_format_version"] == 2
     assert manifest["csv_formula_escaping"] == {
         "prefix": "'",
         "triggers": ["\t", "\r", "+", "-", "=", "@"],

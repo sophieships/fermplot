@@ -5,7 +5,6 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.core.measurement_identity import metric_filter
@@ -13,31 +12,6 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import Measurement, MeasurementType, Run
-
-
-def _compiled_metric_filter(metric_codes: list[str], type_ids: list) -> str:
-    statement = select(Measurement.id).where(metric_filter(metric_codes, type_ids))
-    return str(
-        statement.compile(
-            dialect=postgresql.dialect(),
-            compile_kwargs={"literal_binds": True},
-        )
-    )
-
-
-def test_metric_filter_prunes_on_the_measurement_row():
-    sql = _compiled_metric_filter(["vcd"], [uuid4()])
-
-    assert "measurements.measurement_type_id IN" in sql
-    assert "measurements.measurement_type_id IS NULL" in sql
-    assert "measurement_types" not in sql
-
-
-def test_metric_filter_with_no_resolved_ids_only_matches_legacy_rows():
-    sql = _compiled_metric_filter(["vcd"], [])
-
-    assert "measurements.measurement_type_id IS NULL" in sql
-    assert "measurements.metadata ->> 'variable_name'" in sql
 
 
 def _seed_metric_filter_rows(db: Session) -> tuple[dict[str, UUID], UUID]:

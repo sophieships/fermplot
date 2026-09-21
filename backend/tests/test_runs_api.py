@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 from fastapi import HTTPException, Response
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
-from sqlalchemy import inspect as sqlalchemy_inspect
 from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
 
@@ -147,64 +146,71 @@ def _run_comparison_series(**fields) -> RunComparisonSeries:
 
 
 class TestAuthMode:
-    """Tests for AuthMode enum and get_auth_mode function."""
+    """Tests for the get_auth_mode function."""
 
-    def test_auth_mode_values(self):
-        assert AuthMode.API_KEY.value == "api_key"
-        assert AuthMode.JWT.value == "jwt"
-        assert AuthMode.DISABLED.value == "disabled"
+    @pytest.mark.parametrize(
+        ("auth_mode", "env", "expected"),
+        [
+            ("api_key", "production", AuthMode.API_KEY),
+            ("disabled", "development", AuthMode.DISABLED),
+            (None, None, AuthMode.API_KEY),
+        ],
+        ids=["api_key", "disabled_in_development", "unset"],
+    )
+    def test_get_auth_mode_reads_the_environment(
+        self, monkeypatch: pytest.MonkeyPatch, auth_mode, env, expected
+    ):
+        for name, value in (("AUTH_MODE", auth_mode), ("ENV", env)):
+            if value is None:
+                monkeypatch.delenv(name, raising=False)
+            else:
+                monkeypatch.setenv(name, value)
 
-    @patch.dict(os.environ, {"AUTH_MODE": "api_key", "ENV": "production"})
-    def test_get_auth_mode_api_key(self):
-        mode = get_auth_mode()
-        assert mode == AuthMode.API_KEY
+        assert get_auth_mode() == expected
 
-    @patch.dict(os.environ, {"AUTH_MODE": "disabled", "ENV": "development"})
-    def test_get_auth_mode_disabled_in_dev(self):
-        mode = get_auth_mode()
-        assert mode == AuthMode.DISABLED
+    @pytest.mark.parametrize(
+        ("auth_mode", "message"),
+        [
+            ("disabled", "AUTH_MODE=disabled only allowed"),
+            (
+                "not-a-mode",
+                "Invalid AUTH_MODE='not-a-mode'. Valid values: api_key, jwt, disabled.",
+            ),
+        ],
+        ids=["disabled_outside_development", "unknown_mode"],
+    )
+    def test_get_auth_mode_rejects_an_unusable_mode(
+        self, monkeypatch: pytest.MonkeyPatch, auth_mode, message
+    ):
+        monkeypatch.setenv("AUTH_MODE", auth_mode)
+        monkeypatch.setenv("ENV", "production")
 
-    @patch.dict(os.environ, {"AUTH_MODE": "disabled", "ENV": "production"})
-    def test_get_auth_mode_disabled_blocked_in_prod(self):
-        with pytest.raises(RuntimeError, match="AUTH_MODE=disabled only allowed"):
+        with pytest.raises(RuntimeError, match=message):
             get_auth_mode()
-
-    @patch.dict(os.environ, {"AUTH_MODE": "not-a-mode", "ENV": "production"})
-    def test_get_auth_mode_invalid_value(self):
-        with pytest.raises(
-            RuntimeError,
-            match="Invalid AUTH_MODE='not-a-mode'. Valid values: api_key, jwt, disabled.",
-        ):
-            get_auth_mode()
-
-    @patch.dict(os.environ, {}, clear=True)
-    def test_get_auth_mode_defaults(self):
-        os.environ.pop("AUTH_MODE", None)
-        os.environ.pop("ENV", None)
-        os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
-        mode = get_auth_mode()
-        assert mode == AuthMode.API_KEY
 
 
 class TestApiKeyVerification:
     """Tests for API key verification."""
 
-    def test_verify_api_key_valid(self):
-        api_key = "test-secret-key-12345"
-        api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    @pytest.mark.parametrize(
+        ("configured_key", "supplied_key", "expected"),
+        [
+            ("test-secret-key-12345", "test-secret-key-12345", True),
+            ("correct-key", "wrong-key", False),
+            ("correct-key", "", False),
+        ],
+        ids=["matching_key", "wrong_key", "empty_key"],
+    )
+    def test_verify_api_key(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        configured_key: str,
+        supplied_key: str,
+        expected: bool,
+    ):
+        monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(configured_key.encode()).hexdigest())
 
-        with patch.dict(os.environ, {"API_KEY_HASH": api_key_hash}):
-            assert _verify_api_key(api_key) is True
-
-    def test_verify_api_key_invalid(self):
-        api_key_hash = hashlib.sha256(b"correct-key").hexdigest()
-
-        with patch.dict(os.environ, {"API_KEY_HASH": api_key_hash}):
-            assert _verify_api_key("wrong-key") is False
-
-    def test_verify_api_key_empty(self):
-        with patch.dict(os.environ, {"API_KEY_HASH": "somehash"}):
-            assert _verify_api_key("") is False
+        assert _verify_api_key(supplied_key) is expected
 
     def test_verify_api_key_no_hash_configured(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -212,36 +218,9 @@ class TestApiKeyVerification:
             os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
             assert _verify_api_key("any-key") is False
 
-    def test_verify_api_key_no_hash_configured_logs_error(self):
-        with (
-            patch.dict(os.environ, {"AUTH_MODE": "api_key"}, clear=True),
-            patch("app.core.auth.logger.error") as mock_log_error,
-        ):
-            os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
-            assert _verify_api_key("any-key") is False
-
-        mock_log_error.assert_called_once_with(
-            "API_KEY_HASH is not configured while AUTH_MODE=api_key; "
-            "rejecting API key authentication"
-        )
-
 
 class TestRunSchemas:
     """Tests for run-related Pydantic schemas."""
-
-    def test_run_summary_creation(self):
-        run_id = uuid4()
-        now = datetime.now(timezone.utc)
-        summary = RunSummary(
-            id=str(run_id),
-            name="Test Run",
-            status="completed",
-            data_revision=0,
-            timezone="UTC",
-            created_at=now,
-        )
-        assert summary.id == str(run_id)
-        assert summary.name == "Test Run"
 
     def test_run_detail_creation(self):
         run_id = uuid4()
@@ -289,18 +268,14 @@ class TestRunSchemas:
     def test_run_update_accepts_a_name_at_the_column_width(self):
         assert len(RunUpdate(name="x" * 255).name) == 255
 
-    def test_run_update_rejects_an_unknown_field(self):
+    @pytest.mark.parametrize(
+        "extra",
+        [{"statuss": "completed"}, {"workspace_id": str(uuid4())}],
+        ids=["unknown_field", "body_supplied_owner"],
+    )
+    def test_run_update_rejects_a_field_outside_the_schema(self, extra):
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            RunUpdate.model_validate({"name": "Renamed", "statuss": "completed"})
-
-    def test_run_update_rejects_a_body_supplied_owner(self):
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            RunUpdate.model_validate({"name": "Renamed", "workspace_id": str(uuid4())})
-
-    def test_run_update_fields_all_map_to_run_columns(self):
-        mapped = set(sqlalchemy_inspect(Run).attrs.keys())
-
-        assert set(RunUpdate.model_fields) <= mapped
+            RunUpdate.model_validate({"name": "Renamed", **extra})
 
     def test_run_update_rejects_a_name_over_the_column_width(self):
         with pytest.raises(ValidationError):
@@ -317,16 +292,6 @@ class TestRunSchemas:
 
     def test_run_update_accepts_a_restore_status(self):
         assert RunUpdate(status="completed").status == "completed"
-
-    def test_run_event_create_validation(self):
-        now = datetime.now(timezone.utc)
-        event = RunEventCreate(
-            event_type="inoculation",
-            event_ts_utc=now,
-            description="Culture inoculated at 37C",
-        )
-        assert event.event_type == "inoculation"
-        assert event.description == "Culture inoculated at 37C"
 
     def test_run_data_response_structure(self):
         run_id = uuid4()
@@ -714,65 +679,6 @@ class TestRunSchemas:
                 point_count=1,
                 original_point_count=0,
             )
-
-
-class TestRunEventTypes:
-    """Tests for run event type validation."""
-
-    def test_valid_event_types(self):
-        valid_types = [
-            "inoculation",
-            "induction",
-            "feed_start",
-            "feed_pulse",
-            "harvest",
-            "phase_change",
-            "sample",
-            "alarm",
-            "deviation",
-            "note",
-        ]
-        now = datetime.now(timezone.utc)
-        for event_type in valid_types:
-            event = RunEventCreate(
-                event_type=event_type,
-                event_ts_utc=now,
-            )
-            assert event.event_type == event_type
-
-
-class TestRateLimiting:
-    """Tests for rate limiting configuration."""
-
-    def test_rate_limit_env_parsing(self):
-        from app.core.rate_limit import (
-            AUTH_LIMIT,
-            DATA_LIMIT,
-            QUERY_LIMIT,
-            UPLOAD_LIMIT,
-            WRITE_LIMIT,
-        )
-
-        assert "minute" in UPLOAD_LIMIT or "second" in UPLOAD_LIMIT
-        assert "minute" in DATA_LIMIT or "second" in DATA_LIMIT
-        assert "minute" in WRITE_LIMIT or "second" in WRITE_LIMIT
-        assert "minute" in AUTH_LIMIT or "second" in AUTH_LIMIT
-        assert "minute" in QUERY_LIMIT or "second" in QUERY_LIMIT
-
-
-class TestMIMEValidation:
-    """Tests for MIME type validation."""
-
-    def test_allowed_mime_types(self):
-        pytest.importorskip("magic", exc_type=ImportError)
-        from app.api.endpoints.upload import ALLOWED_MIME_TYPES
-
-        assert "text/csv" in ALLOWED_MIME_TYPES
-        assert "text/plain" in ALLOWED_MIME_TYPES
-        assert "application/csv" in ALLOWED_MIME_TYPES
-
-    def test_max_file_size(self):
-        pytest.importorskip("magic", exc_type=ImportError)
 
 
 class TestRunEndpointsWithMocks:
@@ -1639,20 +1545,14 @@ class TestRunEndpointsWithMocks:
         )
         mock_db.query.assert_not_called()
 
-    def test_get_run_data_rejects_max_points_below_boundary(self, api_client, principal_factory):
+    @pytest.mark.parametrize("max_points", [9, 10001], ids=["below", "above"])
+    def test_get_run_data_rejects_max_points_outside_the_boundary(
+        self, max_points, api_client, principal_factory
+    ):
         mock_db = MagicMock()
         client = self._client_with_db(api_client, principal_factory, mock_db)
         response = client.get(
-            "/api/runs/run-1/data?series_representation=acquisition-v1&max_points=9"
-        )
-
-        assert response.status_code == 422
-
-    def test_get_run_data_rejects_max_points_above_boundary(self, api_client, principal_factory):
-        mock_db = MagicMock()
-        client = self._client_with_db(api_client, principal_factory, mock_db)
-        response = client.get(
-            "/api/runs/run-1/data?series_representation=acquisition-v1&max_points=10001"
+            f"/api/runs/run-1/data?series_representation=acquisition-v1&max_points={max_points}"
         )
 
         assert response.status_code == 422

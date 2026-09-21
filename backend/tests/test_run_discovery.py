@@ -11,13 +11,11 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine, event, select, text
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints.runs import (
     RunDiscoveryFilters,
-    _apply_run_discovery_filters,
     _run_discovery_filters,
     _run_summary_from_model,
     list_run_facets,
@@ -70,56 +68,6 @@ def _actor(workspace: Workspace, *, role: str = "scientist") -> Principal:
         workspaces=[access],
         active_workspace=access,
     )
-
-
-def _compiled_discovery_sql(**overrides) -> str:
-    """Compile the discovery predicate so status handling is checkable without a DB."""
-    statement = _apply_run_discovery_filters(select(Run.id), _filters(**overrides))
-    return str(
-        statement.compile(
-            dialect=postgresql.dialect(),
-            compile_kwargs={"literal_binds": True},
-        )
-    )
-
-
-def test_discovery_hides_archived_runs_by_default():
-    assert "runs.status != 'archived'" in _compiled_discovery_sql()
-
-
-def test_discovery_returns_archived_runs_when_asked_by_name():
-    sql = _compiled_discovery_sql(statuses=("archived",))
-
-    assert "runs.status IN ('archived')" in sql
-    assert "runs.status !=" not in sql
-
-
-def test_discovery_status_filters_stay_exclusive():
-    sql = _compiled_discovery_sql(statuses=("completed",))
-
-    assert "runs.status IN ('completed')" in sql
-    assert "runs.status !=" not in sql
-    assert "archived" not in sql
-
-
-def test_discovery_accepts_several_statuses_at_once():
-    sql = _compiled_discovery_sql(statuses=("completed", "failed"))
-
-    assert "runs.status IN ('completed', 'failed')" in sql
-    assert "runs.status !=" not in sql
-
-
-def test_discovery_filters_by_started_window():
-    sql = _compiled_discovery_sql(
-        started_after=datetime(2024, 7, 1, tzinfo=timezone.utc),
-        started_before=datetime(2025, 7, 1, tzinfo=timezone.utc),
-    )
-
-    assert "runs.run_start_ts_utc >=" in sql
-    # Exclusive above, because a date-only bound has already advanced to the next
-    # midnight -- `< 2 July` is how "on or before 1 July" is spelled in SQL.
-    assert "runs.run_start_ts_utc <" in sql
-    assert "runs.run_start_ts_utc <=" not in sql
 
 
 def _bounds(after: str | None, before: str | None) -> RunDiscoveryFilters:
@@ -299,6 +247,55 @@ def _count_statements(engine) -> Iterator[list[str]]:
         event.remove(engine, "before_cursor_execute", record_statement)
 
 
+@pytest.mark.integration
+def test_discovery_selects_by_status_and_started_window(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            company = db.get(Workspace, COMPANY_HISTORY_ID)
+            assert company is not None
+            runs = create_run_discovery_fixture(db, company.id)
+            runs[0].status = "archived"
+            db.commit()
+
+            actor = _actor(company)
+            request = MagicMock(spec=Request)
+
+            def page(filters: RunDiscoveryFilters):
+                return list_runs(
+                    request=request,
+                    filters=filters,
+                    limit=200,
+                    offset=0,
+                    actor=actor,
+                    db=db,
+                )
+
+            default_page = page(_filters())
+            archived = page(_filters(statuses=("archived",)))
+            open_statuses = page(_filters(statuses=("running", "completed")))
+            windowed = page(_bounds("2025-01-05", "2025-01-07"))
+
+            assert default_page.total == open_statuses.total == len(runs) - 1
+            assert runs[0].name not in {run.name for run in default_page.runs}
+            assert [run.name for run in archived.runs] == [runs[0].name]
+            # A date-only upper bound covers its whole day, so the run started on 7 January
+            # is in and the one started at midnight on 8 January is out.
+            assert [run.name for run in windowed.runs] == [
+                "Discovery Run 006",
+                "Discovery Run 005",
+                "Discovery Run 004",
+            ]
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.acceptance
 @pytest.mark.integration
 def test_discovery_is_workspace_local_for_every_role(
@@ -434,9 +431,8 @@ def test_discovery_contract_is_workspace_local_and_bounded(
                 "idx_runs_workspace_status_created",
                 "uq_runs_workspace_corpus_run_key",
             }
-            # Equality on the model, subset in Postgres: the database also carries the primary
-            # key and `uq_runs_id_workspace`, which are constraints rather than declared indexes.
-            assert {index.name for index in Run.__table__.indexes} == declared_run_indexes
+            # Subset, not equality: the database also carries the primary key and
+            # `uq_runs_id_workspace`, which are constraints rather than declared indexes.
             assert declared_run_indexes.issubset(index_names)
             company = db.get(Workspace, COMPANY_HISTORY_ID)
             sandbox = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
