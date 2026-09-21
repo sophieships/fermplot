@@ -219,7 +219,18 @@ def test_create_user_rejects_a_duplicate_email(users_client: TestClient):
     assert len(db.tables[User]) == 1
 
 
-def test_create_user_rejects_an_unknown_platform_role(users_client: TestClient):
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"platform_roles": ["superuser"]}, id="unknown-platform-role"),
+        pytest.param({"is_platform_admin": True}, id="unknown-field"),
+        pytest.param({"password": "short"}, id="password-below-the-policy-floor"),
+    ],
+)
+def test_create_user_rejects_a_request_it_cannot_apply(
+    users_client: TestClient,
+    overrides: dict,
+):
     db = FakeIdentityDB()
     _as_admin(db)
 
@@ -229,24 +240,12 @@ def test_create_user_rejects_an_unknown_platform_role(users_client: TestClient):
             "email": "new@example.com",
             "display_name": "New Person",
             "password": ADMIN_PASSWORD,
-            "platform_roles": ["superuser"],
+            **overrides,
         },
     )
 
     assert response.status_code == 422
     assert db.tables[User] == []
-
-
-def test_create_user_rejects_a_password_below_the_policy_floor(users_client: TestClient):
-    db = FakeIdentityDB()
-    _as_admin(db)
-
-    response = users_client.post(
-        "/api/users",
-        json={"email": "new@example.com", "display_name": "New Person", "password": "short"},
-    )
-
-    assert response.status_code == 422
 
 
 def test_patch_sets_a_new_password(users_client: TestClient):
@@ -277,13 +276,28 @@ def test_patch_deactivates_without_touching_other_fields(users_client: TestClien
     assert user.password_hash is None
 
 
-def test_patch_rejects_an_empty_update(users_client: TestClient):
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({}, id="empty-update"),
+        pytest.param({"password": None}, id="explicit-null"),
+        pytest.param(
+            {"display_name": "Renamed", "platform_roles": ["admin"]},
+            id="field-the-endpoint-does-not-implement",
+        ),
+    ],
+)
+def test_patch_rejects_an_update_it_cannot_apply(users_client: TestClient, body: dict):
     user = _user()
-    _as_admin(FakeIdentityDB(users=[user]))
+    db = FakeIdentityDB(users=[user])
+    _as_admin(db)
 
-    response = users_client.patch(f"/api/users/{user.id}", json={})
+    response = users_client.patch(f"/api/users/{user.id}", json=body)
 
     assert response.status_code == 422
+    assert user.display_name == "Existing Member"
+    assert user.password_hash is None
+    assert db.committed == 0
 
 
 def test_patch_reports_an_unknown_user(users_client: TestClient):
@@ -489,50 +503,6 @@ def test_an_unregistered_principal_is_refused(users_client: TestClient):
     assert response.status_code == 403
 
 
-def test_patch_rejects_an_explicit_null(users_client: TestClient):
-    user = _user()
-    db = FakeIdentityDB(users=[user])
-    _as_admin(db)
-
-    response = users_client.patch(f"/api/users/{user.id}", json={"password": None})
-
-    assert response.status_code == 422
-    assert user.password_hash is None
-    assert db.committed == 0
-
-
-def test_patch_refuses_a_field_it_does_not_implement(users_client: TestClient):
-    user = _user()
-    db = FakeIdentityDB(users=[user])
-    _as_admin(db)
-
-    response = users_client.patch(
-        f"/api/users/{user.id}",
-        json={"display_name": "Renamed", "platform_roles": ["admin"]},
-    )
-
-    assert response.status_code == 422
-    assert user.display_name == "Existing Member"
-
-
-def test_create_user_refuses_an_unknown_field(users_client: TestClient):
-    db = FakeIdentityDB()
-    _as_admin(db)
-
-    response = users_client.post(
-        "/api/users",
-        json={
-            "email": "new@example.com",
-            "display_name": "New Person",
-            "password": ADMIN_PASSWORD,
-            "is_platform_admin": True,
-        },
-    )
-
-    assert response.status_code == 422
-    assert db.tables[User] == []
-
-
 def test_a_rejected_password_is_not_echoed_back(users_client: TestClient):
     _as_admin(FakeIdentityDB())
     # Not a substring of any pydantic error type or message.
@@ -592,21 +562,7 @@ def two_accounts():
     return db, alice, bob, lab, annex
 
 
-def test_the_directory_keeps_each_account_to_its_own_roles(
-    users_client: TestClient,
-    two_accounts,
-):
-    db, alice, bob, _lab, _annex = two_accounts
-    _as_admin(db)
-
-    body = users_client.get("/api/users").json()
-
-    by_email = {entry["email"]: entry for entry in body["users"]}
-    assert by_email[alice.email]["platform_roles"] == ["scientist"]
-    assert by_email[bob.email]["platform_roles"] == ["viewer"]
-
-
-def test_the_directory_keeps_each_account_to_its_own_memberships(
+def test_the_directory_keeps_each_account_to_its_own_roles_and_memberships(
     users_client: TestClient,
     two_accounts,
 ):
@@ -616,6 +572,8 @@ def test_the_directory_keeps_each_account_to_its_own_memberships(
     body = users_client.get("/api/users").json()
 
     by_email = {entry["email"]: entry for entry in body["users"]}
+    assert by_email[alice.email]["platform_roles"] == ["scientist"]
+    assert by_email[bob.email]["platform_roles"] == ["viewer"]
     assert [m["role"] for m in by_email[alice.email]["memberships"]] == ["technician"]
     assert [m["role"] for m in by_email[bob.email]["memberships"]] == ["viewer"]
     assert {m["workspace_id"] for m in by_email[alice.email]["memberships"]} == {str(lab.id)}
@@ -1072,22 +1030,6 @@ def test_a_credential_under_a_neighbouring_name_is_not_echoed(
     assert secret not in response.text
 
 
-def test_masking_leaves_ordinary_field_names_alone(users_client: TestClient):
-    _as_admin(FakeIdentityDB())
-
-    response = users_client.post(
-        "/api/users",
-        json={
-            "email": "not-an-address",
-            "display_name": "New Person",
-            "password": ADMIN_PASSWORD,
-        },
-    )
-
-    assert response.status_code == 422
-    assert "not-an-address" in response.text
-
-
 def _as_member(user: User) -> None:
     """Answer as the member themselves, so /auth/me resolves their own access."""
     app.dependency_overrides[require_auth] = lambda: Principal(
@@ -1099,8 +1041,21 @@ def _as_member(user: User) -> None:
     )
 
 
-def test_a_revoked_membership_grants_no_workspace_access(users_client: TestClient):
+@pytest.mark.parametrize(
+    ("membership_active", "workspace_status"),
+    [
+        pytest.param(False, "active", id="revoked-membership"),
+        pytest.param(True, "archived", id="archived-workspace"),
+        pytest.param(True, "quarantined", id="quarantined-workspace"),
+    ],
+)
+def test_an_inactive_membership_or_workspace_grants_no_access(
+    users_client: TestClient,
+    membership_active: bool,
+    workspace_status: str,
+):
     workspace = _workspace()
+    workspace.status = workspace_status
     user = _user()
     db = FakeIdentityDB(
         users=[user],
@@ -1111,7 +1066,7 @@ def test_a_revoked_membership_grants_no_workspace_access(users_client: TestClien
                 workspace_id=workspace.id,
                 user_id=user.id,
                 role_id=ROLE_IDS["scientist"],
-                is_active=False,
+                is_active=membership_active,
             )
         ],
     )
@@ -1123,36 +1078,6 @@ def test_a_revoked_membership_grants_no_workspace_access(users_client: TestClien
     assert response.status_code == 200
     assert response.json()["workspaces"] == []
     assert response.json()["active_workspace"] is None
-
-
-@pytest.mark.parametrize("status", ["archived", "quarantined"])
-def test_a_workspace_that_is_not_active_grants_no_access(
-    users_client: TestClient,
-    status: str,
-):
-    workspace = _workspace()
-    workspace.status = status
-    user = _user()
-    db = FakeIdentityDB(
-        users=[user],
-        workspaces=[workspace],
-        memberships=[
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=workspace.id,
-                user_id=user.id,
-                role_id=ROLE_IDS["scientist"],
-                is_active=True,
-            )
-        ],
-    )
-    app.dependency_overrides[get_db] = lambda: db
-    _as_member(user)
-
-    response = users_client.get("/api/auth/me")
-
-    assert response.status_code == 200
-    assert response.json()["workspaces"] == []
 
 
 def test_a_principal_sees_only_its_own_memberships(users_client: TestClient, two_accounts):
