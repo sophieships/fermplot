@@ -63,7 +63,7 @@ export function SaveViewForm({
 }) {
   const [title, setTitle] = useState(initial.title);
   const [errors, setErrors] = useState<string[]>([]);
-  const [savedWithoutLink, setSavedWithoutLink] = useState(false);
+  const [saveLinkFailed, setSaveLinkFailed] = useState(false);
   const { preview, error: previewError, busy: previewing, run } = useArtifactPreview();
   const command = useArtifactCommand(null);
   // Preparation follows the catalogue, so a catalogue that did not load is not guessed at:
@@ -101,7 +101,7 @@ export function SaveViewForm({
       const request = await artifactsAPI.request(receipt.result.id);
       onSaved({ artifactId: request.artifact_id, requestId: request.id });
     } catch {
-      setSavedWithoutLink(true);
+      setSaveLinkFailed(true);
     }
   };
 
@@ -140,7 +140,7 @@ export function SaveViewForm({
           </Alert>
         ) : null}
 
-        {savedWithoutLink ? (
+        {saveLinkFailed ? (
           <Alert variant="warning">
             <AlertDescription>
               Saved, but the link could not be loaded.{' '}
@@ -211,7 +211,7 @@ export function SaveViewForm({
           type="button"
           onClick={() => void save()}
           disabled={
-            command.busy || kinds.isPending || kinds.isError || savedWithoutLink || !titled
+            command.busy || kinds.isPending || kinds.isError || saveLinkFailed || !titled
           }
         >
           {command.busy ? 'Saving…' : 'Save'}

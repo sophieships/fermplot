@@ -195,6 +195,7 @@ function RunsViewContent() {
         runsAPI.facets(facetParams, { signal: controller.signal }).catch((facetError) => {
           if (!controller.signal.aborted) {
             logError(facetError, { context: 'RunsView.loadFacets' });
+            toast.error('The filter options could not be read.');
           }
           return null;
         }),
@@ -236,7 +237,9 @@ function RunsViewContent() {
       .list({ limit: 1 }, { signal: controller.signal })
       .then((response) => setWorkspaceTotal(response.total))
       .catch((error) => {
-        if (!controller.signal.aborted) logError(error, { context: 'RunsView.workspaceTotal' });
+        if (controller.signal.aborted) return;
+        logError(error, { context: 'RunsView.workspaceTotal' });
+        toast.error('The number of runs in this workspace could not be read.');
       });
     return () => controller.abort();
   }, []);

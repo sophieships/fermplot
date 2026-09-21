@@ -22,6 +22,8 @@ const NO_REFRESH_ENDPOINTS = [
   '/auth/password-reset',
 ] as const;
 
+const PLACEHOLDER_ORIGIN = 'http://placeholder.invalid';
+
 function apiBase(): string {
   return process.env.NEXT_PUBLIC_API_URL || '/api';
 }
@@ -45,12 +47,8 @@ export function shouldAttemptRefresh(url: string): boolean {
   // Auth routes expect an anonymous visitor; refreshing there is a refused refresh (a
   // backend warning and a rate-limit hit) on every visit.
   if (typeof window !== 'undefined' && isAuthRoute(window.location.pathname)) return false;
-  let pathname: string;
-  try {
-    pathname = new URL(url, 'http://placeholder.invalid').pathname;
-  } catch {
-    return false;
-  }
+  if (!URL.canParse(url, PLACEHOLDER_ORIGIN)) return false;
+  const { pathname } = new URL(url, PLACEHOLDER_ORIGIN);
   return !NO_REFRESH_ENDPOINTS.some((endpoint) => pathname.endsWith(endpoint));
 }
 
@@ -90,8 +88,6 @@ export function refreshSession(): Promise<boolean> {
         signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       });
       return response.ok;
-    } catch {
-      return false;
     } finally {
       inflightRefresh = null;
     }

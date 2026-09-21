@@ -2,6 +2,7 @@
 
 import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -41,8 +42,8 @@ export function InviteLinkDialog({
       await navigator.clipboard.writeText(invite.inviteUrl);
       setCopied(true);
     } catch {
-      // Clipboard access can be refused; the field is selectable by hand.
       setCopied(false);
+      toast.error('The invite link could not be copied. Copy it from the field instead.');
     }
   };
 

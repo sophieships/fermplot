@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
@@ -25,6 +26,7 @@ export function useRunEvents(
       if (controller.signal.aborted) return;
       logError(error, { runId, dataRevision, operation: 'fetchRunEventMarkers' });
       setEvents(undefined);
+      toast.error('The run events could not be read, so the charts carry no markers.');
     }
   }, [runId, enabled, dataRevision]);
 

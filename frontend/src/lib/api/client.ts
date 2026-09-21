@@ -39,9 +39,10 @@ export function filenameFromContentDisposition(header: string | null): string | 
   if (extended) {
     try {
       value = decodeURIComponent(value);
-    } catch {
-      // A malformed percent-escape falls back to the raw value rather than failing the download.
-    }
+      // `decodeURIComponent` is the only percent-decoder that does not lose data, and it throws
+      // on a malformed escape. The raw name is a better download than no download.
+      // eslint-disable-next-line fermplot/no-swallowed-errors -- a cosmetic filename, not a failed read
+    } catch {}
   }
   const name = value.split(/[/\\]/).pop()?.trim();
   return name ? name : null;
