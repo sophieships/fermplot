@@ -51,16 +51,6 @@ def _request(persona: str | None = None, cookies: dict[str, str] | None = None):
     )
 
 
-def _principal(*, registered: bool = True) -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="Test Principal",
-        principal_type="user",
-        roles=[],
-        registered=registered,
-    )
-
-
 def _workspace(workspace_id: UUID, name: str) -> Workspace:
     return Workspace(
         id=workspace_id,
@@ -299,12 +289,12 @@ def test_disabled_principal_resolver_refuses_outside_development(
         _resolve_disabled_principal(MagicMock(), _request())
 
 
-def test_single_membership_becomes_default_context():
+def test_single_membership_becomes_default_context(principal_factory):
     workspace = _workspace(DEVELOPMENT_SANDBOX_ID, "Development Sandbox")
 
     context = resolve_workspace_context(
         _context_db([(workspace, "scientist")]),
-        _principal(),
+        principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
         None,
     )
 
@@ -314,13 +304,13 @@ def test_single_membership_becomes_default_context():
     assert context.active_workspace.role == "scientist"
 
 
-def test_multiple_memberships_require_explicit_context():
+def test_multiple_memberships_require_explicit_context(principal_factory):
     sandbox = _workspace(DEVELOPMENT_SANDBOX_ID, "Development Sandbox")
     company = _workspace(COMPANY_HISTORY_ID, "Fictional Company History")
 
     context = resolve_workspace_context(
         _context_db([(sandbox, "admin"), (company, "admin")]),
-        _principal(),
+        principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
         None,
     )
 
@@ -332,13 +322,13 @@ def test_multiple_memberships_require_explicit_context():
     }
 
 
-def test_explicit_active_membership_selects_context():
+def test_explicit_active_membership_selects_context(principal_factory):
     sandbox = _workspace(DEVELOPMENT_SANDBOX_ID, "Development Sandbox")
     company = _workspace(COMPANY_HISTORY_ID, "Fictional Company History")
 
     context = resolve_workspace_context(
         _context_db([(sandbox, "admin"), (company, "admin")]),
-        _principal(),
+        principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
         str(COMPANY_HISTORY_ID),
     )
 
@@ -349,11 +339,11 @@ def test_explicit_active_membership_selects_context():
 
 @pytest.mark.acceptance
 @pytest.mark.parametrize("raw_workspace_id", ["not-a-uuid", "", "1234"])
-def test_malformed_workspace_selector_returns_422(raw_workspace_id: str):
+def test_malformed_workspace_selector_returns_422(raw_workspace_id: str, principal_factory):
     with pytest.raises(HTTPException) as exc_info:
         resolve_workspace_context(
             _context_db([]),
-            _principal(),
+            principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
             raw_workspace_id,
         )
 
@@ -362,11 +352,11 @@ def test_malformed_workspace_selector_returns_422(raw_workspace_id: str):
 
 
 @pytest.mark.acceptance
-def test_unknown_or_unavailable_workspace_returns_generic_404():
+def test_unknown_or_unavailable_workspace_returns_generic_404(principal_factory):
     with pytest.raises(HTTPException) as exc_info:
         resolve_workspace_context(
             _context_db([]),
-            _principal(),
+            principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
             str(uuid4()),
         )
 
@@ -374,10 +364,10 @@ def test_unknown_or_unavailable_workspace_returns_generic_404():
     assert exc_info.value.detail == {"code": "workspace_not_found"}
 
 
-def test_unregistered_legacy_principal_has_no_workspace_access():
+def test_unregistered_legacy_principal_has_no_workspace_access(principal_factory):
     db = MagicMock()
 
-    context = resolve_workspace_context(db, _principal(registered=False), None)
+    context = resolve_workspace_context(db, principal_factory(display_name="Test Principal", principal_type="user", roles=[], registered=False), None)
 
     assert context.workspaces == []
     assert context.active_workspace is None
