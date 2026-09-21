@@ -2,7 +2,7 @@
 
 import { IconDatabase, IconRulerMeasure, IconUpload } from '@tabler/icons-react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { PageContainer } from '@/components/page-container';
@@ -22,6 +22,8 @@ import {
 } from '@/components/ui/table';
 import { JobOutput } from '@/features/upload/components/job-output';
 import { StatusUnavailable } from '@/features/upload/components/status-unavailable';
+import { useQueryWriter } from '@/hooks/use-query-writer';
+import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
@@ -93,19 +95,12 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
   );
 }
 
-function pageFromParams(searchParams: URLSearchParams): number {
-  const raw = searchParams.get('page');
-  if (!raw) return 1;
-  const page = Number(raw);
-  return Number.isInteger(page) && page >= 1 ? page : 1;
-}
-
 function DataLibraryContent(): React.ReactElement {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const write = useQueryWriter(pathname);
 
-  const page = pageFromParams(searchParams);
+  const page = pageFromQuery(searchParams);
   const offset = (page - 1) * INGESTION_PAGE_SIZE;
 
   const { data, isPending, isError, error, refetch, isFetching } = useIngestionJobs({ offset });
@@ -113,23 +108,11 @@ function DataLibraryContent(): React.ReactElement {
   const total = data?.total ?? 0;
 
   const writeOffset = useCallback(
-    (nextOffset: number, history: 'push' | 'replace') => {
-      const params = new URLSearchParams(searchParams.toString());
+    (nextOffset: number, history: HistoryMode) => {
       const nextPage = Math.floor(nextOffset / INGESTION_PAGE_SIZE) + 1;
-      if (nextPage <= 1) {
-        params.delete('page');
-      } else {
-        params.set('page', String(nextPage));
-      }
-      const query = params.toString();
-      const url = query ? `${pathname}?${query}` : pathname;
-      if (history === 'push') {
-        router.push(url);
-      } else {
-        router.replace(url);
-      }
+      write({ page: nextPage <= 1 ? null : String(nextPage) }, history);
     },
-    [pathname, router, searchParams]
+    [write]
   );
 
   const goToOffset = useCallback(

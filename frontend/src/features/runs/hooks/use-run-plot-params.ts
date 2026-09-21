@@ -1,13 +1,14 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useMemo } from 'react';
 import type { RunTimeAxisMode, YAxisScale } from '@/components/charts/metric-panel-option';
 import {
   DEFAULT_METRIC_PRESET,
   type MetricPresetId,
   parseMetricPreset,
 } from '@/features/runs/lib/metric-presets';
+import { useQueryWriter } from '@/hooks/use-query-writer';
 
 export type RunPlotLayoutMode = 'panels' | 'overlay';
 
@@ -44,21 +45,8 @@ function parseLayoutMode(value: string | null): RunPlotLayoutMode {
 
 // `replace`, not `push`: flicking between Elapsed h and Clock time is not a history to walk back.
 export function useRunPlotParams(runId: string): RunPlotParams {
-  const router = useRouter();
   const searchParams = useSearchParams();
-
-  const write = useCallback(
-    (changes: Record<string, string | null>) => {
-      const next = new URLSearchParams(searchParams.toString());
-      for (const [key, value] of Object.entries(changes)) {
-        if (value === null) next.delete(key);
-        else next.set(key, value);
-      }
-      const query = next.toString();
-      router.replace(query ? `/runs/${runId}?${query}` : `/runs/${runId}`);
-    },
-    [router, runId, searchParams]
-  );
+  const write = useQueryWriter(`/runs/${runId}`);
 
   const metricsParam = searchParams.get(METRICS_PARAM);
   // Memoised on the raw string: a fresh array reaches the panels as a fresh `chart` prop and

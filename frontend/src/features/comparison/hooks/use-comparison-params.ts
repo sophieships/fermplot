@@ -1,7 +1,7 @@
 'use client';
 
 import { parseComparisonSnapshot, type ComparisonSnapshot } from '../lib/comparison-provenance';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
 import {
   type CompareAlignment,
@@ -18,6 +18,7 @@ import {
   type MetricPresetId,
   parseMetricPreset,
 } from '@/features/runs/lib/metric-presets';
+import { type QueryChanges, useQueryWriter } from '@/hooks/use-query-writer';
 
 export type ComparisonViewMode = 'grid' | 'overlay';
 
@@ -45,6 +46,15 @@ const ALIGN_PARAM = 'align';
 const VIEW_PARAM = 'view';
 const UNITS_PARAM = 'units';
 const COLUMNS_PARAM = 'cols';
+
+const SNAPSHOT_BOUND_PARAMS = [
+  RUNS_PARAM,
+  METRICS_PARAM,
+  PRESET_PARAM,
+  SHOW_ALL_PARAM,
+  ALIGN_PARAM,
+  INVALIDATED_PARAM,
+];
 
 function parseIds(value: string | null): string[] {
   if (!value) return [];
@@ -81,8 +91,9 @@ export interface ComparisonParamsApi extends ComparisonParams {
 }
 
 export function useComparisonParams(): ComparisonParamsApi {
-  const router = useRouter();
   const searchParams = useSearchParams();
+  // `replace`, not `push`: switching Grid and Overlay is not a history step.
+  const writeQuery = useQueryWriter('/analytics/compare');
 
   const metricsParam = searchParams.get(METRICS_PARAM);
   const runsParam = searchParams.get(RUNS_PARAM);
@@ -100,18 +111,13 @@ export function useComparisonParams(): ComparisonParamsApi {
   const columns = useMemo(() => parseCompareColumns(columnsParam), [columnsParam]);
 
   const write = useCallback(
-    (changes: Record<string, string | null>) => {
-      const next = new URLSearchParams(searchParams.toString());
-      if ([RUNS_PARAM, METRICS_PARAM, PRESET_PARAM, SHOW_ALL_PARAM, ALIGN_PARAM, INVALIDATED_PARAM].some((key) => key in changes)) next.delete('snapshot');
-      for (const [key, value] of Object.entries(changes)) {
-        if (value === null || value === '') next.delete(key);
-        else next.set(key, value);
-      }
-      const query = next.toString();
-      // `replace`, not `push`: switching Grid and Overlay is not a history step.
-      router.replace(query ? `/analytics/compare?${query}` : '/analytics/compare');
-    },
-    [router, searchParams]
+    (changes: QueryChanges) =>
+      writeQuery(
+        SNAPSHOT_BOUND_PARAMS.some((key) => key in changes)
+          ? { ...changes, snapshot: null }
+          : changes
+      ),
+    [writeQuery]
   );
 
   const params: ComparisonParams = {
@@ -128,7 +134,7 @@ export function useComparisonParams(): ComparisonParamsApi {
   };
 
   const setRuns = useCallback(
-    (runIds: readonly string[]) => write({ [RUNS_PARAM]: [...new Set(runIds)].join(',') }),
+    (runIds: readonly string[]) => write({ [RUNS_PARAM]: [...new Set(runIds)].join(',') || null }),
     [write]
   );
 
@@ -138,7 +144,7 @@ export function useComparisonParams(): ComparisonParamsApi {
     removeRun: (runId) => setRuns(selectedRunIds.filter((id) => id !== runId)),
     setMetrics: (codes) =>
       write({
-        [METRICS_PARAM]: [...new Set(codes)].join(','),
+        [METRICS_PARAM]: [...new Set(codes)].join(',') || null,
         // A hand-picked set is not "show everything"; the two cannot both be in force.
         [SHOW_ALL_PARAM]: null,
       }),
@@ -157,11 +163,11 @@ export function useComparisonParams(): ComparisonParamsApi {
       write({ [ALIGN_PARAM]: alignment === DEFAULT_COMPARE_ALIGNMENT ? null : alignment }),
     setViewMode: (mode) => write({ [VIEW_PARAM]: mode === 'grid' ? null : mode }),
     setUnits: (units) => write({ [UNITS_PARAM]: units === 'strict' ? null : units }),
-    setColumns: (next) => write({ [COLUMNS_PARAM]: serializeCompareColumns(next) }),
+    setColumns: (next) => write({ [COLUMNS_PARAM]: serializeCompareColumns(next) || null }),
     restore: (next) =>
       write({
-        ...(next.selectedRunIds ? { [RUNS_PARAM]: next.selectedRunIds.join(',') } : {}),
-        [METRICS_PARAM]: next.selectedMetrics ? next.selectedMetrics.join(',') : null,
+        ...(next.selectedRunIds ? { [RUNS_PARAM]: next.selectedRunIds.join(',') || null } : {}),
+        [METRICS_PARAM]: next.selectedMetrics ? next.selectedMetrics.join(',') || null : null,
         [PRESET_PARAM]: next.preset && next.preset !== DEFAULT_METRIC_PRESET ? next.preset : null,
         [ALIGN_PARAM]:
           next.alignment && next.alignment !== DEFAULT_COMPARE_ALIGNMENT ? next.alignment : null,
