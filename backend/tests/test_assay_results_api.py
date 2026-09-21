@@ -11,7 +11,7 @@ from app.db.database import get_db
 from app.main import app
 from app.models.domain import AssayResult, Run, Sample
 from app.schemas.auth import Principal
-from tests.db_doubles import FakeQuery
+from tests.db_doubles import FakeLookupDB
 
 
 def _principal() -> Principal:
@@ -21,27 +21,6 @@ def _principal() -> Principal:
         principal_type="service",
         roles=["admin"],
     )
-
-
-
-
-class FakeAssayDB:
-    """Fake DB session for assay result route tests."""
-
-    def __init__(self, run, sample, rows):
-        self.run = run
-        self.sample = sample
-        self.rows = rows
-
-    def get(self, model, object_id):
-        if model is Run and object_id == self.run.id:
-            return self.run
-        if model is Sample and object_id == self.sample.id:
-            return self.sample
-        return None
-
-    def query(self, *models):
-        return FakeQuery(self.rows)
 
 
 def _assay_fixture():
@@ -93,7 +72,7 @@ def _assay_fixture():
 
 def test_list_run_assay_results_returns_metric_and_lineage_fields():
     run, sample, result, metric, unit, canonical_unit = _assay_fixture()
-    db = FakeAssayDB(run, sample, [(result, metric, unit, canonical_unit)])
+    db = FakeLookupDB([(result, metric, unit, canonical_unit)], gets={Run: [run], Sample: [sample]})
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
     try:
@@ -128,7 +107,7 @@ def test_a_text_valued_result_is_not_reported_as_unconvertible():
     result.canonical_unit_id = None
     result.value_text = "below detection limit"
     metric.default_unit_id = uuid4()
-    db = FakeAssayDB(run, sample, [(result, metric, unit, None)])
+    db = FakeLookupDB([(result, metric, unit, None)], gets={Run: [run], Sample: [sample]})
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
     try:
@@ -144,10 +123,9 @@ def test_a_text_valued_result_is_not_reported_as_unconvertible():
 def test_list_run_assay_results_cursor_returns_stable_next_id():
     run, sample, first, metric, unit, canonical_unit = _assay_fixture()
     second = SimpleNamespace(**{**vars(first), "id": uuid4()})
-    db = FakeAssayDB(
-        run,
-        sample,
+    db = FakeLookupDB(
         [(first, metric, unit, canonical_unit), (second, metric, unit, canonical_unit)],
+        gets={Run: [run], Sample: [sample]},
     )
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
@@ -171,7 +149,7 @@ def test_list_run_assay_results_cursor_returns_stable_next_id():
 
 def test_list_sample_assay_results_uses_sample_scope():
     run, sample, result, metric, unit, canonical_unit = _assay_fixture()
-    db = FakeAssayDB(run, sample, [(result, metric, unit, canonical_unit)])
+    db = FakeLookupDB([(result, metric, unit, canonical_unit)], gets={Run: [run], Sample: [sample]})
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
     try:
@@ -186,7 +164,7 @@ def test_list_sample_assay_results_uses_sample_scope():
 
 def test_list_run_assay_results_rejects_invalid_quality_filter():
     run, sample, result, metric, unit, canonical_unit = _assay_fixture()
-    db = FakeAssayDB(run, sample, [(result, metric, unit, canonical_unit)])
+    db = FakeLookupDB([(result, metric, unit, canonical_unit)], gets={Run: [run], Sample: [sample]})
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
     try:

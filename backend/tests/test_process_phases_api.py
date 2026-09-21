@@ -40,8 +40,6 @@ def _request(path: str = "/api/runs/run-id/phases") -> Request:
     return Request(scope)
 
 
-
-
 class FakePhaseDB:
     """Small DB double for process phase endpoint tests."""
 

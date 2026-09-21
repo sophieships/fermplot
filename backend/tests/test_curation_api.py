@@ -235,8 +235,6 @@ def test_curation_routes_require_auth(client):
     assert response.status_code == 401
 
 
-
-
 class FakeDB:
     """Minimal DB object for run curation action list tests."""
 

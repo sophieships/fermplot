@@ -57,8 +57,6 @@ def _request(path: str = "/api/analysis-runs") -> Request:
     return Request(scope)
 
 
-
-
 class FakeAnalysisDB:
     """DB double that supports endpoint reads and service persistence."""
 

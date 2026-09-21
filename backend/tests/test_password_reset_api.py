@@ -26,7 +26,7 @@ from app.services.password_reset import (
     issue_password_reset,
     resolve_password_reset,
 )
-from tests.test_users_api import ROLE_IDS, FakeIdentityDB
+from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
 
 PASSWORD = "a-perfectly-good-password"
 SENT = "app.core.mail.send_email"

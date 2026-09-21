@@ -77,8 +77,6 @@ class _NoopTransaction:
         return False
 
 
-
-
 def _measurement(**overrides):
     values = {
         "id": uuid4(),

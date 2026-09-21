@@ -46,8 +46,6 @@ CURATION_RUN_ID = uuid4()
 RATE_LIMIT_RUN_ID = uuid4()
 
 
-
-
 class FakeDB:
     """Minimal database session with model-based query dispatch."""
 

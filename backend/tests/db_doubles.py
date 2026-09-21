@@ -85,6 +85,21 @@ class FakeQuery:
         return page[0] if page else None
 
 
+class FakeLookupDB:
+    """Session double answering every query with one row list, and `get` from preset rows."""
+
+    def __init__(self, query_rows=(), gets=None):
+        self.query_rows = list(query_rows)
+        self.gets = {model: list(rows) for model, rows in (gets or {}).items()}
+
+    def get(self, model, object_id):
+        rows = self.gets.get(model, self.query_rows)
+        return next((row for row in rows if getattr(row, "id", None) == object_id), None)
+
+    def query(self, *_entities):
+        return FakeQuery(self.query_rows)
+
+
 class _NoopTransaction:
     def __enter__(self):
         return self

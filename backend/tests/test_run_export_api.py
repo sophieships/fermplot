@@ -39,8 +39,6 @@ def _catalog_fingerprint(monkeypatch):
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
 
-
-
 class FakeExportRequestDB(FakeExportDB):
     """Export DB double that also answers the endpoint's run lookup."""
 

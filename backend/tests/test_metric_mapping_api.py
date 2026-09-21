@@ -56,8 +56,6 @@ def _request(method: str = "GET", path: str = "/api/runs/run-1/metric-mappings")
     return Request(scope)
 
 
-
-
 class FakeMappingDb:
     """Small in-memory DB facade for mapping review endpoint tests."""
 
