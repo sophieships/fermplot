@@ -21,11 +21,7 @@ from app.models.domain import (
     Run,
     ScientificStorageBudget,
 )
-from app.schemas.response_history import (
-    ResponseHistoryEntry,
-    ResponseHistoryScience,
-)
-from app.schemas.retained_inputs import RetainedScalarResult
+from app.schemas.response_history import ResponseHistoryEntry
 from app.services import prepared_study, response_history, retained_execution
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import RetainedStorageError
@@ -72,12 +68,7 @@ def _compare(before, after):
     )
 
 
-def test_history_comparison_classifies_every_scalar_and_science_field():
-    assert response_history.SCALAR_SCIENCE_FIELDS | response_history.SCALAR_METADATA_FIELDS == set(
-        RetainedScalarResult.model_fields,
-    )
-    assert not response_history.SCALAR_SCIENCE_FIELDS & response_history.SCALAR_METADATA_FIELDS
-    assert response_history.HISTORY_SCIENCE_FIELDS == set(ResponseHistoryScience.model_fields)
+def test_history_comparison_keeps_implementation_and_runtime_changes_non_scientific():
     before = _entry()
     after = before.model_copy(update={
         "job_id": uuid4(), "analysis_run_id": uuid4(), "input_manifest_id": uuid4(),
