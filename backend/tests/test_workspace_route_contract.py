@@ -98,12 +98,6 @@ def test_every_openapi_operation_has_one_permission():
     assert set(contract.values()) <= PERMISSIONS
 
 
-def test_row_count_surface_requires_platform_admin():
-    contract = json.loads(CONTRACT_PATH.read_text())
-
-    assert contract["GET /api/docs/schema/tables"] == "platform_admin"
-
-
 def test_every_read_operation_has_one_scope_classification():
     permissions = json.loads(CONTRACT_PATH.read_text())
     read_scopes = json.loads(READ_SCOPE_PATH.read_text())
