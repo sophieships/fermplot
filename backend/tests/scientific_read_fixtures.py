@@ -5,9 +5,10 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import make_transient
 
+from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
     AcquisitionSourceSegment,
     DataSource,
@@ -27,20 +28,19 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
     evidence inference nor a product repair path: the fixture itself supplies the truth.
     Metricless rows are deliberately left unresolved so metadata never proves identity.
     """
-    rows = db.scalars(
-        select(Measurement)
-        .where(
-            Measurement.run_id.in_(run_ids),
-            Measurement.acquisition_id.is_(None),
-            Measurement.measurement_type_id.isnot(None),
-        )
-        .order_by(Measurement.id)
-    ).all()
+    unevidenced = (
+        Measurement.run_id.in_(run_ids),
+        Measurement.acquisition_id.is_(None),
+        Measurement.measurement_type_id.isnot(None),
+    )
+    rows = db.scalars(select(Measurement).where(*unevidenced).order_by(Measurement.id)).all()
     for row in rows:
-        db.delete(row)
-    db.flush()
-    for row in rows:
+        db.expunge(row)
         make_transient(row)
+    db.execute(
+        delete(Measurement).where(*unevidenced).execution_options(synchronize_session=False)
+    )
+    for row in rows:
         if row.value_json is None:
             del row.value_json
     grouped = defaultdict(list)
@@ -92,9 +92,10 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
             db.flush()
             origin_offset = 0
         lineage = []
+        raws = []
         for ordinal, row in enumerate(observations, start=origin_offset):
             raw_id, normalized_id = uuid4(), uuid4()
-            db.add(
+            raws.append(
                 MeasurementRaw(
                     id=raw_id,
                     job_id=job.id,
@@ -112,9 +113,10 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                 )
             )
             lineage.append((row, ordinal, raw_id, normalized_id))
-        db.flush()
+        insert_models_in_batches(db, raws)
+        normalized = []
         for row, _ordinal, raw_id, normalized_id in lineage:
-            db.add(
+            normalized.append(
                 MeasurementNormalized(
                     id=normalized_id,
                     raw_measurement_id=raw_id,
@@ -136,7 +138,7 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     quality=row.quality,
                 )
             )
-        db.flush()
+        insert_models_in_batches(db, normalized)
         for row, ordinal, _raw_id, normalized_id in lineage:
             row.normalized_measurement_id = normalized_id
             row.ingestion_job_id = job.id
@@ -157,6 +159,4 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     "dimensionless": row.unit_id is None,
                 },
             }
-        db.flush()
-    db.add_all(rows)
-    db.flush()
+    insert_models_in_batches(db, rows)
