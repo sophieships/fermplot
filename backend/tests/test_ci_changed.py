@@ -1,6 +1,7 @@
 """Tests for the shared local/hosted changed-lane classifier."""
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
@@ -73,7 +74,8 @@ def test_database_change_selects_backend_style_and_docs_lanes():
 
     assert unknown == []
     assert lanes.make_targets() == (
-        "ci-backend-unit ci-backend-docstyle ci-docs ci-integration ci-response-containment "
+        "ci-backend-unit ci-compose ci-backend-docstyle ci-docs ci-integration "
+        "ci-response-containment "
         "ci-export-containment ci-security"
     )
 
@@ -128,3 +130,52 @@ def test_every_diff_selects_exactly_one_scientific_execution(path):
         assert "ci-backend-unit" in targets
     else:
         assert "ci-scientific" in targets
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/ci_gate.py",
+        "scripts/ci_timing.py",
+        "scripts/test_changed.py",
+        "scripts/check-worker-compose.py",
+        "scripts/ops/pg-backup-to-s3.sh",
+    ],
+)
+def test_shared_scripts_run_every_lane(path):
+    lanes, _ = ci_changed.classify_paths([path])
+
+    assert lanes == ci_changed.LaneSelection.all()
+    assert "ci-compose" in lanes.make_targets().split()
+
+
+def test_the_frontend_build_arg_guard_selects_only_the_frontend_lane():
+    lanes, unknown = ci_changed.classify_paths(["scripts/check-next-public-args.sh"])
+
+    assert unknown == []
+    assert lanes.make_targets() == "ci-frontend ci-scientific"
+
+
+def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path):
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "ci@example.test")
+    git("config", "user.name", "ci")
+    (tmp_path / "base.txt").write_text("base\n")
+    (tmp_path / "edited.txt").write_text("before\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+    git("checkout", "-q", "-b", "feature")
+    (tmp_path / "committed.txt").write_text("committed\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "feature")
+    (tmp_path / "edited.txt").write_text("after\n")
+    (tmp_path / "untracked.txt").write_text("new\n")
+
+    assert ci_changed.worktree_changed_files("main", tmp_path) == [
+        "committed.txt",
+        "edited.txt",
+        "untracked.txt",
+    ]

@@ -23,7 +23,10 @@ GRAPH = {
     "tests.test_units": {"app.core.units"},
     "tests.test_api": {"app.main"},
     "tests.test_unrelated": set(),
-    "tests.conftest": {"app.main"},
+    "tests.conftest": {"app.main", "tests.shared_factories"},
+    "tests.shared_factories": set(),
+    "tests.bulk_helper": set(),
+    "tests.test_bulk_rows": {"tests.bulk_helper"},
 }
 
 
@@ -44,10 +47,17 @@ def test_a_changed_test_file_selects_itself_only():
     assert (tests, fail_open) == (["backend/tests/test_unrelated.py"], False)
 
 
+def test_a_helper_no_conftest_loads_selects_the_tests_that_import_it():
+    tests, fail_open = test_changed.select_backend_tests(["backend/tests/bulk_helper.py"], GRAPH)
+
+    assert (tests, fail_open) == (["backend/tests/test_bulk_rows.py"], False)
+
+
 def test_shared_fixtures_and_non_python_inputs_fail_open():
     for path in (
         "backend/tests/conftest.py",
         "backend/tests/factories/run_discovery.py",
+        "backend/tests/shared_factories.py",
         "backend/pyproject.toml",
         "backend/uv.lock",
         "backend/alembic/versions/0001_pre_user_baseline.py",
