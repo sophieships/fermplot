@@ -1,18 +1,14 @@
 import type { z } from 'zod';
 
 export function safeParse<T>(schema: z.ZodSchema<T>, data: unknown, context?: string): T | null {
-  try {
-    const result = schema.safeParse(data);
-    if (result.success) return result.data;
+  const result = schema.safeParse(data);
+  if (result.success) return result.data;
 
-    console.error(`Validation error${context ? ` in ${context}` : ''}:`, {
-      errors: result.error.errors,
-      data,
-    });
-    return null;
-  } catch {
-    return null;
-  }
+  console.error(`Validation error${context ? ` in ${context}` : ''}:`, {
+    errors: result.error.errors,
+    data,
+  });
+  return null;
 }
 
 export function parseWithDefault<T>(schema: z.ZodSchema<T>, data: unknown, defaultValue: T): T {

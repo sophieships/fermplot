@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { metricColumnParam, runsAPI } from '@/lib/api/endpoints/runs';
-import { logError } from '@/lib/error-utils';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
 import { metricPreset } from '../lib/metric-presets';
 import type { MetricColumn } from '../lib/metric-columns';
@@ -13,6 +13,7 @@ export interface RunsSummary {
   response?: RunSummaryResponse;
   byRun: ReadonlyMap<string, RunSummaryEntry>;
   loading: boolean;
+  error?: string;
 }
 
 const NO_ENTRIES: ReadonlyMap<string, RunSummaryEntry> = new Map();
@@ -23,7 +24,11 @@ export function useRunsSummary(
 ): RunsSummary {
   // Stored with the key it answered for: otherwise the new page's rows commit one frame
   // before `loading` is set and every summary cell claims the summary could not be read.
-  const [state, setState] = useState<{ key: string; response: RunSummaryResponse }>();
+  const [state, setState] = useState<{
+    key: string;
+    response?: RunSummaryResponse;
+    error?: string;
+  }>();
   const controllerRef = useRef<AbortController | null>(null);
 
   // Joined: a fresh array every render would refetch on every render.
@@ -57,17 +62,18 @@ export function useRunsSummary(
         if (controller.signal.aborted) return;
         logError(error, { operation: 'fetchRunSummaries' });
         // Recorded against this key, so the cells say "could not be read" rather than spinning.
-        setState({ key: requestKey, response: { columns: [], runs: [] } });
+        setState({ key: requestKey, error: getApiErrorMessage(error) });
       });
     return () => controller.abort();
   }, [columnKey, idKey, requestKey]);
 
-  const current = state?.key === requestKey ? state.response : undefined;
+  const current = state?.key === requestKey ? state : undefined;
+  const response = current?.response;
 
   const byRun = useMemo(() => {
-    if (!current) return NO_ENTRIES;
-    return new Map(current.runs.map((entry) => [entry.run_id, entry]));
-  }, [current]);
+    if (!response) return NO_ENTRIES;
+    return new Map(response.runs.map((entry) => [entry.run_id, entry]));
+  }, [response]);
 
-  return { response: current, byRun, loading: current === undefined };
+  return { response, byRun, loading: current === undefined, error: current?.error };
 }

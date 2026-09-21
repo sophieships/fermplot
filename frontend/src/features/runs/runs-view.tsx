@@ -12,7 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
-import { logError } from '@/lib/error-utils';
+import { getErrorMessage, logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
@@ -279,7 +279,8 @@ function RunsViewContent() {
       try {
         await exportRuns(selectedRuns, { format: 'csv' });
       } catch (err) {
-        logError(err);
+        logError(err, { context: 'RunsView.exportSelection' });
+        toast.error(`Could not export runs: ${getErrorMessage(err)}`);
       }
       return;
     }
@@ -310,8 +311,7 @@ function RunsViewContent() {
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err, { context: 'RunsView.exportFilter' });
-      const message = err instanceof Error ? err.message : 'Failed to export runs';
-      toast.error(`Could not export runs: ${message}`);
+      toast.error(`Could not export runs: ${getErrorMessage(err)}`);
     } finally {
       exportControllerRef.current = null;
       setExporting(false);
@@ -529,6 +529,12 @@ function RunsViewContent() {
           <Button variant="outline" size="sm" onClick={loadData}>
             Retry
           </Button>
+        </Alert>
+      ) : null}
+
+      {summary.error ? (
+        <Alert variant="error" className="shrink-0">
+          <AlertDescription>{`Could not read the run summaries: ${summary.error}`}</AlertDescription>
         </Alert>
       ) : null}
 
