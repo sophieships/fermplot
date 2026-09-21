@@ -39,6 +39,8 @@ from app.models.domain import (
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 
+pytestmark = pytest.mark.core
+
 UNKNOWN_COLUMN = "Private Catalyst Signal XYZ"
 COLLIDING_COLUMN = "glucose!!!"
 COMPANY_HEADERS = {"X-Dev-Persona": "company-scientist"}

@@ -34,6 +34,8 @@ from app.services.run_export import (
 
 from tests.run_export_fixtures import FakeExportDB, _measurement_row
 
+pytestmark = pytest.mark.core
+
 
 @pytest.fixture(autouse=True)
 def _catalog_fingerprint(monkeypatch):

@@ -24,6 +24,8 @@ from app.core.authorization import (
 from app.main import app
 from app.schemas.auth import Principal, WorkspaceAccess
 
+pytestmark = pytest.mark.core
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "workspace-route-permissions.json"
 PERMISSION_DEPENDENCIES = {

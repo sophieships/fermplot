@@ -11,6 +11,8 @@ from sqlalchemy.engine import make_url
 
 from app.db.app_role import ensure_app_role
 
+pytestmark = pytest.mark.core
+
 
 def _psycopg_url(database_url: str, **changes: str) -> str:
     return (

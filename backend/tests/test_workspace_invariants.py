@@ -19,6 +19,8 @@ from app.db.app_role import ensure_app_role
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 
+pytestmark = pytest.mark.core
+
 def _psycopg_url(database_url: str, **changes: str) -> str:
     return (
         make_url(database_url)
