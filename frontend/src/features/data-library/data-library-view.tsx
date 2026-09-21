@@ -23,7 +23,7 @@ import {
 import { JobOutput } from '@/features/upload/components/job-output';
 import { StatusUnavailable } from '@/features/upload/components/status-unavailable';
 import { useQueryWriter } from '@/hooks/use-query-writer';
-import type { HistoryMode } from '@/hooks/use-url-query-state';
+import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
@@ -95,19 +95,12 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
   );
 }
 
-function pageFromParams(searchParams: URLSearchParams): number {
-  const raw = searchParams.get('page');
-  if (!raw) return 1;
-  const page = Number(raw);
-  return Number.isInteger(page) && page >= 1 ? page : 1;
-}
-
 function DataLibraryContent(): React.ReactElement {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const write = useQueryWriter(pathname);
 
-  const page = pageFromParams(searchParams);
+  const page = pageFromQuery(searchParams);
   const offset = (page - 1) * INGESTION_PAGE_SIZE;
 
   const { data, isPending, isError, error, refetch, isFetching } = useIngestionJobs({ offset });
