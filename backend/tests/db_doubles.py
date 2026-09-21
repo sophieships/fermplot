@@ -1,0 +1,169 @@
+"""Session and query doubles shared by the endpoint and service suites.
+
+`FakeQuery` records the criteria it is handed instead of evaluating them, so the rows a
+test hands it come back whatever the code under test filtered on. Identity lookups need
+the opposite and use `identity_doubles.FakeQuery`, which evaluates every criterion.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID, uuid4
+
+from app.models.domain import (
+    CurationAction,
+    DataSource,
+    IngestionJob,
+    Measurement,
+    MeasurementRaw,
+    MeasurementType,
+    MetricMapping,
+    Unit,
+    UnitAlias,
+)
+
+_UNSET = object()
+
+
+class FakeQuery:
+    """Chainable query double that records its criteria and pages preset rows."""
+
+    def __init__(self, items=(), *, first: Any = _UNSET, count_value: int | None = None):
+        self.items = list(items)
+        self.criteria: list[Any] = []
+        self.filter_calls = 0
+        self._first = first
+        self._count_value = count_value
+        self._offset = 0
+        self._limit: int | None = None
+
+    def filter(self, *criteria, **_kwargs):
+        self.filter_calls += 1
+        self.criteria.extend(criteria)
+        return self
+
+    def _chain(self, *_args, **_kwargs):
+        return self
+
+    join = _chain
+    outerjoin = _chain
+    select_from = _chain
+    order_by = _chain
+    group_by = _chain
+    having = _chain
+    distinct = _chain
+    options = _chain
+    populate_existing = _chain
+    with_for_update = _chain
+
+    def offset(self, offset):
+        self._offset = offset
+        return self
+
+    def limit(self, limit):
+        self._limit = limit
+        return self
+
+    def count(self):
+        return len(self.items) if self._count_value is None else self._count_value
+
+    def _page(self):
+        end = None if self._limit is None else self._offset + self._limit
+        return self.items[self._offset : end]
+
+    def all(self):
+        return self._page()
+
+    def first(self):
+        if self._first is not _UNSET:
+            return self._first
+        page = self._page()
+        return page[0] if page else None
+
+
+class _NoopTransaction:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return False
+
+
+class FakeRemapSession:
+    """Session double over the rows a metric remap reads and writes."""
+
+    def __init__(
+        self,
+        *,
+        mapping,
+        metrics,
+        units,
+        data_source,
+        raw_count=3,
+        curated_count=3,
+    ):
+        self.mapping = mapping
+        self.metrics = {metric.id: metric for metric in metrics}
+        self.metrics_by_code = {metric.code: metric for metric in metrics}
+        self.units = {unit.id: unit for unit in units}
+        self.units_by_symbol = {unit.symbol: unit for unit in units}
+        self.data_source = data_source
+        self.raw_count = raw_count
+        self.curated_count = curated_count
+        self.actions = {}
+        self.jobs = {}
+        self.added = []
+        self.flush_count = 0
+        self.rollback_count = 0
+
+    def get(self, model, value):
+        key = value if isinstance(value, UUID) else UUID(str(value))
+        if model is MetricMapping and key == self.mapping.id:
+            return self.mapping
+        if model is MeasurementType:
+            return self.metrics.get(key)
+        if model is Unit:
+            return self.units.get(key)
+        if model is DataSource and key == self.data_source.id:
+            return self.data_source
+        if model is CurationAction:
+            return self.actions.get(key)
+        return None
+
+    def query(self, model):
+        if model is MetricMapping:
+            return FakeQuery([self.mapping])
+        if model is MeasurementType:
+            return FakeQuery(list(self.metrics_by_code.values()))
+        if model is Unit:
+            return FakeQuery(list(self.units_by_symbol.values()))
+        if model is UnitAlias:
+            return FakeQuery([])
+        if model is MeasurementRaw:
+            return FakeQuery([], count_value=self.raw_count)
+        if model is Measurement:
+            return FakeQuery([], count_value=self.curated_count)
+        raise AssertionError(f"Unexpected query for {model!r}")
+
+    def add(self, value):
+        if isinstance(value, CurationAction) and value.id is None:
+            value.id = uuid4()
+        if isinstance(value, CurationAction):
+            self.actions[value.id] = value
+        if isinstance(value, IngestionJob) and value.id is None:
+            value.id = uuid4()
+        if isinstance(value, IngestionJob):
+            self.jobs[value.id] = value
+        self.added.append(value)
+
+    def execute(self, statement):
+        self.added.append(statement)
+
+    def flush(self):
+        self.flush_count += 1
+
+    def rollback(self):
+        self.rollback_count += 1
+
+    def begin_nested(self):
+        return _NoopTransaction()

@@ -6,115 +6,14 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.models.domain import (
-    CurationAction,
     DataSource,
-    IngestionJob,
-    Measurement,
-    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Unit,
-    UnitAlias,
 )
 from app.services.audit_context import AuditContext
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
-
-
-class FakeQuery:
-    """Minimal query double for RemapHandler tests."""
-
-    def __init__(self, items, *, count_value=None):
-        self.items = list(items)
-        self.count_value = count_value if count_value is not None else len(self.items)
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def join(self, *args, **kwargs):
-        return self
-
-    def first(self):
-        return self.items[0] if self.items else None
-
-    def count(self):
-        return self.count_value
-
-    def all(self):
-        return list(self.items)
-
-
-class FakeSession:
-    """Small session double for handler tests."""
-
-    def __init__(self, *, mapping, metrics, units, data_source):
-        self.mapping = mapping
-        self.metrics = {metric.id: metric for metric in metrics}
-        self.metrics_by_code = {metric.code: metric for metric in metrics}
-        self.units = {unit.id: unit for unit in units}
-        self.units_by_symbol = {unit.symbol: unit for unit in units}
-        self.data_source = data_source
-        self.actions = {}
-        self.jobs = {}
-        self.added = []
-        self.flush_count = 0
-        self.rollback_count = 0
-
-    def get(self, model, value):
-        key = value if isinstance(value, UUID) else UUID(str(value))
-        if model is MetricMapping and key == self.mapping.id:
-            return self.mapping
-        if model is MeasurementType:
-            return self.metrics.get(key)
-        if model is Unit:
-            return self.units.get(key)
-        if model is DataSource and key == self.data_source.id:
-            return self.data_source
-        if model is CurationAction:
-            return self.actions.get(key)
-        return None
-
-    def query(self, model):
-        if model is MetricMapping:
-            return FakeQuery([self.mapping])
-        if model is MeasurementType:
-            return FakeQuery(list(self.metrics_by_code.values()))
-        if model is Unit:
-            return FakeQuery(list(self.units_by_symbol.values()))
-        if model is UnitAlias:
-            return FakeQuery([])
-        if model is MeasurementRaw:
-            return FakeQuery([], count_value=3)
-        if model is Measurement:
-            return FakeQuery([], count_value=3)
-        raise AssertionError(f"Unexpected query for {model!r}")
-
-    def add(self, value):
-        if isinstance(value, CurationAction) and value.id is None:
-            value.id = uuid4()
-        if isinstance(value, CurationAction):
-            self.actions[value.id] = value
-        if isinstance(value, IngestionJob) and value.id is None:
-            value.id = uuid4()
-        if isinstance(value, IngestionJob):
-            self.jobs[value.id] = value
-        self.added.append(value)
-
-    def flush(self):
-        self.flush_count += 1
-
-    def rollback(self):
-        self.rollback_count += 1
-
-    def begin_nested(self):
-        return _NoopTransaction()
-
-
-class _NoopTransaction:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        return False
+from tests.db_doubles import FakeRemapSession
 
 
 class FakePipeline:
@@ -194,7 +93,7 @@ def _fixture():
         candidates_json=["old_metric"],
         is_confirmed=False,
     )
-    db = FakeSession(
+    db = FakeRemapSession(
         mapping=mapping,
         metrics=[new_metric, old_metric],
         units=[unit],
