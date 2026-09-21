@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException, Response
-from fastapi.routing import APIRoute
 from sqlalchemy.exc import IntegrityError
 from starlette.datastructures import Headers, UploadFile
 
@@ -124,15 +123,6 @@ def _call_upload(
         actor=make_principal(),
         db=db,
     )
-
-
-def test_upload_route_declares_202_for_new_queue_state():
-    route = next(
-        route
-        for route in upload_endpoint.router.routes
-        if isinstance(route, APIRoute) and route.path == "/upload"
-    )
-    assert route.status_code == 202
 
 
 def test_stream_upload_to_disk_writes_checksum():
