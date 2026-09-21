@@ -42,38 +42,36 @@ describe('metricsAPI', () => {
     mockFetch.mockReset();
   });
 
-  it('validates list responses with display_name fields', async () => {
+  it.each([
+    {
+      shape: 'list',
+      body: { metrics: [metricListItem], total: 1 },
+      request: () => metricsAPI.list({ include_unreviewed: true }),
+      url: 'http://localhost:3100/api/metrics?include_unreviewed=true',
+      expected: { metrics: [{ display_name: 'Glucose Concentration' }] },
+    },
+    {
+      shape: 'detail',
+      body: metricDetail,
+      request: () => metricsAPI.get('glucose_conc'),
+      url: 'http://localhost:3100/api/metrics/glucose_conc',
+      expected: { display_name: 'Glucose Concentration', validation_min: 0 },
+    },
+  ])('validates $shape responses with display_name fields', async ({
+    body,
+    request,
+    url,
+    expected,
+  }) => {
     mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ metrics: [metricListItem], total: 1 }), {
+      new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })
     );
 
-    const result = await metricsAPI.list({ include_unreviewed: true });
+    await expect(request()).resolves.toMatchObject(expected);
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:3100/api/metrics?include_unreviewed=true',
-      expect.objectContaining({ method: 'GET' })
-    );
-    expect(result.metrics[0].display_name).toBe('Glucose Concentration');
-  });
-
-  it('validates detail responses with display_name fields', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify(metricDetail), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
-
-    const result = await metricsAPI.get('glucose_conc');
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:3100/api/metrics/glucose_conc',
-      expect.objectContaining({ method: 'GET' })
-    );
-    expect(result.display_name).toBe('Glucose Concentration');
-    expect(result.validation_min).toBe(0);
+    expect(mockFetch).toHaveBeenCalledWith(url, expect.objectContaining({ method: 'GET' }));
   });
 });

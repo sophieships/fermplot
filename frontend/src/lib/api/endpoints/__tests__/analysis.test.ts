@@ -76,57 +76,46 @@ describe('analysis API client', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('filters the analysis-run list by run', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
+  it.each([
+    {
+      reads: 'the analysis-run list filtered by run',
+      body: {
         analysis_runs: [analysisRunResponse],
         total: 1,
         limit: 50,
         offset: 0,
         has_more: false,
-      })
-    );
-
-    const listed = await analysisAPI.list({ run_id: runId, limit: 50 });
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/analysis-runs?run_id=${runId}&limit=50`,
-      expect.any(Object)
-    );
-    expect(listed.analysis_runs[0].id).toBe(analysisRunId);
-  });
-
-  it('gets one analysis run', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(analysisRunResponse));
-
-    const fetched = await analysisAPI.get(analysisRunId);
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/analysis-runs/${analysisRunId}`,
-      expect.any(Object)
-    );
-    expect(fetched.analysis_type).toBe('growth_rate');
-  });
-
-  it('reads derived metrics for a run under a quality filter', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
+      },
+      request: () => analysisAPI.list({ run_id: runId, limit: 50 }),
+      url: `http://localhost:3100/api/analysis-runs?run_id=${runId}&limit=50`,
+      expected: { analysis_runs: [{ id: analysisRunId }] },
+    },
+    {
+      reads: 'one analysis run',
+      body: analysisRunResponse,
+      request: () => analysisAPI.get(analysisRunId),
+      url: `http://localhost:3100/api/analysis-runs/${analysisRunId}`,
+      expected: { analysis_type: 'growth_rate' },
+    },
+    {
+      reads: 'derived metrics for a run under a quality filter',
+      body: {
         run_id: runId,
         requested_quality_filter: ['good'],
         current_lineage_hash: 'abc',
         metrics: [derivedMetricResponse],
         total: 1,
-      })
-    );
+      },
+      request: () => analysisAPI.derivedMetrics(runId, { quality: 'good' }),
+      url: `http://localhost:3100/api/runs/${runId}/derived-metrics?quality=good`,
+      expected: { requested_quality_filter: ['good'], metrics: [{ version: 1 }] },
+    },
+  ])('reads $reads', async ({ body, request, url, expected }) => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(body));
 
-    const metrics = await analysisAPI.derivedMetrics(runId, { quality: 'good' });
+    await expect(request()).resolves.toMatchObject(expected);
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/runs/${runId}/derived-metrics?quality=good`,
-      expect.any(Object)
-    );
-    expect(metrics.requested_quality_filter).toEqual(['good']);
-    expect(metrics.metrics[0].version).toBe(1);
+    expect(mockFetch).toHaveBeenCalledWith(url, expect.any(Object));
   });
 
   it('attempts each write exactly once', async () => {
