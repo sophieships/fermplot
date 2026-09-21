@@ -186,11 +186,7 @@ describe('comparison colours follow the run, not the panel', () => {
 });
 
 describe('runSlotIsDashed', () => {
-  it('leaves the eight palette slots solid', () => {
-    expect([0, 7].map(runSlotIsDashed)).toEqual([false, false]);
-  });
-
-  it('dashes the runs that are reusing a colour', () => {
-    expect([8, 11].map(runSlotIsDashed)).toEqual([true, true]);
+  it('dashes only the runs past the eight palette slots, which reuse a colour', () => {
+    expect([0, 7, 8, 11].map(runSlotIsDashed)).toEqual([false, false, true, true]);
   });
 });
