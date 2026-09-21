@@ -201,3 +201,20 @@ including the original action identity and run revisions, without executing work
 advancing revisions. Reusing it for different input returns 409. Concurrent copies
 serialize before execution, and successful and failed outcomes survive a restart in
 the existing append-only audit ledger. A request without a key is a new intent.
+
+
+## Rejected target identity amendment (2026-09-20)
+
+A stored `target_identity` field that does not hold the value its shape requires —
+`primary.data_source_id`, `secondary.measurement_type_id` or
+`secondary.acquisition_id` that is not a UUID, or `secondary.ts_utc` that is not an
+ISO 8601 timestamp — is rejected with the field and the value named, not resolved
+to "no target found".
+
+Resolving current targets for a reversal raises a curation validation error whose
+message names the field and the value, so the caller sees a `422` naming what was
+rejected instead of a `404` that reads as a deleted row. Replay cannot fail a
+reprocess over one bad ledger row, so it records the action as an orphan as
+before, and the `curation_orphaned` audit event's `after` payload gains
+`rejected_identity`: the same message, or null when the orphan is an ordinary
+missing target.

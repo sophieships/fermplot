@@ -23,6 +23,7 @@ from app.models.domain import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JsonValue, MeasurementSnapshot
+from app.services.curation_errors import CurationValidationError
 from app.services.curation_target_identity import TargetIdentity
 
 REPLAYABLE_ACTIONS = frozenset(
@@ -103,6 +104,7 @@ def replay_curation_actions(
     for action in actions:
         identities = cast(list[TargetIdentity], action.target_identity or [])
         replayed_measurements: list[Measurement] = []
+        rejected_identity: str | None = None
         if action.action_type == "remap_metric":
             replayed = _column_target_exists(identities, generation_columns)
         else:
@@ -112,18 +114,23 @@ def replay_curation_actions(
             )
             if not target_indexes:
                 continue
-            replayed_measurements = _resolve_measurement_targets(
-                [identities[index] for index in target_indexes],
-                primary_index,
-                secondary_index,
-            )
-            replayed = len(replayed_measurements) == len(
-                target_indexes
-            ) and _apply_action_after_state(
-                action,
-                target_indexes,
-                replayed_measurements,
-            )
+            try:
+                replayed_measurements = _resolve_measurement_targets(
+                    [identities[index] for index in target_indexes],
+                    primary_index,
+                    secondary_index,
+                )
+            except CurationValidationError as exc:
+                rejected_identity = str(exc)
+                replayed = False
+            else:
+                replayed = len(replayed_measurements) == len(
+                    target_indexes
+                ) and _apply_action_after_state(
+                    action,
+                    target_indexes,
+                    replayed_measurements,
+                )
 
         event = "curation_replayed" if replayed else "curation_orphaned"
         destination = replayed_action_ids if replayed else orphaned_action_ids
@@ -140,6 +147,7 @@ def replay_curation_actions(
                 "curation_action_id": str(action.id),
                 "ingestion_job_id": str(job.id),
                 "measurement_ids": [str(measurement.id) for measurement in replayed_measurements],
+                "rejected_identity": rejected_identity,
             },
             workspace_id=data_source.workspace_id,
             idempotency_key=_replay_event_key(job, event, action),
@@ -160,7 +168,12 @@ def resolve_current_measurement_targets(
     identities: Sequence[TargetIdentity],
     workspace_id,
 ) -> list[Measurement]:
-    """Resolve stable identities through source-scoped canonical lookups."""
+    """Resolve stable identities through source-scoped canonical lookups.
+
+    Raises:
+        CurationValidationError: If a stored identity field holds a value that is not a
+            UUID or an ISO 8601 timestamp, naming the field and the value.
+    """
     _lock_identity_data_sources(
         db,
         identities=identities,
@@ -209,6 +222,20 @@ def _lock_identity_data_sources(
         .with_for_update(read=True, of=DataSource)
         .all()
     )
+
+
+def _identity_uuid(field: str, value: str) -> UUID:
+    """Parse one stored identity UUID.
+
+    Raises:
+        CurationValidationError: If the field does not hold a UUID, naming the value.
+    """
+    try:
+        return UUID(value)
+    except ValueError as exc:
+        raise CurationValidationError(
+            f"Curation target identity {field} is {value!r}, which is not a UUID"
+        ) from exc
 
 
 def _generation_measurement_indexes(
@@ -296,10 +323,7 @@ def _resolve_current_measurement_target(
             and not isinstance(row_index, bool)
             and isinstance(column_name, str)
         ):
-            try:
-                primary_source_id = UUID(data_source_id)
-            except ValueError:
-                return None
+            primary_source_id = _identity_uuid("primary.data_source_id", data_source_id)
             primary_matches = (
                 _canonical_measurement_query(db, workspace_id)
                 .filter(
@@ -318,10 +342,9 @@ def _resolve_current_measurement_target(
     if secondary_key is None:
         return None
     acquisition_id, measurement_type_id, time_field, time_value = secondary_key
-    try:
-        parsed_measurement_type_id = UUID(measurement_type_id)
-    except ValueError:
-        return None
+    parsed_measurement_type_id = _identity_uuid(
+        "secondary.measurement_type_id", measurement_type_id
+    )
     secondary_query = _canonical_measurement_query(db, workspace_id).filter(
         Measurement.measurement_type_id == parsed_measurement_type_id,
         getattr(Measurement, time_field) == time_value,
@@ -389,16 +412,17 @@ def _identity_secondary_key(
     if acquisition_id is not None:
         if not isinstance(acquisition_id, str):
             return None
-        try:
-            acquisition_id = str(UUID(acquisition_id))
-        except ValueError:
-            return None
+        acquisition_id = str(_identity_uuid("secondary.acquisition_id", acquisition_id))
     ts_utc = secondary.get("ts_utc")
     if isinstance(ts_utc, str):
         try:
-            return acquisition_id, measurement_type_id, "ts_utc", datetime.fromisoformat(ts_utc)
-        except ValueError:
-            return None
+            parsed_ts_utc = datetime.fromisoformat(ts_utc)
+        except ValueError as exc:
+            raise CurationValidationError(
+                f"Curation target identity secondary.ts_utc is {ts_utc!r}, "
+                "which is not an ISO 8601 timestamp"
+            ) from exc
+        return acquisition_id, measurement_type_id, "ts_utc", parsed_ts_utc
     time_hours = secondary.get("time_hours")
     if isinstance(time_hours, int | float) and not isinstance(time_hours, bool):
         return acquisition_id, measurement_type_id, "time_hours", float(time_hours)
