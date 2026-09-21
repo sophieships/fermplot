@@ -105,26 +105,19 @@ def test_bounded_selection_contract_fixture_matches_downsample_series(case):
         assert any(math.isnan(value) for value in values if isinstance(value, float))
 
 
-def test_under_cap_series_is_returned_unchanged():
-    times = [0.0, 1.0, 2.0, 3.0]
-    values = [10.0, 11.0, 12.0, 13.0]
+@pytest.mark.parametrize(
+    ("count", "max_points"),
+    [pytest.param(4, 100, id="under-cap"), pytest.param(50, 50, id="exactly-at-cap")],
+)
+def test_a_series_within_the_cap_is_returned_unchanged(count, max_points):
+    times = [float(index) for index in range(count)]
+    values = [float(10 + index) for index in range(count)]
 
-    kept_times, kept_values, original_count = downsample_series(times, values, 100)
-
-    assert kept_times == times
-    assert kept_values == values
-    assert original_count == 4
-
-
-def test_exactly_at_cap_is_returned_unchanged():
-    times = [float(i) for i in range(50)]
-    values = [float(i) for i in range(50)]
-
-    kept_times, kept_values, original_count = downsample_series(times, values, 50)
+    kept_times, kept_values, original_count = downsample_series(times, values, max_points)
 
     assert kept_times == times
     assert kept_values == values
-    assert original_count == 50
+    assert original_count == count
 
 
 def test_global_extrema_survive_decimation():
