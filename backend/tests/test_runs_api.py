@@ -43,7 +43,7 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.api.endpoints.runs import archive_run, get_run, update_run
-from app.services.downsample import downsample_series
+from tests.downsample_reference import downsample_series
 from app.services.run_data_revisions import RunDataRevision
 from app.services.run_data_revisions import parse_data_revision_wire
 from app.services.retained_measurements import (

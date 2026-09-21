@@ -1,7 +1,4 @@
-"""Reference oracle for retained-measurement SQL decimation.
-
-This module is test-only and must not gain production callers.
-"""
+"""Reference oracle for retained-measurement SQL decimation."""
 
 from __future__ import annotations
 
