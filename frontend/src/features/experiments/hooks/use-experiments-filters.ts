@@ -45,7 +45,11 @@ function fromQuery(searchParams: URLSearchParams): ExperimentsQueryState {
 
 export function useExperimentsFilters() {
   // Search edits replace after a pause: a push per keystroke would fill history.
-  const { state, commit, commitDebounced } = useUrlQueryState(fromQuery, toQueryString, 300);
+  const { state, commit, commitDebounced, setPage, correctPage } = useUrlQueryState(
+    fromQuery,
+    toQueryString,
+    300
+  );
   const { filters, page } = state;
   const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
 
@@ -64,18 +68,6 @@ export function useExperimentsFilters() {
         (current) => ({ filters: { ...current.filters, status }, page: FIRST_PAGE }),
         'replace'
       ),
-    [commit]
-  );
-
-  // Page moves push so Back walks the pages.
-  const setPage = useCallback(
-    (nextPage: number) => commit((current) => ({ ...current, page: nextPage }), 'push'),
-    [commit]
-  );
-
-  // Replace, not push: pushing a correction of an unusable URL traps Back on this page.
-  const correctPage = useCallback(
-    (nextPage: number) => commit((current) => ({ ...current, page: nextPage }), 'replace'),
     [commit]
   );
 

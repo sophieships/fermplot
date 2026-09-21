@@ -129,7 +129,11 @@ function fromQuery(searchParams: URLSearchParams): RunsQueryState {
 
 export function useRunsFilters() {
   // Filter edits replace after a pause: a push per keystroke would fill history.
-  const { state, commit, commitDebounced } = useUrlQueryState(fromQuery, toQueryString, 300);
+  const { state, commit, commitDebounced, setPage, correctPage } = useUrlQueryState(
+    fromQuery,
+    toQueryString,
+    300
+  );
   const { filters, page, sort, metricColumns } = state;
   const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
 
@@ -141,18 +145,6 @@ export function useRunsFilters() {
         page: FIRST_PAGE,
       })),
     [commitDebounced]
-  );
-
-  // Page moves push so Back walks the pages (#538).
-  const setPage = useCallback(
-    (nextPage: number) => commit((current) => ({ ...current, page: nextPage }), 'push'),
-    [commit]
-  );
-
-  // Replace, not push: pushing a correction of an unusable URL traps Back on this page.
-  const correctPage = useCallback(
-    (nextPage: number) => commit((current) => ({ ...current, page: nextPage }), 'replace'),
-    [commit]
   );
 
   const setSort = useCallback(

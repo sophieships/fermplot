@@ -19,9 +19,11 @@ export interface UrlQueryState<S> {
   state: S;
   commit: (update: (current: S) => S, history: HistoryMode) => void;
   commitDebounced: (update: (current: S) => S) => void;
+  setPage: (page: number) => void;
+  correctPage: (page: number) => void;
 }
 
-export function useUrlQueryState<S>(
+export function useUrlQueryState<S extends { page: number }>(
   fromQuery: (searchParams: URLSearchParams) => S,
   toQuery: (state: S) => string,
   debounceMs: number
@@ -80,6 +82,18 @@ export function useUrlQueryState<S>(
     [advance, writeDebounced]
   );
 
+  // Page moves push so Back walks the pages (#538).
+  const setPage = useCallback(
+    (page: number) => commit((current) => ({ ...current, page }), 'push'),
+    [commit]
+  );
+
+  // Replace, not push: pushing a correction of an unusable URL traps Back on this page.
+  const correctPage = useCallback(
+    (page: number) => commit((current) => ({ ...current, page }), 'replace'),
+    [commit]
+  );
+
   // /runs is already mounted when the palette pushes /runs?program=…, so the lazy useState
   // initializer never runs again; this effect re-seeds the state from the URL (#470).
   const queryString = searchParams.toString();
@@ -93,5 +107,5 @@ export function useUrlQueryState<S>(
     setState(seeded);
   }, [queryString, writeDebounced]);
 
-  return { state, commit, commitDebounced };
+  return { state, commit, commitDebounced, setPage, correctPage };
 }
