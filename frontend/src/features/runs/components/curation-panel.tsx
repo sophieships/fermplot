@@ -180,7 +180,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       const response = await curationAPI.listRunActions(runId);
       setActions(response.actions);
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to load curation actions';
+      const errorMessage = getApiErrorMessage(err);
       setError(errorMessage);
       throw new Error(errorMessage);
     } finally {
@@ -242,7 +242,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         result ? mutationRevision(result, runId) : undefined
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Curation action failed');
+      setError(getApiErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -274,7 +274,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setEditValue('');
       await finishMutation('Value edit applied.', mutationRevision(result, runId));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Value edit failed');
+      setError(getApiErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -288,7 +288,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       await finishMutation('Curation action reversed.', mutationRevision(result, runId));
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Reverse failed');
+      setError(getApiErrorMessage(err));
       return false;
     } finally {
       setSubmitting(false);

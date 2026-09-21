@@ -15,6 +15,7 @@ import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { useChartTheme } from '@/lib/chart-theme';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   type EvidenceRenderOptions,
@@ -318,7 +319,7 @@ export default function TemplatesView() {
           <Alert variant="error" className="flex items-center gap-3">
             <AlertDescription className="flex-1">
               Could not load the starter templates:{' '}
-              {query.error instanceof Error ? query.error.message : 'unknown failure'}
+              {getApiErrorMessage(query.error)}
             </AlertDescription>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
               Retry

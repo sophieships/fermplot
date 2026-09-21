@@ -14,7 +14,10 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
 }));
 
-vi.mock('@/lib/error-utils', () => ({ logError: vi.fn() }));
+vi.mock('@/lib/error-utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/error-utils')>()),
+  logError: vi.fn(),
+}));
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';

@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { ExperimentsListParams } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { ExperimentsNoMatches, ExperimentsOnboarding } from './components/experiments-empty-state';
 import { ExperimentsSkeleton, ExperimentsTableSkeleton } from './components/experiments-skeleton';
 import { ExperimentsTable } from './components/experiments-table';
@@ -57,11 +58,7 @@ function ExperimentsViewContent() {
   }, [correctPage, page, query.isPlaceholderData, response]);
 
   const firstLoad = query.isPending;
-  const errorMessage = query.error
-    ? query.error instanceof Error
-      ? query.error.message
-      : 'Failed to load experiments'
-    : null;
+  const errorMessage = query.error ? getApiErrorMessage(query.error) : null;
   const onboarding = Boolean(response) && total === 0 && !hasActiveFilters;
   const experiments = response?.experiments ?? [];
 

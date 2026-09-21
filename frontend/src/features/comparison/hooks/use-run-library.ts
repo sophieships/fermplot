@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
-import { logError } from '@/lib/error-utils';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 
 export const RUN_LIBRARY_PAGE_SIZE = 50;
@@ -72,7 +72,7 @@ export function useRunLibrary(
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err, { context: 'useRunLibrary.load' });
-      setError(err instanceof Error ? err.message : 'Failed to load runs');
+      setError(getApiErrorMessage(err));
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null;

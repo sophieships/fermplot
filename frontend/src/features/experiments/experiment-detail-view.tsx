@@ -1,6 +1,7 @@
 'use client';
 
 import { isAccessRefusal } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { ExperimentDesignExport } from './components/experiment-design-export';
 import { ExperimentRunsSection } from './components/experiment-runs-section';
 import { ExperimentMove } from './components/experiment-move';
@@ -32,11 +33,7 @@ import { ExperimentStatusBadge } from './components/experiment-status-badge';
 import { ExperimentAuthoring } from './components/experiment-authoring';
 import { ExperimentActivity } from './components/experiment-activity';
 import { isExperimentNotFound, useExperiment } from './hooks/use-experiment';
-import {
-  errorMessage,
-  experimentDisplayName,
-  experimentRunsHref,
-} from './lib/experiment-utils';
+import { experimentDisplayName, experimentRunsHref } from './lib/experiment-utils';
 
 function DescriptionSection({ experiment }: { experiment: Experiment }) {
   const description = experiment.description?.trim();
@@ -85,7 +82,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   if (query.error) {
     return (
       <ExperimentLoadError
-        message={errorMessage(query.error, 'Failed to load experiment')}
+        message={getApiErrorMessage(query.error)}
         onRetry={() => void query.refetch()}
       />
     );

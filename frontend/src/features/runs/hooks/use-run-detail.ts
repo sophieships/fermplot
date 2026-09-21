@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
-import { logError } from '@/lib/error-utils';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { runDataRunKey } from '@/features/runs/lib/run-data-query';
 import {
   isNewerDataRevision,
@@ -103,7 +103,7 @@ export function useRunDetail(runId: string): UseRunDetailResult {
         if (!background || !hasCurrentRun) {
           setFailureRunId(runId);
           if (isAPIError(caught) && caught.status === 404) setNotFound(true);
-          else setError(caught instanceof Error ? caught.message : 'Failed to load run');
+          else setError(getApiErrorMessage(caught));
         }
       } finally {
         if (!controller.signal.aborted && (!background || !hasCurrentRun)) setLoading(false);

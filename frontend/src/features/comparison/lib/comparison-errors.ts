@@ -1,4 +1,5 @@
 import { isAPIError } from '@/lib/api/errors';
+import { detailEntryText, getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 
 /**
@@ -13,23 +14,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const DEFAULT_STRICT_COMPATIBILITY_MESSAGE = 'Comparison compatibility check failed';
 const INVALID_COMPARISON_REQUEST_MESSAGE = 'Invalid comparison request';
 
-function formatDetailEntry(entry: unknown): string | null {
-  if (typeof entry === 'string') return entry || null;
-  if (!isRecord(entry)) return null;
-  const code = typeof entry.code === 'string' ? entry.code : null;
-  // FastAPI validation errors expose `msg`; strict warnings expose `message`.
-  const message =
-    typeof entry.message === 'string'
-      ? entry.message
-      : typeof entry.msg === 'string'
-        ? entry.msg
-        : null;
-  if (code && message) return `${code}: ${message}`;
-  return message ?? code;
-}
-
 function collectDetailEntries(entries: unknown[]): string[] {
-  return entries.map(formatDetailEntry).filter((entry): entry is string => Boolean(entry));
+  return entries.map(detailEntryText).filter((entry): entry is string => Boolean(entry));
 }
 
 export function formatStrictComparisonError(err: unknown): string | null {
@@ -61,8 +47,5 @@ export function formatStrictComparisonError(err: unknown): string | null {
 }
 
 export function formatComparisonError(err: unknown): string {
-  return (
-    formatStrictComparisonError(err) ??
-    (err instanceof Error ? err.message : 'Failed to load comparison')
-  );
+  return formatStrictComparisonError(err) ?? getApiErrorMessage(err);
 }

@@ -24,7 +24,3 @@ export function compareHref(runIds: readonly string[]): string {
   params.set('runs', runIds.join(','));
   return `/analytics/compare?${params.toString()}`;
 }
-
-export function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}

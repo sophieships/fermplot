@@ -27,6 +27,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import type { BoardMode, BoardRead, BoardState } from '@/lib/validation/boards.schema';
 import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
 import { useBoardPages } from './hooks/use-boards';
@@ -149,7 +150,7 @@ export default function BoardsView() {
           <Alert variant="error" className="flex shrink-0 items-center gap-3">
             <AlertDescription className="flex-1">
               Could not load boards:{' '}
-              {query.error instanceof Error ? query.error.message : 'unknown failure'}
+              {getApiErrorMessage(query.error)}
             </AlertDescription>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
               Retry

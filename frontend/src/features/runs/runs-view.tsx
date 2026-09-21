@@ -12,7 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
-import { getErrorMessage, logError } from '@/lib/error-utils';
+import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { readStored, writeStored } from '@/lib/storage';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -214,8 +214,7 @@ function RunsViewContent() {
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err);
-      const message = err instanceof Error ? err.message : 'Failed to load runs';
-      setError(message);
+      setError(getApiErrorMessage(err));
     } finally {
       if (requestControllerRef.current === controller) {
         requestControllerRef.current = null;
