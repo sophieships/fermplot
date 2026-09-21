@@ -60,6 +60,50 @@ material complexity), p95 does not regress, and the collected test count is unch
 `make ci-timing-report` reports p50 and p95 per lane from `.ci-timings/lanes.ndjson`.
 Record test counts beside durations so "faster" cannot mean "ran less".
 
+## Hosted test evidence
+
+The backend job publishes `ci-timings-<run-id>-<attempt>-backend` for 14 days,
+including after test failures. It contains:
+
+- `lanes.ndjson`: unit and integration wall time, outcome, exact source SHA, run
+  attempt, invocation, runner name and environment, CPU count, worker count and
+  JUnit counts. Cache persistence is recorded as unmeasured; it does not establish
+  that a cache was warm.
+- `unit.xml` and `integration.xml`: JUnit results with total per-test durations.
+- `<lane>-phases.ndjson`: every setup, call and teardown, with test ID, worker,
+  outcome and start/end timestamps. Reports are written as they arrive, so an
+  interrupted suite retains completed phases even if JUnit could not finish.
+- `<lane>-<worker>-collection.json`: collected, selected and deselected counts.
+  Each worker collects the same suite; compare these counts, never sum them.
+  JUnit counts include skipped tests and setup errors; call-phase records identify
+  test bodies that actually executed.
+
+`make ci-timing-report` separates cohorts by machine, workers, label, cache state
+and workload. Use `scripts/ci_timing.py report --file <download>/lanes.ndjson` for
+downloaded evidence, and `--commit <short-sha>` when comparing revisions. Sum of
+test or phase durations is worker time; lane wall time measures the parallel run.
+
+After a run completes, collect all job and step timings, including skipped and
+failed jobs, without adding a job to the runner queue:
+
+```bash
+python3 scripts/ci_timing.py github-run \
+  --repo sophieships/fermplot-redesign --run-id <id> --attempt <attempt> \
+  > .ci-timings/github-run.json
+```
+
+This uses the authenticated `gh` CLI. Queue time is the API job creation-to-start
+interval, including runner startup; execution time is start-to-completion. The
+report includes final-gate queue time and attempt-to-gate completion separately.
+Reruns use their own attempt start. Missing timestamps stay unknown, and skipped
+jobs contribute no execution time. The report covers every job returned for that
+attempt; it does not certify that the workflow selected the right tests.
+
+Use the same source, test selection, workers and cache conditions for before/after
+measurements. Record competing host work beside the results. Preserve the raw
+evidence with a proposed optimization so reviewers can inspect test-count changes
+and the slowest setup/call phases.
+
 ## Next experiments, by expected payoff
 
 1. More CPUs for the Docker Desktop VM (Settings > Resources, a human setting). 4-6

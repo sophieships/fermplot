@@ -122,6 +122,10 @@ jobs:
     # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
       UV_NO_SYNC: "1"
+      CI_TIMING_FILE: ${{ github.workspace }}/.ci-timings/lanes.ndjson
+      CI_TIMING_LABEL: ci
+      CI_TIMING_WORKLOAD: backend-full
+      PYTHONPATH: ${{ github.workspace }}/scripts
       CI_UNIT_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
       CI_INTEGRATION_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
@@ -149,7 +153,12 @@ jobs:
       # Must stay above "Export integration database environment": conftest.py switches
       # to integration mode at import time when TEST_DATABASE_URL is set.
       - name: Run unit tests
-        run: uv run pytest -n "$CI_UNIT_WORKERS" --dist=worksteal tests -m "not integration"
+        run: >-
+          python3 ../scripts/ci_timing.py run --lane ci-backend-unit
+          --workers "$CI_UNIT_WORKERS" --junit ../.ci-timings/unit.xml --
+          uv run pytest -p ci_timing -n "$CI_UNIT_WORKERS" --dist=worksteal
+          --durations=0 --durations-min=0 --junitxml=../.ci-timings/unit.xml
+          tests -m "not integration"
 
       - name: Validate production worker compose
         working-directory: .
@@ -314,7 +323,13 @@ jobs:
         run: uv run python -m tests.scientific_regression.report prepare
 
       - name: Run integration tests
-        run: uv run python -m app.db.test_database run -- uv run pytest -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20 tests -m "integration and not scale and not containment and not export_containment"
+        run: >-
+          python3 ../scripts/ci_timing.py run --lane ci-integration
+          --workers "$CI_INTEGRATION_WORKERS" --junit ../.ci-timings/integration.xml --
+          uv run python -m app.db.test_database run -- uv run pytest -p ci_timing
+          -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=0 --durations-min=0
+          --junitxml=../.ci-timings/integration.xml
+          tests -m "integration and not scale and not containment and not export_containment"
 
       - name: Require complete scientific profile
         if: ${{ !cancelled() }}
@@ -345,6 +360,16 @@ jobs:
             exit 1
           fi
           uvx pip-audit -r "$req"
+
+      - name: Upload backend timing evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-timings-${{ github.run_id }}-${{ github.run_attempt }}-backend
+          path: .ci-timings/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
 
   scientific:
     name: Scientific regression (focused)
