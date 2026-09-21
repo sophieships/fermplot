@@ -1,4 +1,4 @@
-.PHONY: test-integration help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
+.PHONY: test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -9,6 +9,8 @@ help:
 	@echo "                             frontend static/test/build, Sphinx, integration, containment, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
+	@echo "  make ci-pr BASE_REF=origin/main  The pull-request gate: static checks, selected tests and"
+	@echo "                             the core set; a sensitive diff runs its full lanes instead"
 	@echo "  make test-integration TEST_PATHS=tests/test_example.py  Selected integration tests"
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: only tests the diff (incl. uncommitted)"
 	@echo "                             can affect, via import graphs; unknown inputs run the owning lane"
@@ -84,6 +86,12 @@ ci-changed:
 	@targets="$$(python3 scripts/ci_changed.py --base-ref "$(BASE_REF)" --format targets)"; \
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) $$targets
 
+# CI_PR_DIFF=--github: the hosted job gates the diff that chose its mode, not one
+# recomputed against a base that moved.
+CI_PR_DIFF ?= --base-ref "$(BASE_REF)"
+ci-pr:
+	python3 scripts/test_changed.py $(CI_PR_DIFF) --gate
+
 test-changed:
 	python3 scripts/test_changed.py --base-ref "$(BASE_REF)"
 
@@ -147,6 +155,12 @@ ci-backend-unit:
 	$(BACKEND_SYNC)
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) tests -m "not integration"
 
+# pytest exits 5 when every selected file holds only integration cases.
+test-unit:
+	@test -n "$(TEST_PATHS)" || { echo "test-unit requires TEST_PATHS" >&2; exit 1; }
+	$(BACKEND_SYNC)
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) $(TEST_PATHS) -m "not integration" || [ $$? -eq 5 ]
+
 # ruff from the locked `lint` group, not `uvx`, so the enforced version cannot drift from uv.lock.
 ci-backend-docstyle:
 	$(BACKEND_SYNC)
@@ -171,6 +185,12 @@ ci-frontend-static:
 ci-frontend-test:
 	$(FRONTEND_INSTALL)
 	cd frontend && VITEST_MAX_WORKERS=$(CI_VITEST_WORKERS) bun run test:run
+
+# FRONTEND_TEST_PATHS arrives shell-quoted: route groups put parentheses in test paths.
+test-frontend:
+	@test -n "$(FRONTEND_TEST_PATHS)" || { echo "test-frontend requires FRONTEND_TEST_PATHS" >&2; exit 1; }
+	$(FRONTEND_INSTALL)
+	cd frontend && VITEST_MAX_WORKERS=$(CI_VITEST_WORKERS) bun run vitest run $(FRONTEND_TEST_PATHS)
 
 # Build through Node, not `bun run build`, to match docker/frontend/Dockerfile.
 ci-frontend-build:

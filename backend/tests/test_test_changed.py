@@ -2,6 +2,7 @@
 
 import importlib.util
 import io
+import subprocess
 import sys
 from pathlib import Path
 
@@ -165,3 +166,54 @@ def test_an_integration_only_selection_returns_the_integration_result(monkeypatc
 
     assert test_changed.main(["--paths-from-stdin"]) == integration_exit
     assert commands[-1] == ["make", "test-integration", "TEST_PATHS=tests/test_scientific_regression.py"]
+
+
+def _cli(*flags, paths):
+    return subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--paths-from-stdin", *flags],
+        input="\n".join(paths) + "\n",
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/alembic/versions/0040_example.py",
+        "backend/app/core/auth.py",
+        "backend/tests/conftest.py",
+        "backend/uv.lock",
+        "frontend/bun.lock",
+        ".github/workflows/ci.yml",
+        "scripts/ci_gate.py",
+        "backend/app/workers/response_supervisor.py",
+        "backend/app/services/scientific_methods.py",
+        "brand-new-toolchain.toml",
+    ],
+)
+def test_a_sensitive_or_unknown_path_runs_its_full_lanes_before_merge(path):
+    assert _cli("--mode", paths=[path]).stdout.strip() == "mode=full"
+
+
+def test_an_ordinary_change_runs_the_fast_gate_with_the_core_set():
+    paths = ["backend/app/services/boards.py", "frontend/src/components/ui/button.tsx"]
+    assert _cli("--mode", paths=paths).stdout.strip() == "mode=fast"
+
+    plan = _cli("--gate", "--dry-run", paths=paths).stderr
+    assert "fast gate" in plan
+    for lane in ("ci-backend-docstyle", "test-unit", "test-integration", "ci-frontend-static"):
+        assert lane in plan.split()
+
+
+def test_the_core_set_holds_the_isolation_permission_and_data_path_tests():
+    core = test_changed.core_backend_tests()
+    for name in (
+        "test_workspace_invariants.py",
+        "test_workspace_read_scoping.py",
+        "test_workspace_authorization.py",
+        "test_integration_upload_measurements.py",
+        "test_run_export.py",
+    ):
+        assert f"backend/tests/{name}" in core
