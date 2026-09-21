@@ -567,24 +567,8 @@ class IngestionPipeline:
         ctx: AuditContext,
         running_snapshot: JobSnapshot,
     ) -> None:
-        """Flush failure status and attempt an audit write if the session is usable."""
-        flush_ok = False
-        try:
-            self._db.flush()
-            flush_ok = True
-        except Exception:
-            logger.error(
-                "Failed to flush job failure status for job %s",
-                job.id,
-                exc_info=True,
-            )
-
-        if not flush_ok:
-            logger.error(
-                "Skipping failure audit for job %s because session is unusable after flush failure",
-                job.id,
-            )
-            return
+        """Flush failure status and write the matching audit event."""
+        self._db.flush()
 
         try:
             log_event(

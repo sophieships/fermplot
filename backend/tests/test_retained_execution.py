@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, event, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
@@ -59,9 +59,11 @@ from app.schemas.analysis_results import AnalysisResultRead
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.retained_inputs import RetainedNumber, RetainedProvenance, canonical_retained_bytes
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.series import ManualObservationOrigin
 from app.schemas.study_summary import SummaryOptions
 from app.services import completion_responses, prepared_study
 from app.services import retained_execution as execution
+from app.services import retained_snapshot
 from app.services.acquisitions import create_manual_acquisition
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot
@@ -404,6 +406,16 @@ def test_an_interval_window_is_recorded_in_the_preview_and_the_stored_manifest(s
     assert unbounded.window.kind == "all"
     assert unbounded.result.accounting.outside_window == 0
     assert unbounded.result.value == 2
+
+
+@pytest.mark.integration
+def test_origin_the_python_adapter_rejects_aborts_the_snapshot(scalar_fixture, monkeypatch):
+    monkeypatch.setattr(
+        retained_snapshot, "ORIGIN_ADAPTER", TypeAdapter(ManualObservationOrigin)
+    )
+
+    with pytest.raises(ValidationError):
+        prepare(scalar_fixture)
 
 
 @pytest.mark.integration

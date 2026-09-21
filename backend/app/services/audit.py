@@ -180,37 +180,25 @@ def log_event(
     """Stage an audit log row; the ``audit_logs`` trigger computes ``prev_hash`` and ``row_hash``.
 
     Returns:
-        ``True`` when staged, ``False`` when the failure was swallowed, which
-        only happens in non-strict mode. ``strict`` overrides the environment
-        for callers whose publication requires an audit row.
+        ``True`` when staged, ``False`` when a database failure was dropped in
+        non-strict mode. ``strict`` overrides the environment for callers whose
+        publication requires an audit row. Every other failure propagates.
     """
     strict_mode = _is_strict() if strict is None else strict
-    try:
-        target = TargetType(target_type)
-        values = {
-            "actor": ctx.actor_name,
-            "action": action,
-            "target_type": target.value,
-            "target_id": target_id,
-            "before_json": _normalize_json_payload(before),
-            "after_json": _normalize_json_payload(after),
-            "request_id": ctx.request_id,
-            "ip_address": ctx.ip_address,
-            "user_agent": ctx.user_agent,
-            "workspace_id": workspace_id,
-            "idempotency_key": idempotency_key,
-        }
-    except Exception:
-        logger.error(
-            "Failed to build audit payload values for %s %s (%s)",
-            action,
-            target_type,
-            target_id or "no-target-id",
-            exc_info=True,
-        )
-        if strict_mode:
-            raise
-        return False
+    target = TargetType(target_type)
+    values = {
+        "actor": ctx.actor_name,
+        "action": action,
+        "target_type": target.value,
+        "target_id": target_id,
+        "before_json": _normalize_json_payload(before),
+        "after_json": _normalize_json_payload(after),
+        "request_id": ctx.request_id,
+        "ip_address": ctx.ip_address,
+        "user_agent": ctx.user_agent,
+        "workspace_id": workspace_id,
+        "idempotency_key": idempotency_key,
+    }
 
     try:
         nested = db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
@@ -227,17 +215,6 @@ def log_event(
     except SQLAlchemyError:
         logger.error(
             "Failed to write audit log for %s %s (%s)",
-            action,
-            target_type,
-            target_id or "no-target-id",
-            exc_info=True,
-        )
-        if strict_mode:
-            raise
-        return False
-    except Exception:
-        logger.error(
-            "Unexpected error writing audit log for %s %s (%s)",
             action,
             target_type,
             target_id or "no-target-id",
