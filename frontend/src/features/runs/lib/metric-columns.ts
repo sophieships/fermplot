@@ -46,7 +46,9 @@ export function serialiseMetricColumns(columns: readonly MetricColumn[]): string
 
 export function readStoredMetricColumns(): MetricColumn[] {
   const parsed = readStoredJson(METRIC_COLUMNS_STORAGE_KEY);
-  return Array.isArray(parsed) ? parseMetricColumns(parsed.filter((v) => typeof v === 'string')) : [];
+  return Array.isArray(parsed)
+    ? parseMetricColumns(parsed.filter((v) => typeof v === 'string'))
+    : [];
 }
 
 export function storeMetricColumns(columns: readonly MetricColumn[]): void {
