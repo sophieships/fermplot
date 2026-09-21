@@ -2,7 +2,6 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { unitsAPI } from '@/lib/api/endpoints/units';
-import { logError } from '@/lib/error-utils';
 
 const NO_SYMBOLS: ReadonlyMap<string, string> = new Map();
 
@@ -10,14 +9,7 @@ const NO_SYMBOLS: ReadonlyMap<string, string> = new Map();
 export function useUnitSymbols(): ReadonlyMap<string, string> {
   const { data } = useQuery({
     queryKey: ['units'],
-    queryFn: async () => {
-      try {
-        return await unitsAPI.list();
-      } catch (error) {
-        logError(error, { operation: 'fetchUnits' });
-        throw error;
-      }
-    },
+    queryFn: () => unitsAPI.list(),
     staleTime: 30 * 60 * 1000,
     select: (units) => new Map(units.map((unit) => [unit.id, unit.symbol])),
   });

@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { experimentKeys } from '@/features/experiments/lib/query-keys';
 import { type ExperimentsListParams, experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { logError } from '@/lib/error-utils';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -15,14 +14,7 @@ export function useExperimentList(params: ExperimentsListParams) {
 
   return useQuery({
     queryKey: experimentKeys.list(scopeKey, params),
-    queryFn: async ({ signal }) => {
-      try {
-        return await experimentsAPI.list(params, { signal });
-      } catch (error) {
-        if (!signal.aborted) logError(error, { context: 'useExperimentList' });
-        throw error;
-      }
-    },
+    queryFn: ({ signal }) => experimentsAPI.list(params, { signal }),
     // The previous page stays up while the next one loads; a scope switch remounts the
     // shell, so this never bridges two workspaces.
     placeholderData: (previousData, previousQuery) =>

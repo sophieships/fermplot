@@ -3,7 +3,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { assayResultsAPI } from '@/lib/api/endpoints/samples';
-import { logError } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export interface RunTabCounts {
@@ -20,26 +19,12 @@ export function useRunTabCounts(runId: string): RunTabCounts {
 
   const assays = useQuery({
     queryKey: ['run-assay-count', scopeKey, runId],
-    queryFn: async () => {
-      try {
-        return (await assayResultsAPI.listRun(runId, { limit: 1 })).total;
-      } catch (error) {
-        logError(error, { runId, operation: 'fetchAssayCount' });
-        throw error;
-      }
-    },
+    queryFn: async () => (await assayResultsAPI.listRun(runId, { limit: 1 })).total,
   });
 
   const mappings = useQuery({
     queryKey: ['run-mapping-count', scopeKey, runId],
-    queryFn: async () => {
-      try {
-        return (await metricMappingsAPI.listForRun(runId, { limit: 1 })).total;
-      } catch (error) {
-        logError(error, { runId, operation: 'fetchMappingCount' });
-        throw error;
-      }
-    },
+    queryFn: async () => (await metricMappingsAPI.listForRun(runId, { limit: 1 })).total,
   });
 
   return { assays: assays.data, mappings: mappings.data };
