@@ -228,6 +228,10 @@ def test_timeseries_keeps_every_measurement_at_full_resolution(principal_factory
 
     lines = archive.read("timeseries.csv").decode().splitlines()
     assert len(lines) == len(rows) + 1
+    assert lines[0] == (
+        "time_hours,variable_code,variable_display_name,unit,value,quality,"
+        "acquisition_id,series_id,series_descriptor,observation_origin,ineligibility_reason"
+    )
 
 
 def _run_event_session(run_id, event_ids):

@@ -1086,24 +1086,37 @@ class TestRunEndpointsWithMocks:
         assert ordering == ["runs.name ASC NULLS LAST", "runs.id DESC"]
 
     @pytest.mark.parametrize("field", get_args(RunSortField))
-    def test_list_runs_serves_a_page_for_every_allowed_sort_field(self, field):
-        from app.api.endpoints.runs import list_runs
+    def test_every_allowed_sort_field_orders_by_something_of_its_own(self, field):
+        from app.api.endpoints.runs import _run_sort_criteria
 
-        mock_db = MagicMock()
-        mock_run = self._create_mock_run()
-        mock_db.query.return_value = self._list_runs_query([mock_run])
+        ascending, tiebreak = self._compiled(_run_sort_criteria(field, "asc"))
+        (descending, _) = self._compiled(_run_sort_criteria(field, "desc"))
 
-        result = list_runs(
-            request=make_mock_request(),
-            filters=self._no_filters(),
-            sort=field,
-            order="asc",
-            limit=50,
-            offset=0,
-            db=mock_db,
-        )
+        assert ascending.endswith("ASC NULLS LAST")
+        assert descending.endswith("DESC NULLS LAST")
+        assert tiebreak == "runs.id DESC"
 
-        assert [run.id for run in result.runs] == [str(mock_run.id)]
+    def test_sort_fields_do_not_share_an_expression(self):
+        from app.api.endpoints.runs import _run_sort_criteria
+
+        expressions = {
+            self._compiled(_run_sort_criteria(field, "asc"))[0]
+            for field in get_args(RunSortField)
+        }
+        assert len(expressions) == len(get_args(RunSortField))
+
+    @pytest.mark.parametrize("field", ["program", "site", "scale_l"])
+    def test_metadata_sort_fields_read_the_metadata_column(self, field):
+        from app.api.endpoints.runs import _run_sort_criteria
+
+        expression = self._compiled(_run_sort_criteria(field, "asc"))[0]
+        assert f"runs.metadata -> '{field}'" in expression
+
+    def test_duration_sort_uses_the_absolute_span(self):
+        from app.api.endpoints.runs import _run_sort_criteria
+
+        expression = self._compiled(_run_sort_criteria("duration_hours", "desc"))[0]
+        assert expression.startswith("runs.run_end_ts_utc - runs.run_start_ts_utc")
 
     @pytest.mark.parametrize(
         "query_string",
