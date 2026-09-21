@@ -399,6 +399,14 @@ publish-images:
 			exit 1; \
 		fi; \
 	fi
+	@# Outside the FORCE block: FORCE=1 exists for a dirty tree, which has no commit to look up.
+	@if [ -z "$$(git status --porcelain --untracked-files=normal)" ]; then \
+		python3 scripts/ci_evidence.py require-full --repo "$(IMAGE_OWNER)/fermplot-redesign" \
+			--stale-audit-command "$(MAKE) ci-security" || { \
+			echo "publish-images: refusing to publish a commit without green full validation." >&2; \
+			exit 1; \
+		}; \
+	fi
 	@# `docker login` records the registry in config.json even when the secret lives in a
 	@# credential store, so this detects "never logged in" without prompting.
 	@config="$${DOCKER_CONFIG:-$$HOME/.docker}/config.json"; \
