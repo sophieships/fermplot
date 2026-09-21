@@ -171,6 +171,12 @@ jobs:
         if: needs.detect-changes.outputs.docstyle == 'true'
         run: uv run --locked --no-dev --group test --group lint ruff check app/ tests/ scripts/ alembic/
 
+      # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed path
+      # would let concurrent backend jobs audit each other's export.
+      - name: Start the dependency audit beside the tests
+        working-directory: .
+        run: python3 scripts/ci_background.py start audit -- make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
+
       # Must stay above "Export integration database environment": conftest.py switches
       # to integration mode at import time when TEST_DATABASE_URL is set.
       - name: Run unit tests
@@ -370,22 +376,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - &audit-dependencies
-        name: Audit dependencies
-        # always(): a failing test must not hide a vulnerable dependency.
+      - name: Require the dependency audit
+        # !cancelled(): a failing test must not hide a vulnerable dependency.
         if: ${{ !cancelled() }}
-        # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed
-        # path would let concurrent backend jobs audit each other's export.
-        run: |
-          req="$RUNNER_TEMP/requirements.txt"
-          uv export --locked --no-dev --no-emit-project -o "$req"
-          pkg_count=$(grep -cve '^\s*#' -e '^\s*$' "$req" || true)
-          if [ "$pkg_count" -lt 5 ]; then
-            echo "::error::uv export produced only $pkg_count non-trivial lines -- expected production dependencies"
-            head -20 "$req"
-            exit 1
-          fi
-          uvx pip-audit -r "$req"
+        working-directory: .
+        run: python3 scripts/ci_background.py finish audit -- make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
       - name: Upload backend timing evidence
         if: always()
@@ -420,7 +415,9 @@ jobs:
           enable-cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-glob: "backend/uv.lock"
 
-      - *audit-dependencies
+      - name: Audit dependencies
+        working-directory: .
+        run: make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
   scientific:
     name: Scientific regression (focused)
