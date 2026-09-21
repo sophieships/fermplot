@@ -64,8 +64,8 @@ def test_context_selection_withholds_operations_and_limits(configured, principal
     ("scientist", ["agent_access.list", "agent_access.mint", "agent_access.revoke"]),
 ])
 def test_agent_access_projects_credential_management_only_once_enabled(
-    configured, role, operations
-, principal_factory):
+    configured, role, operations, principal_factory
+):
     closed = session_capabilities(principal_factory(
         role, display_name="Capability test", principal_type="user",
         workspace_slug="test", workspace_name="Test",

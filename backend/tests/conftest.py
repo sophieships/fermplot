@@ -275,10 +275,14 @@ def api_client():
         test_client = TestClient(app, **client_options)
         return stack.enter_context(test_client) if lifespan else test_client
 
-    yield build
-    stack.close()
-    app.dependency_overrides.clear()
-    app.dependency_overrides.update(restore)
+    try:
+        yield build
+    finally:
+        try:
+            stack.close()
+        finally:
+            app.dependency_overrides.clear()
+            app.dependency_overrides.update(restore)
 
 
 def pytest_sessionfinish(session, exitstatus):

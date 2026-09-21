@@ -771,7 +771,7 @@ class TestMIMEValidation:
         assert "text/plain" in ALLOWED_MIME_TYPES
         assert "application/csv" in ALLOWED_MIME_TYPES
 
-    def test_max_file_size(self, api_client, principal_factory):
+    def test_max_file_size(self):
         pytest.importorskip("magic", exc_type=ImportError)
 
 
@@ -1049,7 +1049,6 @@ class TestRunEndpointsWithMocks:
             principal=principal_factory(display_name="test"),
             db=db,
             scientific_db=db,
-            lifespan=False,
         )
 
     def test_list_runs_returns_runs(self):
