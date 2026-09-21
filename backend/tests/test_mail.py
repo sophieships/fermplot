@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.core import mail
 from app.core.mail import (
     access_request_notification,
     email_backend,
@@ -137,14 +136,21 @@ def test_ses_failure_is_logged_and_reported_not_raised(
     assert "Email delivery failed" in caplog.text
 
 
+def _sent_region(monkeypatch: pytest.MonkeyPatch) -> str:
+    calls = _install_fake_boto3(monkeypatch)
+    send_email(to="person@example.com", subject="Subject", text="Body")
+    return calls[0]["_region"]
+
+
 def test_region_defaults_to_us_east_1(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("EMAIL_BACKEND", "ses")
     monkeypatch.delenv("AWS_REGION", raising=False)
     monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
-    assert mail._region() == "us-east-1"
+    assert _sent_region(monkeypatch) == "us-east-1"
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-west-2")
-    assert mail._region() == "us-west-2"
+    assert _sent_region(monkeypatch) == "us-west-2"
     monkeypatch.setenv("AWS_REGION", "eu-central-1")
-    assert mail._region() == "eu-central-1"
+    assert _sent_region(monkeypatch) == "eu-central-1"
 
 
 def test_public_app_url_drops_a_trailing_slash(monkeypatch: pytest.MonkeyPatch):
