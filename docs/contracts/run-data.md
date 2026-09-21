@@ -75,9 +75,6 @@ carries.
   `downsample_method`, which is `"minmax"` exactly when `downsampled` is true
   and `null` otherwise. Schema validators reject a flag that disagrees with the
   counts.
-- `GET /api/data/{file_id}/interpolated` is removed. It was the only endpoint
-  that fabricated values between samples, it had no caller, and its behaviour
-  contradicted the no-interpolation rule above.
 
 ### Enforcement (amended)
 

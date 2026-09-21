@@ -106,10 +106,6 @@ commands before merge.
 
 ## Amendment — 2026-08-23: `no_curated_measurements`
 
-An empty comparison used to return `series: []`, `metrics: []`, `missing_series: []`
-and `warnings: []`, which gave the page no way to tell a run that was never
-successfully ingested from one whose alignment or filters dropped every point.
-
 The warning vocabulary gains one code:
 
 - `no_curated_measurements` — emitted once per compared run that holds **no**

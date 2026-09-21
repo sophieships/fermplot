@@ -376,22 +376,16 @@ the reproducibility appendix above.
 | Dense run data, 14,135 rows | `dense-run` | Historical only. |
 | 12-run comparison, 74,661 rows | `comparison` | Historical only. |
 
-These measurements were captured from #611, before #612 and #613 replaced the run-data
-read. The shape those two rows planned — one unbounded selection of every filtered
-`measurements`/`measurement_types` row, ordered by run, metric code and `time_hours`,
-hydrated in full — **no longer exists anywhere in the repository**. It is not
-reconstructed here, and the appendix's instruction not to invent it still stands. The
-two rows remain historical context; the plans for the statement that replaced it are
-recorded in `bounded-run-data.md` for #612 and again for #613.
+The two `Historical only` rows, and the two `COPY (SELECT ...) TO STDOUT` timings of
+0.13 s and 0.42 s, measured an unbounded selection that the bounded run-data read
+replaced. They are not a baseline for it and are not reconstructed here; the appendix's
+instruction not to invent them still stands, and the plans for the bounded statement are
+recorded in `bounded-run-data.md`. `--script copy` re-runs the boundary check against
+today's bounded selection, so that procedure stays reproducible.
 
-The same holds for the two `COPY (SELECT ...) TO STDOUT` timings, 0.13 s and 0.42 s:
-they streamed that same unbounded selection. `--script copy` re-runs the boundary check
-against today's bounded selection, so the procedure is reproducible even though those
-two numbers are not a comparison baseline.
-
-Nothing else in this record depends on the removed shape. The storage attribution, the
-`--exact-measurement-counts` report, the API timing procedure, the isolated ingestion
-harness, the connection observations, and every budget threshold are unchanged.
+The storage attribution, the `--exact-measurement-counts` report, the API timing
+procedure, the isolated ingestion harness, the connection observations, and every budget
+threshold are reproducible as written.
 
 ### Exercised
 
