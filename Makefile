@@ -318,11 +318,12 @@ db-backup:
 
 # --python: uvx alone picks the newest Python on the machine, which pip-audit may
 # not bootstrap on yet. The line-count guard catches an export that produced nothing.
+AUDIT_REQUIREMENTS ?= /tmp/fermplot-redesign-requirements.txt
 ci-security:
-	cd backend && uv export --locked --no-dev --no-emit-project -o /tmp/fermplot-redesign-requirements.txt
-	@count=$$(grep -cve '^\s*#' -e '^\s*$$' /tmp/fermplot-redesign-requirements.txt || true); \
-	if [ "$$count" -lt 5 ]; then echo "uv export produced only $$count non-trivial lines; expected production dependencies" >&2; head -20 /tmp/fermplot-redesign-requirements.txt; exit 1; fi
-	uvx --python "$$(cat backend/.python-version)" pip-audit -r /tmp/fermplot-redesign-requirements.txt
+	cd backend && uv export --locked --no-dev --no-emit-project -o "$(AUDIT_REQUIREMENTS)"
+	@count=$$(grep -cve '^\s*#' -e '^\s*$$' "$(AUDIT_REQUIREMENTS)" || true); \
+	if [ "$$count" -lt 5 ]; then echo "uv export produced only $$count non-trivial lines; expected production dependencies" >&2; head -20 "$(AUDIT_REQUIREMENTS)"; exit 1; fi
+	uvx --python "$$(cat backend/.python-version)" pip-audit -r "$(AUDIT_REQUIREMENTS)"
 
 IMAGE_OWNER ?= sophieships
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null)
