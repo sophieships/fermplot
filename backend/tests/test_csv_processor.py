@@ -343,7 +343,28 @@ def test_parse_to_raw_still_skips_unparseable_text(tmp_path):
 
     assert result["success"] is True
     assert result["metadata"]["skipped_non_numeric"] == 1
+    assert result["metadata"]["skipped_values"] == [
+        {
+            "row": 2,
+            "row_index": 1,
+            "column": "OD 600",
+            "field": "value",
+            "value": "sensor fault",
+        }
+    ]
     assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
+
+
+def test_parse_to_raw_reports_at_most_twenty_skipped_values(tmp_path):
+    rows = "".join(f"{index}.0,fault-{index}\n" for index in range(25))
+    path = _write_csv(tmp_path, f"Time (h),OD 600\n{rows}")
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["metadata"]["skipped_non_numeric"] == 25
+    assert [entry["value"] for entry in result["metadata"]["skipped_values"]] == [
+        f"fault-{index}" for index in range(20)
+    ]
 
 
 @pytest.mark.parametrize("origin_kind", [None, "derived", "declared"])

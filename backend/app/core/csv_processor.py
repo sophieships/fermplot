@@ -24,6 +24,7 @@ from app.services.metric_resolver import MetricResolver
 logger = logging.getLogger(__name__)
 
 NON_FINITE_ERROR_CODE = "non_finite_value"
+REPORTED_SKIPPED_VALUE_LIMIT = 20
 
 
 class NonFiniteValueError(ValueError):
@@ -72,12 +73,14 @@ def _parse_finite(
     row_index: int,
     column_name: str,
     field: str,
+    skipped: list[dict[str, Any]],
 ) -> Optional[float]:
     """Parse one cell into a finite float.
 
     Returns:
-        The parsed float, or None when the cell is not numeric at all (the caller counts
-        it as skipped).
+        The parsed float, or None when the cell is not numeric at all. A skipped cell is
+        appended to ``skipped`` with its row, column and text, up to
+        ``REPORTED_SKIPPED_VALUE_LIMIT`` entries.
 
     Raises:
         NonFiniteValueError: If the cell parses to infinity or NaN.
@@ -85,6 +88,17 @@ def _parse_finite(
     try:
         value = float(cell)
     except (ValueError, TypeError):
+        if len(skipped) < REPORTED_SKIPPED_VALUE_LIMIT:
+            skipped.append(
+                {
+                    # One-based to match how a spreadsheet counts data rows.
+                    "row": row_index + 1,
+                    "row_index": row_index,
+                    "column": column_name,
+                    "field": field,
+                    "value": str(cell),
+                }
+            )
         return None
     if not math.isfinite(value):
         raise NonFiniteValueError(
@@ -169,6 +183,7 @@ class CSVProcessor:
             global_ts_base = self.origin_ts_utc
             skipped_non_numeric = 0
             skipped_time_parsing = 0
+            skipped_values: list[dict[str, Any]] = []
 
             for time_col_idx, group in time_groups.items():
                 variable_cols = group["variables"]
@@ -199,6 +214,7 @@ class CSVProcessor:
                             row_index=int(row_idx),
                             column_name=str(var_col_name),
                             field="value",
+                            skipped=skipped_values,
                         )
                         if value_numeric is None:
                             skipped_non_numeric += 1
@@ -223,6 +239,7 @@ class CSVProcessor:
                                 row_index=int(row_idx),
                                 column_name=str(df.columns[time_col_idx]),
                                 field="time_hours",
+                                skipped=skipped_values,
                             )
                             if time_hours is None:
                                 skipped_time_parsing += 1
@@ -288,6 +305,7 @@ class CSVProcessor:
                 "variables": list(variable_summaries.values()),
                 "skipped_non_numeric": skipped_non_numeric,
                 "skipped_time_parsing": skipped_time_parsing,
+                "skipped_values": skipped_values,
                 "origin_provenance": self._origin_provenance(time_groups),
                 "origin_candidate_ts_utc": min(
                     (record["ts_utc"] for record in timestamp_records),
