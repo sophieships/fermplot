@@ -35,13 +35,12 @@ describe('Validation Utils', () => {
       consoleSpy.mockRestore();
     });
 
-    it('should handle non-Zod errors', () => {
+    it('lets a schema that throws for its own reasons fail loudly', () => {
       const BrokenSchema = z.custom(() => {
         throw new Error('Not a Zod error');
       });
 
-      const result = safeParse(BrokenSchema, 'any data');
-      expect(result).toBeNull();
+      expect(() => safeParse(BrokenSchema, 'any data')).toThrow('Not a Zod error');
     });
   });
 
