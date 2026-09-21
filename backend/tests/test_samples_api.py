@@ -11,6 +11,7 @@ from app.db.database import get_db
 from app.main import app
 from app.models.domain import Run, Sample
 from app.schemas.auth import Principal
+from tests.db_doubles import FakeQuery
 
 
 def _principal() -> Principal:
@@ -22,33 +23,6 @@ def _principal() -> Principal:
     )
 
 
-class FakeSampleQuery:
-    """Minimal chainable query object for sample list endpoints."""
-
-    def __init__(self, samples):
-        self.samples = samples
-        self._offset = 0
-        self._limit = len(samples)
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def offset(self, offset):
-        self._offset = offset
-        return self
-
-    def limit(self, limit):
-        self._limit = limit
-        return self
-
-    def count(self):
-        return len(self.samples)
-
-    def all(self):
-        return self.samples[self._offset : self._offset + self._limit]
 
 
 class FakeSampleDB:
@@ -66,7 +40,7 @@ class FakeSampleDB:
         return None
 
     def query(self, *models):
-        return FakeSampleQuery(self.samples)
+        return FakeQuery(self.samples)
 
 
 def _sample(**overrides):

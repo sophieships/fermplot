@@ -32,6 +32,7 @@ class FakeQuery:
         self.items = list(items)
         self.criteria: list[Any] = []
         self.filter_calls = 0
+        self.locked = False
         self._first = first
         self._count_value = count_value
         self._offset = 0
@@ -54,7 +55,10 @@ class FakeQuery:
     distinct = _chain
     options = _chain
     populate_existing = _chain
-    with_for_update = _chain
+
+    def with_for_update(self, *_args, **_kwargs):
+        self.locked = True
+        return self
 
     def offset(self, offset):
         self._offset = offset

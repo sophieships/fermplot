@@ -11,6 +11,7 @@ from app.db.database import get_db
 from app.main import app
 from app.models.domain import AssayResult, Run, Sample
 from app.schemas.auth import Principal
+from tests.db_doubles import FakeQuery
 
 
 def _principal() -> Principal:
@@ -22,39 +23,6 @@ def _principal() -> Principal:
     )
 
 
-class FakeAssayQuery:
-    """Minimal chainable query object for assay result endpoints."""
-
-    def __init__(self, rows):
-        self.rows = rows
-        self._offset = 0
-        self._limit = len(rows)
-
-    def join(self, *args, **kwargs):
-        return self
-
-    def outerjoin(self, *args, **kwargs):
-        return self
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def offset(self, offset):
-        self._offset = offset
-        return self
-
-    def limit(self, limit):
-        self._limit = limit
-        return self
-
-    def count(self):
-        return len(self.rows)
-
-    def all(self):
-        return self.rows[self._offset : self._offset + self._limit]
 
 
 class FakeAssayDB:
@@ -73,7 +41,7 @@ class FakeAssayDB:
         return None
 
     def query(self, *models):
-        return FakeAssayQuery(self.rows)
+        return FakeQuery(self.rows)
 
 
 def _assay_fixture():

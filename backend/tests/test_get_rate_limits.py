@@ -39,48 +39,13 @@ from app.services.retained_measurements import (
     RetainedMeasurementRow,
     RetainedSeriesMetadata,
 )
+from tests.db_doubles import FakeQuery
 
 CURATION_RUN_ID = uuid4()
 # The runs endpoints reject a malformed id with the generic 404 before it reaches Postgres.
 RATE_LIMIT_RUN_ID = uuid4()
 
 
-class FakeQuery:
-    """Minimal SQLAlchemy-like query object for endpoint tests."""
-
-    def __init__(self, *, result=None, items=None):
-        self._result = result
-        self._items = list(items or [])
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def join(self, *args, **kwargs):
-        return self
-
-    def outerjoin(self, *args, **kwargs):
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def distinct(self, *args, **kwargs):
-        return self
-
-    def offset(self, *args, **kwargs):
-        return self
-
-    def limit(self, *args, **kwargs):
-        return self
-
-    def count(self):
-        return len(self._items)
-
-    def all(self):
-        return self._items
-
-    def first(self):
-        return self._result
 
 
 class FakeDB:
@@ -174,7 +139,7 @@ def _build_data_db() -> FakeDB:
     ]
     return FakeDB(
         query_map={
-            UploadedFile: FakeQuery(result=file_record),
+            UploadedFile: FakeQuery(first=file_record),
             (Measurement, MeasurementType): FakeQuery(items=rows),
         }
     )
@@ -257,7 +222,7 @@ def _build_runs_db() -> FakeDB:
     ]
     return FakeDB(
         query_map={
-            Run: FakeQuery(result=run, items=[run]),
+            Run: FakeQuery(first=run, items=[run]),
             (Measurement, MeasurementType): FakeQuery(items=measurements),
             RunEvent: FakeQuery(items=events),
         },
@@ -361,7 +326,7 @@ def _build_metrics_db() -> FakeDB:
     )
     return FakeDB(
         query_map={
-            MeasurementType: FakeQuery(result=metric, items=[metric]),
+            MeasurementType: FakeQuery(first=metric, items=[metric]),
             (MetricHierarchy, MeasurementType): FakeQuery(items=[]),
         }
     )
@@ -376,7 +341,7 @@ def _build_settings_db() -> FakeDB:
     return FakeDB(
         query_map={
             SystemSetting: FakeQuery(
-                result=default_timezone,
+                first=default_timezone,
                 items=[default_timezone],
             )
         }
@@ -407,7 +372,7 @@ def _build_ingestion_db() -> FakeDB:
             DataSource: FakeQuery(items=[data_source]),
             IngestionJob: FakeQuery(items=[job]),
             (IngestionJob, DataSource, Run, UploadedFile): FakeQuery(
-                result=(job, data_source, run, None)
+                first=(job, data_source, run, None)
             ),
         },
         get_map={

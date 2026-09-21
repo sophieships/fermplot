@@ -14,6 +14,7 @@ from app.schemas.auth import Principal
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.run_data_revisions import RunDataRevision
+from tests.db_doubles import FakeQuery
 
 
 def _principal() -> Principal:
@@ -39,23 +40,6 @@ def _request(path: str = "/api/runs/run-id/phases") -> Request:
     return Request(scope)
 
 
-class FakeQuery:
-    """Minimal chainable query object for phase and anchor tests."""
-
-    def __init__(self, items):
-        self.items = items
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def all(self):
-        return self.items
-
-    def first(self):
-        return self.items[0] if self.items else None
 
 
 class FakePhaseDB:

@@ -30,6 +30,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.metric_mappings import MetricMappingUpdate
+from tests.db_doubles import FakeQuery
 
 
 def _principal() -> Principal:
@@ -55,42 +56,6 @@ def _request(method: str = "GET", path: str = "/api/runs/run-1/metric-mappings")
     return Request(scope)
 
 
-class FakeQuery:
-    """Minimal query object for mapping endpoint tests."""
-
-    def __init__(self, items):
-        self.items = list(items)
-        self.filters = []
-
-    def filter(self, *args, **kwargs):
-        self.filters.extend(args)
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def group_by(self, *args, **kwargs):
-        return self
-
-    def distinct(self):
-        return self
-
-    def offset(self, offset):
-        self.items = self.items[offset:]
-        return self
-
-    def limit(self, limit):
-        self.items = self.items[:limit]
-        return self
-
-    def count(self):
-        return len(self.items)
-
-    def all(self):
-        return self.items
-
-    def first(self):
-        return self.items[0] if self.items else None
 
 
 class FakeMappingDb:
@@ -335,7 +300,7 @@ def test_list_data_source_metric_mappings_applies_review_filters():
 
     assert result.total == 1
     mapping_query = fixture.db.queries[MetricMapping][0]
-    filter_text = " ".join(str(arg) for arg in mapping_query.filters)
+    filter_text = " ".join(str(arg) for arg in mapping_query.criteria)
     assert "metric_mappings.data_source_id IN" in filter_text
     assert "metric_mappings.is_confirmed IS true" in filter_text
     assert "metric_mappings.resolution_method" in filter_text
