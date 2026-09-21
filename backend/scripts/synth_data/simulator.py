@@ -145,7 +145,8 @@ def _sample_series(
                 continue
             if metric in DERIVED:
                 plan = clean.assay_plan.get(metric, {})
-                series[metric] = [SamplePoint(time_h=t, value=0.0 if t >= plan.get("from_h", 0.0) else None)
+                from_h = plan.get("from_h", 0.0)
+                series[metric] = [SamplePoint(time_h=t, value=0.0 if t >= from_h else None)
                                   for t in clean.sample_times_h]
             elif group.name == "process":
                 series[metric] = sample_online(

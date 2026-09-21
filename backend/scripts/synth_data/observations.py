@@ -83,7 +83,8 @@ def derive_observations(series: dict[str, list[SamplePoint]], contract: dict) ->
             if complete and index:
                 previous = points[index - 1]
                 total += (previous.value + point.value) * (point.time_h - previous.time_h) / 48.0
-            integral.append(SamplePoint(time_h=point.time_h, value=round(total, 5) if complete else None))
+            integrated = round(total, 5) if complete else None
+            integral.append(SamplePoint(time_h=point.time_h, value=integrated))
         series[IVCD] = integral
     for metric in ("Product (kg)", "Productivity (g/L/h)", QP, "Yield (%)"):
         if metric not in series:

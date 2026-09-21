@@ -2,8 +2,7 @@
 
 Facts from the 2026-08-30 speed work (PR #626, `make ci` 415 s to about 47 s) that
 `AGENTS.md` and the Makefile do not carry. Commands and lane semantics are in
-`verification-commands.md`; the rules (scale lane, draft-PR loop, budgets) are in
-`AGENTS.md`.
+`verification-commands.md`; the rules (scale lane, draft-PR loop) are in `AGENTS.md`.
 
 ## Where the time goes
 

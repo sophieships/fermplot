@@ -1,6 +1,6 @@
 """Starter templates: complete bindings, one aggregate budget, all-or-nothing instantiate."""
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session

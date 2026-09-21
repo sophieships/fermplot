@@ -3,7 +3,7 @@
 REST API under `/api`. The generated OpenAPI UI (`/docs`, `/redoc` on the running server)
 is the reference for request and response schemas; this document records the behaviour
 the schema does not express: authentication, workspace scoping, rate limits, and the
-per-family rules. For a route scan, `bash scripts/discover.sh api`.
+per-family rules.
 
 Base URL: `http://localhost:8100` on the compose stack, `http://localhost:8000` under
 native uvicorn. Examples below use 8100.

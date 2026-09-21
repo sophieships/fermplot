@@ -43,7 +43,7 @@ from app.services.upload_destination import UploadDestinationError
 from app.workers.ingestion import IngestionWorker
 
 from tests.planning_fixtures import (
-    planning,
+    planning as planning,
     _counts,
     _design_edit,
     _destination_upload,

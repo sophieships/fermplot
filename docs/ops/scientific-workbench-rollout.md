@@ -3,8 +3,7 @@
 Use this alongside [production deployment](deploy-production.md) for a workbench
 schema or topology change. Record the actual deployed image, schema stamp, mounted
 volume, database size and free space before choosing a maintenance window; this
-runbook does not assert the current state of a host. The dated [release rehearsal](../history/scientific-workbench-rollout.md)
-and [replacement plan](../history/m1-replacement-deployment.md) are historical evidence.
+runbook does not assert the current state of a host.
 
 ## Compose topology
 

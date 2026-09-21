@@ -99,12 +99,16 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("backend", "docstyle", "docs_build")
         elif path.startswith("backend/app/"):
             lanes.enable("backend", "docstyle")
-        elif path.startswith(("backend/alembic/versions/", "backend/docs/")):
+        elif path.startswith("backend/alembic/versions/"):
+            lanes.enable("backend", "docstyle", "docs_build")
+        elif path.startswith("backend/docs/"):
             lanes.enable("backend", "docs_build")
         elif path == "backend/pyproject.toml":
             lanes.enable("backend", "docstyle", "docs_build")
         elif path == "backend/uv.lock":
             lanes.enable("backend", "docs_build")
+        elif path.startswith(("backend/tests/", "backend/scripts/")):
+            lanes.enable("backend", "docstyle")
         elif path.startswith(("backend/", "docker/backend/")):
             lanes.enable("backend")
         elif path.startswith("docs/") or path in {

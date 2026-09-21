@@ -591,9 +591,7 @@ and wait for the modification to reach `optimizing` or `completed`. For an ext4
 filesystem on the whole device, run `sudo resize2fs /dev/nvme1n1`; if `lsblk` shows
 partition 1, run `sudo growpart /dev/nvme1n1 1` then
 `sudo resize2fs /dev/nvme1n1p1` instead. Substitute the verified device and partition,
-then check `df -h /srv/fermplot`. Volume growth cannot be reversed in place. The dated
-[replacement plan](../history/m1-replacement-deployment.md) retains the original disk
-measurements and migration strategy comparison.
+then check `df -h /srv/fermplot`. Volume growth cannot be reversed in place.
 
 Migration history is append-only from the frozen baseline `pre_user_20260827_01`
 (`docs/pre-v0-1-migration-policy.md`). A merge that carries a new Alembic revision

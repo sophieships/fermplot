@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
     Board,

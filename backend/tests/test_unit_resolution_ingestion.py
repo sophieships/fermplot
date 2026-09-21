@@ -9,7 +9,6 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     Measurement,
     MeasurementNormalized,
-    MeasurementType,
     MetricMapping,
     Unit,
 )

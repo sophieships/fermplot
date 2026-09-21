@@ -12,7 +12,7 @@ an analysis method or organism model.
 From the repository root, start the disposable compose database and run:
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d db
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db
 make ci-scientific
 ```
 
@@ -247,5 +247,4 @@ separate perturbation fixture. These samples do not establish a performance thre
 or isolate incremental cost inside the full gate. Hosted timing was not measured in
 these local runs.
 
-See [verification commands](verification-commands.md) for gate operations and the
-[implementation plan](scientific-regression-ci-plan.md) for scope and rationale.
+See [verification commands](verification-commands.md) for gate operations.

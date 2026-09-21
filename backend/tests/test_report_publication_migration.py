@@ -15,7 +15,7 @@ from tests.migration_fixtures import (
     _alembic,
     OTHER_DIGEST,
     _refused,
-    migrated_engine,
+    migrated_engine as migrated_engine,
 )
 
 pytestmark = pytest.mark.integration
@@ -227,7 +227,7 @@ def test_direct_sql_refuses_wrong_pin_chains_and_non_human_publishers(migrated_e
         other = Graph(graph.workspace_id, graph.run_id, graph.acquisition_id)
         other.principal_id = graph.principal_id
         _write_graph(connection, other, kind="markdown:v1", dedup_key=OTHER_DIGEST)
-        published = _write_edition(connection, graph)
+        _write_edition(connection, graph)
 
     with engine.begin() as connection:
         foreign_workspace = connection.execute(

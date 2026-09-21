@@ -1,4 +1,4 @@
-"""Linux-only retained restore rehearsal phases, invoked by the guarded retained restore Make target."""
+"""Linux-only retained restore rehearsal phases, run by the guarded retained restore Make target."""
 
 import argparse
 import hashlib
@@ -279,7 +279,8 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
                     + manifest.model_dump_json() + "</pre>"
                 ).encode()
                 if export_format == "pdf":
-                    content = b"%PDF-1.7\n% Synthetic restore attachment, not renderer output\n" + content
+                    header = b"%PDF-1.7\n% Synthetic restore attachment, not renderer output\n"
+                    content = header + content
                 _attach(db, claim, manifest, content)
                 assert finalize_attempt(
                     db, request_id=export_id, attempt_id=claim.attempt_id, token=claim.token,
@@ -320,7 +321,8 @@ def release_evidence(engine, root, publication_id, export_id, batch_id):
             assert materialization.version_id == pin.version_id == item.version_id
             assert materialization.input_manifest_id == pin.input_manifest_id
             assert materialization.payload == item.payload.model_dump(mode="json")
-            assert pin.payload_hash == item.payload_hash == payload_digest(item.payload.model_dump(mode="json"))
+            digest = payload_digest(item.payload.model_dump(mode="json"))
+            assert pin.payload_hash == item.payload_hash == digest
         batch = db.get_one(ScreeningImportBatch, batch_id)
         assert batch.workspace_id == WORKSPACE and batch.state == "published"
         upload = db.get_one(UploadedFile, batch.uploaded_file_id)
@@ -353,7 +355,8 @@ def release_evidence(engine, root, publication_id, export_id, batch_id):
                 model.__tablename__: {column.key: getattr(row, column.key)
                                       for column in model.__mapper__.column_attrs}
                 for model, row in ((ScreeningImportItem, item), (Run, run), (DataSource, source),
-                                   (Sample, sample), (Acquisition, acquisition), (AssayResult, result))
+                                   (Sample, sample), (Acquisition, acquisition),
+                                   (AssayResult, result))
             })
         evidence = {
             "publication_id": publication_id, "export_id": export_id, "batch_id": batch_id,
@@ -361,7 +364,8 @@ def release_evidence(engine, root, publication_id, export_id, batch_id):
             "pins": [{column.name: getattr(pin, column.name)
                       for column in ReportPublicationItem.__table__.columns} for pin in pins],
             "export": {column.name: getattr(output, column.name)
-                       for column in ReportExportFile.__table__.columns if column.name != "content"},
+                       for column in ReportExportFile.__table__.columns
+                       if column.name != "content"},
             "export_content_hex": output.content.hex(),
             "export_fixture": "synthetic attached HTML/PDF bytes; not Chromium rendering evidence",
             "batch": {column.name: getattr(batch, column.name)
@@ -464,7 +468,9 @@ def source_phase(window: int) -> None:
         template.update(
             minimum_free_bytes=1024**2,
             retained_limit_bytes=fixture_allowance,
-            rationale="Synthetic two-row restore fixture; 32 MiB includes full retained-input metadata",
+            rationale=(
+                "Synthetic two-row restore fixture; 32 MiB includes full retained-input metadata"
+            ),
         )
         storage_plan = RetainedStoragePlan.model_validate_json(json.dumps(template))
         plan_path = EVIDENCE / "approved-synthetic-capacity.json"

@@ -182,7 +182,9 @@ def study_runs(spec: StudySpec) -> list[CampaignRun]:
                 corpus_run_key=spec.run_key(unit),
                 recipe=recipe,
                 overrides=overrides,
-                pathologies=qa_pathologies.get(unit.planned.get("Scenario"), list(unit.pathologies)),
+                pathologies=qa_pathologies.get(
+                    unit.planned.get("Scenario"), list(unit.pathologies)
+                ),
             )
         )
     return runs

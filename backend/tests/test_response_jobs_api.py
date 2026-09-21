@@ -33,7 +33,7 @@ from tests.response_fixtures import (
     _recompute,
     _spec,
     _versions,
-    responses,
+    responses as responses,
 )
 
 pytestmark = pytest.mark.integration
@@ -661,10 +661,9 @@ def test_prepared_completion_freezes_all_columns_and_home_reference_coverage(res
 @pytest.mark.integration
 def test_a_storage_refusal_names_its_cause_and_figures_on_the_job(responses):
     """`storage_refused` alone told an operator nothing about what to free or raise."""
-    from app.workers.response_control import finalize_attempt
 
     client, engine, actor, catalogue = responses
-    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
+    _queued_jobs(client, engine, catalogue, runs=1)
     with Session(engine) as db:
         claimed = _claim(db)
         finalize_attempt(

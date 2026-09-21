@@ -48,7 +48,7 @@ from app.services.experiments import create_experiment
 from scripts.synth_data.demo_reset import reset_workspace
 
 from tests.planning_fixtures import (
-    planning,
+    planning as planning,
     _create,
     _counts,
     _design_edit,
