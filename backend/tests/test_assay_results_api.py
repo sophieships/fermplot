@@ -4,23 +4,9 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
 
-from app.core.auth import require_auth
-from app.db.database import get_db
-from app.main import app
 from app.models.domain import AssayResult, Run, Sample
-from app.schemas.auth import Principal
 from tests.db_doubles import FakeLookupDB
-
-
-def _principal() -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="tester",
-        principal_type="service",
-        roles=["admin"],
-    )
 
 
 def _assay_fixture():
@@ -70,19 +56,14 @@ def _assay_fixture():
     return run, sample, result, metric, unit, canonical_unit
 
 
-def test_list_run_assay_results_returns_metric_and_lineage_fields():
+def test_list_run_assay_results_returns_metric_and_lineage_fields(api_client, principal_factory):
     run, sample, result, metric, unit, canonical_unit = _assay_fixture()
     db = FakeLookupDB([(result, metric, unit, canonical_unit)], gets={Run: [run], Sample: [sample]})
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(
-                f"/api/runs/{run.id}/assay-results",
-                params={"metric_code": "glucose", "quality": "good"},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.get(
+        f"/api/runs/{run.id}/assay-results",
+        params={"metric_code": "glucose", "quality": "good"},
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -100,7 +81,7 @@ def test_list_run_assay_results_returns_metric_and_lineage_fields():
     assert assay_result["metadata"] == {"instrument": "hplc-01"}
 
 
-def test_a_text_valued_result_is_not_reported_as_unconvertible():
+def test_a_text_valued_result_is_not_reported_as_unconvertible(api_client, principal_factory):
     run, sample, result, metric, unit, _ = _assay_fixture()
     result.value_numeric = None
     result.canonical_value_numeric = None
@@ -108,35 +89,25 @@ def test_a_text_valued_result_is_not_reported_as_unconvertible():
     result.value_text = "below detection limit"
     metric.default_unit_id = uuid4()
     db = FakeLookupDB([(result, metric, unit, None)], gets={Run: [run], Sample: [sample]})
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/runs/{run.id}/assay-results")
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.get(f"/api/runs/{run.id}/assay-results")
 
     assert response.status_code == 200
     assert response.json()["assay_results"][0]["canonical_status"] == "no_value"
 
 
-def test_list_run_assay_results_cursor_returns_stable_next_id():
+def test_list_run_assay_results_cursor_returns_stable_next_id(api_client, principal_factory):
     run, sample, first, metric, unit, canonical_unit = _assay_fixture()
     second = SimpleNamespace(**{**vars(first), "id": uuid4()})
     db = FakeLookupDB(
         [(first, metric, unit, canonical_unit), (second, metric, unit, canonical_unit)],
         gets={Run: [run], Sample: [sample]},
     )
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(
-                f"/api/runs/{run.id}/assay-results",
-                params={"cursor": "true", "limit": 1},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.get(
+        f"/api/runs/{run.id}/assay-results",
+        params={"cursor": "true", "limit": 1},
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -147,34 +118,24 @@ def test_list_run_assay_results_cursor_returns_stable_next_id():
     assert body["offset"] == 0
 
 
-def test_list_sample_assay_results_uses_sample_scope():
+def test_list_sample_assay_results_uses_sample_scope(api_client, principal_factory):
     run, sample, result, metric, unit, canonical_unit = _assay_fixture()
     db = FakeLookupDB([(result, metric, unit, canonical_unit)], gets={Run: [run], Sample: [sample]})
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/samples/{sample.id}/assay-results")
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.get(f"/api/samples/{sample.id}/assay-results")
 
     assert response.status_code == 200
     assert response.json()["assay_results"][0]["id"] == str(result.id)
 
 
-def test_list_run_assay_results_rejects_invalid_quality_filter():
+def test_list_run_assay_results_rejects_invalid_quality_filter(api_client, principal_factory):
     run, sample, result, metric, unit, canonical_unit = _assay_fixture()
     db = FakeLookupDB([(result, metric, unit, canonical_unit)], gets={Run: [run], Sample: [sample]})
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
-    try:
-        with TestClient(app) as client:
-            response = client.get(
-                f"/api/runs/{run.id}/assay-results",
-                params={"quality": "legacy_valid"},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    client = api_client(principal=principal_factory(), db=db)
+    response = client.get(
+        f"/api/runs/{run.id}/assay-results",
+        params={"quality": "legacy_valid"},
+    )
 
     assert response.status_code == 422
     assert "good, suspect, bad" in response.json()["detail"]
