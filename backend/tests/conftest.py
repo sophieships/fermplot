@@ -144,7 +144,7 @@ def disposable_integration_state(request):
 def client():
     try:
         import magic  # noqa: F401
-    except Exception as exc:
+    except ImportError as exc:
         pytest.skip(f"libmagic not available: {exc}")
     from app.core.rate_limit import limiter
     from app.main import app

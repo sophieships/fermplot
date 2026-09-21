@@ -177,7 +177,7 @@ class _RetainedSource:
                 retained_paths=(self.path,),
                 storage_root=self.storage_root,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - accounting runs after the commit and must not fail it
             logger.warning(
                 "Committed screening reservation %s requires reconciliation", self.reservation_id
             )
@@ -192,7 +192,7 @@ class _RetainedSource:
                 cleaned_paths=self.written(),
                 storage_root=self.storage_root,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - accounting runs after the commit and must not fail it
             logger.warning(
                 "Unpublished screening reservation %s requires reconciliation",
                 self.reservation_id,

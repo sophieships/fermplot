@@ -72,7 +72,7 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["D", "E", "W", "F"]
+select = ["D", "E", "W", "F", "BLE", "S110", "S112", "TRY203"]
 ignore = [
     "D104",  # Missing docstring in public package (__init__.py files)
     "D107",  # Missing docstring in __init__ method

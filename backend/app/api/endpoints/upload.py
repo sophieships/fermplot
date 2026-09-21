@@ -806,7 +806,7 @@ def _finish_upload_accounting(db: Session, reservation_id: uuid.UUID | None, pat
             retained_paths=(path,),
             storage_root=UPLOAD_STORAGE_DIR,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - accounting runs after the commit and must not fail it
         logger.warning("Committed upload reservation %s requires reconciliation", reservation_id)
 
 
@@ -1236,7 +1236,7 @@ def upload_file(
                         cleaned_paths=tuple(created_paths),
                         storage_root=UPLOAD_STORAGE_DIR,
                     )
-                except Exception:
+                except Exception:  # noqa: BLE001 - accounting runs after the commit and must not fail it
                     logger.warning(
                         "Unpublished upload reservation %s requires reconciliation", reservation_id
                     )

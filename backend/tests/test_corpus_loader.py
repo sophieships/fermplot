@@ -417,7 +417,7 @@ def test_concurrent_loaders_serialize_and_create_once(
                     storage_root=tmp_path / "retained",
                 )
             )
-        except Exception as exc:  # pragma: no cover - asserted through errors
+        except Exception as exc:  # noqa: BLE001 - asserted through errors
             errors.append(exc)
         finally:
             db.close()
