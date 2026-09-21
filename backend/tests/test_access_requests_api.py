@@ -93,7 +93,6 @@ def _rate_limiter_disabled():
     limiter.enabled = previous
 
 
-@pytest.fixture
 def test_request_access_records_a_row_and_notifies_the_administrator(api_client):
     db = FakeIdentityDB()
     client = api_client(db=db)
