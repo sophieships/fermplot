@@ -12,7 +12,11 @@ export default defineConfig({
     workspace: [
       {
         extends: true,
-        test: { name: 'node', environment: 'node', include: ['src/**/*.test.ts'] },
+        test: {
+          name: 'node',
+          environment: 'node',
+          include: ['src/**/*.test.ts', 'eslint-rules/*.test.mjs'],
+        },
       },
       {
         extends: true,
