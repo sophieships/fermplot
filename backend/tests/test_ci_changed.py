@@ -129,3 +129,28 @@ def test_every_diff_selects_exactly_one_scientific_execution(path):
         assert "ci-backend-unit" in targets
     else:
         assert "ci-scientific" in targets
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/ci_gate.py",
+        "scripts/ci_timing.py",
+        "scripts/test_changed.py",
+        "scripts/check-worker-compose.py",
+        "scripts/ops/pg-backup-to-s3.sh",
+    ],
+)
+def test_shared_scripts_run_every_lane(path):
+    lanes, _ = ci_changed.classify_paths([path])
+
+    assert lanes == ci_changed.LaneSelection.all()
+    assert "ci-compose" in lanes.make_targets().split()
+
+
+def test_the_frontend_build_arg_guard_selects_only_the_frontend_lane():
+    lanes, unknown = ci_changed.classify_paths(["scripts/check-next-public-args.sh"])
+
+    assert unknown == []
+    assert lanes.make_targets() == "ci-frontend ci-scientific"
+

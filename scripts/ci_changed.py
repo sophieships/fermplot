@@ -89,9 +89,10 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             "frontend/tsconfig.json",
         }:
             lanes.enable("backend", "frontend")
-        elif path.startswith(("frontend/", "docker/frontend/", "scripts/")) or path == (
-            ".env.publish.example"
-        ):
+        elif path.startswith(("frontend/", "docker/frontend/")) or path in {
+            ".env.publish.example",
+            "scripts/check-next-public-args.sh",
+        }:
             lanes.enable("frontend")
         elif path.startswith("backend/app/models/"):
             lanes.enable("backend", "docstyle", "docs_models", "docs_build")
