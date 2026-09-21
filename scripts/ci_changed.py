@@ -41,7 +41,7 @@ class LaneSelection:
         """Render canonical Make targets in full-gate order."""
         targets: list[str] = []
         if self.backend:
-            targets.append("ci-backend-unit")
+            targets.extend(("ci-backend-unit", "ci-compose"))
         if self.docstyle:
             targets.append("ci-backend-docstyle")
         if self.docs_models:
