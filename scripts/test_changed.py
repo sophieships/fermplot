@@ -18,6 +18,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ci_changed import worktree_changed_files  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
 FRONTEND = REPO_ROOT / "frontend"
@@ -29,37 +32,6 @@ FRONTEND_GLOBAL_INPUTS = (
     "frontend/tsconfig.json",
     "frontend/src/features/runs/__tests__/setup.ts",
 )
-
-
-
-
-def changed_paths(base_ref: str) -> list[str] | None:
-    """Return repo-relative paths that differ from ``base_ref`` including the worktree."""
-    try:
-        base = subprocess.run(
-            ["git", "merge-base", base_ref, "HEAD"],
-            cwd=REPO_ROOT,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-        committed = subprocess.run(
-            ["git", "-c", "core.quotepath=off", "diff", "--name-only", base],
-            cwd=REPO_ROOT,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.splitlines()
-        untracked = subprocess.run(
-            ["git", "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard"],
-            cwd=REPO_ROOT,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.splitlines()
-    except subprocess.CalledProcessError:
-        return None
-    return sorted({path for path in committed + untracked if path})
 
 
 
@@ -146,7 +118,10 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
             if Path(raw).name.startswith("test_") and raw.endswith(".py"):
                 selected.add(raw)
                 continue
-            return [], True  # conftest, fixtures, factories: owned by every test
+            # pytest hands a conftest's fixtures to tests that never import it.
+            shared = {name for name in graph if name.split(".")[-1] == "conftest"}
+            if name in shared or any(name in closure(graph, conftest) for conftest in shared):
+                return [], True
         affected: set[str] = set()
         for test_name, imports in graph.items():
             if not test_name.startswith("tests.") or not test_name.split(".")[-1].startswith("test_"):
@@ -245,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.paths_from_stdin:
         paths: list[str] | None = [line.strip() for line in sys.stdin if line.strip()]
     else:
-        paths = changed_paths(args.base_ref)
+        paths = worktree_changed_files(args.base_ref, REPO_ROOT)
     if paths is None:
         print("test-changed: diff unresolvable; running the full gate.", file=sys.stderr)
         return run([sys.executable, "scripts/ci_gate.py", "ci"], cwd=REPO_ROOT)
