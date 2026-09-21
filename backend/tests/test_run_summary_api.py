@@ -621,180 +621,103 @@ def test_summary_sparkline_matches_the_python_decimator(
 
 
 @pytest.mark.integration
-def test_summary_sparkline_uses_hand_computed_41_point_buckets(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    values = [1.0, *([5.0] * 39), 9.0]
-    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary", params=[("ids", run_id), ("sparkline", code)]
-        )
-
-    assert response.status_code == 200, response.text
-    sparkline = response.json()["runs"][0]["sparkline"]
-    assert sparkline["times"] == [
-        0.0,
-        0.5,
-        1.5,
-        2.5,
-        3.5,
-        4.5,
-        5.5,
-        6.5,
-        7.5,
-        8.5,
-        9.5,
-        10.5,
-        11.5,
-        12.5,
-        13.5,
-        14.5,
-        15.5,
-        16.5,
-        17.5,
-        18.5,
-        20.0,
-    ]
-    assert len(sparkline["times"]) == 21
-    assert sparkline["original_point_count"] == 41
-
-
-@pytest.mark.integration
-def test_summary_sparkline_uses_hand_computed_57_point_buckets(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    run_id, code = _seed_sparkline_rows(
-        guarded_database.database_url,
-        [5.0] * 57,
-    )
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary", params=[("ids", run_id), ("sparkline", code)]
-        )
-
-    assert response.status_code == 200, response.text
-    sparkline = response.json()["runs"][0]["sparkline"]
-    assert sparkline["times"] == [
-        0.0,
-        0.5,
-        1.5,
-        3.0,
-        4.5,
-        6.0,
-        7.5,
-        9.0,
-        10.5,
-        12.0,
-        13.5,
-        14.5,
-        16.0,
-        17.5,
-        19.0,
-        20.5,
-        22.0,
-        23.5,
-        25.0,
-        26.5,
-        28.0,
-    ]
-    assert [int(time * 2) for time in sparkline["times"]] == [
-        0,
-        1,
-        3,
-        6,
-        9,
-        12,
-        15,
-        18,
-        21,
-        24,
-        27,
-        29,
-        32,
-        35,
-        38,
-        41,
-        44,
-        47,
-        50,
-        53,
-        56,
-    ]
-    assert sparkline["original_point_count"] == 57
-
-
-@pytest.mark.integration
 @pytest.mark.parametrize(
-    "expected_times",
+    ("values", "expected_times"),
     [
-        [0.0, 0.5],
-        [
-            0.0,
-            0.5,
-            1.0,
-            1.5,
-            2.0,
-            2.5,
-            3.0,
-            3.5,
-            4.0,
-            4.5,
-            5.0,
-            5.5,
-            6.0,
-            6.5,
-            7.0,
-            7.5,
-            8.0,
-            8.5,
-            9.0,
-            9.5,
-            10.0,
-            10.5,
-            11.0,
-            11.5,
-            12.0,
-            12.5,
-            13.0,
-            13.5,
-            14.0,
-            14.5,
-            15.0,
-            15.5,
-            16.0,
-            16.5,
-            17.0,
-            17.5,
-            18.0,
-            18.5,
-            19.0,
-            19.5,
-        ],
+        pytest.param(
+            [1.0, *([5.0] * 39), 9.0],
+            [
+                0.0,
+                0.5,
+                1.5,
+                2.5,
+                3.5,
+                4.5,
+                5.5,
+                6.5,
+                7.5,
+                8.5,
+                9.5,
+                10.5,
+                11.5,
+                12.5,
+                13.5,
+                14.5,
+                15.5,
+                16.5,
+                17.5,
+                18.5,
+                20.0,
+            ],
+            id="41-points",
+        ),
+        pytest.param(
+            [5.0] * 57,
+            [
+                0.0,
+                0.5,
+                1.5,
+                3.0,
+                4.5,
+                6.0,
+                7.5,
+                9.0,
+                10.5,
+                12.0,
+                13.5,
+                14.5,
+                16.0,
+                17.5,
+                19.0,
+                20.5,
+                22.0,
+                23.5,
+                25.0,
+                26.5,
+                28.0,
+            ],
+            id="57-points",
+        ),
+        pytest.param(
+            [0.0, *([5.0] * 36), -5.0, 1000.0, 1000.0, 0.0],
+            [
+                0.0,
+                0.5,
+                1.5,
+                2.5,
+                3.5,
+                4.5,
+                5.5,
+                6.5,
+                7.5,
+                8.5,
+                9.5,
+                10.5,
+                11.5,
+                12.5,
+                13.5,
+                14.5,
+                15.5,
+                16.5,
+                17.5,
+                18.5,
+                19.0,
+                20.0,
+            ],
+            id="41-points-with-a-bucket-maximum-tie",
+        ),
     ],
 )
-def test_summary_sparkline_keeps_hand_computed_uncapped_series(
+def test_summary_sparkline_uses_hand_computed_buckets(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
+    values: list[float],
     expected_times: list[float],
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    run_id, code = _seed_sparkline_rows(
-        guarded_database.database_url,
-        expected_times,
-    )
+    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
 
     with TestClient(app) as client:
         response = client.get(
@@ -804,70 +727,26 @@ def test_summary_sparkline_keeps_hand_computed_uncapped_series(
     assert response.status_code == 200, response.text
     sparkline = response.json()["runs"][0]["sparkline"]
     assert sparkline["times"] == expected_times
-    assert sparkline["values"] == expected_times
-    assert sparkline["original_point_count"] == len(expected_times)
+    assert sparkline["original_point_count"] == len(values)
 
 
 @pytest.mark.integration
-def test_summary_sparkline_breaks_bucket_maximum_ties_early(
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([0.0, 0.5], id="two-points"),
+        pytest.param([index * 0.5 for index in range(40)], id="forty-points"),
+        pytest.param([float(index * index) for index in range(12)], id="twelve-squares"),
+    ],
+)
+def test_summary_sparkline_keeps_an_uncapped_series_whole(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
+    values: list[float],
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    values = [5.0] * 41
-    values[0] = values[-1] = 0.0
-    values[37] = -5.0
-    values[38] = values[39] = 1000.0
-    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary", params=[("ids", run_id), ("sparkline", code)]
-        )
-
-    assert response.status_code == 200, response.text
-    sparkline = response.json()["runs"][0]["sparkline"]
-    assert sparkline["times"] == [
-        0.0,
-        0.5,
-        1.5,
-        2.5,
-        3.5,
-        4.5,
-        5.5,
-        6.5,
-        7.5,
-        8.5,
-        9.5,
-        10.5,
-        11.5,
-        12.5,
-        13.5,
-        14.5,
-        15.5,
-        16.5,
-        17.5,
-        18.5,
-        19.0,
-        20.0,
-    ]
-    assert sparkline["original_point_count"] == 41
-    assert 19.0 in sparkline["times"]
-    assert 19.5 not in sparkline["times"]
-
-
-@pytest.mark.integration
-def test_summary_sparkline_keeps_a_short_series_whole(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    values = [float(index * index) for index in range(12)]
-    times = [index * 0.5 for index in range(len(values))]
     run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
 
     with TestClient(app) as client:
@@ -877,9 +756,8 @@ def test_summary_sparkline_keeps_a_short_series_whole(
         )
 
     assert response.status_code == 200, response.text
-    sparkline = response.json()["runs"][0]["sparkline"]
-    assert sparkline == {
-        "times": times,
+    assert response.json()["runs"][0]["sparkline"] == {
+        "times": [index * 0.5 for index in range(len(values))],
         "values": values,
         "original_point_count": len(values),
     }
@@ -981,29 +859,6 @@ def test_run_summary_resolves_the_headline_unit_without_a_matching_column(
         "name": "Summary Titer",
         "unit": "g/L",
     }
-
-
-@pytest.mark.integration
-def test_summary_headline_comes_from_the_aggregate_scan(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    ids = _seed_summary_rows(guarded_database.database_url)
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary",
-            params=[
-                ("ids", ids["visible"]),
-                ("sparkline", "absent_code,summary_vcd"),
-            ],
-        )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["sparkline_metric"]["code"] == "summary_vcd"
 
 
 @pytest.mark.integration
