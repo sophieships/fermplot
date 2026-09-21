@@ -62,7 +62,6 @@ metrics, quality, curation, comparison or workspace ownership.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
   assert constants, enum values, model field lists or generated SQL text. Put shared
   doubles and factories in `backend/tests/conftest.py` or an existing helper module.
-  Many existing tests and catch blocks predate these rules; do not copy them.
 - TypeScript: no `any`, Zod-validate external data, Server Components by default. Name
   files the way their neighbours are named.
 - Plans and specs live in a GitHub issue labelled `spec`, or in a file on the feature
