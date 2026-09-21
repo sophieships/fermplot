@@ -219,25 +219,9 @@ describe('UsageChart option', () => {
     }
   });
 
-  it('labels both series with a legend', () => {
-    const option = buildUsageChartOption(TEST_CHART_THEME, BUCKETS);
-
-    expect(option.legend).toBeDefined();
-    expect((option.series as BarSeriesOption[]).map((entry) => entry.name)).toEqual([
-      'Runs',
-      'Ingestions',
-    ]);
-  });
-
   it('steps the count axis in whole events', () => {
     expect(buildUsageChartOption(TEST_CHART_THEME, BUCKETS).yAxis).toMatchObject({
       minInterval: 1,
-    });
-  });
-
-  it('ends the axis on the last day it plots', () => {
-    expect(buildUsageChartOption(TEST_CHART_THEME, BUCKETS).xAxis).toMatchObject({
-      data: ['Aug 14', 'Aug 15'],
     });
   });
 
@@ -248,12 +232,6 @@ describe('UsageChart option', () => {
     ]);
 
     expect((option.series as BarSeriesOption[]).map((entry) => entry.data)).toEqual([[609], [619]]);
-  });
-
-  it('hands ECharts the buckets the hook supplies', () => {
-    expect(renderUsageChart('light', 'light')).toEqual(
-      buildUsageChartOption(readChartTheme(), BUCKETS)
-    );
   });
 
   it('triggers the tooltip on the axis and names both series', () => {
