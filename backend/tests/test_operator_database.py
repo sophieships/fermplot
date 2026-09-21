@@ -14,7 +14,6 @@ import pytest
 from sqlalchemy.engine import make_url
 
 from app.db.operator_database import (
-    MEASUREMENT_LAYER_TABLES,
     OperatorDatabaseError,
     _backup_command,
     _parse_url,
@@ -188,9 +187,11 @@ def test_performance_baseline_reports_all_measurement_layers(guarded_database):
         "statement_text_included": False,
         "bound_values_included": False,
     }
-    assert set(report["dataset"]["measurement_layers"]) == set(
-        MEASUREMENT_LAYER_TABLES
-    )
+    assert set(report["dataset"]["measurement_layers"]) == {
+        "measurements_raw",
+        "measurements_normalized",
+        "measurements",
+    }
     for layer in report["dataset"]["measurement_layers"].values():
         assert layer["row_count_kind"] == "exact"
         assert layer["rows"] == 0
