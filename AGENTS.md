@@ -9,14 +9,25 @@ needs fixing.
 
 - Run Makefile targets, not the commands they wrap; `make help` lists them.
   `make test-changed BASE_REF=origin/main` is the inner loop,
-  `make ci-changed BASE_REF=origin/main` the branch gate and `make ci` the merge gate.
-  `make ci` needs the compose database (`docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`);
+  `make ci-pr BASE_REF=origin/main` the pull-request gate and `make ci` the full gate.
+  `make ci-pr` and `make ci` need the compose database (`docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`);
   `make ci-fast` needs no services.
 - The test and CI targets run against guarded, disposable test databases. Run and
   rerun them without asking.
-- Hosted CI bills every job and starts on `ready_for_review`. Keep a PR draft while
-  iterating, run `make ci` once before the final push, then mark it ready. A green
-  local `make ci` is the merge evidence when the hosted run does not start.
+- `CI success` on a pull request runs `make ci-pr`: static checks, the tests the diff
+  selects and the `core` set. A diff that touches a `SENSITIVE` prefix in
+  `scripts/ci_changed.py`, or that the selection cannot classify, runs its full lanes
+  instead. Main runs the full gate on every merged snapshot, one run at a time.
+  An invariant every pull request must keep is a test module marked `pytest.mark.core`;
+  a path whose change must never wait for main is a `SENSITIVE` prefix.
+- While main's full run is red, the last step of `CI success`, "Fail while main is
+  red", fails on every pull request without the `fix-main` label; any other failing
+  step or job means the pull request itself is broken. Re-run that job once main is
+  green. A red main opens its own revert pull request when a merged commit reproduces
+  the failure.
+- Hosted CI starts on `ready_for_review`, and runner time is the scarce resource. Keep
+  a PR draft while iterating, run `make ci-pr` before the final push, then mark it ready.
+  A green local `make ci` is the merge evidence when the hosted run does not start.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
