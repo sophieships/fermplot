@@ -229,6 +229,14 @@ def http_request():
     return build
 
 
+def _returning(value):
+    # A default argument would become a FastAPI parameter and be deep-copied per request.
+    def dependency():
+        return value
+
+    return dependency
+
+
 @pytest.fixture
 def api_client():
     """Build test clients whose dependency overrides are removed on teardown."""
@@ -258,7 +266,7 @@ def api_client():
         }
         for dependency, value in named.items():
             if value is not None:
-                app.dependency_overrides[dependency] = lambda bound=value: bound
+                app.dependency_overrides[dependency] = _returning(value)
         for dependency, value in (overrides or {}).items():
             app.dependency_overrides[dependency] = value
         test_client = TestClient(app, **client_options)

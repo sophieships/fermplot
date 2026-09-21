@@ -6,43 +6,14 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from starlette.requests import Request
 
 from app.api.endpoints.curation import list_run_curation_actions
-from app.core.auth import require_auth
-from app.db.database import get_db
-from app.main import app
 from app.models.domain import CurationAction, Run
-from app.schemas.auth import Principal
 from app.schemas.curation import EditValueRequest
 from app.services.curation_errors import CurationNotFoundError
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
-
-
-def _principal() -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="curator",
-        principal_type="service",
-        roles=["admin"],
-    )
-
-
-def _request(method: str = "GET", path: str = "/api/runs/run-1/curation-actions") -> Request:
-    scope = {
-        "type": "http",
-        "method": method,
-        "path": path,
-        "headers": [],
-        "query_string": b"",
-        "client": ("127.0.0.1", 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    return Request(scope)
 
 
 def _action(**overrides):
@@ -131,11 +102,9 @@ class FakeCorrectionService:
 
 
 @pytest.fixture
-def curation_client(monkeypatch):
+def curation_client(monkeypatch, api_client, principal_factory):
     FakeCorrectionService.instances = []
     db = MagicMock()
-    app.dependency_overrides[require_auth] = _principal
-    app.dependency_overrides[get_db] = lambda: db
     monkeypatch.setattr(
         "app.api.endpoints.curation.CorrectionService",
         FakeCorrectionService,
@@ -155,9 +124,7 @@ def curation_client(monkeypatch):
         fake_bump,
     )
     db.revision_calls = revision_calls
-    with TestClient(app) as client:
-        yield client, db
-    app.dependency_overrides.clear()
+    return api_client(principal=principal_factory(display_name="curator"), db=db), db
 
 
 def test_mark_invalid_endpoint_calls_correction_service(curation_client):
@@ -258,18 +225,18 @@ class FakeDB:
         raise AssertionError(f"Unexpected query for {model!r}")
 
 
-def test_list_run_curation_actions_returns_action_summaries():
+def test_list_run_curation_actions_returns_action_summaries(http_request, principal_factory):
     run_id = uuid4()
     measurement_id = uuid4()
     action = _action(affected_measurement_ids=[str(measurement_id)])
     db = FakeDB(run_id, action)
 
     result = list_run_curation_actions(
-        request=_request(path=f"/api/runs/{run_id}/curation-actions"),
+        request=http_request(path=f"/api/runs/{run_id}/curation-actions"),
         run_id=run_id,
         limit=50,
         offset=0,
-        actor=_principal(),
+        actor=principal_factory(display_name="curator"),
         db=db,
     )
 
