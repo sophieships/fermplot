@@ -6,25 +6,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
-from starlette.requests import Request
 
 from app.api.endpoints.audit import get_workspace_audit_logs
 from app.schemas.auth import Principal, WorkspaceAccess
-
-def _request(client_ip: str) -> Request:
-    return Request(
-        {
-            "type": "http",
-            "method": "GET",
-            "path": "/api/audit-logs/verify",
-            "headers": [],
-            "query_string": b"",
-            "client": (client_ip, 12345),
-            "server": ("testserver", 80),
-            "scheme": "http",
-        }
-    )
-
 
 def _platform_admin() -> Principal:
     return Principal(
@@ -65,6 +49,7 @@ async def _streaming_body(response) -> str:
 @pytest.mark.asyncio
 async def test_workspace_audit_list_and_export_exclude_other_scopes(
     guarded_database,
+    http_request,
 ):
     engine = create_engine(guarded_database.migration_database_url)
     workspace_a = uuid4()
@@ -112,7 +97,7 @@ async def test_workspace_audit_list_and_export_exclude_other_scopes(
 
         with Session(engine) as db:
             result = get_workspace_audit_logs(
-                request=_request("127.0.0.31"),
+                request=http_request(path="/api/audit-logs/verify", client_ip="127.0.0.31"),
                 actor_filter=None,
                 action=None,
                 target_type=None,
@@ -126,7 +111,7 @@ async def test_workspace_audit_list_and_export_exclude_other_scopes(
                 db=db,
             )
             export = get_workspace_audit_logs(
-                request=_request("127.0.0.32"),
+                request=http_request(path="/api/audit-logs/verify", client_ip="127.0.0.32"),
                 actor_filter=None,
                 action=None,
                 target_type=None,
