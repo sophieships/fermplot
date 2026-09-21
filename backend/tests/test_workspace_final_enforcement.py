@@ -145,6 +145,40 @@ def test_final_owner_columns_are_non_nullable(guarded_database):
 
 
 @pytest.mark.integration
+def test_workspace_status_vocabulary_is_database_constrained(guarded_database):
+    engine = create_engine(guarded_database.migration_database_url)
+    insert = """
+        INSERT INTO workspaces (id, slug, name, status)
+        VALUES (:workspace_id, :slug, :name, :status)
+    """
+    try:
+        for status in ("active", "archived", "quarantined"):
+            with engine.begin() as connection:
+                connection.execute(
+                    text(insert),
+                    {
+                        "workspace_id": uuid4(),
+                        "slug": f"status-{status}",
+                        "name": f"Status {status}",
+                        "status": status,
+                    },
+                )
+
+        _reject(
+            engine,
+            insert,
+            {
+                "workspace_id": uuid4(),
+                "slug": "status-retired",
+                "name": "Status retired",
+                "status": "retired",
+            },
+        )
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
 def test_runtime_readiness_probes_the_application_database(guarded_database):
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)

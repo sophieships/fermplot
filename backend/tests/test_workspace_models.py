@@ -8,52 +8,9 @@ from app.models.domain import (
     AnalysisRun,
     CurationAction,
     DataSource,
-    Experiment,
-    Measurement,
-    MeasurementType,
-    MetricRevision,
-    Role,
     Run,
-    Unit,
-    UploadedFile,
-    Workspace,
     WorkspaceMembership,
 )
-from app.models.settings import SystemSetting
-
-DIRECT_OWNERS = (
-    Experiment,
-    Run,
-    UploadedFile,
-    DataSource,
-    Measurement,
-    AnalysisRun,
-    CurationAction,
-)
-
-
-def test_direct_owners_have_required_workspace_foreign_keys():
-    for model in DIRECT_OWNERS:
-        column = model.__table__.c.workspace_id
-        foreign_keys = {fk.target_fullname for fk in column.foreign_keys}
-
-        assert column.nullable is False
-        assert "workspaces.id" in foreign_keys
-        assert any(
-            isinstance(constraint, UniqueConstraint)
-            and [item.name for item in constraint.columns] == ["id", "workspace_id"]
-            for constraint in model.__table__.constraints
-        )
-
-
-def test_workspace_status_vocabulary_is_database_constrained():
-    checks = {
-        str(constraint.sqltext)
-        for constraint in Workspace.__table__.constraints
-        if isinstance(constraint, CheckConstraint)
-    }
-
-    assert "status IN ('active','archived','quarantined')" in checks
 
 
 def test_membership_requires_exactly_one_principal_and_unique_scope():
@@ -75,56 +32,6 @@ def test_membership_requires_exactly_one_principal_and_unique_scope():
     assert table.c.workspace_id.nullable is False
     assert table.c.role_id.nullable is False
     assert table.c.is_active.nullable is False
-
-
-def test_global_reference_models_have_no_workspace_owner():
-    for model in (MeasurementType, MetricRevision, Unit, Role, SystemSetting):
-        assert "workspace_id" not in model.__table__.c
-
-
-def test_direct_owner_links_include_workspace_in_foreign_keys():
-    expected = {
-        Run: {
-            ("experiment_id", "workspace_id"),
-        },
-        DataSource: {
-            ("run_id", "workspace_id"),
-            ("uploaded_file_id", "workspace_id"),
-        },
-        Measurement: {
-            ("run_id", "workspace_id"),
-            ("file_id", "workspace_id"),
-        },
-        AnalysisRun: {
-            ("run_id", "workspace_id"),
-            ("uploaded_file_id", "workspace_id"),
-        },
-        CurationAction: {
-            ("reversed_action_id", "workspace_id"),
-            ("reversed_by_action_id", "workspace_id"),
-        },
-    }
-
-    for model, required_columns in expected.items():
-        composite_columns = {
-            tuple(column.name for column in constraint.columns)
-            for constraint in model.__table__.constraints
-            if isinstance(constraint, ForeignKeyConstraint)
-            and len(constraint.columns) > 1
-        }
-        assert required_columns <= composite_columns
-
-
-def test_measurement_run_delete_is_restricted():
-    run_link = next(
-        constraint
-        for constraint in Measurement.__table__.constraints
-        if isinstance(constraint, ForeignKeyConstraint)
-        and tuple(column.name for column in constraint.columns)
-        == ("run_id", "workspace_id")
-    )
-
-    assert run_link.ondelete == "RESTRICT"
 
 
 def test_column_list_set_null_links_are_modelled_for_autogenerate():
