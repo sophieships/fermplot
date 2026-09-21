@@ -1304,29 +1304,24 @@ def test_the_interactive_budget_actually_bounds_the_preview_transaction(
 
 
 @pytest.mark.integration
-def test_a_preview_refuses_an_oversized_provenance_record_exactly_as_the_durable_path_does(
-    scalar_fixture, monkeypatch
+@pytest.mark.parametrize(
+    ("limit", "ceiling", "refusal"),
+    [
+        pytest.param("MAX_CHUNK_BYTES", 8, "retained_record_limit", id="provenance-record"),
+        pytest.param("MAX_CONTEXT_BYTES", 16, "retained_context_limit", id="context"),
+    ],
+)
+def test_a_preview_refuses_an_oversized_input_exactly_as_the_durable_path_does(
+    scalar_fixture, monkeypatch, limit, ceiling, refusal
 ):
     """Preview keeps no evidence, but it must not admit inputs the durable path refuses."""
-    monkeypatch.setattr(execution, "MAX_CHUNK_BYTES", 8)
+    monkeypatch.setattr(execution, limit, ceiling)
     with pytest.raises(RetainedStorageError) as previewed:
         preview(scalar_fixture)
     with pytest.raises(RetainedStorageError) as published:
         retained(scalar_fixture)
-    assert str(previewed.value) == str(published.value) == "retained_record_limit"
+    assert str(previewed.value) == str(published.value) == refusal
     assert _domain_counts(scalar_fixture.engine)["AnalysisRun"] == 0
-
-
-@pytest.mark.integration
-def test_a_preview_refuses_an_oversized_context_exactly_as_the_durable_path_does(
-    scalar_fixture, monkeypatch
-):
-    monkeypatch.setattr(execution, "MAX_CONTEXT_BYTES", 16)
-    with pytest.raises(RetainedStorageError) as previewed:
-        preview(scalar_fixture)
-    with pytest.raises(RetainedStorageError) as published:
-        retained(scalar_fixture)
-    assert str(previewed.value) == str(published.value) == "retained_context_limit"
 
 
 @pytest.mark.integration
