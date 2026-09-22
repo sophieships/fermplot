@@ -236,6 +236,8 @@ def full_lane_reasons(paths: list[str]) -> list[str]:
 
 def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> int:
     print("+ " + " ".join(command), file=sys.stderr, flush=True)
+    # The parent make exports one invocation ID; each lane's make must mint its own.
+    env = {k: v for k, v in (env or os.environ).items() if k != "SCIENTIFIC_REGRESSION_INVOCATION"}
     return subprocess.run(command, cwd=cwd, env=env).returncode
 
 
