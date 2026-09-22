@@ -27,7 +27,9 @@ needs fixing.
   the failure.
 - Hosted CI starts on `ready_for_review`, and runner time is the scarce resource. Keep
   a PR draft while iterating, run `make ci-pr` before the final push, then mark it ready.
-  A green local `make ci` is the merge evidence when the hosted run does not start.
+  When the hosted run never starts, `make ci-attest` runs `make ci` on the clean, pushed
+  head and posts `CI success` for it; it refuses once any hosted job has started, so it
+  is never a way past a slow or red run.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
