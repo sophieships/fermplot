@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,7 @@ from scripts.synth_data.campaign_factory import (
     generated_campaign_names,
 )
 from scripts.synth_data.generate import _load_campaign
-from scripts.synth_data.models import PathologySpec, RunRecipe
+from scripts.synth_data.models import Artifact, PathologySpec, RunRecipe
 from scripts.synth_data.organisms.ecoli_glucose import (
     _clean_trajectory_carbon_audit,
     simulate_clean,
@@ -295,9 +296,43 @@ def test_read_manifest_rejects_invalid_phase_or_event(tmp_path, mutate):
         _read_corpus_manifest(bad_manifest)
 
 
-def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
-    campaign = _load_campaign("company_history_preview")
-    artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)
+@pytest.fixture(scope="session")
+def preview_campaign(tmp_path_factory):
+    """Generate the preview campaign once per session, shared across xdist workers.
+
+    The worker that wins the marker generates; the others wait for the manifest the
+    generator writes last. ``test_committed_preview_fixtures_match_fresh_generator_output``
+    never uses this: it is the test that proves a fresh generation still matches.
+    """
+    shared = tmp_path_factory.getbasetemp()
+    if os.environ.get("PYTEST_XDIST_WORKER"):
+        shared = shared.parent
+    out_dir = shared / "preview_campaign"
+    campaign = build_campaign("company_history_preview")
+    try:
+        os.mkdir(out_dir)
+    except FileExistsError:
+        deadline = time.monotonic() + 600
+        while not (out_dir / "manifest.jsonl").exists():
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"no preview campaign appeared in {out_dir}")
+            time.sleep(0.5)
+    else:
+        simulate_campaign(campaign, RunRecipe(), out_dir)
+    artifacts = [
+        Artifact(
+            csv_path=out_dir / entry["csv_path"],
+            truth_path=out_dir / entry["truth_path"],
+            truth=json.loads((out_dir / entry["truth_path"]).read_text()),
+            manifest=SyntheticRunManifest.model_validate(entry),
+        )
+        for entry in _read_corpus_manifest(out_dir / "manifest.jsonl")
+    ]
+    return campaign, out_dir, artifacts
+
+
+def test_company_history_preview_manifest_covers_all_model_keys(preview_campaign):
+    _campaign, tmp_path, artifacts = preview_campaign
 
     assert len(artifacts) == 12
     manifest_rows = [
@@ -433,9 +468,8 @@ def test_generated_campaigns_keep_induction_at_or_after_feed_start():
                 assert overrides["induction_h"] >= overrides["feed_start_h"], run.name
 
 
-def test_generated_manifest_has_canonical_identity_and_artifact_hashes(tmp_path):
-    campaign = build_campaign("company_history_preview")
-    artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)
+def test_generated_manifest_has_canonical_identity_and_artifact_hashes(preview_campaign):
+    campaign, _tmp_path, artifacts = preview_campaign
 
     fingerprints = {artifact.manifest.corpus_fingerprint for artifact in artifacts}
     assert len(fingerprints) == 1
@@ -531,9 +565,8 @@ def test_pathology_round_trips_to_expected_flag(tmp_path):
     assert any(flag["rule"] == "spike" and flag["metric"] == "DO (%)" for flag in flags)
 
 
-def test_company_history_preview_passes_visual_qa(tmp_path):
-    campaign = _load_campaign("company_history_preview")
-    simulate_campaign(campaign, RunRecipe(), tmp_path)
+def test_company_history_preview_passes_visual_qa(preview_campaign):
+    _campaign, tmp_path, _artifacts = preview_campaign
 
     manifest = _read_manifest(tmp_path / "manifest.jsonl")
     corpus = _load_corpus(tmp_path, manifest)
