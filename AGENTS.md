@@ -48,7 +48,7 @@ metrics, quality, curation, comparison or workspace ownership.
   leaks. `403 workspace_permission_denied` is only for an object the caller can see.
 - Same-workspace lineage is enforced in the database. App-level checks improve
   messages and are never the only enforcement.
-- Beta holds real accounts. A schema change is a new Alembic revision on the current
+- Alpha's database is durable. A schema change is a new Alembic revision on the current
   head that keeps existing rows valid. Never edit `backend/alembic/baseline/`, a merged
   revision, or `alembic_version` on a durable database
   (`docs/pre-v0-1-migration-policy.md`).

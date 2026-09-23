@@ -27,7 +27,7 @@ Workspace role determines operations; platform administrator status alone grants
 Without a resolved active workspace, discovery withholds all operations and limits.
 
 The alpha deployment enables all six on synthetic data
-([deploy-alpha.md](deploy-alpha.md)). Enabling responses also requires an applied
+([deploy-production.md](deploy-production.md), sections (d) and (p)). Enabling responses also requires an applied
 retained-storage plan and an active pilot catalogue plan; without them uploads and
 recomputes refuse. A flag change is not a scientific catalogue approval, storage
 allowance or restore proof.

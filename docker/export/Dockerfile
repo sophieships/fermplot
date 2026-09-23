@@ -30,6 +30,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
 FROM builder AS dev-builder
+RUN apt-get update && apt-get install -y --no-install-recommends libgraphviz-dev pkg-config \
+  && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen
 

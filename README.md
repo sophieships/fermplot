@@ -8,7 +8,7 @@ sample/assay data.
 - Frontend: Next.js 15 (App Router), TypeScript strict, Tailwind CSS v4, shadcn/ui,
   Apache ECharts, TanStack Table, Zod, Vitest.
 - Backend: FastAPI (Python 3.13), SQLAlchemy 2, Alembic, PostgreSQL 16, pandas/numpy/scipy.
-- Deployment: Docker Compose with nginx in front; `beta.fermplot.com` runs the same images.
+- Deployment: Docker Compose with nginx in front; `alpha.fermplot.com` runs the same images.
 
 ## Setup
 

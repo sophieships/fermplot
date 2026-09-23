@@ -9,7 +9,7 @@ The schema baseline froze on 2026-08-27. Migration history is append-only from i
   `pg_dump --schema-only` of a database built at that revision) and
   `backend/alembic/baseline/structural_rows.sql` (the rows every seed runner assumes).
   It reads nothing from the SQLAlchemy models, so a fresh database always starts from
-  exactly the schema beta was running when the baseline froze.
+  exactly the schema `beta.fermplot.com` ran when the baseline froze.
 - Git tag `schema-baseline-pre_user_20260827_01` marks the freeze.
 - `backend/tests/test_schema_baseline.py` pins the SHA-256 of both baseline files, requires
   a single linear history rooted at that revision, upgrades the frozen baseline to head
@@ -40,7 +40,7 @@ The schema baseline froze on 2026-08-27. Migration history is append-only from i
    `test_schema_baseline.py` additionally asserts the rows survive and `alembic check`
    is clean at head. A revision that only works on a fresh `create_all` cannot pass.
 6. **Deploys migrate in place.** The backend entrypoint's `alembic upgrade head` applies
-   appended revisions to beta's existing data during `docker compose up`. Take a backup
+   appended revisions to the deployed database's existing data during `docker compose up`. Take a backup
    first (`docs/ops/deploy-production.md`, section (i)).
 7. **Destructive revisions quarantine before they delete.** A revision that deletes or
    overwrites observation rows (`measurements`, `measurements_normalized`,
@@ -54,7 +54,7 @@ The schema baseline froze on 2026-08-27. Migration history is append-only from i
    `alembic/` is written with the first revision that needs it, not speculatively before.
 
 `make dev-db-rebuild` remains the way to reset a disposable local development database;
-it is never the answer for beta or any database holding accounts.
+it is never the answer for alpha or any database holding accounts.
 
 ## Future repairs and rollback (2026-09-11)
 

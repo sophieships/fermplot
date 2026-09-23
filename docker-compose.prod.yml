@@ -11,7 +11,7 @@ services:
     environment:
       # The same origin as PUBLIC_APP_URL below: emailed links point at the app, and a
       # request from it is refused unless that origin is trusted here.
-      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://beta.fermplot.com}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://alpha.fermplot.com}
       - DATABASE_URL=${DATABASE_URL}
       - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL:-}
       - ENV=${ENV:-production}
@@ -31,7 +31,7 @@ services:
       - AWS_REGION=${AWS_REGION:-us-east-1}
       - EMAIL_FROM=${EMAIL_FROM:-FermPlot <noreply@fermplot.com>}
       - ACCESS_REQUEST_NOTIFY_TO=${ACCESS_REQUEST_NOTIFY_TO:-sophie@fermplot.com}
-      - PUBLIC_APP_URL=${PUBLIC_APP_URL:-https://beta.fermplot.com}
+      - PUBLIC_APP_URL=${PUBLIC_APP_URL:-https://alpha.fermplot.com}
       # On, unlike elsewhere: docker/db/init-app-role.sql is mounted only by docker-compose.dev.yml,
       # so here `fermplot_app` does not exist until the entrypoint runs `python -m app.db.app_role`.
       # Without it the first `up -d` fails readiness with a password error. Needs both DSNs.
