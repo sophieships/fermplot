@@ -54,8 +54,9 @@ metrics, quality, curation, comparison or workspace ownership.
   (`docs/pre-v0-1-migration-policy.md`).
 - `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are both required and never
   fall back to `DATABASE_URL`; the Makefile defaults both to the compose test database.
-  Never point them at a development or product database. `make test-db-prune` with
-  `--all-test-databases --yes` also drops the bases other worktrees are using.
+  Never point them at a development or product database.
+  `make test-db-prune PRUNE_ARGS='--all-test-databases --yes'` also drops the bases
+  other worktrees are using.
 
 ## Code
 
