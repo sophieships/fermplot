@@ -7,7 +7,7 @@
 set -euo pipefail
 
 BUCKET="${FERMPLOT_BACKUP_BUCKET:-fermplot-backups-695259538164}"
-PREFIX="${FERMPLOT_BACKUP_PREFIX:-beta}"
+PREFIX="${FERMPLOT_BACKUP_PREFIX:-alpha}"
 CONTAINER="${FERMPLOT_REHEARSAL_CONTAINER:-fermplot-restore-rehearsal}"
 POSTGRES_IMAGE="${FERMPLOT_REHEARSAL_IMAGE:-postgres:16-alpine}"
 RESTORE_DB="fermplot_restore"
@@ -38,7 +38,7 @@ if [ -n "${FERMPLOT_BACKUP_FILE:-}" ]; then
     log "using local dump $FERMPLOT_BACKUP_FILE"
     cp "$FERMPLOT_BACKUP_FILE" "$DUMP"
 else
-    # Keys are beta/YYYY-MM-DD.sql.gz, so lexical order is chronological order.
+    # Keys are <prefix>/YYYY-MM-DD.sql.gz, so lexical order is chronological order.
     log "finding the newest object under s3://$BUCKET/$PREFIX/"
     latest="$(aws s3 ls "s3://$BUCKET/$PREFIX/" | awk '{print $4}' | grep -E '\.sql\.gz$' | sort | tail -n 1)"
     [ -n "$latest" ] || { echo "no .sql.gz objects under s3://$BUCKET/$PREFIX/" >&2; exit 1; }

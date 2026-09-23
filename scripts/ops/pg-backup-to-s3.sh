@@ -13,7 +13,7 @@ export PATH
 DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
 ENV_FILE="${FERMPLOT_ENV_FILE:-$DEPLOY_DIR/.env.prod}"
 BUCKET="${FERMPLOT_BACKUP_BUCKET:-fermplot-backups-695259538164}"
-PREFIX="${FERMPLOT_BACKUP_PREFIX:-beta}"
+PREFIX="${FERMPLOT_BACKUP_PREFIX:-alpha}"
 LOG_FILE="${FERMPLOT_BACKUP_LOG:-/var/log/fermplot-backup.log}"
 
 # Appended, not truncated: this log is the only evidence that earlier backups ran.

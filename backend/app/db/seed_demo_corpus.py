@@ -30,8 +30,8 @@ from typing import Any, Protocol
 
 from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
 
-DEFAULT_BASE_URL = "https://beta.fermplot.com"
-DEFAULT_SSH_HOST = "fermPlot_11.29.23"
+DEFAULT_BASE_URL = "https://alpha.fermplot.com"
+DEFAULT_SSH_HOST = "fermplot-alpha"
 DEFAULT_DEPLOY_DIR = "/srv/fermplot/deploy"
 DEFAULT_COMPOSE = (
     "docker compose --env-file .env.prod "
