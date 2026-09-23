@@ -1,16 +1,12 @@
-# Production Deployment — `beta.fermplot.com`
+# Production Deployment — `alpha.fermplot.com`
 
-The deployment authority for the FermPlot redesign. `docker/README.md` covers local
-Docker only. Facts below were verified against the running instance, the AWS account
-and this tree on 2026-08-22 and updated through 2026-08-27. Where a command needs a
-value that changes, the value is named; otherwise the command is copy-pasteable.
-The service topology below follows the current Compose files; recheck dated host
-observations before a maintenance window.
+The deployment authority for FermPlot's one deployment, `alpha.fermplot.com`.
+`docker/README.md` covers local Docker only. Host and AWS facts below were verified on
+2026-09-23. Where a command needs a value that changes, the value is named; otherwise
+the command is copy-pasteable. The service topology follows the current Compose files;
+recheck host observations before a maintenance window.
 
-Section letters (a)-(o) are referenced from other docs; keep them.
-
-The single-user prototype at `alpha.fermplot.com` runs on its own instance; its
-differences and fresh-database steps are in `docs/ops/deploy-alpha.md`.
+Section letters (a)-(p) are referenced from other docs; keep them.
 
 ---
 
@@ -26,21 +22,19 @@ differences and fresh-database steps are in `docs/ops/deploy-alpha.md`.
         +------------------------------+
                        |  https, origin cert, CF-Connecting-IP
                        v
-  EC2 i-0ab27fa9e27c069f1  (t4g.medium, arm64, us-east-1a, Ubuntu 22.04)
+  EC2 i-0529101d9d28d56be  (t4g.medium, arm64, us-west-1)
   EIP <origin-ip>
         +--------------------------------------------------------+
         | host nginx (systemd, apt)                              |
-        |   beta.fermplot.com :443  <- docker/nginx/app-vhost...  |
+        |   alpha.fermplot.com :443 <- docker/nginx/app-vhost... |
         |     ssl_certificate /etc/ssl/cloudflare/fermplot.pem   |
         |     real_ip_header CF-Connecting-IP                    |
         |     proxy_pass -> 127.0.0.1:8080                       |
-        |   app.fermplot.com / app.<legacy>.com  (LEGACY,      |
-        |     certbot-managed, Dash app stopped - leave alone)   |
         +---------------------------|----------------------------+
                                     | 127.0.0.1:8080
         +---------------------------v----------------------------+
         | docker compose, /srv/fermplot/deploy                   |
-        |                                                        |
+        |   project fermplot-alpha                               |
         |   fermplot-nginx   (nginx:alpine)  :80 in-network      |
         |        |  /  -> frontend:3000                          |
         |        |  /api/ -> backend:8000                        |
@@ -52,12 +46,13 @@ differences and fresh-database steps are in `docs/ops/deploy-alpha.md`.
         +---------------------------|----------------------------+
                                     | bind mounts
         +---------------------------v----------------------------+
-        | EBS gp3 20 GB vol-0160b910217317e1a -> /srv/fermplot   |
+        | EBS gp3 40 GB data volume -> /srv/fermplot             |
         |   pgdata/  storage/uploads/  backend-data/  deploy/    |
+        |   corpus/                                              |
         +--------------------------------------------------------+
                                     | nightly pg_dump, instance profile
                                     v
-              s3://fermplot-backups-695259538164/beta/
+              s3://fermplot-backups-695259538164/alpha/
 ```
 
 The default stack has six services. The optional `exports` profile adds the
@@ -72,7 +67,7 @@ never builds an image.
 Access:
 
 ```bash
-ssh fermPlot_11.29.23        # user ubuntu, key ~/Documents/Credentials/fermPlot.pem
+ssh fermplot-alpha           # user ubuntu, key ~/Documents/Credentials/fermPlot.pem
 ```
 
 `ubuntu` is in the `docker` group, so `docker` needs no `sudo`.
@@ -83,23 +78,20 @@ ssh fermPlot_11.29.23        # user ubuntu, key ~/Documents/Credentials/fermPlot
 
 Already on the box; do not redo:
 
-- nginx from apt, run by systemd. `sites-enabled/` carries the legacy vhosts
-  `app.fermplot.com` and `app.<legacy>.com`, certbot-managed. **Leave them alone**:
-  they front the stopped legacy Dash app, their certs still renew, and editing them is
-  how the box loses port 443.
-- Docker 29.1.3 with Compose v5.5.0.
-- `aws-cli` v1.
-
-Done once in the 2026-08 deploy run; do not redo:
+- nginx from apt, run by systemd.
+- Docker with the Compose plugin.
+- `aws-cli`.
 
 | Thing | Value |
 | --- | --- |
-| Elastic IP | `<origin-ip>`, associated with `i-0ab27fa9e27c069f1` |
-| Instance type | `t4g.medium` (resized from `t4g.small`: stop, modify, start; attach the EIP first so the address survives the stop) |
-| Data volume | gp3 20 GB `vol-0160b910217317e1a`, ext4, in `/etc/fstab` by UUID with `nofail`, mounted at `/srv/fermplot` |
+| Instance | `i-0529101d9d28d56be`, `t4g.medium` (arm64, about 3.8 GB RAM), us-west-1, key pair `fermplot-alpha` |
+| Elastic IP | `<origin-ip>`, associated with the instance |
+| Security group | `fermplot-alpha` |
+| Root volume | gp3 20 GB |
+| Data volume | gp3 40 GB, ext4, in `/etc/fstab` by UUID with `nofail`, mounted at `/srv/fermplot` |
 | S3 bucket | `s3://fermplot-backups-695259538164`, us-east-1, versioning on, SSE-S3, block public access, lifecycle: current 35d / noncurrent 7d |
-| IAM | role `fermplot-beta-backup`, inline policy `fermplot-backups-write-only` (`s3:PutObject`, `s3:ListBucket` on that bucket only), attached as the instance profile; no AWS keys on the box |
-| DNS | `beta.fermplot.com` A -> `<origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com` |
+| IAM | role `fermplot-alpha-backup` (`s3:PutObject`, `s3:ListBucket` on that bucket only), attached as the instance profile; no AWS keys on the box |
+| DNS | `alpha.fermplot.com` A -> `<origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
 `nofail` is required: without it a detached data volume stops the box booting into
 anything reachable over SSH.
@@ -110,7 +102,7 @@ The data directories are bind-mounted into containers that run as non-root, and 
 container cannot chown its own mount. Once, on the host:
 
 ```bash
-ssh fermPlot_11.29.23 'sudo mkdir -p /srv/fermplot/{pgdata,storage/uploads,backend-data,deploy,corpus} \
+ssh fermplot-alpha 'sudo mkdir -p /srv/fermplot/{pgdata,storage/uploads,backend-data,deploy,corpus} \
   && sudo chown 999:999 /srv/fermplot/storage /srv/fermplot/storage/uploads /srv/fermplot/backend-data \
   && sudo chown 70:70   /srv/fermplot/pgdata \
   && sudo chmod 700     /srv/fermplot/pgdata \
@@ -222,7 +214,7 @@ on the Mac. Pipe it over SSH so it never reaches a shell history, a file on the 
 this repository:
 
 ```bash
-ssh fermPlot_11.29.23 'docker login ghcr.io -u sophieships --password-stdin' \
+ssh fermplot-alpha 'docker login ghcr.io -u sophieships --password-stdin' \
   < ~/Documents/Credentials/fermplot-ghcr-pat.txt
 ```
 
@@ -238,7 +230,7 @@ rsync -av --relative \
   ./docker/nginx/nginx.conf.template \
   ./docker/nginx/entrypoint.sh \
   ./scripts/ops/pg-backup-to-s3.sh \
-  fermPlot_11.29.23:/srv/fermplot/deploy/
+  fermplot-alpha:/srv/fermplot/deploy/
 ```
 
 `--relative` preserves `docker/nginx/...` and `scripts/ops/...` under the destination;
@@ -262,7 +254,7 @@ and connection budget, including the 20-connection operator and maintenance rese
 Created on the box, once, mode 600. Never committed; never leaves the box.
 
 ```bash
-ssh fermPlot_11.29.23
+ssh fermplot-alpha
 cd /srv/fermplot/deploy
 # .env.prod.example is not synced; paste it, or scp it once and edit in place.
 umask 077
@@ -279,9 +271,21 @@ FERMPLOT_DATA_ROOT=/srv/fermplot
 ENV=production
 AUTH_MODE=jwt
 JWT_SECRET=<openssl rand -base64 48>
-ALLOWED_ORIGINS=https://beta.fermplot.com
+COMPOSE_PROJECT_NAME=fermplot-alpha
+PUBLIC_APP_URL=https://alpha.fermplot.com
+ALLOWED_ORIGINS=https://alpha.fermplot.com
 WORKSPACE_ENFORCEMENT_ENABLED=true
-IMAGE_TAG=
+IMAGE_TAG=sha-<short>
+EMAIL_BACKEND=console
+JWT_ACCESS_TTL_SECONDS=3600
+RATE_LIMIT_ACCESS_REQUEST=1/minute
+
+FEATURE_PLANNING_ENABLED=true
+FEATURE_RESPONSES_ENABLED=true
+FEATURE_ARTIFACTS_ENABLED=true
+FEATURE_REPORTS_ENABLED=true
+FEATURE_AGENT_ACCESS_ENABLED=true
+FEATURE_SCREENING_ENABLED=true
 
 POSTGRES_DB=fermplot
 POSTGRES_USER=fermplot
@@ -293,13 +297,23 @@ MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:<owner password>@db:5432/fe
 UPLOAD_STORAGE_DIR=/app/storage/uploads
 ```
 
-Five of these fail without naming themselves when wrong:
+`IMAGE_TAG` is never blank. `make publish-images` moves `:latest` and the backend
+entrypoint runs `alembic upgrade head`, so an unpinned stack migrates the database on
+whatever `pull` happens next.
 
-- **`ALLOWED_ORIGINS` must contain `https://beta.fermplot.com`.** Besides CORS,
+Alpha enables all six workbench capabilities (`docs/ops/workbench-capabilities.md`).
+Artifacts, boards, templates and screening run inside the default six containers.
+Reports publish with the flag alone; PDF and HTML export needs the `exports` profile,
+which is off, so export requests stay queued. Mint agent credentials with short
+lifetimes. `EMAIL_BACKEND=console` logs mail and sends none (m).
+
+Five values fail without naming themselves when wrong:
+
+- **`ALLOWED_ORIGINS` must contain `https://alpha.fermplot.com`.** Besides CORS,
   `require_trusted_origin` (`backend/app/core/origins.py`) uses it as the CSRF trusted
-  set for `/api/auth/login`, `logout` and `refresh`. The example ships
-  `https://fermplot.com`, a different origin; sign-in then fails with
-  `403 untrusted_origin` while everything else looks healthy.
+  set for `/api/auth/login`, `logout` and `refresh`, and every state-changing request
+  from the study adapter (p), which sends `Origin: <base-url>`. A wrong origin fails
+  sign-in with `403 untrusted_origin` while everything else looks healthy.
 - **`JWT_SECRET` must be at least 32 characters** (`MIN_SECRET_LENGTH` in
   `backend/app/core/tokens.py`). It signs sessions: changing it signs everyone out.
 - **`POSTGRES_PASSWORD` and `MIGRATION_DATABASE_URL` must carry the same password.**
@@ -324,7 +338,7 @@ Five of these fail without naming themselves when wrong:
 ### 4. Pull and start
 
 ```bash
-ssh fermPlot_11.29.23
+ssh fermplot-alpha
 cd /srv/fermplot/deploy
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml pull
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
@@ -369,17 +383,17 @@ docker inspect --format '{{.Name}} {{.State.Health.Status}}' fermplot-backend fe
 After (f), from anywhere:
 
 ```bash
-curl -sS -o /dev/null -w '%{http_code}\n' https://beta.fermplot.com/           # 200
-curl -sS -o /dev/null -w '%{http_code}\n' https://beta.fermplot.com/api/auth/me # 401
-curl -sSI https://beta.fermplot.com/ | grep -i '^cf-\|^server'                 # served by Cloudflare
+curl -sS -o /dev/null -w '%{http_code}\n' https://alpha.fermplot.com/           # 200
+curl -sS -o /dev/null -w '%{http_code}\n' https://alpha.fermplot.com/api/auth/me # 401
+curl -sSI https://alpha.fermplot.com/ | grep -i '^cf-\|^server'                 # served by Cloudflare
 ```
 
 Prove the real client IP survives both proxy hops. The rate limiter buckets on it; if
 it is wrong, every visitor shares one bucket:
 
 ```bash
-curl -sS -X POST https://beta.fermplot.com/api/auth/login \
-  -H 'Content-Type: application/json' -H 'Origin: https://beta.fermplot.com' \
+curl -sS -X POST https://alpha.fermplot.com/api/auth/login \
+  -H 'Content-Type: application/json' -H 'Origin: https://alpha.fermplot.com' \
   -d '{"email":"nobody@example.com","password":"wrong"}'          # 401
 docker logs --tail 20 fermplot-backend | grep 'Sign-in refused'
 # The address logged must be your public IP, not 127.0.0.1 or a 172.x docker address.
@@ -393,7 +407,7 @@ Sophie runs this herself and types the password; nothing is emailed. `-t` is req
 because the command prompts.
 
 ```bash
-ssh -t fermPlot_11.29.23 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec backend python -m app.db.bootstrap_admin'
+ssh -t fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec backend python -m app.db.bootstrap_admin'
 ```
 
 It prompts for the address, then the password twice, and creates the account, the
@@ -403,6 +417,8 @@ flags: `--email` (also read from `BOOTSTRAP_ADMIN_EMAIL`), `--display-name`,
 replaces the prompt for a non-TTY run; prefer the prompt. Use the project-owned
 administrator address (`sophie@fermplot.com`), not a personal one: access-request
 notifications go to the address that must be able to sign in to the review page.
+Alpha's workspace is `alpha-studies`: pass
+`--workspace-slug alpha-studies --workspace-name "Alpha Studies"`, then continue with (p).
 
 The command is idempotent and never rewrites an existing account's password. It refuses
 if the database already holds accounts and the given address is not already a platform
@@ -439,18 +455,17 @@ Order: certificate on the box, then vhost, then DNS, then flip the zone to Full
 ### Origin CA certificate
 
 Cloudflare Origin CA issues a 15-year certificate that only Cloudflare trusts, which is
-all a Full (strict) origin needs; nothing to renew. Not certbot (the legacy vhosts use
-certbot; this one does not).
+all a Full (strict) origin needs; nothing to renew. Not certbot.
 
 Generate the key and CSR on the box so the private key never travels:
 
 ```bash
-ssh fermPlot_11.29.23
+ssh fermplot-alpha
 sudo mkdir -p /etc/ssl/cloudflare && sudo chmod 700 /etc/ssl/cloudflare
 sudo openssl req -new -newkey rsa:2048 -nodes \
   -keyout /etc/ssl/cloudflare/fermplot.key \
   -out /tmp/fermplot.csr \
-  -subj "/CN=beta.fermplot.com"
+  -subj "/CN=alpha.fermplot.com"
 sudo chmod 600 /etc/ssl/cloudflare/fermplot.key
 cat /tmp/fermplot.csr
 ```
@@ -463,7 +478,7 @@ cat /tmp/fermplot.csr
 # on the box; needs jq
 CSR="$(sudo cat /tmp/fermplot.csr)"
 jq -n --arg csr "$CSR" '{
-  hostnames: ["beta.fermplot.com", "*.fermplot.com"],
+  hostnames: ["alpha.fermplot.com"],
   requested_validity: 5475,
   request_type: "origin-rsa",
   csr: $csr
@@ -483,8 +498,8 @@ rm -f /tmp/fermplot.csr /tmp/origin-ca.json /tmp/origin-ca-response.json
 the certificate; on failure `.errors` says why.
 
 **Dashboard route**, equivalent, no key needed: fermplot.com > SSL/TLS > Origin Server >
-Create Certificate > "Use my private key and CSR" (paste the CSR above), RSA, hostnames
-`beta.fermplot.com` and `*.fermplot.com`, 15 years; copy the PEM into
+Create Certificate > "Use my private key and CSR" (paste the CSR above), RSA, hostname
+`alpha.fermplot.com`, 15 years; copy the PEM into
 `/etc/ssl/cloudflare/fermplot.pem`. Letting Cloudflare generate the key instead shows
 the private key in a browser and requires pasting it onto the box; prefer the CSR.
 
@@ -504,25 +519,24 @@ from `CF-Connecting-IP` for Cloudflare's published ranges, allows a 100M body an
 read timeout, and does not cache `/api/`.
 
 ```bash
-scp docker/nginx/app-vhost.example.conf fermPlot_11.29.23:/tmp/
-ssh fermPlot_11.29.23 '
-  sudo install -m 644 /tmp/app-vhost.example.conf /etc/nginx/sites-available/beta.fermplot.com &&
-  sudo ln -sfn /etc/nginx/sites-available/beta.fermplot.com /etc/nginx/sites-enabled/beta.fermplot.com &&
+scp docker/nginx/app-vhost.example.conf fermplot-alpha:/tmp/
+ssh fermplot-alpha '
+  sudo install -m 644 /tmp/app-vhost.example.conf /etc/nginx/sites-available/alpha.fermplot.com &&
+  sudo ln -sfn /etc/nginx/sites-available/alpha.fermplot.com /etc/nginx/sites-enabled/alpha.fermplot.com &&
   sudo nginx -t && sudo systemctl reload nginx'
 ```
 
-`nginx -t` before every reload: a reload with a broken config leaves the old workers up
-and the legacy certs unrenewed.
+`nginx -t` before every reload: a reload with a broken config leaves the old workers up.
 
 ### DNS and zone mode
 
-Cloudflare zone `fermplot.com`: A record `beta` -> `<origin-ip>`, **Proxied**. Then
+Cloudflare zone `fermplot.com`: A record `alpha` -> `<origin-ip>`, **Proxied**. Then
 SSL/TLS > Overview > **Full (strict)**. Full (strict) is what makes the origin certificate
 matter; "Flexible" sends plaintext to the box and "Full" accepts any certificate.
 
 ```bash
-dig +short beta.fermplot.com          # Cloudflare anycast addresses, not <origin-ip>
-curl -sSI https://beta.fermplot.com/  # 200, server: cloudflare
+dig +short alpha.fermplot.com          # Cloudflare anycast addresses, not <origin-ip>
+curl -sSI https://alpha.fermplot.com/   # 200, server: cloudflare
 ```
 
 `dig` returning the Elastic IP means the record is grey-clouded. Fix that first: the
@@ -533,14 +547,16 @@ a certificate error.
 
 ## (g) Routine deploy
 
-After a merge to `main`:
+After a merge to `main`, publish, then pin the box to the `sha-<short>` tag the publish
+printed:
 
 ```bash
 # Mac
 cd ~/repos/fermplot-redesign && git checkout main && git pull && make publish-images
 
 # box
-ssh fermPlot_11.29.23 'cd /srv/fermplot/deploy \
+ssh fermplot-alpha 'cd /srv/fermplot/deploy \
+  && sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=sha-<short>/" .env.prod \
   && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml pull \
   && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d'
 ```
@@ -551,8 +567,8 @@ Then the health checks in (d)(5). Re-run the rsync in (d)(2) if the merge touche
 ### Planner cost
 
 `docker-compose.base.yml` starts PostgreSQL with `-c random_page_cost=1.1`: the default
-of 4 assumes spinning disks and on this box priced the `measurements` indexes above a
-full scan (#594). Verify on any deploy that recreates the database container:
+of 4 assumes spinning disks and prices the `measurements` indexes above a full scan
+(#594). Verify on any deploy that recreates the database container:
 
 ```bash
 docker exec fermplot-db psql -U fermplot -d fermplot -Atc \
@@ -565,9 +581,9 @@ A `command:` change reaches a running container only when the container is recre
 seconds of `/health` 503 from the backend, no data loss (the data directory is the EBS
 bind mount). To back the setting out, remove the `command:` line and `up -d db` again.
 
-The earlier `ALTER SYSTEM SET random_page_cost = 1.1` (2026-08-26) was cleared on
-2026-08-27, since a command-line option outranks `postgresql.auto.conf` but the hidden
-value would have survived removing the `command:` line. If it ever reappears:
+Do not set it with `ALTER SYSTEM`: the command-line option outranks
+`postgresql.auto.conf`, so the hidden value would surface only after the `command:` line
+is removed. To clear one:
 
 ```bash
 docker exec fermplot-db psql -U fermplot -d fermplot -c "ALTER SYSTEM RESET random_page_cost"
@@ -577,7 +593,7 @@ docker exec fermplot-db psql -U fermplot -d fermplot -c "SELECT pg_reload_conf()
 `ALTER SYSTEM` must be its own `psql -c`: a multi-statement `-c` runs in one transaction
 and `ALTER SYSTEM` refuses to run inside one.
 
-### Schema changes on beta
+### Schema changes
 
 For the scientific-data release from the frozen baseline, use the explicit
 [2026-09-05 rehearsal and maintenance procedure](scientific-data-rollout-20260905.md)
@@ -602,27 +618,26 @@ against the existing data before the API starts. Before that deploy:
 
 1. Take a backup (i). It is the only reversal of a migration.
 2. Read the revision for anything that locks `measurements` for long: a plain
-   `CREATE INDEX` on the 6 M-row table blocks writes for minutes. Build such indexes
+   `CREATE INDEX` on a populated `measurements` blocks writes for minutes. Build such indexes
    with `postgresql_concurrently=True` inside `op.get_context().autocommit_block()`.
 3. After `up -d`, confirm the stamp and the health checks in (d)(5):
 
 ```bash
-ssh fermPlot_11.29.23 'docker exec fermplot-db psql -U fermplot -d fermplot -Atc "select version_num from alembic_version"'
+ssh fermplot-alpha 'docker exec fermplot-db psql -U fermplot -d fermplot -Atc "select version_num from alembic_version"'
 ```
 
-The frozen baseline is the schema beta ran on 2026-08-27 (its `alembic_version` was
-stamped to `pre_user_20260827_01` in place that day; backup `beta/2026-08-27.sql.gz`).
-Never edit `alembic_version` by hand: a database stamped with a revision the deployed
-image does not know is refused at startup.
+The frozen baseline is the schema `beta.fermplot.com` ran on 2026-08-27. Never edit
+`alembic_version` by hand: a database stamped with a revision the deployed image does
+not know is refused at startup.
 
 ---
 
 ## (h) Rollback
 
-`:latest` moved, so re-pulling does not go back. Pin the tag:
+Pin the previous tag:
 
 ```bash
-ssh fermPlot_11.29.23
+ssh fermplot-alpha
 cd /srv/fermplot/deploy
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml images  # what is running now
 sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=sha-<short>/' .env.prod
@@ -634,8 +649,6 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 one. `docker buildx imagetools inspect ghcr.io/sophieships/fermplot-backend:sha-<short>`
 confirms a tag exists before you pin it.
 
-Set `IMAGE_TAG=` (empty) again to return to `:latest`.
-
 **Rolling code back does not roll the schema back.** The baseline refuses downgrades, so
 a rollback across a revision bump also means restoring the database from (i). Check
 `docker logs fermplot-backend | grep -i alembic` on the deploy being backed out before
@@ -646,28 +659,28 @@ assuming a code-only rollback is enough.
 ## (i) Backups and restore
 
 **Backups run on the box.** `scripts/ops/pg-backup-to-s3.sh` pipes
-`pg_dump | gzip | aws s3 cp -` to `s3://fermplot-backups-695259538164/beta/<UTC date>.sql.gz`,
+`pg_dump | gzip | aws s3 cp -` to `s3://fermplot-backups-695259538164/alpha/<UTC date>.sql.gz`,
 logging to `/var/log/fermplot-backup.log`. It needs no AWS keys: the instance profile
-`fermplot-beta-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and
+`fermplot-alpha-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and
 nothing else. Versioning keeps an overwritten object for 7 days; the lifecycle rule
 expires current objects at 35.
 
 Install (the script is synced to the box by (d)(2)):
 
 ```bash
-ssh fermPlot_11.29.23
+ssh fermplot-alpha
 sudo touch /var/log/fermplot-backup.log && sudo chmod 640 /var/log/fermplot-backup.log
 sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh     # run once by hand first
 sudo tail -20 /var/log/fermplot-backup.log
 ```
 
-Then add exactly this line to **root's** crontab (`sudo crontab -e`):
+Root's crontab (`sudo crontab -e`) carries:
 
 ```cron
-17 9 * * * /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh
+41 9 * * * FERMPLOT_DEPLOY_DIR=/srv/fermplot/deploy FERMPLOT_BACKUP_PREFIX=alpha /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh
 ```
 
-09:17 UTC is off the hour and in the small hours of US Pacific. Root, because the log
+09:41 UTC is off the hour and in the small hours of US Pacific. Root, because the log
 file and the docker socket both need it, and cron mails root on any non-zero exit. The
 script sets its own `PATH`; cron's does not include `docker` or `aws`.
 
@@ -675,7 +688,7 @@ Confirm the schedule and that objects are arriving:
 
 ```bash
 sudo crontab -l | grep pg-backup
-aws s3 ls s3://fermplot-backups-695259538164/beta/ --human-readable | tail -7
+aws s3 ls s3://fermplot-backups-695259538164/alpha/ --human-readable | tail -7
 ```
 
 **Restore rehearsal runs on the Mac**, not on the box. The instance profile is write-only
@@ -688,7 +701,7 @@ cd ~/repos/fermplot-redesign
 ./scripts/ops/pg-restore-rehearsal.sh
 ```
 
-It downloads the newest `beta/*.sql.gz`, checks the gzip stream, starts a throwaway
+It downloads the newest `alpha/*.sql.gz`, checks the gzip stream, starts a throwaway
 `postgres:16-alpine`, creates the `fermplot` and `fermplot_app` roles the dump's
 `OWNER`/`GRANT` statements name (a plain `pg_dump` carries no `CREATE ROLE`), restores
 with `ON_ERROR_STOP=1`, prints row counts for `users`, `workspaces` and `runs`, and
@@ -705,7 +718,7 @@ cd /srv/fermplot/deploy
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
   stop backend worker response-runtime export-worker frontend nginx
 # copy the chosen dump up from the Mac (the box cannot fetch it):
-#   scp <dump>.sql.gz fermPlot_11.29.23:/tmp/
+#   scp <dump>.sql.gz fermplot-alpha:/tmp/
 gzip -dc /tmp/<dump>.sql.gz | docker compose --env-file .env.prod \
   -f docker-compose.base.yml -f docker-compose.prod.yml \
   exec -T db psql -U fermplot -d postgres -v ON_ERROR_STOP=1
@@ -715,9 +728,9 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 Restore into a freshly created database rather than over a populated one, and rehearse
 the exact command in the throwaway container first.
 
-**Uploads are not in these backups.** `/srv/fermplot/uploads` holds the source files
-behind every ingested run and is protected only by living on the EBS volume. An EBS
-snapshot of `vol-0160b910217317e1a` covers it; take one before anything that touches the
+**Uploads are not in these backups.** `/srv/fermplot/storage/uploads` holds the source
+files behind every ingested run and is protected only by living on the EBS volume. An
+EBS snapshot of the data volume covers it; take one before anything that touches the
 volume.
 
 ---
@@ -737,7 +750,7 @@ shape and what changing it would take are in `docs/ops/audit-partitions.md`.
 Run after every deploy that changed compose, and whenever cost looks wrong:
 
 ```bash
-ssh fermPlot_11.29.23 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"'
+ssh fermplot-alpha 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"'
 ```
 
 **Six default containers:**
@@ -755,25 +768,23 @@ The optional `exports` profile adds the `export-worker` service using the export
 Production does not set its `container_name`, so Compose generates a name from the
 project, service and instance number. Identify it by the `export-worker` service in
 `docker compose ps`, rather than expecting a fixed container name.
-Other unexpected containers (a leftover legacy Dash container, a second stack from an
-`up` in the wrong directory, a `postgres` started for inspection) are a bug or a cost.
+Other unexpected containers (a second stack from an `up` in the wrong directory, a `postgres` started for inspection) are a bug or a cost.
 
 - **Host nginx runs, from systemd.** `sudo ss -tlnp | grep -v 127.0.0.1` shows only
   `:22`, `:80`, `:443`. Port 8080 is bound to `127.0.0.1` only.
-- **Instance type is `t4g.medium`.** `production.tfvars` in the infrastructure repo says
-  `t4g.large` and is wrong about this box.
+- **Instance type is `t4g.medium`.**
 - **The Elastic IP is attached.** AWS bills an unattached Elastic IP by the hour, and a
   stop/start without an EIP leaves one behind. On the Mac, `aws ec2 describe-addresses`
-  must show an `InstanceId` for `<origin-ip>`.
+  must show an `InstanceId` for `<origin-ip>` (`--region us-west-1`).
 - **GitHub Actions never builds an image.** `.github/workflows/` holds only `ci.yml`, and
   `gh run list` shows no image build. Images come from `make publish-images` on the Mac.
   This protects the fleet's 2,000-minute cap.
-- **Two EBS volumes, 20 GB each** (root and `vol-0160b910217317e1a`), one S3 bucket under
-  a 35-day lifecycle. Watch `df -h /srv/fermplot` and
-  `aws s3 ls s3://fermplot-backups-695259538164/beta/ --summarize --human-readable`. The
+- **Two EBS volumes**, 20 GB root and 40 GB data, and one S3 bucket under a 35-day
+  lifecycle. Watch `df -h /srv/fermplot` and
+  `aws s3 ls s3://fermplot-backups-695259538164/alpha/ --summarize --human-readable`. The
   company-history corpus (o) costs about 11 MB of database per run, so the full 1,000 is
-  10-11 GB of the 20 GB volume, and the nightly dump of it goes to S3 too. Load a subset
-  with `--limit`, or grow the volume, before loading it.
+  10-11 GB of the data volume, and the nightly dump of it goes to S3 too. The
+  retained-storage floor and allowance (p) come out of the same volume.
 - **Prune after a few deploys.** Superseded image layers accumulate on the 20 GB root
   volume: `docker image prune -f` (never `-a` while a rollback tag matters, and never
   `docker system prune --volumes`).
@@ -784,25 +795,17 @@ Other unexpected containers (a leftover legacy Dash container, a second stack fr
 
 Not scheduled; only after Sophie approves go-live.
 
-**No data migrates.** The legacy Dash app has its own store and carried no users; the
-redesign has its own Postgres and corpus. The legacy container is already stopped. What
-remains:
+**No data migrates.** The legacy Dash app had its own store and carried no users.
 
-1. Point `app.fermplot.com` at this stack, either with the same
-   `proxy_pass http://127.0.0.1:8080` in its own server block, or with
-   `return 301 https://beta.fermplot.com$request_uri`.
-2. Its certificate is certbot-managed. If it keeps terminating TLS on the host, leave
-   certbot to it; if it becomes a Cloudflare-proxied redirect, the Origin CA certificate
-   already covers `*.fermplot.com`.
-3. Decide `app.<legacy>.com` at the same time: same legacy vhost shape, and it should
-   not outlive the rename.
-4. Retire the legacy operational surfaces afterwards: `fermPlot_server/`, and the
+1. Point `app.fermplot.com` at this stack: either a proxied record to
+   `<origin-ip>` with its own server block carrying the same
+   `proxy_pass http://127.0.0.1:8080`, which needs an origin certificate covering the
+   hostname (f), or a Cloudflare redirect to `https://alpha.fermplot.com`.
+2. Decide `app.<legacy>.com` at the same time; it should not outlive the rename.
+3. Retire the legacy operational surfaces afterwards: `fermPlot_server/`, and the
    production regions of `fermPlot-infrastructure/ansible/playbook.yml`, which target
    only `test.*` hosts and were never rewritten for this box. Filed follow-up, not part
    of the cutover.
-
-Do not edit the legacy vhosts before that approval. They hold port 443 while `beta` is
-proven.
 
 ---
 
@@ -817,15 +820,24 @@ Approval creates the account, a workspace it administers, optional Demo Lab acce
 optional platform admin, then emails the requester a single-use invite link
 (`/invite/accept?token=...`) that sets their password and signs them in.
 
-**Mail goes through Amazon SES with the instance profile's credentials**:
-`EMAIL_BACKEND=ses` in `.env.prod`, no AWS keys on the box. The instance role needs
-`ses:SendEmail` on the `fermplot.com` identity **and** on the configuration set below,
-and the sender (`EMAIL_FROM`) must be on that verified domain.
+**Alpha sends no mail.** With `EMAIL_BACKEND=console` the notification and every
+invite and reset message are written to the backend log (`docker logs fermplot-backend`)
+and never sent. The approve response always carries `invite_url` and
+`invite_expires_at`, and the review page shows the link after approving; forward it by
+hand.
+
+### Sending through SES
+
+`EMAIL_BACKEND=ses` sends through Amazon SES with the instance profile's credentials, no
+AWS keys on the box. `fermplot-alpha-backup` holds only the backup permissions, so
+switching needs a role policy granting `ses:SendEmail` on the `fermplot.com` identity
+**and** on the configuration set below, and a sender (`EMAIL_FROM`) on that verified
+domain.
 
 **Bounces and complaints are reported, not dropped.** Every send goes through the SES
 configuration set `fermplot-beta`: the `fermplot.com` identity has it as its default, and
-`EMAIL_SES_CONFIGURATION_SET=fermplot-beta` in `.env.prod` names it explicitly so a future
-identity does not lose it. Its event destination publishes `BOUNCE`, `COMPLAINT`,
+`EMAIL_SES_CONFIGURATION_SET=fermplot-beta` in `.env.prod` names it explicitly so a
+future identity does not lose it. Its event destination publishes `BOUNCE`, `COMPLAINT`,
 `REJECT`, `RENDERING_FAILURE` and `DELIVERY_DELAY` events to the SNS topic
 `arn:aws:sns:us-east-1:695259538164:fermplot-ses-events`, which mails
 `sophie@fermplot.com` (an email subscription; live only once the "AWS Notification -
@@ -838,7 +850,7 @@ aws sesv2 get-configuration-set-event-destinations --configuration-set-name ferm
   --query 'EventDestinations[].{name:Name,enabled:Enabled,types:MatchingEventTypes}'
 aws sns list-subscriptions-by-topic --topic-arn arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
   --query 'Subscriptions[].{endpoint:Endpoint,arn:SubscriptionArn}'   # "PendingConfirmation" until confirmed
-aws iam get-role-policy --role-name fermplot-beta-backup --policy-name fermplot-ses-send \
+aws iam get-role-policy --role-name fermplot-alpha-backup --policy-name <ses policy> \
   --query PolicyDocument.Statement[0].Resource        # both ARNs: the identity and the configuration set
 ```
 
@@ -851,11 +863,10 @@ request's address.
 
 **While the SES account is in the sandbox, only recipients on a verified identity
 receive mail.** `fermplot.com` is verified, so the notification to `sophie@fermplot.com`
-is delivered; an invite to any other domain is accepted by SES and then dropped. That is
-why the approve response always carries `invite_url` and `invite_expires_at`, and why
-the review page shows the link after approving: forward it by hand until production
-access is granted. `aws sesv2 put-account-details --production-access-enabled` submits
-the request and `aws sesv2 get-account --query Details.ReviewDetails.Status` reports it.
+is delivered; an invite to any other domain is accepted by SES and then dropped, so the
+link is forwarded by hand until production access is granted.
+`aws sesv2 put-account-details --production-access-enabled` submits the request and
+`aws sesv2 get-account --query Details.ReviewDetails.Status` reports it.
 The first request (case 178746847800447, 2026-08-23) was `DENIED`; a re-application
 must describe the sending use case, the volume, and the bounce/complaint handling above.
 
@@ -890,13 +901,12 @@ skips every parsed row, curate writes nothing, and `POST /api/runs/compare` retu
 The container seeds the catalog on every start, through `MIGRATION_DATABASE_URL` when
 one is configured, before the readiness probe, and `app.db.workspace_readiness` refuses
 to boot on an empty catalog and prints the row count. The steps below are the recovery
-path for a box that ran uploads against an empty catalog (which happened before
-2026-08-23, when seeding was development-only).
+path for a database that took uploads against an empty catalog.
 
 Every command runs from the deploy directory on the box. Once per shell:
 
 ```bash
-ssh fermPlot_11.29.23
+ssh fermplot-alpha
 cd /srv/fermplot/deploy
 alias dcp='docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml'
 ```
@@ -948,7 +958,7 @@ The uploaded CSVs are still on the `uploads` volume, so the data is recovered by
 re-running the pipeline. Preview first:
 
 ```bash
-dcp exec -T backend python -m app.db.reprocess_uploads --workspace demo-lab --dry-run
+dcp exec -T backend python -m app.db.reprocess_uploads --workspace alpha-studies --dry-run
 ```
 
 It lists every time-series data source in that workspace with no
@@ -956,7 +966,7 @@ It lists every time-series data source in that workspace with no
 contract). Drop `--dry-run` to write:
 
 ```bash
-dcp exec -T backend python -m app.db.reprocess_uploads --workspace demo-lab
+dcp exec -T backend python -m app.db.reprocess_uploads --workspace alpha-studies
 ```
 
 Each data source commits on its own and each line reports the curated row count, so one
@@ -1005,25 +1015,24 @@ declares.
 1. **Disk.** PostgreSQL grows by about 10-11 GB for the full 1,000 runs (about 11 MB per
    run: measurements plus raw/normalized siblings and their indexes), plus about 70 MB
    for the corpus on the host and 70 MB of retained upload copies under
-   `/srv/fermplot/uploads`. The data volume is 20 GB. Check what is free, then grow the
-   EBS volume or load a subset with `--limit`; 300 runs (about 3.3 GB) fits the volume
-   as it stands.
+   `/srv/fermplot/storage/uploads`. The 40 GB data volume also holds the `alpha_studies`
+   corpus and the retained-storage floor and allowance (p). Check what is free, then
+   grow the EBS volume (g) or load a subset with `--limit`.
 
    ```bash
-   ssh fermPlot_11.29.23 'df -h /srv/fermplot'
+   ssh fermplot-alpha 'df -h /srv/fermplot'
    ```
 
 2. **The workspace exists and is active.** `app.db.ensure_demo_workspace` does that, and
    step (e) has already run it. The loader refuses an archived or quarantined workspace.
 3. **The metric catalog is seeded (section (n)).** The loader resolves every corpus
    column to a metric before writing and refuses if the catalog is empty, naming the
-   seed command. A box deployed after 2026-08-23 seeds it at container start; verify
-   with (n) step 1 anyway.
+   seed command. The container seeds it at start; verify with (n) step 1 anyway.
 4. **The corpus staging directory exists and `ubuntu` can write it.** Compose creates
    `/srv/fermplot/corpus` root-owned on first `up`, which `rsync` cannot write into:
 
    ```bash
-   ssh fermPlot_11.29.23 'sudo mkdir -p /srv/fermplot/corpus && sudo chown ubuntu:ubuntu /srv/fermplot/corpus && ls -ld /srv/fermplot/corpus'
+   ssh fermplot-alpha 'sudo mkdir -p /srv/fermplot/corpus && sudo chown ubuntu:ubuntu /srv/fermplot/corpus && ls -ld /srv/fermplot/corpus'
    ```
 
    The container only reads it (`:ro`). The mount and the command exist on the box only
@@ -1057,7 +1066,7 @@ slower; budget 5-9 h. The load is detached and survives the `ssh` session ending
 `...log.status`:
 
 ```bash
-ssh fermPlot_11.29.23 'tail -f /srv/fermplot/corpus/load-company_history_1k.log'
+ssh fermplot-alpha 'tail -f /srv/fermplot/corpus/load-company_history_1k.log'
 ```
 
 Re-running `--profile company-full` is always safe: if a load is still running it
@@ -1066,7 +1075,7 @@ already loaded (after re-verifying their checksums) and retrying the ones that f
 To run the loader directly in the container, without the copy step:
 
 ```bash
-ssh fermPlot_11.29.23 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/company_history_1k/manifest.jsonl --workspace demo-lab --actor sophie'
+ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/company_history_1k/manifest.jsonl --workspace demo-lab --actor sophie'
 ```
 
 Its flags: `--dry-run` (validate the manifest, every checksum, and the metric catalog;
@@ -1153,3 +1162,124 @@ dcp exec -T db psql -U fermplot -d fermplot -c \
          AND abs(m.time_hours
                  - EXTRACT(EPOCH FROM (m.ts_utc - r.origin_ts_utc)) / 3600.0) > 1e-9;"
 ```
+
+---
+
+## (p) Bootstrapping an empty database
+
+A fresh database migrates from empty to head in the backend entrypoint, which also seeds
+the metric catalogue, so (n) does not apply. Experiments and Results need the steps
+below after the administrator and `alpha-studies` workspace exist (e). Every command
+runs from the deploy directory on the box:
+
+```bash
+fp() { docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml "$@"; }
+```
+
+### 1. Canonical units
+
+The metric seed does not set canonical units; without them the pilot plan in step 3
+does not validate. `scp` `docs/ops/canonical-unit-plan-20260905.json` to the box, then
+preview and apply:
+
+```bash
+docker cp canonical-unit-plan-20260905.json "$(fp ps -q backend)":/tmp/
+fp exec backend python -m app.db.adopt_canonical_units --plan /tmp/canonical-unit-plan-20260905.json --actor "Sophie"
+fp exec backend python -m app.db.adopt_canonical_units --plan /tmp/canonical-unit-plan-20260905.json --actor "Sophie" --apply
+```
+
+The commands need the owner DSN; if the container's `DATABASE_URL` is the restricted
+application role, pass `-e DATABASE_URL="$MIGRATION_DATABASE_URL"` to `exec`.
+
+### 2. Retained storage
+
+With responses enabled, every upload and every corpus load refuses with
+`retained_capacity_unconfigured` until a capacity plan is applied for the workspace.
+
+```bash
+fp exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> --output /tmp/retained-measure
+```
+
+Fill `minimum_free_bytes`, `retained_limit_bytes` and `rationale` in the generated plan
+(`docs/ops/retained-storage.md`), then:
+
+```bash
+fp exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> \
+  --apply /tmp/retained-plan.json --expected-digest <PLAN_DIGEST> \
+  --actor "Sophie" --reason "Alpha prototype"
+```
+
+The floor can never be lowered once applied. Each response attempt reserves 2 GiB and
+two run concurrently, so an allowance under about 5 GiB refuses the first recompute with
+`storage_refused`. A 3 GiB floor and 8 GiB allowance worked on the local stack.
+
+### 3. Pilot catalogue plan
+
+Response previews and recomputes refuse with `pilot_plan_inactive` until a reviewed plan
+is registered and activated (`docs/ops/pilot-catalogue.md`). A plan is bound to the
+catalogue digest, so generate it against the deployed catalogue rather than reusing a
+file written for another image.
+
+```bash
+fp exec backend python -m app.db.pilot_catalogue                       # snapshot and digest
+docker cp pilot-plan.json "$(fp ps -q backend)":/tmp/
+fp exec backend python -m app.db.pilot_catalogue --plan /tmp/pilot-plan.json --register --activate --actor "Sophie"
+```
+
+Rate-type responses also need #850.
+
+Any later image whose metric catalogue differs stales the registration and withholds
+every series ingested under the old catalogue (#858). After such a deploy: regenerate,
+register and activate the plan, then run the repair in `docs/ops/scientific-readiness.md`.
+
+### 4. Corpus
+
+Generate on the Mac from the same commit as the deployed image:
+
+```bash
+cd backend
+uv run python -m scripts.synth_data.generate --campaign alpha_studies --out generated-data/alpha_studies
+rsync -av generated-data/alpha_studies/ fermplot-alpha:/srv/fermplot/corpus/alpha_studies/
+```
+
+Load inside the backend container, dry run first, detached because it takes hours
+(180 runs took about three hours on the Mac; CHO runs are the slow ones):
+
+```bash
+fp exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
+  --workspace alpha-studies --actor "Sophie" --dry-run
+nohup docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
+  exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
+  --workspace alpha-studies --actor "Sophie" > ~/load-alpha-studies.log 2>&1 &
+```
+
+Watch `df -h /srv/fermplot` during the load.
+
+### 5. Studies
+
+From the Mac, against the public URL, with a credentials file holding the administrator
+login (mode 600, outside the repository):
+
+```bash
+cd backend
+uv run python -m app.db.adapt_demo_studies --base-url https://alpha.fermplot.com \
+  --credentials /private/operator/alpha-login.json --workspace alpha-studies \
+  --studies generated-data/alpha_studies/studies.json --output /private/operator/alpha-study-plan.json
+```
+
+Review the plan, then repeat with `--apply --journal /private/operator/alpha-study-journal.json`.
+The adapter's user agent is `fermplot-alpha-study-adapter/1`. If Cloudflare challenges
+it, add a WAF skip rule for the operator address or run the adapter on the box against
+`http://127.0.0.1:8080` with a matching `ALLOWED_ORIGINS` entry.
+
+The local run produced nine studies and 370 response cells, none unresolved.
+
+### 6. Acceptance
+
+- Sign in; the workspace picker shows Alpha Studies.
+- A run from each organism family draws its chart panels; the Data tab shows no
+  `unit evidence unreviewed` notice.
+- Compare three runs; event bands draw (#856).
+- A designed study opens; the Results table, summary plot and design matrix fill.
+- Run header → Export bundle downloads.
+- Upload one small CSV and open the resulting run.

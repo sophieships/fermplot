@@ -73,7 +73,7 @@ before starting the stack.
    head. Run `make ci` and `make ci-scale` on that source, rehearse against a restored
    populated backup, and record migration time, lock waits, peak database/WAL size,
    free space and combined resident memory. Policy ceilings are not measured capacity.
-   Whole-table rewrites need the headroom described in [deployment](deploy-production.md#schema-changes-on-beta).
+   Whole-table rewrites need the headroom described in [deployment](deploy-production.md#schema-changes).
 2. Publish pinned images and retain the old image, compose configuration and verified
    backup. Block external traffic and stop every writer: `backend`, `worker`,
    `response-runtime`, any active `export-worker` and operator commands. Leave `db`
