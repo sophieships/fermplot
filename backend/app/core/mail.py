@@ -24,7 +24,7 @@ CONFIGURATION_SET_ENV = "EMAIL_SES_CONFIGURATION_SET"
 DEFAULT_BACKEND = "console"
 DEFAULT_FROM = "FermPlot <noreply@fermplot.com>"
 DEFAULT_NOTIFY_TO = "sophie@fermplot.com"
-DEFAULT_PUBLIC_APP_URL = "https://beta.fermplot.com"
+DEFAULT_PUBLIC_APP_URL = "https://alpha.fermplot.com"
 DEFAULT_REGION = "us-east-1"
 KNOWN_BACKENDS = frozenset({"console", "ses", "disabled"})
 
