@@ -20,6 +20,7 @@ from app.schemas.prepared_study import MatrixControls
 MeasurementQuality = Literal["good", "suspect", "bad"]
 SeriesRepresentation = Literal["acquisition-v1"]
 ExperimentStatusFilter = Literal["planned", "active", "completed", "archived", "legacy"]
+RunStatusFilter = Literal["draft", "running", "completed", "archived"]
 
 SELECTION_MAX_RUNS = 512
 SELECTION_MAX_METRICS = 64
@@ -127,21 +128,53 @@ class TemplateBindings(Closed):
 class ExperimentSearch(Closed):
     """Bounded study discovery: the same filters the workspace experiment list takes."""
 
-    search: str | None = Field(default=None, min_length=1, max_length=255)
-    status: ExperimentStatusFilter | None = None
-    limit: int = Field(default=25, ge=1, le=DISCOVERY_PAGE_MAX)
-    offset: int = Field(default=0, ge=0)
+    search: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Case-insensitive substring matched against each study's name, "
+        "description, objective and program.",
+    )
+    status: ExperimentStatusFilter | None = Field(
+        default=None, description="Return only studies in this lifecycle status."
+    )
+    limit: int = Field(
+        default=25, ge=1, le=DISCOVERY_PAGE_MAX, description="Studies per page, newest first."
+    )
+    offset: int = Field(default=0, ge=0, description="Studies to skip before this page.")
 
 
 class RunSearch(Closed):
-    """Bounded run discovery: explicit ids, a study, a text search or a status set."""
+    """Bounded run discovery: explicit ids, a study, a text search or a status set.
 
-    run_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=RUN_ID_FILTER_MAX)
-    experiment_id: UUID | None = None
-    search: str | None = Field(default=None, min_length=1, max_length=255)
-    statuses: list[str] | None = Field(default=None, min_length=1, max_length=8)
-    limit: int = Field(default=25, ge=1, le=DISCOVERY_PAGE_MAX)
-    offset: int = Field(default=0, ge=0)
+    Every filter given must match; a run is returned only when it passes all of them.
+    """
+
+    run_ids: list[UUID] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=RUN_ID_FILTER_MAX,
+        description="Return only these runs; ids this credential cannot see are absent.",
+    )
+    experiment_id: UUID | None = Field(
+        default=None, description="Return only runs assigned to this study."
+    )
+    search: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Case-insensitive substring matched against each run's name and "
+        "description.",
+    )
+    statuses: list[RunStatusFilter] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8,
+        description="Return only runs in any of these statuses. Without it, archived runs "
+        "are left out and every other status is returned.",
+    )
+    limit: int = Field(default=25, ge=1, le=DISCOVERY_PAGE_MAX, description="Runs per page.")
+    offset: int = Field(default=0, ge=0, description="Runs to skip before this page.")
 
 
 DraftKey = Annotated[str, Field(pattern=IDEMPOTENCY_KEY_PATTERN)]

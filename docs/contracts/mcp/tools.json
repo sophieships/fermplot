@@ -128,6 +128,7 @@
             "properties": {
               "limit": {
                 "default": 25,
+                "description": "Studies per page, newest first.",
                 "maximum": 100,
                 "minimum": 1,
                 "title": "Limit",
@@ -135,6 +136,7 @@
               },
               "offset": {
                 "default": 0,
+                "description": "Studies to skip before this page.",
                 "minimum": 0,
                 "title": "Offset",
                 "type": "integer"
@@ -151,6 +153,7 @@
                   }
                 ],
                 "default": null,
+                "description": "Case-insensitive substring matched against each study's name, description, objective and program.",
                 "title": "Search"
               },
               "status": {
@@ -170,6 +173,7 @@
                   }
                 ],
                 "default": null,
+                "description": "Return only studies in this lifecycle status.",
                 "title": "Status"
               }
             },
@@ -186,7 +190,8 @@
               "offset": 0,
               "search": null,
               "status": null
-            }
+            },
+            "description": "Filters and page; omit for the first page of all studies."
           }
         },
         "title": "find_experimentsArguments",
@@ -210,7 +215,7 @@
         "$defs": {
           "RunSearch": {
             "additionalProperties": false,
-            "description": "Bounded run discovery: explicit ids, a study, a text search or a status set.",
+            "description": "Bounded run discovery: explicit ids, a study, a text search or a status set.\n\nEvery filter given must match; a run is returned only when it passes all of them.",
             "properties": {
               "experiment_id": {
                 "anyOf": [
@@ -223,10 +228,12 @@
                   }
                 ],
                 "default": null,
+                "description": "Return only runs assigned to this study.",
                 "title": "Experiment Id"
               },
               "limit": {
                 "default": 25,
+                "description": "Runs per page.",
                 "maximum": 100,
                 "minimum": 1,
                 "title": "Limit",
@@ -234,6 +241,7 @@
               },
               "offset": {
                 "default": 0,
+                "description": "Runs to skip before this page.",
                 "minimum": 0,
                 "title": "Offset",
                 "type": "integer"
@@ -254,6 +262,7 @@
                   }
                 ],
                 "default": null,
+                "description": "Return only these runs; ids this credential cannot see are absent.",
                 "title": "Run Ids"
               },
               "search": {
@@ -268,12 +277,19 @@
                   }
                 ],
                 "default": null,
+                "description": "Case-insensitive substring matched against each run's name and description.",
                 "title": "Search"
               },
               "statuses": {
                 "anyOf": [
                   {
                     "items": {
+                      "enum": [
+                        "draft",
+                        "running",
+                        "completed",
+                        "archived"
+                      ],
                       "type": "string"
                     },
                     "maxItems": 8,
@@ -285,6 +301,7 @@
                   }
                 ],
                 "default": null,
+                "description": "Return only runs in any of these statuses. Without it, archived runs are left out and every other status is returned.",
                 "title": "Statuses"
               }
             },
@@ -303,7 +320,8 @@
               "run_ids": null,
               "search": null,
               "statuses": null
-            }
+            },
+            "description": "Filters and page; omit for the first page of unarchived runs."
           }
         },
         "title": "find_runsArguments",
@@ -970,10 +988,12 @@
         "properties": {
           "estimate_only": {
             "default": false,
+            "description": "Return the counts and limits the query would use, and every refusal it would raise, without reading any observations.",
             "title": "Estimate Only",
             "type": "boolean"
           },
           "query": {
+            "description": "The query; `kind` selects series (measurement time series per run and metric), responses (a study's scalar response cells) or table (a study's matrix page with its context columns).",
             "discriminator": {
               "mapping": {
                 "responses": "#/$defs/ResponsesQuery",
@@ -1133,9 +1153,11 @@
         "additionalProperties": false,
         "properties": {
           "bindings": {
-            "$ref": "#/$defs/TemplateBindings"
+            "$ref": "#/$defs/TemplateBindings",
+            "description": "A value for every required slot the template declares in list_templates, and no slot it does not declare."
           },
           "template_key": {
+            "description": "Starter template key as list_templates reports it, for example `run-comparison:v1`.",
             "maxLength": 64,
             "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$",
             "title": "Template Key",
@@ -1282,14 +1304,17 @@
         "additionalProperties": false,
         "properties": {
           "bindings": {
-            "$ref": "#/$defs/TemplateBindings"
+            "$ref": "#/$defs/TemplateBindings",
+            "description": "A value for every required slot the template declares in list_templates, and no slot it does not declare."
           },
           "draft_key": {
+            "description": "Idempotency key for this draft, 8-128 characters of A-Z a-z 0-9 . _ ~ : -; use a fresh UUID. Repeating it with the same template and bindings returns the same board.",
             "pattern": "^[A-Za-z0-9._~:-]{8,128}$",
             "title": "Draft Key",
             "type": "string"
           },
           "template_key": {
+            "description": "Starter template key as list_templates reports it, for example `run-comparison:v1`.",
             "maxLength": 64,
             "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$",
             "title": "Template Key",
@@ -1324,6 +1349,7 @@
         "additionalProperties": false,
         "properties": {
           "operation_id": {
+            "description": "The draft_key of a create_draft_evidence call this adapter process issued.",
             "pattern": "^[A-Za-z0-9._~:-]{8,128}$",
             "title": "Operation Id",
             "type": "string"

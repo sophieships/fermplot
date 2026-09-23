@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import get_args
 from uuid import uuid4
 
 import anyio
@@ -17,6 +18,7 @@ from app.mcp.client import RECEIPT_ID_HEADER, ROUTES
 from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
 from app.mcp.schemas import (
     ResponsesQuery,
+    RunStatusFilter,
     SeriesQuery,
     TEMPLATE_KEY_MAX,
     TEMPLATE_KEY_PATTERN,
@@ -24,7 +26,11 @@ from app.mcp.schemas import (
     TemplateBindings,
 )
 from app.mcp.tools import SDK_PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
-from app.schemas import artifact_templates as api_templates, scientific_queries as api_queries
+from app.schemas import (
+    artifact_templates as api_templates,
+    runs as api_runs,
+    scientific_queries as api_queries,
+)
 from app.services.artifact_templates import TEMPLATES
 
 from tests.mcp_adapter_fixtures import (
@@ -291,6 +297,33 @@ def test_an_unknown_top_level_argument_is_refused_before_any_request_is_sent():
         assert result.is_error
         assert "Extra inputs are not permitted" in result.content[0].text
     assert recorder.requests == []
+
+
+def test_find_runs_sends_the_chosen_statuses_as_the_status_filter():
+    api, recorder, settings = _api(httpx.Response(200, json={}))
+    server = build_server(api, settings)
+
+    result = anyio.run(
+        _call, server, "find_runs", {"search": {"statuses": ["running", "archived"]}}
+    )
+
+    assert not result.is_error
+    assert recorder.requests[0].url.params.get_list("status") == ["running", "archived"]
+
+
+def test_a_run_status_the_api_never_stores_is_refused_before_any_request():
+    api, recorder, settings = _api()
+    server = build_server(api, settings)
+
+    result = anyio.run(_call, server, "find_runs", {"search": {"statuses": ["failed"]}})
+
+    assert result.is_error
+    assert recorder.requests == []
+
+
+def test_the_run_status_filter_admits_every_status_a_run_can_hold():
+    stored = {*get_args(api_runs.RunPatchStatus), api_runs.ARCHIVED_RUN_STATUS}
+    assert set(get_args(RunStatusFilter)) == stored
 
 
 def test_an_unknown_query_field_is_refused_before_any_request_is_sent():
