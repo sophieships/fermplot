@@ -888,7 +888,10 @@ class TestRunEndpointsWithMocks:
 
         mock_db = MagicMock()
         mock_query = MagicMock()
-        mock_run = self._create_mock_run()
+        mock_run = self._create_mock_run(
+            run_start_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            run_end_ts_utc=datetime(2026, 1, 2, 6, tzinfo=timezone.utc),
+        )
 
         mock_query.filter.return_value = mock_query
         mock_query.count.return_value = 1
@@ -924,6 +927,7 @@ class TestRunEndpointsWithMocks:
         assert result.total == 1
         assert result.runs[0].id == str(mock_run.id)
         assert result.runs[0].experiment_id == str(mock_run.experiment_id)
+        assert result.runs[0].duration_hours == 30.0
 
     @staticmethod
     def _list_runs_query(rows, total=1):
