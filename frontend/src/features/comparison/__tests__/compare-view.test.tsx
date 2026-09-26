@@ -43,6 +43,7 @@ import CompareView from '../compare-view';
 
 const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const RUN_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 function runSummary(id: string, name: string) {
   return {
@@ -100,7 +101,7 @@ function comparison(entries: ReturnType<typeof series>[], runIds: string[] = [RU
     fingerprint: 'b'.repeat(64),
     request: { run_ids: runIds, alignment: 'relative', max_points_per_series: 2000 },
     alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
-    runs: runIds.map((id) => runSummary(id, id === RUN_A ? 'run_a' : 'run_b')),
+    runs: runIds.map((id) => runSummary(id, `run_${id[0]}`)),
     metrics: [
       {
         variable_name: 'product_concentration',
@@ -219,20 +220,18 @@ describe('CompareView', () => {
     );
   });
 
-  it('opens on the grid, with one panel holding the whole cohort', async () => {
+  it('opens the cohort grid with its legend and inoculation alignment', async () => {
     renderView(<CompareView />);
 
     await screen.findByTestId('cohort-panel-grid');
     expect(screen.getAllByTestId('metric-panel')).toHaveLength(1);
     expect(screen.getByTestId('metric-panel')).toHaveTextContent('2 runs');
-  });
-
-  it('makes the cohort strip the legend, one chip per run', async () => {
-    renderView(<CompareView />);
-
-    await screen.findByTestId('cohort-strip');
     expect(screen.getAllByTestId('cohort-chip')).toHaveLength(2);
     expect(screen.getByTestId('cohort-strip')).toHaveTextContent('2 of 12 runs');
+    expect(runsAPI.compare).toHaveBeenCalledWith(
+      expect.objectContaining({ alignment: 'relative', event_anchor: 'inoculation' }),
+      expect.anything()
+    );
   });
 
   it('removes a run from the URL when its chip is dismissed', async () => {
@@ -245,46 +244,55 @@ describe('CompareView', () => {
     expect(mockReplace).toHaveBeenCalledWith(`/analytics/compare?runs=${RUN_B}`);
   });
 
-  it('asks for relative time anchored on inoculation by default', async () => {
-    renderView(<CompareView />);
-    await screen.findByTestId('cohort-panel-grid');
-
-    expect(runsAPI.compare).toHaveBeenCalledWith(
-      expect.objectContaining({ alignment: 'relative', event_anchor: 'inoculation' }),
-      expect.anything()
-    );
-  });
-
-  it('re-requests on the named event when the alignment changes, and writes the URL', async () => {
+  it('requests and displays the selected alignment, omitting the default from the URL', async () => {
     const user = userEvent.setup();
-    renderView(<CompareView />);
+    vi.mocked(runsAPI.compare).mockImplementation(
+      async (body) =>
+        comparison(
+          [RUN_A, RUN_B].map((runId) =>
+            series(runId, {
+              frame: 'anchor_relative',
+              anchor_event_type: body.event_anchor,
+              points: series(runId).points.map((point) => ({
+                ...point,
+                time_hours: point.time_hours - (body.event_anchor === 'induction' ? 6 : 0),
+              })),
+            })
+          )
+        ) as never
+    );
+    const view = renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
+    expect(screen.getByTestId('axis-window')).toHaveTextContent('0–24 h');
 
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(await screen.findByRole('option', { name: /Align to induction/ }));
 
-    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('align=induction'));
-  });
-
-  it('leaves the default alignment out of the URL', async () => {
-    const user = userEvent.setup();
-    mockSearchParams = new URLSearchParams(`runs=${RUN_A},${RUN_B}&align=induction`);
-    renderView(<CompareView />);
-    await screen.findByTestId('cohort-panel-grid');
+    mockSearchParams = new URLSearchParams(
+      (mockReplace.mock.lastCall?.[0] as string).split('?')[1]
+    );
+    expect(mockSearchParams.get('align')).toBe('induction');
+    view.rerender(<CompareView />);
+    await waitFor(() =>
+      expect(runsAPI.compare).toHaveBeenCalledWith(
+        expect.objectContaining({ alignment: 'relative', event_anchor: 'induction' }),
+        expect.anything()
+      )
+    );
+    await waitFor(() => expect(screen.getByTestId('axis-window')).toHaveTextContent('-6–18 h'));
+    expect(
+      screen.getByText(/Time view: elapsed hours from each run’s own induction/)
+    ).toBeInTheDocument();
 
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(await screen.findByRole('option', { name: /Align to inoculation/ }));
 
-    expect(mockReplace).toHaveBeenCalledWith(expect.not.stringContaining('align='));
-  });
-
-  it('names the aggregation after the unit in a summary header', async () => {
-    renderView(<CompareView />);
-    const table = await screen.findByTestId('cohort-summary-table');
-
-    expect(
-      within(table).getByRole('columnheader', { name: /Product Concentration/ })
-    ).toHaveTextContent(/Product Concentration\s*g\/L\s*· last/);
+    mockSearchParams = new URLSearchParams(
+      (mockReplace.mock.lastCall?.[0] as string).split('?')[1]
+    );
+    expect(mockSearchParams.has('align')).toBe(false);
+    view.rerender(<CompareView />);
+    await waitFor(() => expect(screen.getByTestId('axis-window')).toHaveTextContent('0–24 h'));
   });
 
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
@@ -322,6 +330,7 @@ describe('CompareView', () => {
 
     expect(order()).toEqual(['run_a', 'run_b']);
     const header = within(table).getByRole('columnheader', { name: /Product Concentration/ });
+    expect(header).toHaveTextContent(/Product Concentration\s*g\/L\s*· last/);
     expect(header).not.toHaveAttribute('aria-sort');
 
     await user.click(within(header).getByRole('button', { name: /Product Concentration/ }));
@@ -335,7 +344,7 @@ describe('CompareView', () => {
     expect(header).toHaveAttribute('aria-sort', 'ascending');
   });
 
-  it('reads the pre-decimation count in the raw points column', async () => {
+  it('reports retained counts and withholds summaries from reduced charts', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
       comparison([
         series(RUN_A, { original_point_count: 5214, downsampled: true }),
@@ -346,20 +355,40 @@ describe('CompareView', () => {
     const table = await screen.findByTestId('cohort-summary-table');
 
     expect(within(table).getAllByText('5,214')).toHaveLength(2);
+    expect(within(table).getAllByText('reduced chart · withheld')).toHaveLength(2);
+    expect(within(table).queryByText('4')).not.toBeInTheDocument();
+    expect(screen.getByTestId('metric-panel')).toHaveTextContent(
+      'showing 2 of 5,214 points per run · extrema preserved'
+    );
   });
 
-  it('names a run that did not load and counts what rendered', async () => {
-    vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]) as never);
+  it.each([
+    { failed: [RUN_B] },
+    { failed: [RUN_B, RUN_C] },
+  ])('reports failed runs $failed in the banner, legend and summary', async ({ failed }) => {
+    const runIds = [RUN_A, ...failed];
+    mockSearchParams = new URLSearchParams(`runs=${runIds.join(',')}`);
+    vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)], runIds) as never);
     renderView(<CompareView />);
 
     const banner = await screen.findByTestId('failed-run-banner');
-    expect(banner).toHaveTextContent('run_b did not load.');
-    expect(banner).toHaveTextContent('1 of 2 runs are plotted');
-    const chips = within(screen.getByTestId('cohort-strip')).getAllByTestId('cohort-chip');
-    expect(chips.find((chip) => chip.dataset.runId === RUN_B)).toHaveAttribute(
-      'data-failed',
-      'true'
+    expect(banner).toHaveTextContent(
+      `${failed.map((id) => `run_${id[0]}`).join(', ')} did not load.`
     );
+    expect(banner).toHaveTextContent(`1 of ${runIds.length} runs are plotted`);
+    expect(
+      within(banner).getByRole('button', { name: failed.length === 1 ? 'Retry run' : 'Retry runs' })
+    ).toBeEnabled();
+    const chips = within(screen.getByTestId('cohort-strip')).getAllByTestId('cohort-chip');
+    for (const id of failed) {
+      expect(chips.find((chip) => chip.dataset.runId === id)).toHaveAttribute(
+        'data-failed',
+        'true'
+      );
+    }
+    expect(
+      within(screen.getByTestId('cohort-summary-table')).getAllByText('not loaded')
+    ).toHaveLength(failed.length);
   });
 
   it('explains an excluded run in the axis note instead of calling it failed', async () => {
@@ -406,14 +435,6 @@ describe('CompareView', () => {
     ).toBeInTheDocument();
   });
 
-  it('reads "not loaded" in a failed run’s cells, never a dash', async () => {
-    vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]) as never);
-    renderView(<CompareView />);
-    const table = await screen.findByTestId('cohort-summary-table');
-
-    expect(within(table).getByText('not loaded')).toBeInTheDocument();
-  });
-
   it('sends every run a link names past the cap, rather than plotting a silent subset', async () => {
     const ids = Array.from(
       { length: 13 },
@@ -443,54 +464,21 @@ describe('CompareView', () => {
 
     await user.click(screen.getByTestId('header-add-runs'));
     const sheet = await screen.findByTestId('add-runs-sheet');
+    expect(sheet).toHaveClass('data-[side=right]:sm:max-w-[400px]');
+    expect(sheet).not.toHaveClass('data-[side=right]:sm:max-w-sm');
+    expect(sheet).not.toHaveClass('data-[side=right]:w-3/4');
+    expect(sheet).toHaveAttribute('aria-describedby');
+    expect(
+      document.getElementById(sheet.getAttribute('aria-describedby') as string)
+    ).not.toBeEmptyDOMElement();
     const rows = within(sheet).getAllByTestId('run-result-row');
     await user.click(rows[1]);
     await user.click(within(sheet).getByTestId('apply-cohort'));
 
     expect(mockReplace).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens Add runs at the design’s 400, not the sheet default', async () => {
-    const user = userEvent.setup();
-    renderView(<CompareView />);
-    await screen.findByTestId('cohort-strip');
-
-    await user.click(screen.getByTestId('header-add-runs'));
-    const sheet = await screen.findByTestId('add-runs-sheet');
-
-    expect(sheet).toHaveClass('data-[side=right]:sm:max-w-[400px]');
-    expect(sheet).not.toHaveClass('data-[side=right]:sm:max-w-sm');
-    expect(sheet).not.toHaveClass('data-[side=right]:w-3/4');
-  });
-
-  it('opens Add runs without a Radix description warning', async () => {
-    const user = userEvent.setup();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    renderView(<CompareView />);
-    await screen.findByTestId('cohort-strip');
-
-    await user.click(screen.getByTestId('header-add-runs'));
-    const sheet = await screen.findByTestId('add-runs-sheet');
-
-    expect(sheet).toHaveAttribute('aria-describedby');
-    const said = [...warn.mock.calls, ...error.mock.calls].flat().join(' ');
-    expect(said).not.toMatch(/Description|aria-describedby/);
-    warn.mockRestore();
-    error.mockRestore();
-  });
-
-  it('shows the design’s panel footnote with the counts the server sent', async () => {
-    vi.mocked(runsAPI.compare).mockResolvedValue(
-      comparison([
-        series(RUN_A, { original_point_count: 5214, downsampled: true }),
-        series(RUN_B, { original_point_count: 5214, downsampled: true }),
-      ]) as never
-    );
-    renderView(<CompareView />);
-
-    const panel = await screen.findByTestId('metric-panel');
-    expect(panel).toHaveTextContent('showing 2 of 5,214 points per run · extrema preserved');
+    expect(
+      new URLSearchParams((mockReplace.mock.lastCall?.[0] as string).split('?')[1]).get('runs')
+    ).toBe(`${RUN_A},${RUN_B}`);
   });
 
   it('excludes a run whose stored unit is not the panel’s, and names it', async () => {

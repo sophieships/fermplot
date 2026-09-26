@@ -1,3 +1,4 @@
+import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { metricsAPI } from '../metrics';
@@ -63,12 +64,7 @@ describe('metricsAPI', () => {
     url,
     expected,
   }) => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify(body), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(body));
 
     await expect(request()).resolves.toMatchObject(expected);
 

@@ -306,13 +306,8 @@ describe('RunDataResponseSchema', () => {
         ...baseRunData,
         variables: [
           {
-            acquisition_id: FIXTURE_ACQUISITION_ID,
-            descriptor: fixtureDescriptor(runAId, { unit_symbol: 'AU' }),
+            ...baseRunData.variables[0],
             observation_origins: [0, 1].map((_, index) => fixtureOrigin(index)),
-            series_id: FIXTURE_SERIES_ID,
-            variable_name: 'OD600',
-            variable_display_name: 'OD600',
-            unit: 'AU',
             times: [0, 1],
             values: [0.1],
             qualities: ['good', 'good'],
@@ -324,14 +319,20 @@ describe('RunDataResponseSchema', () => {
     ).toThrow(/must match times length/);
   });
 
-  it('rejects a variable without the cadence fields rather than blanking every hover row', () => {
-    const withoutCadence: Record<string, unknown> = { ...baseRunData.variables[0] };
-    delete withoutCadence.median_interval_hours;
-    delete withoutCadence.gap_after;
+  it.each(['median_interval_hours', 'gap_after'])('requires variable %s', (field) => {
+    const variable: Record<string, unknown> = { ...baseRunData.variables[0] };
+    delete variable[field];
 
-    expect(() =>
-      RunDataResponseSchema.parse({ ...baseRunData, variables: [withoutCadence] })
-    ).toThrow();
+    const result = RunDataResponseSchema.safeParse({ ...baseRunData, variables: [variable] });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((issue) => issue.path)).toContainEqual([
+        'variables',
+        0,
+        field,
+      ]);
+    }
   });
 
   it('rejects variable timestamps outside the unified run timeline', () => {
@@ -340,13 +341,8 @@ describe('RunDataResponseSchema', () => {
         ...baseRunData,
         variables: [
           {
-            acquisition_id: FIXTURE_ACQUISITION_ID,
-            descriptor: fixtureDescriptor(runAId, { unit_symbol: 'AU' }),
+            ...baseRunData.variables[0],
             observation_origins: [0, 3].map((_, index) => fixtureOrigin(index)),
-            series_id: FIXTURE_SERIES_ID,
-            variable_name: 'OD600',
-            variable_display_name: 'OD600',
-            unit: 'AU',
             times: [0, 3],
             values: [0.1, 1.1],
             qualities: ['good', 'good'],
@@ -364,13 +360,8 @@ describe('RunDataResponseSchema', () => {
         ...baseRunData,
         variables: [
           {
-            acquisition_id: FIXTURE_ACQUISITION_ID,
-            descriptor: fixtureDescriptor(runAId, { unit_symbol: 'AU' }),
+            ...baseRunData.variables[0],
             observation_origins: [1, 0].map((_, index) => fixtureOrigin(index)),
-            series_id: FIXTURE_SERIES_ID,
-            variable_name: 'OD600',
-            variable_display_name: 'OD600',
-            unit: 'AU',
             times: [1, 0],
             values: [0.4, 0.1],
             qualities: ['good', 'good'],
@@ -440,13 +431,6 @@ describe('RunDataResponseSchema', () => {
     expect(() =>
       RunDataResponseSchema.parse({
         ...baseRunData,
-        samples: [],
-        assay_results: [],
-        sample_total: 0,
-        assay_result_total: 0,
-        events: [],
-        phases: [],
-        metric_definitions: [],
         unified_time: [1, 0],
         variables: [],
       })
@@ -455,13 +439,6 @@ describe('RunDataResponseSchema', () => {
     expect(() =>
       RunDataResponseSchema.parse({
         ...baseRunData,
-        samples: [],
-        assay_results: [],
-        sample_total: 0,
-        assay_result_total: 0,
-        events: [],
-        phases: [],
-        metric_definitions: [],
         unified_time: [0, 0],
         variables: [],
       })
@@ -555,8 +532,6 @@ describe('RunComparisonResponseSchema', () => {
     expect(() =>
       RunComparisonResponseSchema.parse({
         ...baseComparisonResponse,
-        fingerprint: 'b'.repeat(64),
-        catalog_fingerprint: 'a'.repeat(64),
         input_revisions: [...baseComparisonResponse.input_revisions].reverse(),
       })
     ).toThrow(/input_revisions must match request order and run revisions/);
@@ -564,8 +539,6 @@ describe('RunComparisonResponseSchema', () => {
     expect(() =>
       RunComparisonResponseSchema.parse({
         ...baseComparisonResponse,
-        fingerprint: 'b'.repeat(64),
-        catalog_fingerprint: 'a'.repeat(64),
         input_revisions: [
           { ...baseComparisonResponse.input_revisions[0], data_revision: '8' },
           baseComparisonResponse.input_revisions[1],

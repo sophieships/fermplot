@@ -273,22 +273,6 @@ describe('buildMetricPanelOption', () => {
     expect(scatters[1].symbolSize).toBeGreaterThan(Number(scatters[0].symbolSize));
   });
 
-  it('marks a flagged curve point with the assay flag’s hollow symbol', () => {
-    const option = buildMetricPanelOption(
-      input({ flaggedPoints: [{ hours: 12, value: 6.98, quality: 'suspect' }] })
-    );
-    const scatters = seriesOf(option).filter(
-      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
-    );
-
-    expect(scatters).toHaveLength(1);
-    expect(scatters[0].data).toEqual([[12, 6.98]]);
-    expect(scatters[0].itemStyle).toMatchObject({
-      color: 'transparent',
-      borderColor: TEST_CHART_THEME.series[0],
-    });
-  });
-
   it('draws an invalidated point on its own symbol, in the slot colour', () => {
     const option = buildMetricPanelOption(
       input({
@@ -306,10 +290,12 @@ describe('buildMetricPanelOption', () => {
     expect(scatters[0].data).toEqual([[12, 6.98]]);
     expect(scatters[1].data).toEqual([[36, 6.9]]);
     expect(scatters[0].symbol).not.toBe(scatters[1].symbol);
-    expect(scatters[1].itemStyle).toMatchObject({
-      color: 'transparent',
-      borderColor: TEST_CHART_THEME.series[0],
-    });
+    for (const scatter of scatters) {
+      expect(scatter.itemStyle).toMatchObject({
+        color: 'transparent',
+        borderColor: TEST_CHART_THEME.series[0],
+      });
+    }
   });
 
   it('takes its colour from the plot slot, not from the metric', () => {
@@ -569,10 +555,12 @@ describe('panelXAxisLabel', () => {
   });
 
   it('swaps the label for wall-clock time rather than adding a second axis', () => {
-    const label = panelXAxisLabel(24, 'clock', Date.UTC(2026, 0, 1, 0, 0, 0));
-
-    expect(label).not.toBe('24');
-    expect(label).toMatch(/\d/);
+    expect(
+      panelXAxisLabel(26, 'clock', Date.UTC(2026, 0, 1, 7), {
+        locale: 'en-US',
+        timeZone: 'America/Los_Angeles',
+      })
+    ).toBe('Jan 2, 01:00 AM');
   });
 
   it('falls back to hours for a run with no absolute start', () => {

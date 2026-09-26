@@ -1,3 +1,4 @@
+import { jsonResponse as json } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { studyResultsAPI } from '../study-results';
@@ -12,13 +13,6 @@ beforeEach(() => {
   vi.stubGlobal('fetch', mockFetch);
   mockFetch.mockReset();
 });
-
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 describe('prepared study reads', () => {
   it('reads the matrix with a repeated selection', async () => {

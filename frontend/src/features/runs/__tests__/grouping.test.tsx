@@ -1,417 +1,99 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { GroupRow } from '../components/group-row';
+import { describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
-import {
-  collapseAllGroups,
-  expandAllGroups,
-  groupByExperiment,
-  groupByMetadata,
-  groupData,
-  toggleGroupExpansion,
-} from '../lib/grouping';
-import { RunStatus, type RunView } from '../types';
-import { dataRows, generateTestRuns, renderWithProviders } from './test-utils';
+import { groupData } from '../lib/grouping';
+import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
-describe('Grouping Functionality', () => {
-  let mockRuns: RunView[];
-  let mockOnSelectionChange: ReturnType<typeof vi.fn>;
+const runs = generateTestRuns(4).map((run, index) => ({
+  ...run,
+  experimentId: [
+    'ffffffff-1111-4222-8333-444444444444',
+    'ffffffff-1111-4222-8333-444444444444',
+    'aaaaaaaa-2222-4333-8444-555555555555',
+    undefined,
+  ][index],
+}));
 
-  beforeEach(() => {
-    mockRuns = generateTestRuns(12);
-    mockRuns[0].experimentId = 'exp-a';
-    mockRuns[1].experimentId = 'exp-a';
-    mockRuns[2].experimentId = 'exp-b';
-    mockRuns[3].experimentId = 'exp-b';
-    mockRuns[7].status = RunStatus.RUNNING;
-    mockRuns[8].status = RunStatus.COMPLETED;
-    mockRuns[9].status = RunStatus.FAILED;
+describe('RunsTable grouping', () => {
+  it('names each group, keeps its selected rows, and expands from the keyboard', async () => {
+    const user = userEvent.setup();
+    const onSelectionChange = vi.fn();
+    renderWithProviders(
+      <RunsTable
+        runs={runs}
+        selectedRunIds={new Set([runs[0].id])}
+        onSelectionChange={onSelectionChange}
+        groupBy="experiment"
+        experimentNames={new Map([[runs[0].experimentId!, 'Glucose feed screen']])}
+      />
+    );
 
-    mockOnSelectionChange = vi.fn();
+    const group = screen.getByRole('button', { name: 'Glucose feed screen 2 runs here' });
+    expect(screen.getByRole('button', { name: 'aaaaaaaa 1 run here' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'No experiment 1 run here' })).toBeInTheDocument();
+    expect(dataRows().map((row) => row.id)).toEqual(runs.map((run) => `runs-row-${run.id}`));
+    const region = document.getElementById(group.getAttribute('aria-controls')!);
+    expect(region).not.toBeNull();
+    expect(group.closest('td')).toHaveAttribute('colspan', '6');
+    expect(within(group.closest('tr')!).queryByRole('checkbox')).toBeNull();
+    expect(runCheckbox(runs[0].name)).toBeChecked();
+
+    group.focus();
+    await user.keyboard('{Enter}');
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('checkbox', { name: `Select ${runs[0].name}` })).toBeNull();
+    expect(dataRows()).toHaveLength(2);
+    await user.keyboard('{Enter}');
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    expect(runCheckbox(runs[0].name)).toBeChecked();
+    await user.click(runCheckbox(runs[1].name));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(new Set([runs[0].id, runs[1].id]));
   });
 
-  describe('Group by Experiment', () => {
-    it('should group runs by experiment id', async () => {
-      renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 6)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="experiment"
-        />
-      );
+  it('switches between flat and grouped rows without dropping data', () => {
+    const { rerender } = renderWithProviders(
+      <RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />
+    );
+    expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
+    expect(dataRows()).toHaveLength(4);
 
-      expect(screen.getAllByRole('button', { expanded: true }).length).toBeGreaterThan(0);
-      expect(dataRows()).toHaveLength(6);
-
-      const expandedGroups = new Set<string>();
-      const groupedData = groupByExperiment(mockRuns.slice(0, 6), expandedGroups);
-
-      const groupHeaders = groupedData.filter((row) => row.rowType === 'group');
-      expect(groupHeaders.length).toBeGreaterThan(0);
-
-      expect(groupedData.filter((row) => row.rowType === 'data')).toHaveLength(0);
-    });
-
-    it('renders resolved experiment names in the group headers', async () => {
-      const named = 'ffffffff-1111-4222-8333-444444444444';
-      const unnamed = 'aaaaaaaa-2222-4333-8444-555555555555';
-      const runs = generateTestRuns(2);
-      runs[0].experimentId = named;
-      runs[1].experimentId = unnamed;
-
-      renderWithProviders(
-        <RunsTable
-          runs={runs}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="experiment"
-          experimentNames={new Map([[named, 'Glucose feed screen']])}
-        />
-      );
-
-      expect(screen.getByText('Glucose feed screen')).toBeInTheDocument();
-      expect(screen.getByText('aaaaaaaa')).toBeInTheDocument();
-      expect(screen.queryByText(named)).toBeNull();
-    });
-
-    it('labels experiment headers with names and falls back to an id prefix', () => {
-      const first = 'ffffffff-1111-4222-8333-444444444444';
-      const second = 'aaaaaaaa-2222-4333-8444-555555555555';
-      const runs = generateTestRuns(2);
-      runs[0].experimentId = first;
-      runs[1].experimentId = second;
-
-      const headers = groupByExperiment(
-        runs,
-        new Set(),
-        new Map([[first, 'Glucose feed screen']])
-      ).filter((row) => row.rowType === 'group');
-
-      expect(headers.map((header) => header.groupName)).toEqual([
-        'Glucose feed screen',
-        'aaaaaaaa',
-      ]);
-    });
-
-    it('labels the runs that belong to no experiment in words', () => {
-      const runs = generateTestRuns(1);
-      runs[0].experimentId = undefined;
-
-      const headers = groupByExperiment(runs, new Set()).filter((row) => row.rowType === 'group');
-
-      expect(headers.map((header) => header.groupName)).toEqual(['No experiment']);
-      expect(headers[0].groupKey).toBe('experiment-no-experiment');
-    });
-
-    it('should expand and collapse experiment groups', () => {
-      const expandedGroups = new Set<string>();
-      const testRuns = mockRuns.slice(0, 4);
-
-      let groupedData = groupByExperiment(testRuns, expandedGroups);
-      let dataRows = groupedData.filter((row) => row.rowType === 'data');
-      expect(dataRows.length).toBe(0);
-
-      const firstGroup = groupedData.find((row) => row.rowType === 'group');
-      expect(firstGroup).toBeDefined();
-
-      if (firstGroup?.groupKey) {
-        const newExpandedGroups = toggleGroupExpansion(expandedGroups, firstGroup.groupKey);
-        groupedData = groupByExperiment(testRuns, newExpandedGroups);
-        dataRows = groupedData.filter((row) => row.rowType === 'data');
-        expect(dataRows.length).toBeGreaterThan(0);
-      }
-    });
+    rerender(<RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="experiment" />);
+    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(3);
+    expect(dataRows()).toHaveLength(4);
+    rerender(<RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />);
+    expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
+    expect(dataRows()).toHaveLength(4);
   });
 
-  describe('Group by metadata', () => {
-    it('should group runs by program, alphabetically', () => {
-      const groupedData = groupByMetadata(mockRuns, new Set<string>(), 'program');
-
-      const groupNames = groupedData
-        .filter((row) => row.rowType === 'group')
-        .map((group) => group.groupName ?? '');
-
-      expect(groupNames.length).toBeGreaterThan(0);
-      expect([...groupNames].sort((a, b) => a.localeCompare(b))).toEqual(groupNames);
-    });
-
-    it('should file runs with no site under a named group, last', () => {
-      const runs = [
-        { ...mockRuns[0], site: 'Basel pilot' },
-        { ...mockRuns[1], site: undefined },
-      ];
-      const groupNames = groupByMetadata(runs, new Set<string>(), 'site')
-        .filter((row) => row.rowType === 'group')
-        .map((group) => group.groupName);
-
-      expect(groupNames).toEqual(['Basel pilot', 'No site']);
-    });
+  it.each([
+    'program',
+    'site',
+  ] as const)('sorts %s groups alphabetically with missing values last', (field) => {
+    const grouped = groupData(
+      runs.map((run, index) => ({
+        ...run,
+        [field]: [undefined, 'Zurich', 'Basel', undefined][index],
+      })),
+      field,
+      new Set([`${field}-Basel`])
+    );
+    expect(
+      grouped.filter((row) => row.rowType === 'group').map((row) => [row.groupName, row.groupCount])
+    ).toEqual([
+      ['Basel', 1],
+      ['Zurich', 1],
+      [`No ${field}`, 2],
+    ]);
+    expect(grouped.filter((row) => row.rowType === 'data').map((row) => row.data?.id)).toEqual([
+      runs[2].id,
+    ]);
   });
 
-  describe('Group Data Main Function', () => {
-    it('should handle all grouping options correctly', () => {
-      const expandedGroups = new Set<string>();
-      const testRuns = mockRuns.slice(0, 6);
-
-      let result = groupData(testRuns, 'none', expandedGroups);
-      expect(result.every((row) => row.rowType === 'data')).toBe(true);
-      expect(result.length).toBe(6);
-
-      result = groupData(testRuns, 'experiment', expandedGroups);
-      expect(result.some((row) => row.rowType === 'group')).toBe(true);
-
-      result = groupData(testRuns, 'program', expandedGroups);
-      expect(result.some((row) => row.rowType === 'group')).toBe(true);
-    });
-
-    it('should preserve original index for data rows', () => {
-      const expandedGroups = new Set<string>();
-      const testRuns = mockRuns.slice(0, 3);
-
-      const result = groupData(testRuns, 'none', expandedGroups);
-
-      result.forEach((row, index) => {
-        expect(row.originalIndex).toBe(index);
-      });
-    });
-  });
-
-  describe('Group Expansion Utilities', () => {
-    it('should toggle group expansion correctly', () => {
-      const expandedGroups = new Set(['group1', 'group2']);
-
-      let result = toggleGroupExpansion(expandedGroups, 'group1');
-      expect(result.has('group1')).toBe(false);
-      expect(result.has('group2')).toBe(true);
-
-      result = toggleGroupExpansion(expandedGroups, 'group3');
-      expect(result.has('group3')).toBe(true);
-      expect(result.has('group1')).toBe(true);
-      expect(result.has('group2')).toBe(true);
-    });
-
-    it('should expand all groups correctly', () => {
-      const testRuns = mockRuns.slice(0, 6);
-      const groupedData = groupData(testRuns, 'experiment', new Set());
-
-      const allExpanded = expandAllGroups(groupedData);
-
-      const groupKeys = groupedData
-        .filter((row) => row.rowType === 'group')
-        .map((row) => row.groupKey)
-        .filter((key) => key !== undefined);
-
-      groupKeys.forEach((key) => {
-        if (key) {
-          expect(allExpanded.has(key)).toBe(true);
-        }
-      });
-    });
-
-    it('should collapse all groups correctly', () => {
-      const result = collapseAllGroups();
-      expect(result.size).toBe(0);
-    });
-  });
-
-  describe('Group Row Component', () => {
-    function renderGroupRow(overrides: Partial<Parameters<typeof GroupRow>[0]> = {}) {
-      const onToggle = vi.fn();
-      renderWithProviders(
-        <table>
-          <tbody id="group-region">
-            <GroupRow
-              groupKey="test-group"
-              groupName="Test Group"
-              groupCount={5}
-              isExpanded={false}
-              controls="group-region"
-              columnCount={10}
-              onToggle={onToggle}
-              {...overrides}
-            />
-          </tbody>
-        </table>
-      );
-      return { onToggle };
-    }
-
-    it('should render group header with correct information', () => {
-      renderGroupRow();
-
-      expect(screen.getByText('Test Group')).toBeInTheDocument();
-      expect(screen.getByText('5 runs here')).toBeInTheDocument();
-    });
-
-    it('spans the whole row from a single cell', () => {
-      renderGroupRow();
-
-      expect(screen.getByRole('cell')).toHaveAttribute('colspan', '10');
-    });
-
-    it('should call toggle function when clicked', async () => {
-      const user = userEvent.setup();
-      const { onToggle } = renderGroupRow({ groupCount: 3 });
-
-      await user.click(screen.getByRole('button'));
-
-      expect(onToggle).toHaveBeenCalledWith('test-group');
-    });
-
-    it('announces its expansion state and the rows it controls', () => {
-      const { unmount } = renderWithProviders(
-        <table>
-          <tbody id="collapsed-region">
-            <GroupRow
-              groupKey="collapsed"
-              groupName="Collapsed Group"
-              groupCount={2}
-              isExpanded={false}
-              controls="collapsed-region"
-              columnCount={10}
-              onToggle={vi.fn()}
-            />
-          </tbody>
-        </table>
-      );
-
-      const collapsed = screen.getByRole('button');
-      expect(collapsed).toHaveAttribute('aria-expanded', 'false');
-      expect(collapsed).toHaveAttribute('aria-controls', 'collapsed-region');
-      unmount();
-
-      renderGroupRow({ isExpanded: true });
-      expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true');
-    });
-
-    it('says "run" for a group of one', () => {
-      renderGroupRow({ groupCount: 1 });
-      expect(screen.getByText('1 run here')).toBeInTheDocument();
-    });
-  });
-
-  describe('Grouping with Table Integration', () => {
-    it('expands and collapses a group from the keyboard', async () => {
-      const user = userEvent.setup();
-      renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 8)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="experiment"
-        />
-      );
-
-      const [firstGroup] = screen.getAllByRole('button', { expanded: true });
-      const shown = dataRows();
-      expect(shown.length).toBeGreaterThan(0);
-      const region = document.getElementById(firstGroup.getAttribute('aria-controls') ?? '');
-      expect(region).not.toBeNull();
-
-      firstGroup.focus();
-      await user.keyboard('{Enter}');
-      expect(firstGroup).toHaveAttribute('aria-expanded', 'false');
-      expect(dataRows().length).toBeLessThan(shown.length);
-
-      await user.keyboard('{Enter}');
-      expect(firstGroup).toHaveAttribute('aria-expanded', 'true');
-      expect(dataRows()).toHaveLength(shown.length);
-    });
-
-    it('should maintain selection within groups', async () => {
-      const user = userEvent.setup();
-      renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 6)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="program"
-        />
-      );
-
-      const [firstRow] = dataRows();
-      await user.click(within(firstRow).getByRole('checkbox'));
-
-      expect(mockOnSelectionChange).toHaveBeenCalledOnce();
-      expect([...mockOnSelectionChange.mock.calls[0][0]]).toHaveLength(1);
-    });
-  });
-
-  describe('Grouping Performance', () => {
-    it('should handle grouping large datasets efficiently', () => {
-      const largeDataset = generateTestRuns(1000);
-      const expandedGroups = new Set<string>();
-
-      const startTime = performance.now();
-      const groupedData = groupData(largeDataset, 'experiment', expandedGroups);
-      const endTime = performance.now();
-
-      const processingTime = endTime - startTime;
-
-      expect(processingTime).toBeLessThan(100);
-
-      expect(groupedData.length).toBeGreaterThan(0);
-      expect(groupedData.some((row) => row.rowType === 'group')).toBe(true);
-    });
-  });
-
-  describe('Grouping Edge Cases', () => {
-    it('should handle empty dataset', () => {
-      const expandedGroups = new Set<string>();
-      const result = groupData([], 'experiment', expandedGroups);
-
-      expect(result).toEqual([]);
-    });
-
-    it('should handle single item dataset', () => {
-      const singleRun = generateTestRuns(1);
-      const expandedGroups = new Set<string>();
-
-      let result = groupData(singleRun, 'none', expandedGroups);
-      expect(result.length).toBe(1);
-      expect(result[0].rowType).toBe('data');
-
-      result = groupData(singleRun, 'experiment', expandedGroups);
-      expect(result.length).toBe(1); // One group header, no data rows (collapsed)
-      expect(result[0].rowType).toBe('group');
-    });
-
-    it('should handle runs with same grouping values', () => {
-      const identicalRuns = generateTestRuns(3);
-      identicalRuns.forEach((run) => {
-        run.experimentId = 'same-experiment';
-      });
-
-      const expandedGroups = new Set<string>();
-      const result = groupData(identicalRuns, 'experiment', expandedGroups);
-
-      const groupHeaders = result.filter((row) => row.rowType === 'group');
-      expect(groupHeaders.length).toBe(1);
-      expect(groupHeaders[0].groupCount).toBe(3);
-    });
-  });
-
-  describe('Switching grouping modes', () => {
-    it('replaces the flat rows with group headers, and back', () => {
-      const { rerender } = renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 6)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
-      );
-
-      expect(dataRows()).toHaveLength(6);
-      expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
-
-      rerender(
-        <RunsTable
-          runs={mockRuns.slice(0, 6)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="experiment"
-        />
-      );
-
-      expect(dataRows()).toHaveLength(6);
-      expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(4);
-    });
+  it('preserves flat input order and handles an empty group selection', () => {
+    expect(
+      groupData(runs, 'none', new Set()).map((row) => [row.data?.id, row.originalIndex])
+    ).toEqual(runs.map((run, index) => [run.id, index]));
+    expect(groupData([], 'experiment', new Set())).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { jsonResponse } from '@/__tests__/json-response';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { responseInputAPI } from '../response-input-discovery';
 import {
@@ -28,12 +29,7 @@ beforeEach(() => {
 
 describe('response input metadata contract', () => {
   it('uses scoped no-store metadata routes and repeated selected UUIDs', async () => {
-    mockFetch.mockResolvedValue(
-      new Response(JSON.stringify({ ...page, study, runs: [run] }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValue(jsonResponse({ ...page, study, runs: [run] }));
     const controller = new AbortController();
     await responseInputAPI.runs(
       id,
@@ -123,12 +119,7 @@ describe('response input metadata contract', () => {
       is_reviewed: false,
       updated_at: '2026-09-05T00:00:00Z',
     };
-    mockFetch.mockResolvedValue(
-      new Response(JSON.stringify({ metrics: [metric], catalogue_epoch: '7' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValue(jsonResponse({ metrics: [metric], catalogue_epoch: '7' }));
     expect((await responseInputAPI.metrics([id])).metrics[0].is_active).toBe(false);
     expect(String(mockFetch.mock.calls[0][0])).toContain(`/metric-types/selected?ids=${id}`);
     expect(

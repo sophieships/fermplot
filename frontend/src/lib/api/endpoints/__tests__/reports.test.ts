@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { jsonResponse as json } from '@/__tests__/json-response';
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
   reportDetail,
@@ -23,16 +24,10 @@ Object.defineProperty(window, 'location', {
 });
 const WORKSPACE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 beforeEach(() => vi.mocked(fetch).mockReset());
-function json(body: unknown, headers: Record<string, string> = {}) {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json', ...headers },
-  });
-}
 it('validates the frozen detail and retains its exact HTTP ETag for exports', async () => {
   const detail = reportDetail();
   const etag = `"report_publication:${detail.publication.id}:1"`;
-  vi.mocked(fetch).mockResolvedValue(json(detail, { ETag: etag }));
+  vi.mocked(fetch).mockResolvedValue(json(detail, { headers: { ETag: etag } }));
   expect(await reportsAPI.get(detail.publication.id, { workspaceId: WORKSPACE })).toEqual({
     data: detail,
     etag,

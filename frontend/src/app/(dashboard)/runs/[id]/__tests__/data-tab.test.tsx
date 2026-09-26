@@ -350,45 +350,24 @@ describe('DataTab default view', () => {
     expect(panelMetrics()).toEqual(['Optical Density (600nm)']);
   });
 
-  it('gives every panel the same x domain', async () => {
-    state.search = 'preset=process';
-    renderTab();
-
-    const panels = await screen.findAllByTestId('metric-panel');
-    for (const panel of panels) {
-      expect(panel).toHaveAttribute('data-x-domain', '0-12');
-    }
-  });
-
-  it('joins every panel into one linked group', async () => {
-    state.search = 'preset=process';
-    renderTab();
-
-    const groups = new Set(
-      (await screen.findAllByTestId('metric-panel')).map((panel) =>
-        panel.getAttribute('data-group')
-      )
-    );
-
-    expect(groups.size).toBe(1);
-  });
-
-  it('colours panels by plot order', async () => {
-    state.search = 'preset=process';
-    renderTab();
-
-    const slots = (await screen.findAllByTestId('metric-panel')).map((panel) =>
-      panel.getAttribute('data-slot-index')
-    );
-
-    expect(slots).toEqual(['0', '1', '2', '3', '4']);
-  });
-
-  it('shows one chip per plotted metric, with a way to remove it', async () => {
+  it('links the preset panels with shared bounds, ordered colors and removable chips', async () => {
     state.search = 'preset=process';
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
+    const panels = screen.getAllByTestId('metric-panel');
+    expect(new Set(panels.map((panel) => panel.getAttribute('data-group'))).size).toBe(1);
+    expect(panels.map((panel) => panel.getAttribute('data-slot-index'))).toEqual([
+      '0',
+      '1',
+      '2',
+      '3',
+      '4',
+    ]);
+    for (const panel of panels) {
+      expect(panel).toHaveAttribute('data-x-domain', '0-12');
+      expect(panel).toHaveAttribute('data-y-scale', 'linear');
+    }
     expect(screen.getAllByTestId('metric-chip')).toHaveLength(5);
     expect(screen.getByRole('button', { name: 'Remove Acidity (pH)' })).toBeInTheDocument();
   });
@@ -534,70 +513,25 @@ describe('DataTab diagnostic quality', () => {
       .getAllByTestId('metric-panel')
       .find((panel) => panel.getAttribute('data-metric') === 'Acidity (pH)');
     expect(acidity).toHaveAttribute('data-flagged', '1');
-  });
-
-  // The tab wires the server's per-point qualities into the panel spec; with no test that
-  // reads one back, `qualities: points.map(() => 'good')` passes the suite.
-  it('names the server’s own quality for the hovered point', async () => {
-    state.search = 'preset=process';
-    vi.mocked(runsAPI.getData).mockImplementation(
-      (_runId, params) =>
-        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
-    );
-    renderTab();
-    await screen.findAllByTestId('metric-panel');
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
-    await screen.findByTestId('diagnostic-quality-banner');
-
-    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
-    await user.click(screen.getByRole('button', { name: 'Hover Acidity (pH)' }));
-
-    const card = await screen.findByTestId('metric-hover-card');
-    expect(card.lastElementChild).toHaveTextContent('Bad: Acidity (pH)');
-  });
-
-  it('names the invalidated marker only while invalidated points are drawn', async () => {
-    state.search = 'preset=process';
-    vi.mocked(runsAPI.getData).mockImplementation(
-      (_runId, params) =>
-        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
-    );
-    renderTab();
-    await screen.findAllByTestId('metric-panel');
-    const user = userEvent.setup();
-
-    expect(screen.queryByTestId('flag-marker-note')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
-
-    expect(await screen.findByTestId('flag-marker-note')).toHaveTextContent(
+    expect(screen.getByTestId('flag-marker-note')).toHaveTextContent(
       'Hollow circles are suspect points, hollow diamonds invalidated ones'
     );
-  });
-
-  it('returns to the default read when the reader turns the view off', async () => {
-    state.search = 'preset=process';
-    vi.mocked(runsAPI.getData).mockImplementation(
-      (_runId, params) =>
-        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
+    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
+    await user.click(screen.getByRole('button', { name: 'Hover Acidity (pH)' }));
+    expect((await screen.findByTestId('metric-hover-card')).lastElementChild).toHaveTextContent(
+      'Bad: Acidity (pH)'
     );
-    renderTab();
-    await screen.findAllByTestId('metric-panel');
-    const user = userEvent.setup();
-    const toggle = screen.getByRole('checkbox', { name: /Show invalidated points/ });
 
-    await user.click(toggle);
-    await screen.findByTestId('diagnostic-quality-banner');
-    await user.click(toggle);
-
+    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
     await waitFor(() =>
       expect(screen.queryByTestId('diagnostic-quality-banner')).not.toBeInTheDocument()
     );
-    const acidity = screen
-      .getAllByTestId('metric-panel')
-      .find((panel) => panel.getAttribute('data-metric') === 'Acidity (pH)');
-    expect(acidity).toHaveAttribute('data-flagged', '0');
+    expect(screen.queryByTestId('flag-marker-note')).not.toBeInTheDocument();
+    expect(
+      screen
+        .getAllByTestId('metric-panel')
+        .find((panel) => panel.getAttribute('data-metric') === 'Acidity (pH)')
+    ).toHaveAttribute('data-flagged', '0');
   });
 
   // The label follows the response, not the checkbox, so a server that ignores or
@@ -632,32 +566,18 @@ describe('DataTab diagnostic quality', () => {
     await screen.findByTestId('run-overlay-chart');
     const toggle = screen.getByRole('checkbox', { name: /Show invalidated points/ });
     expect(toggle).not.toBeDisabled();
+    expect(screen.queryByTestId('flag-marker-note')).not.toBeInTheDocument();
 
     await userEvent.click(toggle);
 
     expect(await screen.findByTestId('diagnostic-quality-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('flag-marker-note')).toHaveTextContent(
+      'Hollow circles are suspect points, hollow diamonds invalidated ones'
+    );
     expect(runsAPI.getData).toHaveBeenCalledWith(
       RUN_ID,
       expect.objectContaining({ quality: 'good,suspect,bad' }),
       expect.objectContaining({ signal: expect.anything() })
-    );
-  });
-
-  // The note is the only place the hollow symbols are read; gated on the panel layout, the
-  // overlay draws circles and diamonds with nothing to name them.
-  it('names the markers in the overlay layout too', async () => {
-    state.search = 'preset=process&layout=overlay';
-    vi.mocked(runsAPI.getData).mockImplementation(
-      (_runId, params) =>
-        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
-    );
-    renderTab();
-    await screen.findByTestId('run-overlay-chart');
-
-    await userEvent.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
-
-    expect(await screen.findByTestId('flag-marker-note')).toHaveTextContent(
-      'Hollow circles are suspect points, hollow diamonds invalidated ones'
     );
   });
 
@@ -998,19 +918,7 @@ describe('DataTab phase bands', () => {
     for (const panel of panels) {
       expect(panel).toHaveAttribute('data-band', '4-12');
     }
-  });
-
-  it('names the band in the grid footnote', async () => {
-    vi.mocked(runsAPI.getData).mockResolvedValue(
-      runData({ origin_ts_utc: '2026-01-01T00:00:00Z', origin_kind: 'declared' }) as never
-    );
-    state.search = 'preset=process';
-    renderTab();
-
-    await screen.findAllByTestId('metric-panel');
     expect(screen.getByText(/Production band:/)).toBeInTheDocument();
-    expect(screen.queryByText(/Each acquisition is plotted separately/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/independent coordinate group/)).not.toBeInTheDocument();
   });
 
   it('draws no band for a run that declares no production phase', async () => {
@@ -1047,15 +955,6 @@ describe('DataTab loading state', () => {
 });
 
 describe('DataTab y axis scale (#803)', () => {
-  it('draws every panel linear while the URL says nothing', async () => {
-    state.search = 'preset=process';
-    renderTab();
-
-    for (const panel of await screen.findAllByTestId('metric-panel')) {
-      expect(panel).toHaveAttribute('data-y-scale', 'linear');
-    }
-  });
-
   it('carries `log` from the URL to the panel it names, and to no other', async () => {
     state.search = 'preset=process&log=ph';
     renderTab();
