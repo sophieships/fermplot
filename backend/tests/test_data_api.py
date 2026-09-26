@@ -45,9 +45,9 @@ def test_get_file_data_filters_by_quality():
     rows = [
         (
             SimpleNamespace(
-                quality="good",
-                time_hours=0.0,
-                value_numeric=1.0,
+                quality=quality,
+                time_hours=time,
+                value_numeric=value,
                 measurement_metadata={
                     "variable_name": "legacy_glucose",
                     "variable_display_name": "Glucose",
@@ -55,20 +55,8 @@ def test_get_file_data_filters_by_quality():
                 },
             ),
             SimpleNamespace(code="glucose", name="Glucose"),
-        ),
-        (
-            SimpleNamespace(
-                quality="bad",
-                time_hours=1.0,
-                value_numeric=9.0,
-                measurement_metadata={
-                    "variable_name": "legacy_glucose",
-                    "variable_display_name": "Glucose",
-                    "unit_symbol": "g/L",
-                },
-            ),
-            SimpleNamespace(code="glucose", name="Glucose"),
-        ),
+        )
+        for quality, time, value in (("good", 0.0, 1.0), ("bad", 1.0, 9.0), ("good", 2.0, 3.0))
     ]
 
     file_query = MagicMock()
@@ -85,17 +73,22 @@ def test_get_file_data_filters_by_quality():
         db=db,
     )
 
-    assert result.unified_time == [0.0]
-    assert result.variables[0].values == [1.0]
+    assert result.unified_time == [0.0, 2.0]
+    assert len(result.variables) == 1
+    assert result.variables[0].times == [0.0, 2.0]
+    assert result.variables[0].values == [1.0, 3.0]
 
 
-@pytest.mark.parametrize("unit_resolution,metadata", [
-    ("resolved", None),
-    ("absent", None),
-    ("absent_default", {"unit_assumption": "metric_default"}),
-    ("explicit_unresolved", {"source_unit_symbol": "mystery", "unit_normalized": False}),
-    ("incompatible", {"code": "unit_incompatible", "unit_normalized": False}),
-])
+@pytest.mark.parametrize(
+    "unit_resolution,metadata",
+    [
+        ("resolved", None),
+        ("absent", None),
+        ("absent_default", {"unit_assumption": "metric_default"}),
+        ("explicit_unresolved", {"source_unit_symbol": "mystery", "unit_normalized": False}),
+        ("incompatible", {"code": "unit_incompatible", "unit_normalized": False}),
+    ],
+)
 def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
     unit_resolution, metadata
 ):

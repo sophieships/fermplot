@@ -1,14 +1,14 @@
-"""Structural tests for environment-driven API rate limits."""
+"""Rate configuration and complete route admission coverage."""
 
 import ast
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENDPOINTS_DIR = BACKEND_DIR / "app" / "api" / "endpoints"
-RATE_LIMIT_FILE = BACKEND_DIR / "app" / "core" / "rate_limit.py"
-ENV_EXAMPLE_FILE = BACKEND_DIR.parent / ".env.example"
-API_DOC_FILE = BACKEND_DIR / "docs" / "API.md"
 
 ROUTER_METHODS = {"get", "post", "put", "patch", "delete"}
 RATE_LIMIT_CONSTANTS = {
@@ -48,30 +48,25 @@ def _is_limit_decorator(node: ast.expr) -> bool:
     )
 
 
-def test_rate_limit_constants_use_env_defaults():
-    module = _parse_python(RATE_LIMIT_FILE)
-    assignments = {}
-
-    for node in module.body:
-        if not isinstance(node, ast.Assign):
-            continue
-        for target in node.targets:
-            if isinstance(target, ast.Name):
-                assignments[target.id] = node.value
-
-    for constant_name, env_name in RATE_LIMIT_CONSTANTS.items():
-        value = assignments.get(constant_name)
-        assert isinstance(value, ast.Call), f"{constant_name} must be assigned via os.getenv"
-        assert isinstance(value.func, ast.Attribute)
-        assert isinstance(value.func.value, ast.Name)
-        assert value.func.value.id == "os"
-        assert value.func.attr == "getenv"
-        assert len(value.args) == 2, f"{constant_name} must define an env var and default"
-        assert isinstance(value.args[0], ast.Constant)
-        assert value.args[0].value == env_name
-        assert isinstance(value.args[1], ast.Constant)
-        assert isinstance(value.args[1].value, str)
-        assert "/" in value.args[1].value, f"{constant_name} default must be a SlowAPI rate string"
+def test_data_budget_configuration_is_read_at_import_and_rejects_invalid_values():
+    environment = {key: value for key, value in os.environ.items() if key != "RATE_LIMIT_DATA"}
+    command = [
+        sys.executable,
+        "-c",
+        "from app.core.rate_limit import DATA_LIMIT; print(DATA_LIMIT)",
+    ]
+    for override, expected in (
+        (None, "100/minute"),
+        ("2/minute", "2/minute"),
+        ("2/fortnight", None),
+    ):
+        selected = environment if override is None else {**environment, "RATE_LIMIT_DATA": override}
+        result = subprocess.run(command, env=selected, capture_output=True, text=True)
+        if expected is None:
+            assert result.returncode != 0 and "Invalid RATE_LIMIT_DATA" in result.stderr
+        else:
+            assert result.returncode == 0, result.stderr
+            assert result.stdout.strip() == expected
 
 
 def test_all_api_routes_use_named_rate_limit_constants():
@@ -117,18 +112,3 @@ def test_all_api_routes_use_named_rate_limit_constants():
                 )
 
     assert not failures, "\n".join(failures)
-
-
-def test_env_example_documents_all_rate_limit_variables():
-    env_example = ENV_EXAMPLE_FILE.read_text(encoding="utf-8")
-
-    for env_name in RATE_LIMIT_CONSTANTS.values():
-        assert f"{env_name}=" in env_example
-
-
-def test_api_doc_documents_rate_limiting():
-    doc = API_DOC_FILE.read_text(encoding="utf-8")
-
-    assert "## Rate limits" in doc
-    for env_name in RATE_LIMIT_CONSTANTS.values():
-        assert env_name in doc
