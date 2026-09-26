@@ -48,13 +48,13 @@ def run(seed: int = 42, program: dict | None = None, **overrides) -> object:
     return _simulate(seed, campaign, tuple(sorted(overrides.items())))
 
 
-def test_simulation_is_deterministic_for_a_seed():
+def test_baseline_is_deterministic_and_physical(assert_synthetic_baseline):
     first = run()
-    second = run()
-
-    assert first.rows == second.rows
-    assert first.signatures == second.signatures
-    assert first.recorded_conditions == second.recorded_conditions
+    _simulate.cache_clear()
+    assert first == run()
+    assert_synthetic_baseline(first, "cho_fed_batch")
+    assert first.balance["volume_closure_l"] <= 1e-4
+    assert first.balance["initial_working_volume_l"] == 0.5 * first.balance["vessel_capacity_l"]
 
 
 def test_recorded_conditions_cover_every_planned_key():
@@ -109,15 +109,6 @@ def test_medium_labels_are_accepted(medium):
     assert sim.signatures["peak_vcd"] > 8.0
 
 
-def test_carbon_closes_on_both_the_core_and_the_independent_audit():
-    sim = run()
-
-    assert sim.balance["carbon_closure_fraction"] <= 0.03
-    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
-    assert sim.balance["volume_closure_l"] <= 1e-4
-    assert sim.balance["initial_working_volume_l"] == 0.5 * sim.balance["vessel_capacity_l"]
-
-
 def test_growth_and_harvest_signatures_sit_in_the_literature_bands():
     signatures = run().signatures
 
@@ -166,14 +157,6 @@ def test_viability_falls_and_never_recovers_meaningfully():
     assert viability[-1] < viability[0]
     # No visible resurrection: the trace is monotone within measurement-scale tolerance.
     assert max(later - earlier for earlier, later in zip(viability, viability[1:])) < 0.05
-
-
-def test_every_emitted_column_stays_non_negative():
-    for row in run().rows:
-        for column, value in row.items():
-            if column in {"Time (h)", "Specific Growth Rate (1/h)"}:
-                continue
-            assert value >= -1e-9, f"{column} went negative at {row['Time (h)']} h"
 
 
 def test_more_feed_raises_titer_until_the_osmolality_penalty():

@@ -7,7 +7,6 @@ wider than the tuned centre so a reviewer can see which way a regression moved.
 
 from __future__ import annotations
 
-import math
 import statistics
 
 import pytest
@@ -15,12 +14,9 @@ import pytest
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.yeast_ethanol import (
-    ASSAY_METRICS,
     CLONES,
     DEFAULTS,
     MEDIA,
-    OFFLINE_METRICS,
-    PROCESS_METRICS,
     simulate_clean,
 )
 
@@ -47,41 +43,19 @@ def baseline() -> CleanSimulation:
     return run()
 
 
-def test_simulation_is_deterministic_for_a_seed(baseline: CleanSimulation) -> None:
-    repeat = run()
-    assert repeat.rows == baseline.rows
-    assert repeat.signatures == baseline.signatures
-    assert repeat.balance == baseline.balance
-
-
-def test_emits_every_pre_port_column_with_the_same_headers(baseline: CleanSimulation) -> None:
-    expected = {
-        "Time (h)",
-        "Dry Cell Weight (g/L)",
-        "Product Concentration (g/L)",
-        "DO (%)",
-        "Glucose Delivered (kg)",
-        "Feed Delivered (kg)",
-        "CER (mmol/L*hr)",
-        "OUR (mmol/L*hr)",
-        "Vessel Weight (kg)",
-        "pH",
-        "Temperature (C)",
-        "Agitation (RPM)",
-        "Base Weight (kg)",
-        "Vessel Volume (L)",
-        "Glucose (g/L)",
-        "Ethanol (g/L)",
-        "Glycerol (g/L)",
-        "Viability (%)",
-        "Productivity (g/L/h)",
-        "Yield (%)",
-        "OD 600",
-    }
-    assert expected <= set(baseline.rows[0])
-    grouped = {metric for group in baseline.series_groups for metric in group["metrics"]}
-    assert grouped <= set(baseline.rows[0])
-    assert set(OFFLINE_METRICS + PROCESS_METRICS + ASSAY_METRICS) == grouped
+def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
+    assert baseline == run()
+    assert_synthetic_baseline(
+        baseline, "yeast_ethanol", minimum=0.0,
+        signed_columns={"Time (h)", "Temperature (C)", "pH"},
+    )
+    assert baseline.balance["volume_closure_l"] <= 1e-4
+    assert baseline.balance["clean_trajectory_carbon_audit"]["offgas_co2_carbon_mol"] > 0.0
+    for row in baseline.rows:
+        assert 0.0 <= row["DO (%)"] <= 130.0
+        assert 0.0 <= row["Viability (%)"] <= 100.0
+        assert 25.0 <= row["Temperature (C)"] <= 40.0
+        assert 3.5 <= row["pH"] <= 6.5
 
 
 def test_dense_trajectory_covers_the_whole_run(baseline: CleanSimulation) -> None:
@@ -92,19 +66,6 @@ def test_dense_trajectory_covers_the_whole_run(baseline: CleanSimulation) -> Non
         max(b["Time (h)"] - a["Time (h)"] for a, b in zip(baseline.rows, baseline.rows[1:]))
         <= 0.05 / 4 + 1e-9
     )
-
-
-def test_every_emitted_value_is_finite_and_physical(baseline: CleanSimulation) -> None:
-    for row in baseline.rows:
-        for metric, value in row.items():
-            assert math.isfinite(value), f"{metric} is not finite at {row['Time (h)']} h"
-            if metric in {"Time (h)", "Temperature (C)", "pH"}:
-                continue
-            assert value >= 0.0, f"{metric} went negative at {row['Time (h)']} h"
-        assert 0.0 <= row["DO (%)"] <= 130.0
-        assert 0.0 <= row["Viability (%)"] <= 100.0
-        assert 25.0 <= row["Temperature (C)"] <= 40.0
-        assert 3.5 <= row["pH"] <= 6.5
 
 
 def test_planned_conditions_cover_the_contract_fields_and_are_all_recorded(
@@ -162,15 +123,6 @@ def test_unknown_categorical_labels_are_accepted(baseline: CleanSimulation) -> N
     assert sim.recorded_conditions["medium"] == "ML-2501"
     assert sim.truth_metrics["final_ethanol_g_per_L"] > 20.0
     assert sim.rows != baseline.rows
-
-
-def test_carbon_and_volume_balances_close(baseline: CleanSimulation) -> None:
-    audit = baseline.balance["clean_trajectory_carbon_audit"]
-    assert audit["closure_fraction"] <= 0.03
-    assert baseline.balance["carbon_closure_fraction"] <= 0.03
-    assert baseline.balance["volume_closure_l"] <= 1e-4
-    assert audit["input_carbon_mol"] > 0.0
-    assert audit["offgas_co2_carbon_mol"] > 0.0
 
 
 def test_signature_bands_for_the_default_recipe(baseline: CleanSimulation) -> None:

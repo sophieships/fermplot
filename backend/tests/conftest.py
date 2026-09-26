@@ -315,3 +315,38 @@ def _reset_database_and_uploads() -> None:
 def _clear_uploads() -> None:
     shutil.rmtree(_UPLOAD_PATH, ignore_errors=True)
     _UPLOAD_PATH.mkdir(parents=True, exist_ok=True)
+
+
+@pytest.fixture(scope="session")
+def assert_synthetic_baseline():
+    """Check physical rows and exported columns against committed family fixtures."""
+    import json
+    import math
+
+    from tests.scientific_regression.profile import BACKEND, load_profile
+
+    truths = (
+        json.loads((BACKEND / artifact.path).read_text())
+        for case in load_profile().cases if case.kind == "preview"
+        for artifact in case.artifacts if artifact.path.endswith(".truth.json")
+    )
+    expected = {
+        truth["model_key"]: {metric for group in truth["series_groups"] for metric in group["metrics"]}
+        for truth in truths
+    }
+
+    def check(sim, model_key, *, signed_columns=("Specific Growth Rate (1/h)",), minimum=-1e-9):
+        grouped = {metric for group in sim.series_groups for metric in group["metrics"]}
+        assert grouped == expected[model_key]
+        assert grouped | set(sim.assay_plan) | {"Time (h)"} <= sim.rows[0].keys()
+        for row in sim.rows:
+            for column, value in row.items():
+                assert math.isfinite(value), (column, row["Time (h)"], value)
+                if column not in signed_columns:
+                    assert value >= minimum, (column, row["Time (h)"], value)
+        assert sim.balance["carbon_closure_fraction"] <= 0.03
+        audit = sim.balance["clean_trajectory_carbon_audit"]
+        assert audit["closure_fraction"] <= 0.03
+        assert audit["input_carbon_mol"] > 0.0
+
+    return check

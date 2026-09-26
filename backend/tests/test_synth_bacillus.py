@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import time
-
 import pytest
+
+from tests.synth_runtime_budget import within_runtime_budget
 
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.bacillus_secreted import (
@@ -40,30 +40,6 @@ PROGRAM_710 = dict(
     feed_start_h=10.0,
     induction_h=18.0,
 )
-EXPECTED_COLUMNS = {
-    "Time (h)",
-    "OD 600",
-    "Dry Cell Weight (g/L)",
-    "Product Concentration (g/L)",
-    "DO (%)",
-    "Glucose Delivered (kg)",
-    "Feed Delivered (kg)",
-    "CER (mmol/L*hr)",
-    "OUR (mmol/L*hr)",
-    "Vessel Weight (kg)",
-    "pH",
-    "Temperature (C)",
-    "Agitation (RPM)",
-    "Base Weight (kg)",
-    "Vessel Volume (L)",
-    "Glucose (g/L)",
-    "Total Nitrogen (g/L)",
-    "Acetate (g/L)",
-    "Protease Activity (AU/mL)",
-    "Foam Proxy",
-    "Productivity (g/L/h)",
-    "Yield (%)",
-}
 
 
 def run(**overrides) -> CleanSimulation:
@@ -79,37 +55,23 @@ def baseline() -> CleanSimulation:
     return run()
 
 
-def test_simulation_is_deterministic_for_a_seed():
-    first, second = run(), run()
-    assert first.rows == second.rows
-    assert first.signatures == second.signatures
-    assert first.recorded_conditions == second.recorded_conditions
-
-
-def test_default_recipe_simulates_within_the_runtime_budget():
-    started = time.perf_counter()
-    run()
-    assert time.perf_counter() - started < 5.0
-
-
-def test_emitted_columns_match_the_family_contract(baseline: CleanSimulation):
-    assert EXPECTED_COLUMNS <= set(baseline.rows[0])
-    for group in baseline.series_groups:
-        for metric in group["metrics"]:
-            assert metric in baseline.rows[0], metric
-    for metric in baseline.assay_plan:
-        assert metric in baseline.rows[0], metric
-
-
-def test_every_emitted_column_stays_physical(baseline: CleanSimulation):
-    for row in baseline.rows:
-        for column, value in row.items():
-            if column in {"Byproduct Carbon (mol)", "Specific Growth Rate (1/h)"}:
-                continue
-            assert value >= -1e-9, (column, row["Time (h)"], value)
+def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
+    assert baseline == run()
+    assert_synthetic_baseline(
+        baseline, "bacillus_secreted",
+        signed_columns={"Byproduct Carbon (mol)", "Specific Growth Rate (1/h)"},
+    )
+    assert baseline.balance["volume_closure_l"] < 0.01
+    assert baseline.balance["clean_trajectory_carbon_audit"]["offgas_co2_carbon_mol"] > 0
     for column in ("Glucose Delivered (kg)", "Feed Delivered (kg)", "Base Weight (kg)"):
         values = [row[column] for row in baseline.rows]
         assert all(b >= a - 1e-9 for a, b in zip(values, values[1:])), column
+
+
+@pytest.mark.performance
+def test_default_recipe_simulates_within_the_runtime_budget():
+    with within_runtime_budget():
+        run()
 
 
 def test_planned_conditions_cover_the_contract_fields_and_are_echoed(baseline: CleanSimulation):
@@ -138,15 +100,6 @@ def test_every_planned_field_changes_the_trajectory(baseline: CleanSimulation):
     assert set(alternatives) == set(DEFAULTS)
     for field, value in alternatives.items():
         assert run(**{field: value}).rows != baseline.rows, field
-
-
-def test_carbon_and_volume_balances_close(baseline: CleanSimulation):
-    audit = baseline.balance["clean_trajectory_carbon_audit"]
-    assert audit["closure_fraction"] <= 0.03
-    assert baseline.balance["carbon_closure_fraction"] <= 0.03
-    assert baseline.balance["volume_closure_l"] < 0.01
-    assert audit["input_carbon_mol"] > 0
-    assert audit["offgas_co2_carbon_mol"] > 0
 
 
 def test_growth_signature_sits_in_the_literature_band(baseline: CleanSimulation):
