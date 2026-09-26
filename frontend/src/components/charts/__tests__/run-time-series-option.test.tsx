@@ -297,16 +297,19 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
   ])('leaves a chart widened to %s with the legend it would have been built with', (_name, width) => {
     renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
     const resized = charts[charts.length - 1];
-    resized.resize({ width, height: RENDER_HEIGHT });
-
-    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width }), width);
-    const born = charts[charts.length - 1];
-
-    expect(legendOf(resized)).toEqual(legendOf(born));
-    resized.setOption(optionFor(fourUnitRun, { width, theme: TEST_DARK_CHART_THEME }), true);
+    resized.setOption(optionFor(fourUnitRun, { width: 390, theme: TEST_DARK_CHART_THEME }), true);
     expect(legendOf(resized)).toMatchObject({
       textStyle: { color: TEST_DARK_CHART_THEME.foreground },
     });
+    resized.resize({ width, height: RENDER_HEIGHT });
+
+    renderExpectingNoMissingModules(
+      optionFor(fourUnitRun, { width, theme: TEST_DARK_CHART_THEME }),
+      width
+    );
+    const born = charts[charts.length - 1];
+
+    expect(legendOf(resized)).toEqual(legendOf(born));
   });
 });
 
