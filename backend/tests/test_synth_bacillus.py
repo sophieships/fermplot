@@ -86,6 +86,7 @@ def test_simulation_is_deterministic_for_a_seed():
     assert first.recorded_conditions == second.recorded_conditions
 
 
+@pytest.mark.performance
 def test_default_recipe_simulates_within_the_runtime_budget():
     started = time.perf_counter()
     run()
