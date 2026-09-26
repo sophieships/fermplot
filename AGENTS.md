@@ -13,7 +13,8 @@ needs fixing.
   `make ci-pr` and `make ci` need the compose database (`docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`);
   `make ci-fast` needs no services.
 - The test and CI targets run against guarded, disposable test databases. Run and
-  rerun them without asking.
+  rerun them without asking. Each checkout has a default database; overlapping runs
+  against the same base, including explicit DSNs, refuse before resetting it.
 - `CI success` on a pull request runs `make ci-pr`: static checks, the tests the diff
   selects and the `core` set. A diff that touches a `SENSITIVE` prefix in
   `scripts/ci_changed.py`, or that the selection cannot classify, runs its full lanes
@@ -53,7 +54,7 @@ metrics, quality, curation, comparison or workspace ownership.
   revision, or `alembic_version` on a durable database
   (`docs/pre-v0-1-migration-policy.md`).
 - `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are both required and never
-  fall back to `DATABASE_URL`; the Makefile defaults both to the compose test database.
+  fall back to `DATABASE_URL`; the Makefile defaults both to the checkout's database on the compose test server.
   Never point them at a development or product database.
   `make test-db-prune PRUNE_ARGS='--all-test-databases --yes'` also drops the bases
   other worktrees are using.

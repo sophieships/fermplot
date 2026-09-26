@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -328,21 +329,86 @@ def prune_sibling_databases(
     return tuple((name, sizes[name]) for name in names)
 
 
+@contextmanager
+def own_test_database(config: TestDatabaseConfig):
+    """Hold the base's server-side ownership until its run and cleanup finish."""
+    owner_key = "FERMPLOT_TEST_DATABASE_OWNER"
+    inherited = os.environ.get(owner_key)
+    database = re.split(r"_gw[0-9]+(?:_|$)", config.target.database, maxsplit=1)[0]
+    database = database.removesuffix("_template")
+    target = [config.target.host, config.target.port, database]
+    with without_libpq_routing_environment():
+        connection = psycopg.connect(_admin_dsn(config), autocommit=True)
+    with connection:
+        inherited_target, pid, started = json.loads(inherited) if inherited else (None, None, None)
+        if inherited_target == target:
+            acquired = connection.execute(
+                "SELECT pg_try_advisory_lock_shared(1179669587, hashtext(%s))",
+                (database,),
+            ).fetchone()[0]
+            held = connection.execute(
+                "SELECT EXISTS (SELECT FROM pg_locks JOIN pg_stat_activity USING (pid)"
+                " WHERE locktype = 'advisory' AND backend_start = %s::timestamptz"
+                " AND pid = %s AND classid = 1179669587"
+                " AND objid = (hashtext(%s)::bigint & 4294967295) AND granted)",
+                (started, pid, database),
+            ).fetchone()[0]
+            if not acquired or not held:
+                raise TestDatabaseSafetyError("Inherited database ownership has expired")
+        else:
+            acquired = connection.execute(
+                "SELECT pg_try_advisory_lock(1179669587, hashtext(%s))",
+                (database,),
+            ).fetchone()[0]
+            if not acquired:
+                raise TestDatabaseSafetyError(
+                    f"Disposable database {config.target.database!r} already has an active run"
+                )
+            # Descendants retain shared leases if this admitting process dies.
+            connection.execute(
+                "SELECT pg_advisory_lock_shared(1179669587, hashtext(%s))",
+                (database,),
+            )
+            connection.execute(
+                "SELECT pg_advisory_unlock(1179669587, hashtext(%s))", (database,)
+            )
+        started = connection.execute(
+            "SELECT backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()"
+        ).fetchone()[0]
+        os.environ[owner_key] = json.dumps(
+            [target, connection.info.backend_pid, started.isoformat()]
+        )
+        try:
+            yield connection
+        finally:
+            if inherited is None:
+                os.environ.pop(owner_key, None)
+            else:
+                os.environ[owner_key] = inherited
+
+
 def run_guarded(
     command: Sequence[str],
     config: TestDatabaseConfig,
     *,
     environ: Mapping[str, str] | None = None,
+    reset: bool = False,
 ) -> int:
-    """Run a child process with validated test URLs replacing ambient DSNs."""
+    """Own a validated target while resetting and running its child process."""
     if not command:
         raise TestDatabaseSafetyError("A command is required after --")
-    completed = subprocess.run(
-        list(command),
-        env=config.child_environment(environ),
-        check=False,
-    )
-    return completed.returncode
+    with own_test_database(config) as ownership:
+        if reset:
+            reset_test_database(config)
+        child = config.child_environment(environ)
+        child["FERMPLOT_TEST_DATABASE_OWNER"] = os.environ["FERMPLOT_TEST_DATABASE_OWNER"]
+        # A killed guard must leave its lease alive until the direct child exits.
+        completed = subprocess.run(
+            list(command), env=child, pass_fds=(ownership.fileno(),), check=False
+        )
+        if reset and completed.returncode == 0:
+            prune_sibling_databases(config)
+        return completed.returncode
 
 
 def apply_test_database_environment(
@@ -551,6 +617,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="required to drop with --all-test-databases, which lists by default",
     )
     run_parser = subparsers.add_parser("run", help="run a command with guarded URLs")
+    run_parser.add_argument("--reset", action="store_true", help="reset after taking ownership")
     run_parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
 
@@ -560,22 +627,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Validated disposable test database: {config.target.database}")
             return 0
         if args.action == "create":
-            created = create_test_database(config)
+            with own_test_database(config):
+                created = create_test_database(config)
             print(
                 f"{'Created' if created else 'Found'} disposable test database: "
                 f"{config.target.database}"
             )
             return 0
         if args.action == "reset":
-            reset_test_database(config)
+            with own_test_database(config):
+                reset_test_database(config)
             print(f"Reset disposable test database: {config.target.database}")
             return 0
         if args.action == "prune":
-            return _run_prune(config, args.all_test_databases, args.yes)
+            if args.all_test_databases:
+                return _run_prune(config, True, args.yes)
+            with own_test_database(config):
+                return _run_prune(config, False, args.yes)
         command = args.command
         if command[:1] == ["--"]:
             command = command[1:]
-        return run_guarded(command, config)
+        return run_guarded(command, config, reset=args.reset)
     except TestDatabaseSafetyError as exc:
         print(f"Refusing unsafe test database operation: {exc}", file=sys.stderr)
         return 2
