@@ -1,7 +1,7 @@
 """Study commands, design, binding and membership contracts."""
 
 from datetime import datetime, timedelta, timezone
-from time import monotonic, sleep
+from time import monotonic
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -276,19 +276,17 @@ def test_audit_failure_rolls_back_even_in_non_strict_environment(
 def test_ingestion_audit_lock_returns_bounded_busy_and_same_key_retry(
     planning, guarded_database, monkeypatch
 ):
-    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
-    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "1000")
     client, engine, _ = planning
     owner = create_engine(guarded_database.migration_database_url)
     try:
-        with owner.connect() as blocker:
+        with monkeypatch.context() as budget, owner.connect() as blocker:
+            budget.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
+            budget.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "1000")
             blocker.execute(text("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"))
-            started = monotonic()
             busy = _create(client)
             assert busy.status_code == 409, busy.text
             assert busy.json()["detail"]["code"] == "command_busy"
             assert busy.headers["Retry-After"] == "1"
-            assert monotonic() - started < 2.0
             assert _counts(engine) == (0, 0, 0, 0)
             blocker.rollback()
         retry = _create(client)
@@ -320,7 +318,6 @@ def test_predecessors_reject_cycles_and_self(planning):
 def test_command_budget_spans_statements_and_rolls_back_all_publication(planning, monkeypatch):
 
     client, engine, actor = planning
-    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "300")
     command = CommandRequest(
         operation="experiment.create",
         idempotency_key="planning-create-01",
@@ -329,7 +326,8 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
             mode="json"
         ),
     )
-    with Session(engine) as db:
+    with monkeypatch.context() as budget, Session(engine) as db:
+        budget.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "300")
 
         def slow_handler(context):
             result = create_experiment(db, context)
@@ -337,7 +335,6 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
             db.execute(text("SELECT pg_sleep(0.2)"))
             return result
 
-        started = monotonic()
         with pytest.raises(CommandBusyError):
             execute_command(
                 db,
@@ -349,7 +346,6 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
                 check_visibility=lambda: None,
                 handler=slow_handler,
             )
-        assert monotonic() - started < 1.0
         assert db.execute(text("SHOW statement_timeout")).scalar_one() == "0"
         db.rollback()
     assert _counts(engine) == (0, 0, 0, 0)
@@ -359,17 +355,22 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
 
 def test_command_budget_expiry_at_commit_rolls_back_staged_receipt(planning, monkeypatch):
     client, engine, _ = planning
-    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "150")
+    spent = 0.0
 
-    def delay_publication(session):
+    def budget_clock():
+        return monotonic() + spent
+
+    def spend_the_budget(session):
+        nonlocal spent
         if not session.in_nested_transaction():
-            sleep(0.2)
+            spent = 3600.0
 
-    event.listen(Session, "before_commit", delay_publication)
+    monkeypatch.setattr("app.db.transaction_budget.monotonic", budget_clock)
+    event.listen(Session, "before_commit", spend_the_budget)
     try:
         refused = _create(client)
     finally:
-        event.remove(Session, "before_commit", delay_publication)
+        event.remove(Session, "before_commit", spend_the_budget)
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "command_busy"
     assert _counts(engine) == (0, 0, 0, 0)

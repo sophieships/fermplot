@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import select
+import signal
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from psycopg import sql
@@ -342,7 +345,8 @@ def test_cli_rejects_ambient_database_alias_without_running_child(tmp_path):
     assert not marker.exists()
 
 
-def test_cli_exports_validated_urls_to_child(tmp_path):
+@pytest.mark.integration
+def test_cli_exports_validated_urls_to_child(tmp_path, guarded_database):
     output = tmp_path / "environment.json"
     child = (
         "import json, os; "
@@ -353,7 +357,7 @@ def test_cli_exports_validated_urls_to_child(tmp_path):
         "}))"
     )
     environment = os.environ.copy()
-    environment.update(_environment())
+    environment.update(guarded_database.child_environment())
     environment.update(
         {
             "DATABASE_URL": "postgresql://dev:dev@localhost/fermplot",
@@ -382,8 +386,8 @@ def test_cli_exports_validated_urls_to_child(tmp_path):
 
     assert completed.returncode == 0, completed.stderr
     assert json.loads(output.read_text()) == {
-        "database": APP_URL,
-        "migration": OWNER_URL,
+        "database": guarded_database.database_url,
+        "migration": guarded_database.migration_database_url,
         "hostaddr": None,
     }
 
@@ -521,3 +525,90 @@ def test_prune_drops_the_bases_siblings_and_keeps_everything_else(guarded_databa
         test_database.drop_disposable_databases(
             base, [config.target.database for config in [base, *siblings]]
         )
+
+
+@pytest.mark.integration
+def test_ownership_refuses_a_second_run_reset_and_prune_before_mutation(guarded_database, tmp_path):
+    config = guarded_database.for_sibling_database(f"fermplot_test_lease_{uuid4().hex[:12]}")
+    create_test_database(config)
+    child_ran = tmp_path / "child-ran"
+    command = [sys.executable, "-c", f"from pathlib import Path; Path({str(child_ran)!r}).touch()"]
+    environment = config.child_environment()
+    environment.pop("FERMPLOT_TEST_DATABASE_OWNER", None)
+    cli = [sys.executable, "-m", "app.db.test_database"]
+    try:
+        with test_database.own_test_database(config):
+            for target in (config, derive_worker_database_configs(config, "gw0")[0]):
+                rejected = target.child_environment(environment)
+                for action in (["reset"], ["prune"], ["run", "--reset", "--", *command]):
+                    result = subprocess.run(cli + action, env=rejected, cwd=BACKEND_ROOT,
+                                        capture_output=True, text=True, timeout=10)
+                    assert result.returncode == 2, result.stderr
+                    assert "already has an active run" in result.stderr
+                    assert not child_ran.exists()
+            acceptance = subprocess.run(
+                [sys.executable, "-m", "scripts.run_acceptance"], env=environment,
+                cwd=BACKEND_ROOT, capture_output=True, text=True, timeout=10,
+            )
+            assert acceptance.returncode == 2, acceptance.stderr
+            assert "already has an active run" in acceptance.stderr
+            expired = config.child_environment()
+            token = json.loads(expired["FERMPLOT_TEST_DATABASE_OWNER"])
+            token[2] = "1970-01-01T00:00:00+00:00"
+            forged = dict(expired, FERMPLOT_TEST_DATABASE_OWNER=json.dumps(token))
+            result = subprocess.run(cli + ["run", "--reset", "--", *command], env=forged,
+                                    cwd=BACKEND_ROOT, capture_output=True, text=True, timeout=10)
+            assert result.returncode == 2 and "ownership has expired" in result.stderr
+            assert not child_ran.exists()
+        result = subprocess.run(cli + ["run", "--reset", "--", *command], env=expired,
+                                cwd=BACKEND_ROOT, capture_output=True, text=True, timeout=10)
+        assert result.returncode == 2 and "ownership has expired" in result.stderr
+        assert not child_ran.exists()
+        result = subprocess.run(cli + ["run", "--", *command], env=environment,
+                                cwd=BACKEND_ROOT, capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+        assert child_ran.exists()
+    finally:
+        test_database.drop_disposable_databases(config, [config.target.database])
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("child_owns", [False, True])
+def test_killed_guard_keeps_live_children_fenced(guarded_database, child_owns):
+    config = guarded_database.for_sibling_database(f"fermplot_test_lease_{uuid4().hex[:12]}")
+    environment = config.child_environment()
+    environment.pop("FERMPLOT_TEST_DATABASE_OWNER", None)
+    child = """
+import os, sys
+from contextlib import nullcontext
+from app.db.test_database import own_test_database, validate_test_database_environment
+context = own_test_database(validate_test_database_environment()) if sys.argv[1] == 'True' else nullcontext()
+with context as ownership:
+    if ownership is not None:
+        os.closerange(3, ownership.fileno())
+        os.closerange(ownership.fileno() + 1, 256)
+    print('ready', flush=True)
+    sys.stdin.readline()
+"""
+    cli = [sys.executable, "-m", "app.db.test_database"]
+    guard = subprocess.Popen(
+        cli + ["run", "--", sys.executable, "-c", child, str(child_owns)],
+        cwd=BACKEND_ROOT, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, start_new_session=True,
+    )
+    try:
+        assert select.select([guard.stdout], [], [], 10)[0], "child did not start"
+        assert guard.stdout.readline().strip() == "ready"
+        guard.kill()
+        guard.wait(timeout=10)
+        refused = subprocess.run(cli + ["reset"], cwd=BACKEND_ROOT, env=environment,
+                                 capture_output=True, text=True, timeout=10)
+        assert refused.returncode == 2, refused.stderr
+        assert "already has an active run" in refused.stderr
+    finally:
+        try:
+            os.killpg(guard.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        guard.communicate(timeout=10)
+        test_database.drop_disposable_databases(config, [config.target.database])

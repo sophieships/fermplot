@@ -28,6 +28,7 @@ class Lane:
 
     name: str
     deps: tuple[str, ...] = ()
+    after: tuple[str, ...] = ()
     cpu: int = 1
     # Expected warm seconds; only orders ready lanes (longest first).
     expected: float = 5.0
@@ -44,14 +45,18 @@ LANES: dict[str, Lane] = {
         Lane("ci-backend-docstyle", deps=("backend-env",), expected=1),
         Lane("ci-backend-docs-validate", deps=("backend-env",), expected=2),
         Lane("ci-backend-unit", deps=("backend-env",), cpu=4, expected=18),
-        Lane("ci-integration", deps=("backend-env",), cpu=4, expected=40),
-        Lane("ci-scientific", deps=("backend-env",), cpu=4, expected=40),
+        Lane("ci-integration", deps=("backend-env",),
+             after=("test-integration",), cpu=4, expected=40),
+        Lane("ci-scientific", deps=("backend-env",),
+             after=("test-integration",), cpu=4, expected=40),
         Lane("test-unit", deps=("backend-env",), cpu=4, expected=15),
         Lane("test-integration", deps=("backend-env",), cpu=4, expected=40),
         Lane("test-frontend", deps=("frontend-env",), cpu=4, expected=20),
-        # The local PostgreSQL lanes run in sequence; containment owns its Docker runtime.
-        Lane("ci-response-containment", deps=("ci-integration",), cpu=2, expected=240),
-        Lane("ci-export-containment", deps=("ci-response-containment",), cpu=2, expected=300),
+        Lane("ci-response-containment", deps=("backend-env",),
+             after=("ci-integration", "test-integration", "ci-scientific"), cpu=2, expected=240),
+        Lane("ci-export-containment", deps=("backend-env",),
+             after=("ci-response-containment", "ci-integration", "test-integration",
+                    "ci-scientific"), cpu=2, expected=300),
         Lane("ci-docs", deps=("backend-env",), cpu=2, expected=20),
         Lane("ci-frontend-static", deps=("frontend-env",), cpu=2, expected=12),
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),
@@ -152,6 +157,7 @@ class Gate:
 
 
     def ready(self) -> list[Run]:
+        unavailable = {run.lane.name for run in self.blocked()}
         return sorted(
             (
                 run
@@ -160,6 +166,10 @@ class Gate:
                 and run.exit_code is None
                 and all(
                     self.runs[dep].exit_code == 0 for dep in run.lane.deps if dep in self.runs
+                )
+                and all(
+                    self.runs[name].exit_code is not None or name in unavailable
+                    for name in run.lane.after if name in self.runs
                 )
             ),
             key=lambda run: -run.lane.expected,
@@ -352,7 +362,8 @@ def main(argv: list[str] | None = None) -> int:
         for name in names:
             lane = LANES[name]
             deps = f" <- {', '.join(lane.deps)}" if lane.deps else ""
-            print(f"{name} (cpu={lane.cpu}, ~{lane.expected:g}s){deps}")
+            after = f" after {', '.join(lane.after)}" if lane.after else ""
+            print(f"{name} (cpu={lane.cpu}, ~{lane.expected:g}s){deps}{after}")
         return 0
 
     started = time.monotonic()

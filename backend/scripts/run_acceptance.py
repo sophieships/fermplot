@@ -16,7 +16,9 @@ from sqlalchemy import create_engine, inspect, text
 from app.db.test_database import (
     TestDatabaseConfig,
     TestDatabaseSafetyError,
+    own_test_database,
     reset_test_database,
+    run_guarded,
     validate_test_database_environment,
     validate_test_upload_storage_path,
 )
@@ -55,15 +57,15 @@ def _run(
     phase: str,
 ) -> None:
     print(f"\n==> {phase}", flush=True)
-    completed = subprocess.run(
+    returncode = run_guarded(
         command,
+        validate_test_database_environment(environment),
         cwd=cwd,
-        env=environment,
-        check=False,
+        environ=environment,
     )
-    if completed.returncode != 0:
+    if returncode != 0:
         raise AcceptanceFailure(
-            f"{phase} failed with exit code {completed.returncode}"
+            f"{phase} failed with exit code {returncode}"
         )
 
 
@@ -285,15 +287,18 @@ def main() -> int:
     """Validate resources, run two passes, and leave the disposable DB clean."""
     try:
         config = validate_test_database_environment()
+        bun = shutil.which("bun")
+        if bun is None:
+            print("Acceptance requires Bun on PATH.", file=sys.stderr)
+            return 2
+        with own_test_database(config):
+            return _run_owned(config, bun)
     except TestDatabaseSafetyError as exc:
         print(f"Refusing unsafe acceptance run: {exc}", file=sys.stderr)
         return 2
 
-    bun = shutil.which("bun")
-    if bun is None:
-        print("Acceptance requires Bun on PATH.", file=sys.stderr)
-        return 2
 
+def _run_owned(config: TestDatabaseConfig, bun: str) -> int:
     print(
         "Acceptance uses only the validated disposable database "
         f"{config.target.database!r} and runner-owned temporary upload storage.",
