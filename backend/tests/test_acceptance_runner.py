@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -91,9 +90,8 @@ def test_frontend_acceptance_requires_every_intended_file_to_execute(tmp_path, m
                 for name, statuses in reported.items()
             ],
         }))
-        return SimpleNamespace(returncode=0)
 
-    monkeypatch.setattr(runner.subprocess, "run", run)
+    monkeypatch.setattr(runner, "_run", run)
     if error:
         with pytest.raises(runner.AcceptanceFailure, match=error):
             runner._run_frontend_acceptance("bun", {})
@@ -104,7 +102,7 @@ def test_frontend_acceptance_requires_every_intended_file_to_execute(tmp_path, m
 def test_frontend_acceptance_rejects_a_missing_file_before_running(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "FRONTEND_ROOT", tmp_path)
     monkeypatch.setattr(runner, "FRONTEND_TESTS", ("compare.test.ts",))
-    monkeypatch.setattr(runner.subprocess, "run", lambda *args, **kwargs: pytest.fail("must not run missing files"))
+    monkeypatch.setattr(runner, "_run", lambda *args, **kwargs: pytest.fail("must not run missing files"))
 
     with pytest.raises(runner.AcceptanceFailure, match="Missing frontend acceptance files: .*compare.test.ts"):
         runner._run_frontend_acceptance("bun", {})
