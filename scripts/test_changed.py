@@ -16,7 +16,6 @@ import re
 import shlex
 import subprocess
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -40,8 +39,6 @@ FRONTEND_GLOBAL_INPUTS = (
 )
 
 
-
-
 def module_name(path: Path) -> str | None:
     """Return the dotted module name for a backend source path, or None."""
     try:
@@ -56,12 +53,8 @@ def module_name(path: Path) -> str | None:
     return ".".join(parts)
 
 
-def imported_modules(path: Path) -> set[str]:
-    """Return the tracked modules a Python file imports (statically)."""
-    try:
-        tree = ast.parse(path.read_text(), filename=str(path))
-    except (SyntaxError, OSError):
-        return set()
+def imported_modules(path: Path, tree: ast.AST) -> set[str]:
+    """Return the tracked modules a Python syntax tree imports."""
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -82,14 +75,108 @@ def imported_modules(path: Path) -> set[str]:
 
 
 def backend_graph() -> dict[str, set[str]]:
-    """Map every tracked backend module to the tracked modules it imports."""
+    """Map backend modules and pytest fixtures to their tracked dependencies."""
     graph: dict[str, set[str]] = {}
+    test_trees: dict[str, tuple[Path, ast.Module]] = {}
     for root in TRACKED_ROOTS + ("tests",):
         for path in (BACKEND / root).rglob("*.py"):
             name = module_name(path)
             if name is not None:
-                graph[name] = imported_modules(path)
+                tree = ast.parse(path.read_text(), filename=str(path))
+                graph[name] = imported_modules(path, tree)
+                if root == "tests":
+                    test_trees[name] = (path, tree)
+    add_fixture_dependencies(graph, test_trees)
     return graph
+
+
+def add_fixture_dependencies(
+    graph: dict[str, set[str]], test_trees: dict[str, tuple[Path, ast.Module]]
+) -> None:
+    """Connect fixture consumers while preserving lazy imports inside conftest fixtures."""
+    consumers: dict[str, dict[str, ast.AST]] = {}
+    fixtures: dict[str, dict[str, str]] = {}
+    autouse: dict[str, set[str]] = {}
+    for module, (path, tree) in test_trees.items():
+        scoped = path.name == "conftest.py"
+        definitions = [
+            node for node in (tree.body if scoped else ast.walk(tree))
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]
+        consumers[module] = (
+            {f"{module}:{node.name}": node for node in definitions} if scoped else {module: tree}
+        )
+        fixtures[module], autouse[module] = {}, set()
+        for function in definitions:
+            symbol = f"{module}:{function.name}" if scoped else module
+            if scoped:
+                graph[symbol] = imported_modules(path, function) | {
+                    f"{module}:{node.id}" for node in ast.walk(function)
+                    if isinstance(node, ast.Name) and f"{module}:{node.id}" in consumers[module]
+                }
+            for decorator in function.decorator_list:
+                target = decorator.func if isinstance(decorator, ast.Call) else decorator
+                if getattr(target, "attr", getattr(target, "id", "")) != "fixture":
+                    continue
+                keywords = {
+                    keyword.arg: keyword.value.value
+                    for keyword in getattr(decorator, "keywords", [])
+                    if isinstance(keyword.value, ast.Constant)
+                }
+                fixtures[module][keywords.get("name", function.name)] = symbol
+                uncertain = any(
+                    keyword.arg in {"name", "autouse"} and not isinstance(keyword.value, ast.Constant)
+                    for keyword in getattr(decorator, "keywords", [])
+                )
+                if keywords.get("autouse") or uncertain:
+                    autouse[module].add(symbol)
+        if scoped:
+            top_level = ast.Module(body=[
+                node for node in tree.body
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            ], type_ignores=[])
+            graph[f"{module}:<module>"] = imported_modules(path, top_level) | {
+                f"{module}:{node.id}" for node in ast.walk(top_level)
+                if isinstance(node, ast.Name) and f"{module}:{node.id}" in consumers[module]
+            }
+
+    conftests = [name for name in consumers if name.split(".")[-1] == "conftest"]
+    overrides: dict[str, set[str]] = {}
+    for definitions in fixtures.values():
+        for name, symbol in definitions.items():
+            overrides.setdefault(name, set()).add(symbol)
+    for module, definitions in consumers.items():
+        parents = [
+            name for name in conftests if module.startswith(name.rsplit(".", 1)[0] + ".")
+        ]
+        visible: dict[str, set[str]] = {}
+        for owner in [*parents, module]:
+            for name, symbol in fixtures[owner].items():
+                visible.setdefault(name, set()).add(symbol)
+        if module not in conftests:
+            for owner in parents:
+                graph[module].add(f"{owner}:<module>")
+                graph[module].update(autouse[owner])
+            graph[module].update(autouse[module])
+        for symbol, consumer in definitions.items():
+            arguments = ast.walk(
+                consumer.args if isinstance(consumer, (ast.FunctionDef, ast.AsyncFunctionDef)) else consumer
+            )
+            requested = {node.arg for node in arguments if isinstance(node, ast.arg)}
+            # Pytest resolves a shared fixture's arguments in the consuming test's scope.
+            available = overrides if fixtures[module] else visible
+            for node in ast.walk(consumer):
+                if isinstance(node, ast.Call) and getattr(node.func, "attr", "") in {
+                    "usefixtures", "getfixturevalue"
+                }:
+                    requested.update(
+                        arg.value for arg in node.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                    )
+                    if any(not isinstance(arg, ast.Constant) for arg in node.args):
+                        requested.update(available)
+            graph[symbol].update(
+                target for fixture in requested for target in available.get(fixture, ())
+            )
 
 
 def closure(graph: dict[str, set[str]], start: str) -> set[str]:
@@ -115,6 +202,10 @@ def closure(graph: dict[str, set[str]], start: str) -> set[str]:
 def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
     """Return (test files, fail_open) for a list of changed backend paths."""
     selected: set[str] = set()
+    closures = {
+        name: closure(graph, name) - {name} for name in graph
+        if ":" not in name and name.startswith("tests.") and name.split(".")[-1].startswith("test_")
+    }
     for raw in paths:
         path = REPO_ROOT / raw
         name = module_name(path)
@@ -122,18 +213,18 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
             return [], True
         if name.startswith("tests."):
             if Path(raw).name.startswith("test_") and raw.endswith(".py"):
+                if name not in graph:
+                    return [], True
                 selected.add(raw)
                 continue
             # pytest hands a conftest's fixtures to tests that never import it.
             shared = {name for name in graph if name.split(".")[-1] == "conftest"}
             if name in shared or any(name in closure(graph, conftest) for conftest in shared):
                 return [], True
-        affected: set[str] = set()
-        for test_name, imports in graph.items():
-            if not test_name.startswith("tests.") or not test_name.split(".")[-1].startswith("test_"):
-                continue
-            if name in closure(graph, test_name) - {test_name}:
-                affected.add(f"backend/{test_name.replace('.', '/')}.py")
+        affected = {
+            f"backend/{test_name.replace('.', '/')}.py"
+            for test_name, imports in closures.items() if name in imports
+        }
         if not affected:
             return [], True
         selected.update(affected)
@@ -144,10 +235,10 @@ def has_integration_marker(paths: list[str]) -> bool:
     return any("pytest.mark.integration" in (REPO_ROOT / path).read_text() for path in paths)
 
 
-
 _IMPORT_RE = re.compile(
     r"""(?:^|\n)\s*(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|"""
-    r"""(?:import|vi\.mock|vi\.doMock|require)\(\s*['"]([^'"]+)['"]""",
+    r"""(?:import|vi\.mock|vi\.doMock|require)\(\s*['"]([^'"]+)['"]|"""
+    r"""(?:^|\n)\s*import\s*['"]([^'"]+)['"]""",
 )
 _TS_SUFFIXES = (".ts", ".tsx", "/index.ts", "/index.tsx", ".js", ".jsx")
 
@@ -178,7 +269,7 @@ def frontend_graph() -> dict[str, set[str]]:
             continue
         edges: set[str] = set()
         for match in _IMPORT_RE.finditer(text):
-            specifier = match.group(1) or match.group(2)
+            specifier = next(group for group in match.groups() if group is not None)
             target = resolve_frontend_import(path, specifier)
             if target is not None:
                 edges.add(str(target.relative_to(REPO_ROOT)))
@@ -193,21 +284,27 @@ def is_frontend_test(path: str) -> bool:
 def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
     """Return (test files, fail_open) for a list of changed frontend paths."""
     selected: set[str] = set()
+    closures = {
+        test: closure(graph, test) - {test} for test in graph if is_frontend_test(test)
+    }
     for raw in paths:
         if raw in FRONTEND_GLOBAL_INPUTS or not raw.startswith("frontend/src/"):
             return [], True
         if is_frontend_test(raw):
+            if raw not in graph:
+                return [], True
             selected.add(raw)
             continue
         if not raw.endswith((".ts", ".tsx", ".js", ".jsx")):
             # Styles, JSON fixtures, images: nothing here maps them to tests.
             return [], True
-        for test_path in graph:
-            if is_frontend_test(test_path) and raw in closure(graph, test_path) - {test_path}:
-                selected.add(test_path)
+        affected = {
+            test_path for test_path, imports in closures.items() if raw in imports
+        }
+        if not affected:
+            return [], True
+        selected.update(affected)
     return sorted(selected), False
-
-
 
 
 CORE_MARK = "pytest.mark.core"
@@ -222,11 +319,17 @@ def core_backend_tests() -> list[str]:
     )
 
 
-def full_lane_reasons(paths: list[str]) -> list[str]:
+def full_lane_reasons(
+    paths: list[str], graph: dict[str, set[str]] | None = None
+) -> list[str]:
     """Return why a pull request must run its full lanes, or an empty list for the fast gate."""
     reasons = sensitive_reasons(paths)
+    if reasons:
+        return reasons
     backend_paths = [p for p in paths if p.startswith("backend/")]
-    if backend_paths and select_backend_tests(backend_paths, backend_graph())[1]:
+    if backend_paths and select_backend_tests(
+        backend_paths, backend_graph() if graph is None else graph
+    )[1]:
         reasons.append("unclassifiable backend change")
     other = [p for p in paths if not p.startswith(("backend/", "frontend/"))]
     if classify_paths(other)[1]:
@@ -241,14 +344,15 @@ def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> 
 
 def gate(paths: list[str], dry_run: bool) -> int:
     """Run the pull-request gate: full lanes for a sensitive diff, else the fast gate."""
-    reasons = full_lane_reasons(paths)
+    backend_paths = [p for p in paths if p.startswith("backend/")]
+    graph = backend_graph() if backend_paths and not sensitive_reasons(paths) else {}
+    reasons = full_lane_reasons(paths, graph)
     if reasons:
         lanes, _ = classify_paths(paths)
         print("ci-pr: full lanes, " + "; ".join(reasons), file=sys.stderr)
         command = [sys.executable, "scripts/ci_gate.py", *lanes.make_targets().split()]
         return 0 if dry_run else run(command, cwd=REPO_ROOT)
 
-    backend_paths = [p for p in paths if p.startswith("backend/")]
     frontend_paths = [p for p in paths if p.startswith("frontend/")]
     lanes = ["ci-compose"]
     env = dict(os.environ)
@@ -256,7 +360,7 @@ def gate(paths: list[str], dry_run: bool) -> int:
     if not core:
         print("ci-pr: no test carries the core marker; refusing an empty core set.", file=sys.stderr)
         return 1
-    selected = select_backend_tests(backend_paths, backend_graph())[0] if backend_paths else []
+    selected = select_backend_tests(backend_paths, graph)[0] if backend_paths else []
     backend_tests = sorted({*core, *selected})
     env["TEST_PATHS"] = " ".join(t.removeprefix("backend/") for t in backend_tests)
     lanes += ["ci-backend-docstyle", "ci-backend-docs-validate", "test-unit", "test-integration"]
@@ -316,30 +420,27 @@ def main(argv: list[str] | None = None) -> int:
     frontend_paths = [p for p in paths if p.startswith("frontend/")]
     other_paths = [p for p in paths if not p.startswith(("backend/", "frontend/"))]
 
-    plan: list[tuple[str, list[str], Path, dict[str, str] | None]] = []
-    empty_unit_ok: list[str] | None = None
+    plan: list[tuple[str, list[str], Path]] = []
 
     if backend_paths:
         graph = backend_graph()
         tests, fail_open = select_backend_tests(backend_paths, graph)
         if fail_open:
-            plan.append(("backend lane (unclassifiable backend change)", ["make", "ci-backend-unit", "ci-integration"], REPO_ROOT, None))
+            plan.append(("backend lane (unclassifiable backend change)", ["make", "ci-backend-unit", "ci-integration"], REPO_ROOT))
         elif tests:
             relative = [t.removeprefix("backend/") for t in tests]
-            unit_env = {k: v for k, v in os.environ.items() if k not in {"TEST_DATABASE_URL", "TEST_MIGRATION_DATABASE_URL"}}
-            unit_env["UV_NO_SYNC"] = "1"
-            plan.append((f"backend unit ({len(tests)} files)", ["uv", "run", "pytest", "-q", "-m", "not integration", *relative], BACKEND, unit_env))
+            plan.append((f"backend unit ({len(tests)} files)", ["make", "test-unit", f"TEST_PATHS={' '.join(relative)}"], REPO_ROOT))
             if has_integration_marker(tests):
-                empty_unit_ok = plan[-1][1]
-                plan.append((f"backend integration ({len(tests)} files)", ["make", "test-integration", f"TEST_PATHS={' '.join(relative)}"], REPO_ROOT, None))
+                plan.append((f"backend integration ({len(tests)} files)", ["make", "test-integration", f"TEST_PATHS={' '.join(relative)}"], REPO_ROOT))
 
     if frontend_paths:
         tests, fail_open = select_frontend_tests(frontend_paths, frontend_graph())
         if fail_open:
-            plan.append(("frontend lane (unclassifiable frontend change)", ["make", "ci-frontend-test"], REPO_ROOT, None))
+            plan.append(("frontend lane (unclassifiable frontend change)", ["make", "ci-frontend-test"], REPO_ROOT))
         elif tests:
             relative = [t.removeprefix("frontend/") for t in tests]
-            plan.append((f"frontend ({len(tests)} files)", ["bun", "run", "vitest", "run", *relative], FRONTEND, None))
+            paths_arg = " ".join(shlex.quote(path) for path in relative)
+            plan.append((f"frontend ({len(tests)} files)", ["make", "test-frontend", f"FRONTEND_TEST_PATHS={paths_arg}"], REPO_ROOT))
 
     if other_paths:
         classify = subprocess.run(
@@ -351,20 +452,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         targets = classify.stdout.split()
         if targets:
-            plan.append((f"owning lanes for {len(other_paths)} other path(s)", [sys.executable, "scripts/ci_gate.py", "--quiet", *targets], REPO_ROOT, None))
+            plan.append((f"owning lanes for {len(other_paths)} other path(s)", [sys.executable, "scripts/ci_gate.py", "--quiet", *targets], REPO_ROOT))
 
     if not plan:
         print("test-changed: no lane owns this diff (documentation-only).", file=sys.stderr)
         return 0
-    for label, command, cwd, _ in plan:
+    for label, command, cwd in plan:
         print(f"test-changed: {label}: {' '.join(command)}", file=sys.stderr)
     if args.dry_run:
         return 0
-    for _, command, cwd, env in plan:
-        code = run(command, cwd=cwd, env=env)
-        # pytest exits 5 when the selected files hold only integration cases.
-        if code == 5 and command is empty_unit_ok:
-            continue
+    for _, command, cwd in plan:
+        code = run(command, cwd=cwd)
         if code != 0:
             return code
     return 0

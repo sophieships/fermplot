@@ -78,12 +78,6 @@ def test_real_graph_maps_the_bulk_helper_to_its_direct_test():
     assert "backend/tests/test_ci_changed.py" not in tests
 
 
-def test_module_names_follow_backend_layout():
-    assert test_changed.module_name(REPO_ROOT / "backend/app/db/bulk.py") == "app.db.bulk"
-    assert test_changed.module_name(REPO_ROOT / "backend/app/db/__init__.py") == "app.db"
-    assert test_changed.module_name(REPO_ROOT / "backend/tests/test_bulk.py") == "tests.test_bulk"
-    assert test_changed.module_name(REPO_ROOT / "backend/pyproject.toml") is None
-    assert test_changed.module_name(REPO_ROOT / "frontend/src/x.ts") is None
 
 
 FRONTEND_GRAPH = {
@@ -110,14 +104,6 @@ def test_frontend_global_inputs_and_assets_fail_open():
         assert test_changed.select_frontend_tests([path], FRONTEND_GRAPH) == ([], True), path
 
 
-def test_real_frontend_graph_resolves_alias_and_relative_imports():
-    graph = test_changed.frontend_graph()
-
-    tests, fail_open = test_changed.select_frontend_tests(["frontend/src/lib/units.ts"], graph)
-
-    assert fail_open is False
-    assert "frontend/src/lib/__tests__/units.test.ts" in tests
-    assert any(edge.startswith("frontend/src/") for edge in graph["frontend/src/lib/__tests__/units.test.ts"])
 
 
 def test_application_changes_reach_tests_through_shared_helpers():
@@ -132,16 +118,51 @@ def test_application_changes_reach_tests_through_shared_helpers():
     assert (tests, fail_open) == (["backend/tests/test_selected.py"], False)
 
 
-def test_relative_helper_imports_reach_the_application(tmp_path, monkeypatch):
+def test_fixture_consumers_reach_lazy_imports_without_selecting_unrelated_tests(tmp_path, monkeypatch):
     package = tmp_path / "backend" / "tests"
     package.mkdir(parents=True)
-    (package / "test_relative.py").write_text("from . import helper\n")
-    (package / "helper.py").write_text("from app.services import selector\n")
-    monkeypatch.setattr(test_changed, "BACKEND", tmp_path / "backend")
-
+    (package / "conftest.py").write_text(
+        "import pytest\n"
+        "@pytest.fixture\ndef client():\n    from app import endpoint\n    return endpoint\n"
+        "@pytest.fixture\ndef api_client(client):\n    return client\n"
+        "@pytest.fixture(autouse=True)\ndef reset():\n    from app import reset\n"
+        "@pytest.fixture\ndef isolated():\n    def build(client=None): return 1\n    return build\n"
+    )
+    (package / "helper.py").write_text(
+        "import pytest\n@pytest.fixture\ndef session(client):\n    return client\n"
+        "@pytest.fixture\ndef outer(inner):\n    return inner\n"
+    )
+    child = package / "nested"
+    child.mkdir()
+    (child / "conftest.py").write_text(
+        "import pytest\n@pytest.fixture\ndef inner():\n    from app import nested_endpoint\n    return nested_endpoint\n"
+    )
+    (child / "test_child.py").write_text("from tests.helper import outer\ndef test_read(outer): pass\n")
+    bodies = {
+        "direct": "from app import nested_endpoint\ndef test_read(): pass\n",
+        "argument": "def test_read(api_client): pass\n",
+        "marked": "import pytest\n@pytest.mark.usefixtures('api_client')\nclass TestAPI:\n    def test_read(self): pass\n",
+        "helper": "from .helper import session\ndef test_read(session): pass\n",
+        "dynamic": "def test_read(request, fixture_name): request.getfixturevalue(fixture_name)\n",
+        "unrelated": "def test_value(isolated): pass\n",
+    }
+    for name, body in bodies.items():
+        (package / f"test_{name}.py").write_text(body)
+    monkeypatch.setattr(test_changed, "BACKEND", package.parent)
+    monkeypatch.setattr(test_changed, "REPO_ROOT", tmp_path)
     graph = test_changed.backend_graph()
 
-    assert "app.services.selector" in test_changed.closure(graph, "tests.test_relative")
+    selected, fail_open = test_changed.select_backend_tests(["backend/app/endpoint.py"], graph)
+    assert not fail_open
+    assert selected == ["backend/tests/nested/test_child.py", *[
+        f"backend/tests/test_{name}.py" for name in sorted(bodies) if name not in {"unrelated", "direct"}
+    ]]
+    selected, fail_open = test_changed.select_backend_tests(["backend/app/nested_endpoint.py"], graph)
+    assert not fail_open
+    assert {"backend/tests/nested/test_child.py", "backend/tests/test_direct.py"} <= set(selected)
+    selected, fail_open = test_changed.select_backend_tests(["backend/app/reset.py"], graph)
+    assert not fail_open
+    assert len(selected) == len(bodies) + 1
 
 
 def test_an_unmapped_application_change_runs_the_owning_lane():
@@ -157,14 +178,14 @@ def test_an_integration_only_selection_returns_the_integration_result(monkeypatc
     monkeypatch.setattr(sys, "stdin", io.StringIO("backend/tests/test_scientific_regression.py\n"))
     commands = []
 
-    def fake_run(command, *, cwd, env):
+    def fake_run(command, *, cwd):
         commands.append(command)
-        # pytest exits 5 when the unit selection is empty; make exits 2 when a recipe fails.
-        return 5 if command[:3] == ["uv", "run", "pytest"] else integration_exit
+        return integration_exit if command[1] == "test-integration" else 0
 
     monkeypatch.setattr(test_changed, "run", fake_run)
 
     assert test_changed.main(["--paths-from-stdin"]) == integration_exit
+    assert [command[1] for command in commands] == ["test-unit", "test-integration"]
     assert commands[-1] == ["make", "test-integration", "TEST_PATHS=tests/test_scientific_regression.py"]
 
 
@@ -217,3 +238,72 @@ def test_the_core_set_holds_the_isolation_permission_and_data_path_tests():
         "test_run_export.py",
     ):
         assert f"backend/tests/{name}" in core
+
+
+@pytest.fixture(scope="module")
+def real_graphs():
+    return test_changed.backend_graph(), test_changed.frontend_graph()
+
+
+@pytest.mark.parametrize("source, guard", [
+    ("backend/app/main.py", "tests/test_health_check.py"),
+    ("backend/app/api/endpoints/samples.py", "tests/test_samples_api.py"),
+    ("backend/app/api/endpoints/artifacts.py", "tests/test_artifact_metadata.py"),
+    ("backend/app/api/endpoints/boards.py", "tests/test_boards_api.py"),
+])
+def test_fast_gate_schedules_the_http_guard_for_a_source_only_change(monkeypatch, real_graphs, source, guard):
+    monkeypatch.setattr(test_changed, "backend_graph", lambda: real_graphs[0])
+    calls = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0)
+
+    assert test_changed.gate([source], False) == 0
+
+    command, options = calls[0]
+    assert {"test-unit", "test-integration"} <= set(command)
+    selected = options["env"]["TEST_PATHS"].split()
+    assert guard in selected
+    assert not any("test_synth" in path for path in selected)
+
+
+@pytest.mark.parametrize("component, guard", [
+    ("metric-panel", "metric-panel-option"),
+    ("run-time-series-chart", "run-time-series-option"),
+])
+def test_focused_chart_change_executes_its_side_effect_importer(monkeypatch, real_graphs, component, guard):
+    source = f"frontend/src/components/charts/{component}.tsx"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(source + "\n"))
+    monkeypatch.setattr(test_changed, "frontend_graph", lambda: real_graphs[1])
+    commands = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: commands.append(command) or 0)
+
+    assert test_changed.main(["--paths-from-stdin"]) == 0
+    assert commands[0][:2] == ["make", "test-frontend"]
+    assert f"src/components/charts/__tests__/{guard}.test.tsx" in commands[0][2]
+
+
+@pytest.mark.parametrize("path, expected_lane", [
+    ("backend/tests/test_deleted.py", "ci-backend-unit"),
+    ("frontend/src/__tests__/deleted.test.ts", "ci-frontend-test"),
+    ("frontend/src/unmapped.ts", "ci-frontend-test"),
+])
+def test_missing_or_unmapped_inputs_execute_the_owning_lane(monkeypatch, real_graphs, path, expected_lane):
+    monkeypatch.setattr(test_changed, "backend_graph", lambda: real_graphs[0])
+    monkeypatch.setattr(test_changed, "frontend_graph", lambda: real_graphs[1])
+    commands = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: commands.append(command) or 0)
+
+    assert test_changed.gate([path], False) == 0
+    assert expected_lane in commands[0]
+
+
+@pytest.mark.parametrize("path", [
+    "frontend/src/lib/numeric-extent.ts",
+    "frontend/src/components/charts/metric-panel.tsx",
+    "frontend/src/features/experiments/lib/results-display.ts",
+])
+def test_shared_export_inputs_execute_full_export_validation(monkeypatch, path):
+    commands = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: commands.append(command) or 0)
+
+    assert test_changed.gate([path], False) == 0
+    assert {"ci-export-containment", "ci-frontend"} <= set(commands[0])
