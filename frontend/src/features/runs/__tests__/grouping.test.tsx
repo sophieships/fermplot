@@ -70,24 +70,23 @@ describe('RunsTable grouping', () => {
     'program',
     'site',
   ] as const)('sorts %s groups alphabetically with missing values last', (field) => {
-    const grouped = groupData(
-      runs.map((run, index) => ({
-        ...run,
-        [field]: [undefined, 'Zurich', 'Basel', undefined][index],
-      })),
-      field,
-      new Set([`${field}-Basel`])
-    );
-    expect(
-      grouped.filter((row) => row.rowType === 'group').map((row) => [row.groupName, row.groupCount])
-    ).toEqual([
-      ['Basel', 1],
-      ['Zurich', 1],
-      [`No ${field}`, 2],
-    ]);
-    expect(grouped.filter((row) => row.rowType === 'data').map((row) => row.data?.id)).toEqual([
-      runs[2].id,
-    ]);
+    const records = runs.map((run, index) => ({
+      ...run,
+      [field]: [undefined, 'Zurich', 'Basel', undefined][index],
+    }));
+    for (const ordered of [records, [...records.slice(1), records[0]]]) {
+      const grouped = groupData(ordered, field, new Set([`${field}-Basel`]));
+      expect(
+        grouped.filter((row) => row.rowType === 'group').map((row) => [row.groupName, row.groupCount])
+      ).toEqual([
+        ['Basel', 1],
+        ['Zurich', 1],
+        [`No ${field}`, 2],
+      ]);
+      expect(grouped.filter((row) => row.rowType === 'data').map((row) => row.data?.id)).toEqual([
+        runs[2].id,
+      ]);
+    }
   });
 
   it('preserves flat input order and handles an empty group selection', () => {

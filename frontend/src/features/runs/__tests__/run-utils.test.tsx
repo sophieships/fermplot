@@ -50,6 +50,7 @@ describe('run export', () => {
       })
     );
 
+    runs.push(generateTestRun({ name: 'Dated run' }));
     await exportRuns(runs, { format: 'csv' });
 
     const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
@@ -58,6 +59,7 @@ describe('run export', () => {
       [
         'Name,Status,Start Time,End Time,Created At,Experiment ID',
         ...cases.map(([, escaped]) => `${escaped},completed,,,,`),
+        'Dated run,completed,2024-01-15T08:00:00.000Z,2024-01-22T20:30:00.000Z,2024-01-14T10:00:00.000Z,test-exp-1',
       ].join('\n')
     );
     expect(click).toHaveBeenCalledOnce();

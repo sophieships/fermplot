@@ -2,6 +2,7 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { RunStatus } from '@/features/runs/types';
 import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
@@ -37,6 +38,8 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
     getEvents: state.getEvents,
   },
 }));
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 vi.mock('@/lib/api/endpoints/analysis', () => ({
   analysisAPI: { list: state.listAnalysisRuns },
@@ -79,6 +82,7 @@ function run(id: string, name: string): RunDetail {
 
 describe('RunDetailPage request ownership', () => {
   beforeEach(() => {
+    vi.mocked(toast.error).mockClear();
     state.runId = 'run-a';
     state.search = '';
     state.get.mockReset();
@@ -98,6 +102,21 @@ describe('RunDetailPage request ownership', () => {
       offset: 0,
       has_more: false,
     });
+  });
+
+  it('keeps the run readable and warns when chart events cannot be loaded', async () => {
+    state.get.mockResolvedValue(run('run-a', 'Run A'));
+    state.getEvents.mockRejectedValue(new Error('Events unavailable'));
+
+    renderPage();
+
+    expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'The run events could not be read, so the charts carry no markers.'
+      )
+    );
+    expect(screen.getByRole('tab', { name: 'Events', exact: true })).toBeInTheDocument();
   });
 
   it('aborts and ignores a prior run response after navigation', async () => {
