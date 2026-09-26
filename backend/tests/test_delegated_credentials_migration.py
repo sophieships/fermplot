@@ -8,7 +8,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.core.delegated_credentials import fingerprint_of
 from app.db.test_database import reset_test_database
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, migrated_engine as migrated_engine
 
 pytestmark = pytest.mark.integration
 
@@ -34,7 +34,7 @@ _INSERT_AUDIT = text(
 )
 
 
-def _seed_bearer(connection):
+def _seed_credential(connection):
     workspace_id = connection.execute(
         text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
     ).scalar_one()
@@ -45,7 +45,7 @@ def _seed_bearer(connection):
         ),
         {"email": f"bearer-{uuid4()}@example.test"},
     ).scalar_one()
-    return workspace_id, user_id
+    return workspace_id, user_id, _mint(connection, workspace_id, user_id)
 
 
 def _mint(connection, workspace_id, user_id, *, credential_id=None):
@@ -63,6 +63,13 @@ def _mint(connection, workspace_id, user_id, *, credential_id=None):
     )
     connection.execute(
         _INSERT_AUDIT, {"target_id": str(credential_id), "row_hash": digest}
+    )
+    connection.execute(
+        text(
+            "INSERT INTO delegated_credential_scopes (credential_id, scope)"
+            " VALUES (:credential_id, 'data:read')"
+        ),
+        {"credential_id": credential_id},
     )
     return credential_id
 
@@ -84,8 +91,14 @@ def _grant_values(engine, credential_id, table="delegated_credential_scopes", co
 
 
 @pytest.fixture
-def minted(guarded_database):
-    """Upgrade a sibling database to head and leave one issued credential in it."""
+def minted(migrated_engine):
+    with migrated_engine.begin() as connection:
+        credential = _seed_credential(connection)
+    return migrated_engine, *credential
+
+
+@pytest.fixture
+def historical_credential(guarded_database):
     target = guarded_database.for_sibling_database(
         f"{guarded_database.target.database}_delegated"
     )
@@ -95,22 +108,14 @@ def minted(guarded_database):
         upgraded = _alembic(target, "upgrade", REVISION)
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.begin() as connection:
-            workspace_id, user_id = _seed_bearer(connection)
-            credential_id = _mint(connection, workspace_id, user_id)
-            connection.execute(
-                text(
-                    "INSERT INTO delegated_credential_scopes (credential_id, scope)"
-                    " VALUES (:credential_id, 'data:read')"
-                ),
-                {"credential_id": credential_id},
-            )
-        yield target, engine, workspace_id, user_id, credential_id
+            credential = _seed_credential(connection)
+        yield target, engine, *credential
     finally:
         engine.dispose()
 
 
-def test_a_minted_credential_does_not_block_the_downgrade(minted):
-    target, engine, _, _, credential_id = minted
+def test_a_minted_credential_does_not_block_the_downgrade(historical_credential):
+    target, engine, _, _, credential_id = historical_credential
 
     down = _alembic(target, "downgrade", PREVIOUS_REVISION)
     assert down.returncode == 0, down.stderr
@@ -133,7 +138,7 @@ def test_a_minted_credential_does_not_block_the_downgrade(minted):
 
 
 def test_direct_sql_refuses_a_fingerprint_that_is_not_its_own_digest(minted):
-    _, engine, workspace_id, user_id, _ = minted
+    engine, workspace_id, user_id, _ = minted
     digest = uuid4().hex + uuid4().hex
     row = {
         "id": uuid4(),
@@ -171,8 +176,8 @@ def test_direct_sql_refuses_a_fingerprint_that_is_not_its_own_digest(minted):
     assert unhashed.value.orig.diag.constraint_name == "chk_delegated_credentials_secret_hash"
 
 
-def test_the_narrowed_vocabulary_still_refuses_a_new_delegated_audit_row(minted):
-    target, engine, _, _, _ = minted
+def test_the_narrowed_vocabulary_still_refuses_a_new_delegated_audit_row(historical_credential):
+    target, engine, _, _, _ = historical_credential
     assert _alembic(target, "downgrade", PREVIOUS_REVISION).returncode == 0
 
     with pytest.raises(DBAPIError) as refused, engine.begin() as connection:
@@ -185,7 +190,7 @@ def test_the_narrowed_vocabulary_still_refuses_a_new_delegated_audit_row(minted)
 
 
 def test_an_issued_credential_takes_no_edit_but_its_own_revocation(minted):
-    _, engine, _, _, credential_id = minted
+    engine, _, _, credential_id = minted
 
     issued = _credential_state(engine, credential_id)
 
@@ -231,7 +236,7 @@ def test_an_issued_credential_takes_no_edit_but_its_own_revocation(minted):
 
 
 def test_a_revocation_cannot_be_undone(minted):
-    _, engine, _, _, credential_id = minted
+    engine, _, _, credential_id = minted
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -258,7 +263,7 @@ def test_a_revocation_cannot_be_undone(minted):
 
 
 def test_a_revoked_credential_takes_no_further_write(minted):
-    _, engine, _, _, credential_id = minted
+    engine, _, _, credential_id = minted
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -288,7 +293,7 @@ def test_a_revoked_credential_takes_no_further_write(minted):
 
 def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
     """A tuple rewritten to its own values still carries this transaction's xmin."""
-    _, engine, _, _, credential_id = minted
+    engine, _, _, credential_id = minted
 
     with pytest.raises(DBAPIError) as widened, engine.begin() as connection:
         connection.execute(
@@ -315,7 +320,7 @@ def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
 
 
 def test_a_revoking_transaction_cannot_widen_the_grant_it_closes(minted):
-    _, engine, _, _, credential_id = minted
+    engine, _, _, credential_id = minted
 
     with pytest.raises(DBAPIError) as widened, engine.begin() as connection:
         connection.execute(
@@ -356,7 +361,7 @@ def test_a_revoking_transaction_cannot_widen_the_grant_it_closes(minted):
     ],
 )
 def test_a_grant_table_refuses_a_row_added_after_issue(minted, table, columns, values):
-    _, engine, workspace_id, _, credential_id = minted
+    engine, workspace_id, _, credential_id = minted
     with engine.begin() as connection:
         run_id = connection.execute(
             text(
@@ -380,7 +385,7 @@ def test_a_grant_table_refuses_a_row_added_after_issue(minted, table, columns, v
 
 
 def test_a_scope_row_cannot_be_repointed_after_issue(minted):
-    _, engine, _, _, credential_id = minted
+    engine, _, _, credential_id = minted
 
     with pytest.raises(DBAPIError) as repointed, engine.begin() as connection:
         connection.execute(
@@ -396,18 +401,11 @@ def test_a_scope_row_cannot_be_repointed_after_issue(minted):
 
 
 def test_a_grant_row_is_accepted_in_the_transaction_that_issues_it(minted):
-    _, engine, workspace_id, user_id, _ = minted
+    engine, workspace_id, user_id, _ = minted
     credential_id = uuid4()
 
     with engine.begin() as connection:
         _mint(connection, workspace_id, user_id, credential_id=credential_id)
-        connection.execute(
-            text(
-                "INSERT INTO delegated_credential_scopes (credential_id, scope)"
-                " VALUES (:credential_id, 'data:read')"
-            ),
-            {"credential_id": credential_id},
-        )
         scopes = connection.execute(
             text(
                 "SELECT count(*) FROM delegated_credential_scopes WHERE credential_id = :id"

@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.db.test_database import reset_test_database
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, migrated_engine as migrated_engine
 
 PREVIOUS_REVISION = "delegated_tokens_20260906_01"
 SCREENING_REVISION = "screening_imports_20260906_01"
@@ -106,16 +106,50 @@ def test_a_populated_upgrade_preserves_rows_and_declares_nothing_it_cannot_know(
 
 
 @pytest.mark.integration
-def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_database):
-    target = _prepared_target(guarded_database, "screening_upgrade_guards")
-    engine = create_engine(target.migration_database_url)
-    try:
-        with engine.begin() as connection:
-            seeded = _seed(connection)
-        assert _alembic(target, "upgrade", SCREENING_REVISION).returncode == 0
+def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(migrated_engine):
+    engine = migrated_engine
+    with engine.begin() as connection:
+        seeded = _seed(connection)
 
-        with engine.connect() as connection:
-            with pytest.raises(DBAPIError) as refused:
+    with engine.connect() as connection:
+        with pytest.raises(DBAPIError) as refused:
+            connection.execute(
+                text(
+                    "INSERT INTO acquisitions"
+                    " (id, workspace_id, run_id, source_kind, native_origin,"
+                    "  identity_status, placement)"
+                    " VALUES (:id, :workspace_id, :run_id, 'assay',"
+                    " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
+                    " 'recorded',"
+                    " '{\"schema_version\": 1, \"kind\": \"assay_well\","
+                    "   \"plate_key\": \"P1\", \"well\": \"A01\"}'::jsonb)"
+                ),
+                {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
+            )
+        assert refused.value.orig.sqlstate == "23514"
+        connection.rollback()
+
+    with engine.connect() as connection:
+        with pytest.raises(DBAPIError) as refused:
+            connection.execute(
+                text(
+                    "INSERT INTO acquisitions"
+                    " (id, workspace_id, run_id, source_kind, native_origin,"
+                    "  identity_status, technical_replicate_label, placement)"
+                    " VALUES (:id, :workspace_id, :run_id, 'assay',"
+                    " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
+                    " 'recorded', 'r1',"
+                    " '{\"schema_version\": 1, \"kind\": \"culture_well\","
+                    "   \"plate_key\": \"P1\", \"well\": \"A01\"}'::jsonb)"
+                ),
+                {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
+            )
+        assert refused.value.orig.sqlstate == "23514"
+        connection.rollback()
+
+    with engine.connect() as connection:
+        with pytest.raises(DBAPIError) as refused:
+            for _ in range(2):
                 connection.execute(
                     text(
                         "INSERT INTO acquisitions"
@@ -124,16 +158,17 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_da
                         " VALUES (:id, :workspace_id, :run_id, 'assay',"
                         " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
                         " 'recorded',"
-                        " '{\"schema_version\": 1, \"kind\": \"assay_well\","
+                        " '{\"schema_version\": 1, \"kind\": \"culture_well\","
                         "   \"plate_key\": \"P1\", \"well\": \"A01\"}'::jsonb)"
                     ),
                     {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
                 )
-            assert refused.value.orig.sqlstate == "23514"
-            connection.rollback()
+        assert refused.value.orig.sqlstate == "23505"
+        connection.rollback()
 
-        with engine.connect() as connection:
-            with pytest.raises(DBAPIError) as refused:
+    with engine.connect() as connection:
+        with pytest.raises(DBAPIError) as refused:
+            for _ in range(2):
                 connection.execute(
                     text(
                         "INSERT INTO acquisitions"
@@ -142,72 +177,32 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_da
                         " VALUES (:id, :workspace_id, :run_id, 'assay',"
                         " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
                         " 'recorded', 'r1',"
-                        " '{\"schema_version\": 1, \"kind\": \"culture_well\","
+                        " '{\"schema_version\": 1, \"kind\": \"assay_well\","
                         "   \"plate_key\": \"P1\", \"well\": \"A01\"}'::jsonb)"
                     ),
                     {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
                 )
-            assert refused.value.orig.sqlstate == "23514"
-            connection.rollback()
+        assert refused.value.orig.sqlstate == "23505"
+        connection.rollback()
 
-        with engine.connect() as connection:
-            with pytest.raises(DBAPIError) as refused:
-                for _ in range(2):
-                    connection.execute(
-                        text(
-                            "INSERT INTO acquisitions"
-                            " (id, workspace_id, run_id, source_kind, native_origin,"
-                            "  identity_status, placement)"
-                            " VALUES (:id, :workspace_id, :run_id, 'assay',"
-                            " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
-                            " 'recorded',"
-                            " '{\"schema_version\": 1, \"kind\": \"culture_well\","
-                            "   \"plate_key\": \"P1\", \"well\": \"A01\"}'::jsonb)"
-                        ),
-                        {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
-                    )
-            assert refused.value.orig.sqlstate == "23505"
-            connection.rollback()
-
-        with engine.connect() as connection:
-            with pytest.raises(DBAPIError) as refused:
-                for _ in range(2):
-                    connection.execute(
-                        text(
-                            "INSERT INTO acquisitions"
-                            " (id, workspace_id, run_id, source_kind, native_origin,"
-                            "  identity_status, technical_replicate_label, placement)"
-                            " VALUES (:id, :workspace_id, :run_id, 'assay',"
-                            " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
-                            " 'recorded', 'r1',"
-                            " '{\"schema_version\": 1, \"kind\": \"assay_well\","
-                            "   \"plate_key\": \"P1\", \"well\": \"A01\"}'::jsonb)"
-                        ),
-                        {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
-                    )
-            assert refused.value.orig.sqlstate == "23505"
-            connection.rollback()
-
-        with engine.connect() as connection:
-            with pytest.raises(DBAPIError) as refused:
-                connection.execute(
-                    text(
-                        "UPDATE acquisitions SET placement ="
-                        " '{\"schema_version\": 1, \"kind\": \"culture_well\","
-                        "   \"plate_key\": \"P1\", \"well\": \"B02\"}'::jsonb"
-                        " WHERE id = :id"
-                    ),
-                    {"id": seeded["acquisition"]},
-                )
-            assert refused.value.orig.sqlstate == "23514"
-            connection.rollback()
-        with engine.connect() as connection:
-            rows = connection.execute(text(
-                "SELECT id, placement, technical_replicate_label FROM acquisitions WHERE run_id = :run"
-            ), {"run": RUN}).all()
-        assert rows == [(UUID(seeded["acquisition"]), None, None)]
-    finally:
-        engine.dispose()
+    with engine.connect() as connection:
+        with pytest.raises(DBAPIError) as refused:
+            connection.execute(
+                text(
+                    "UPDATE acquisitions SET placement ="
+                    " '{\"schema_version\": 1, \"kind\": \"culture_well\","
+                    "   \"plate_key\": \"P1\", \"well\": \"B02\"}'::jsonb"
+                    " WHERE id = :id"
+                ),
+                {"id": seeded["acquisition"]},
+            )
+        assert refused.value.orig.sqlstate == "23514"
+        connection.rollback()
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT id, placement, technical_replicate_label FROM acquisitions WHERE run_id = :run"
+        ), {"run": RUN}).all()
+    assert rows == [(UUID(seeded["acquisition"]), None, None)]
 
 
 @pytest.mark.integration
@@ -243,25 +238,19 @@ def test_screening_downgrade_preserves_admission_audit(guarded_database):
 
 @pytest.mark.integration
 @pytest.mark.parametrize("placement", ["{}", '{"schema_version": 1, "kind": "culture_well", "plate_key": 123, "well": "A01"}'])
-def test_screening_placement_requires_complete_typed_keys(guarded_database, placement):
-    target = _prepared_target(guarded_database, "screening_placement")
-    engine = create_engine(target.migration_database_url)
-    try:
-        with engine.begin() as connection:
-            _seed(connection)
-        up = _alembic(target, "upgrade", SCREENING_REVISION)
-        assert up.returncode == 0, up.stderr
-        with pytest.raises(DBAPIError) as refused, engine.begin() as connection:
-            connection.execute(text(
-                "INSERT INTO acquisitions (workspace_id, run_id, source_kind, native_origin, identity_status, placement)"
-                " VALUES (:workspace, :run, 'assay',"
-                " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
-                " 'recorded', CAST(:placement AS jsonb))"
-            ), {"workspace": WORKSPACE, "run": RUN, "placement": placement})
-        assert refused.value.orig.sqlstate == "23514"
-        with engine.connect() as connection:
-            assert connection.execute(text(
-                "SELECT count(*) FROM acquisitions WHERE run_id = :run"
-            ), {"run": RUN}).scalar_one() == 1
-    finally:
-        engine.dispose()
+def test_screening_placement_requires_complete_typed_keys(migrated_engine, placement):
+    engine = migrated_engine
+    with engine.begin() as connection:
+        _seed(connection)
+    with pytest.raises(DBAPIError) as refused, engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO acquisitions (workspace_id, run_id, source_kind, native_origin, identity_status, placement)"
+            " VALUES (:workspace, :run, 'assay',"
+            " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
+            " 'recorded', CAST(:placement AS jsonb))"
+        ), {"workspace": WORKSPACE, "run": RUN, "placement": placement})
+    assert refused.value.orig.sqlstate == "23514"
+    with engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT count(*) FROM acquisitions WHERE run_id = :run"
+        ), {"run": RUN}).scalar_one() == 1
