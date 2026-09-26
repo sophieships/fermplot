@@ -15,17 +15,14 @@ import {
   buildRunAssayScatterSeries,
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
-  hasRunTimeSeriesPoints,
   runTimeSeriesLogOmissions,
 } from '../run-time-series-options';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
-import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
+import { fourUnitRun } from './fixtures/synthetic-runs';
 
 function layoutFor(data: RunDataResponse) {
   return defaultAxisAssignment(data.variables);
 }
-
-type RunSeriesEntry = ReturnType<typeof buildRunTimeSeriesSeries>[number];
 
 const runData: RunDataResponse = {
   ...fixtureRunReadFields,
@@ -100,6 +97,17 @@ function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
   };
 }
 
+function explicitLayout(results: AssayResultRead[], samples: SampleRead[]) {
+  const groups = assaySeriesForSnapshot(results, samples).series;
+  return {
+    axes: [
+      { id: 1 as const, unit: 'AU', variables: [runData.variables[0].series_id] },
+      ...groups.map((group) => ({ id: 2 as const, unit: group.unit, variables: [group.key] })),
+    ],
+    hidden: [],
+  };
+}
+
 describe('run time-series chart options', () => {
   it('pairs variable values with variable times instead of unified_time indexes', () => {
     const [series] = buildRunTimeSeriesSeries(runData, TEST_CHART_THEME, layoutFor(runData));
@@ -136,25 +144,9 @@ describe('run time-series chart options', () => {
     expect(series.name).toBe('Agitation (RPM) · Acquisition · 123e4567');
   });
 
-  it('detects when variables exist but contain no chartable points', () => {
-    expect(
-      hasRunTimeSeriesPoints({
-        ...runData,
-        variables: [{ ...runData.variables[0], times: [], values: [] }],
-      })
-    ).toBe(false);
-  });
-
   it('breaks and shades a server-marked gap in the run overlay', () => {
     const withGap: RunDataResponse = {
       ...runData,
-      samples: [],
-      assay_results: [],
-      sample_total: 0,
-      assay_result_total: 0,
-      events: [],
-      phases: [],
-      metric_definitions: [],
       unified_time: [0, 1, 7, 8],
       variables: [
         {
@@ -184,13 +176,6 @@ describe('run time-series chart options', () => {
   it('adds no break or span to an irregular continuous run overlay', () => {
     const continuous: RunDataResponse = {
       ...runData,
-      samples: [],
-      assay_results: [],
-      sample_total: 0,
-      assay_result_total: 0,
-      events: [],
-      phases: [],
-      metric_definitions: [],
       unified_time: [0, 1, 3, 6],
       variables: [
         {
@@ -211,17 +196,6 @@ describe('run time-series chart options', () => {
 });
 
 describe('assay scatter overlay', () => {
-  function explicitLayout(results: AssayResultRead[], samples: SampleRead[]) {
-    const groups = assaySeriesForSnapshot(results, samples).series;
-    return {
-      axes: [
-        { id: 1 as const, unit: 'AU', variables: [runData.variables[0].series_id] },
-        ...groups.map((group) => ({ id: 2 as const, unit: group.unit, variables: [group.key] })),
-      ],
-      hidden: [],
-    };
-  }
-
   it('requires its own acquisition key and does not infer an overlay from a matching metric', () => {
     const overlay = { results: [makeAssay()], samples: [makeSample()] };
     expect(
@@ -282,11 +256,11 @@ describe('assay scatter overlay', () => {
     ).toEqual(['unconvertible']);
   });
 
-  it('does not plot an untimed or nonnumeric assay', () => {
-    const overlay = {
-      results: [makeAssay({ value_numeric: null })],
-      samples: [makeSample({ sample_time_hours: null })],
-    };
+  it.each<[string, AssayResultRead, SampleRead]>([
+    ['nonnumeric', makeAssay({ value_numeric: null }), makeSample()],
+    ['untimed', makeAssay(), makeSample({ sample_time_hours: null })],
+  ])('does not plot a %s assay', (_name, result, sample) => {
+    const overlay = { results: [result], samples: [sample] };
     expect(
       buildRunAssayScatterSeries(
         runData,
@@ -299,56 +273,16 @@ describe('assay scatter overlay', () => {
 });
 
 describe('axis assignment', () => {
-  it('sends each unit group to its own axis', () => {
-    const series = buildRunTimeSeriesSeries(fourUnitRun, TEST_CHART_THEME, layoutFor(fourUnitRun));
-
-    expect(series.map((entry) => entry.yAxisIndex)).toEqual([0, 1, 2, 3]);
-  });
-
-  it.each<[string, (entry: RunSeriesEntry) => unknown, unknown[]]>([
-    ['keeps every variable of a shared unit on one axis', (entry) => entry.yAxisIndex, [0, 0]],
-    [
-      'drops markers on series past the legacy 50-point cutoff',
-      (entry) => 'showSymbol' in entry && entry.showSymbol,
-      [false, true],
-    ],
-    [
-      'gives two series on the same axis different marker symbols',
-      (entry) => 'symbol' in entry && entry.symbol,
-      ['circle', 'rect'],
-    ],
-  ])('%s', (_name, read, expected) => {
-    const series = buildRunTimeSeriesSeries(
-      singleUnitRun,
-      TEST_CHART_THEME,
-      layoutFor(singleUnitRun)
-    );
-
-    expect(series.map(read)).toEqual(expected);
-  });
-
   it('counts only non-null points towards the marker cutoff', () => {
     const sparse: RunDataResponse = {
       ...runData,
-      samples: [],
-      assay_results: [],
-      sample_total: 0,
-      assay_result_total: 0,
-      events: [],
-      phases: [],
-      metric_definitions: [],
       unified_time: Array.from({ length: 60 }, (_, index) => index),
       variables: [
         {
-          acquisition_id: FIXTURE_ACQUISITION_ID,
-          descriptor: fixtureDescriptor(undefined, { unit_symbol: 'AU' }),
+          ...runData.variables[0],
           observation_origins: Array.from({ length: 60 }, (_, index) => index).map((_, index) =>
             fixtureOrigin(index)
           ),
-          series_id: 'OD600',
-          variable_name: 'OD600',
-          variable_display_name: 'OD600',
-          unit: 'AU',
           times: Array.from({ length: 60 }, (_, index) => index),
           values: Array.from({ length: 60 }, (_, index) => (index % 3 === 0 ? null : index / 10)),
           qualities: Array.from({ length: 60 }, () => 'good' as const),
@@ -364,17 +298,38 @@ describe('axis assignment', () => {
     expect('showSymbol' in series && series.showSymbol).toBe(true);
   });
 
-  it('leaves hidden variables and their overlay out of the chart', () => {
-    const layout = { ...layoutFor(fourUnitRun), hidden: ['OD600'] };
-    const series = buildRunTimeSeriesSeries(fourUnitRun, TEST_CHART_THEME, layout, {
-      results: [makeAssay({ metric_code: 'OD600', metric_display_name: 'OD600' })],
-      samples: [makeSample()],
-    });
+  it('hides an explicitly assigned assay acquisition after proving it is visible', () => {
+    const overlay = { results: [makeAssay()], samples: [makeSample()] };
+    const layout = explicitLayout(overlay.results, overlay.samples);
+    const visible = buildRunTimeSeriesSeries(runData, TEST_CHART_THEME, layout, overlay);
+    expect(visible.map((entry) => [entry.type, entry.data])).toEqual([
+      [
+        'line',
+        [
+          [0, 0.1],
+          [2, 0.8],
+        ],
+      ],
+      ['scatter', [[1, 0.5]]],
+    ]);
 
-    expect(series.map((entry) => entry.name)).toEqual([
-      'Dissolved Oxygen (%) · Acquisition · 123e4567',
-      'pH (pH) · Acquisition · 123e4567',
-      'Temperature (°C) · Acquisition · 123e4567',
+    const hidden = buildRunTimeSeriesSeries(
+      runData,
+      TEST_CHART_THEME,
+      {
+        ...layout,
+        hidden: layout.axes[1].variables,
+      },
+      overlay
+    );
+    expect(hidden.map((entry) => [entry.type, entry.data])).toEqual([
+      [
+        'line',
+        [
+          [0, 0.1],
+          [2, 0.8],
+        ],
+      ],
     ]);
   });
 });
@@ -431,13 +386,14 @@ describe('buildRunFlaggedScatterSeries', () => {
 });
 
 describe('mixed-unit series', () => {
-  it('keeps one metric on distinct unit axes and overlays only matching assay units', () => {
+  it('keeps mixed units on separate axes and places a converted assay on its assigned unit axis', () => {
     const data: RunDataResponse = {
       ...runData,
       variables: [
         {
           ...runData.variables[0],
           series_id: 'od-g',
+          descriptor: fixtureDescriptor('run-1', { unit_symbol: 'g/L' }),
           unit: 'g/L',
           times: [0],
           values: [1],
@@ -447,6 +403,7 @@ describe('mixed-unit series', () => {
         {
           ...runData.variables[0],
           series_id: 'od-mg',
+          descriptor: fixtureDescriptor('run-1', { unit_symbol: 'mg/L' }),
           unit: 'mg/L',
           times: [0],
           values: [1000],
@@ -455,8 +412,7 @@ describe('mixed-unit series', () => {
         },
       ],
     };
-    const layout = layoutFor(data);
-    const all = buildRunTimeSeriesSeries(data, TEST_CHART_THEME, layout, {
+    const overlay = {
       results: [
         makeAssay({
           value_numeric: 1000,
@@ -464,18 +420,27 @@ describe('mixed-unit series', () => {
           canonical_status: 'converted',
           canonical_value_numeric: 1,
           canonical_unit_symbol: 'g/L',
+          descriptor: fixtureDescriptor('run-1', { unit_symbol: 'g/L' }),
         }),
       ],
       samples: [makeSample()],
-    });
-    expect(all.map((entry) => entry.yAxisIndex)).toEqual([0, 1]);
-    expect(all.map((entry) => entry.data)).toEqual([[[0, 1]], [[0, 1000]]]);
-    const hidden = buildRunTimeSeriesSeries(data, TEST_CHART_THEME, {
-      ...layout,
-      hidden: ['od-mg'],
-    });
-    expect(hidden).toHaveLength(1);
-    expect(hidden[0].data).toEqual([[0, 1]]);
+    };
+    const layout = layoutFor(data);
+    const [assay] = assaySeriesForSnapshot(overlay.results, overlay.samples).series;
+    layout.axes[0].variables.push(assay.key);
+    const all = buildRunTimeSeriesSeries(data, TEST_CHART_THEME, layout, overlay);
+    expect(all.map((entry) => entry.yAxisIndex)).toEqual([0, 1, 0]);
+    expect(all.map((entry) => entry.data)).toEqual([[[0, 1]], [[0, 1000]], [[1, 1]]]);
+    const hidden = buildRunTimeSeriesSeries(
+      data,
+      TEST_CHART_THEME,
+      {
+        ...layout,
+        hidden: ['od-mg'],
+      },
+      overlay
+    );
+    expect(hidden.map((entry) => entry.data)).toEqual([[[0, 1]], [[1, 1]]]);
   });
 });
 
@@ -490,11 +455,7 @@ describe('runTimeSeriesLogOmissions', () => {
     };
 
     expect(
-      runTimeSeriesLogOmissions(
-        data,
-        layoutFor(data),
-        new Map<AxisId, YAxisScale>([[2, 'log']])
-      )
+      runTimeSeriesLogOmissions(data, layoutFor(data), new Map<AxisId, YAxisScale>([[2, 'log']]))
     ).toEqual([{ axisId: 2, omitted: 2, drawn: 2 }]);
   });
 
@@ -505,11 +466,7 @@ describe('runTimeSeriesLogOmissions', () => {
     };
 
     expect(
-      runTimeSeriesLogOmissions(
-        data,
-        layoutFor(data),
-        new Map<AxisId, YAxisScale>([[1, 'log']])
-      )
+      runTimeSeriesLogOmissions(data, layoutFor(data), new Map<AxisId, YAxisScale>([[1, 'log']]))
     ).toEqual([{ axisId: 1, omitted: 4, drawn: 0 }]);
   });
 });

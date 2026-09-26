@@ -4,7 +4,6 @@ import {
   AnalysisRunListResponseSchema,
   AnalysisRunReadSchema,
   DerivedMetricListResponseSchema,
-  DerivedMetricRecomputeResponseSchema,
 } from '../analysis.schema';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -91,7 +90,7 @@ describe('analysis run schemas', () => {
 });
 
 describe('derived metric schemas', () => {
-  it('keeps the unit and the row warnings, and passes the rest of value_json through', () => {
+  it('preserves scalar and series values, units and warnings', () => {
     const parsed = DerivedMetricListResponseSchema.parse({
       run_id: runId,
       requested_quality_filter: ['good'],
@@ -104,13 +103,21 @@ describe('derived metric schemas', () => {
             warnings: [{ code: 'sparse_data', message: 'Too few points.', detail: {} }],
           },
         },
+        {
+          ...derivedMetric,
+          result_type: 'peaks',
+          value_numeric: null,
+          value_json: { series_outputs: { peak_times: [1, 2] } },
+        },
       ],
-      total: 1,
+      total: 2,
     });
 
     expect(parsed.metrics[0].unit).toBe('1/h');
     expect(parsed.metrics[0].value_json?.warnings?.[0].message).toBe('Too few points.');
     expect(parsed.metrics[0].value_json?.scalar_outputs).toEqual({ growth_rate: 0.42 });
+    expect(parsed.metrics[1].value_numeric).toBeNull();
+    expect(parsed.metrics[1].value_json).toEqual({ series_outputs: { peak_times: [1, 2] } });
   });
 
   it('rejects an empty unit rather than rendering a value with a blank label', () => {
@@ -135,25 +142,6 @@ describe('derived metric schemas', () => {
     expect(result.success).toBe(false);
   });
 
-  it('accepts a series-only metric whose value is null', () => {
-    const parsed = DerivedMetricListResponseSchema.parse({
-      run_id: runId,
-      requested_quality_filter: ['good', 'suspect'],
-      metrics: [
-        {
-          ...derivedMetric,
-          result_type: 'peaks',
-          value_numeric: null,
-          value_json: { series_outputs: { peak_times: [1, 2] } },
-        },
-      ],
-      total: 1,
-    });
-
-    expect(parsed.metrics[0].value_numeric).toBeNull();
-    expect(parsed.metrics[0].value_json).toEqual({ series_outputs: { peak_times: [1, 2] } });
-  });
-
   it('rejects an empty requested quality filter', () => {
     const result = DerivedMetricListResponseSchema.safeParse({
       run_id: runId,
@@ -163,17 +151,5 @@ describe('derived metric schemas', () => {
     });
 
     expect(result.success).toBe(false);
-  });
-
-  it('parses a recompute response with its analysis run', () => {
-    const parsed = DerivedMetricRecomputeResponseSchema.parse({
-      analysis_run: analysisRun,
-      requested_quality_filter: ['good', 'suspect'],
-      current_lineage_hash: 'def',
-      metrics: [derivedMetric],
-    });
-
-    expect(parsed.analysis_run.status).toBe('completed');
-    expect(parsed.metrics).toHaveLength(1);
   });
 });

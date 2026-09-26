@@ -173,44 +173,52 @@ describe('RunsView with a sort in the URL', () => {
     });
   });
 
-  it('asks the server for a new order when a column header is clicked', async () => {
+  it('cycles one server sort at a time while retaining the returned row order', async () => {
     const user = userEvent.setup();
-    mocks.searchParams = new URLSearchParams();
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
-        {
-          id: 'run-1',
-          name: 'Sortable Run',
-          status: 'completed',
-          created_at: '2026-01-01T00:00:00Z',
-        },
+        { id: 'first', name: 'Server Z', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
+        { id: 'second', name: 'Server A', status: 'completed', created_at: '2026-01-02T00:00:00Z' },
       ] as never,
-      total: 1,
+      total: 2,
       limit: 50,
       offset: 0,
     });
-
     renderWithProviders(<RunsView />);
-
-    const header = await screen.findByRole('button', { name: 'Started' });
+    await screen.findByRole('link', { name: 'Server Z' });
     expect(screen.getByRole('columnheader', { name: /Started/ })).toHaveAttribute(
       'aria-sort',
       'descending'
     );
 
-    await user.click(header);
-
-    expect(mocks.push).toHaveBeenCalledWith('/runs?sort=start_time&order=asc');
-    await waitFor(() =>
-      expect(runsAPI.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ sort: 'start_time', order: 'asc' }),
-        expect.anything()
-      )
-    );
-    expect(screen.getByRole('columnheader', { name: /Started/ })).toHaveAttribute(
+    for (const [label, field, order] of [
+      ['Run', 'name', 'asc'],
+      ['Duration', 'duration_hours', 'asc'],
+      ['Duration', 'duration_hours', 'desc'],
+      ['Duration', 'duration_hours', 'asc'],
+      ['Started', 'start_time', 'asc'],
+      ['Started', 'start_time', 'desc'],
+    ] as const) {
+      await user.click(screen.getByRole('button', { name: label }));
+      await waitFor(() =>
+        expect(runsAPI.list).toHaveBeenLastCalledWith(
+          expect.objectContaining({ sort: field, order }),
+          expect.anything()
+        )
+      );
+      expect(screen.getByRole('columnheader', { name: new RegExp(label) })).toHaveAttribute(
+        'aria-sort',
+        order === 'asc' ? 'ascending' : 'descending'
+      );
+      expect(
+        screen.getAllByRole('link', { name: /^Server/ }).map((link) => link.textContent)
+      ).toEqual(['Server Z', 'Server A']);
+    }
+    expect(screen.getByRole('columnheader', { name: /Duration/ })).toHaveAttribute(
       'aria-sort',
-      'ascending'
+      'none'
     );
+    expect(mocks.push).toHaveBeenLastCalledWith('/runs');
   });
 
   it('never sends the order to the facets route', async () => {

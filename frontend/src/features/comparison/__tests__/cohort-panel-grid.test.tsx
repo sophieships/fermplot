@@ -7,6 +7,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { CohortPanelGrid } from '../components/cohort-panel-grid';
+import { CohortMobileSheet } from '../components/cohort-mobile-sheet';
+import { CohortTableSheet } from '../components/cohort-table-sheet';
 import type { CohortPanel } from '../lib/compare-cohort';
 
 vi.mock('@/components/charts/metric-panel', () => ({
@@ -129,21 +131,7 @@ describe('CohortPanelGrid flags', () => {
 describe('CohortPanelGrid hover', () => {
   it('leaves value and quality glyph blank outside tolerance while naming the nearest time', async () => {
     const user = userEvent.setup();
-    render(
-      <CohortPanelGrid
-        panels={[PANEL]}
-        groupId="cohort-test"
-        xDomain={[0, 72]}
-        xMode="relative"
-        clockOriginMs={null}
-        eventBands={[]}
-        units="strict"
-        slotColor={() => 'rgb(0, 0, 0)'}
-        onExportPanel={vi.fn()}
-        onExportCsv={vi.fn()}
-        onViewAsTable={vi.fn()}
-      />
-    );
+    renderGrid([PANEL]);
 
     const metricPanel = screen.getByTestId('metric-panel');
     fireEvent.mouseEnter(metricPanel.parentElement as HTMLElement);
@@ -160,5 +148,49 @@ describe('CohortPanelGrid hover', () => {
     // The row identifies itself by name, so the message is what gives way.
     expect(message).toHaveClass('truncate');
     expect(screen.getByText('run_a')).toHaveClass('min-w-[40%]', 'shrink-0');
+  });
+});
+
+// tailwind-merge only deduplicates utilities whose modifiers match, so a bare `sm:max-w-3xl`
+// did not replace `SheetContent`'s `data-[side=right]:sm:max-w-sm`. The class list is
+// asserted because happy-dom has no rendered width.
+function widthClasses(element: HTMLElement): string[] {
+  return [...element.classList].filter((name) => /w-|max-w-/.test(name));
+}
+
+describe('sheet widths survive tailwind-merge', () => {
+  it('gives the 375 cohort sheet the design’s 343, not the base 3/4', () => {
+    render(
+      <CohortMobileSheet
+        runs={[{ id: 'a', name: 'run_a', slot: 0, failed: false }]}
+        cap={12}
+        slotColor={() => 'rgb(0,0,0)'}
+        open={true}
+        onOpenChange={vi.fn()}
+        onRemove={vi.fn()}
+        onAddRuns={vi.fn()}
+      />
+    );
+
+    const classes = widthClasses(screen.getByTestId('cohort-sheet'));
+    expect(classes).toContain('data-[side=right]:max-w-[343px]');
+    expect(classes).not.toContain('data-[side=right]:w-3/4');
+    expect(classes).not.toContain('data-[side=right]:sm:max-w-sm');
+  });
+
+  it('gives View as table the design’s 768, not the base 384', () => {
+    render(
+      <CohortTableSheet
+        panel={PANEL}
+        xMode="relative"
+        clockOriginMs={null}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    const classes = widthClasses(screen.getByTestId('cohort-table-sheet'));
+    expect(classes).toContain('data-[side=right]:sm:max-w-3xl');
+    expect(classes).not.toContain('data-[side=right]:w-3/4');
+    expect(classes).not.toContain('data-[side=right]:sm:max-w-sm');
   });
 });

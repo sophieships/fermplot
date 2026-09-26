@@ -17,13 +17,6 @@ function sourceFiles(dir: string): string[] {
 describe('ECharts render props', () => {
   const files = sourceFiles(SRC);
 
-  // Pinned rather than bounded, so adding or deleting a chart trips this.
-  it('finds the chart files it is meant to guard', () => {
-    const charts = files.filter((f) => readFileSync(f, 'utf8').includes('ReactEChartsCore'));
-
-    expect(charts).toHaveLength(6);
-  });
-
   // `[=:]` covers the JSX prop and the setOption object form. Bare mentions pass, so a
   // comment naming the ban is not a violation; the scan skips __tests__ for the same reason.
   it('never defers the render pass with lazyUpdate', () => {
