@@ -18,9 +18,13 @@ from contextlib import ExitStack
 from pathlib import Path
 from uuid import uuid4
 
-from app.db.response_containment import _docker, _interrupt, container_config
+from app.db.response_containment import (
+    _docker, _drop_owned_database, _interrupt, container_config,
+)
 from app.db.test_database import (
-    prune_sibling_databases,
+    TestDatabaseSafetyError,
+    create_test_database,
+    derive_worker_database_configs,
     run_guarded,
     validate_test_database_environment,
 )
@@ -37,7 +41,12 @@ def run_container(environ: Mapping[str, str]) -> int:
     """Build and run one isolated export container, then remove only its resources."""
     original = validate_test_database_environment(environ)
     run_id = uuid4().hex[:12]
-    translated = container_config(original, environ)
+    owned = original.for_sibling_database(
+        f"{original.target.database}_containment_{run_id}"
+    )
+    owned = validate_test_database_environment(owned.child_environment(environ))
+    derive_worker_database_configs(owned, "gw0")
+    translated = container_config(owned, environ)
     repo = Path(__file__).resolve().parents[3]
     image = f"fermplot-export:containment-{run_id}"
     container = f"fermplot-export-containment-{run_id}"
@@ -50,7 +59,11 @@ def run_container(environ: Mapping[str, str]) -> int:
                 "-f", str(repo / "docker/export/Dockerfile"), str(repo),
             )
             cleanup.callback(_docker, "image", "rm", image)
-            cleanup.callback(prune_sibling_databases, original)
+            if not create_test_database(owned):
+                raise TestDatabaseSafetyError(
+                    "Containment database already exists; refusing to adopt or reset it"
+                )
+            cleanup.callback(_drop_owned_database, owned)
             _docker(
                 "create", "--name", container, "--label", label, "--init",
                 "--security-opt", f"seccomp={repo / 'docker/export/seccomp.json'}",
@@ -70,7 +83,7 @@ def run_container(environ: Mapping[str, str]) -> int:
             )
             cleanup.callback(_docker, "rm", "-f", container)
             print(
-                f"Export containment run {run_id}: database={original.target.database}, "
+                f"Export containment run {run_id}: database={owned.target.database}, "
                 f"container={container}", flush=True,
             )
             return subprocess.run(

@@ -546,6 +546,12 @@ def test_ownership_refuses_a_second_run_reset_and_prune_before_mutation(guarded_
                     assert result.returncode == 2, result.stderr
                     assert "already has an active run" in result.stderr
                     assert not child_ran.exists()
+            acceptance = subprocess.run(
+                [sys.executable, "-m", "scripts.run_acceptance"], env=environment,
+                cwd=BACKEND_ROOT, capture_output=True, text=True, timeout=10,
+            )
+            assert acceptance.returncode == 2, acceptance.stderr
+            assert "already has an active run" in acceptance.stderr
             expired = config.child_environment()
             token = json.loads(expired["FERMPLOT_TEST_DATABASE_OWNER"])
             token[2] = "1970-01-01T00:00:00+00:00"

@@ -393,6 +393,7 @@ def run_guarded(
     *,
     environ: Mapping[str, str] | None = None,
     reset: bool = False,
+    cwd: Path | None = None,
 ) -> int:
     """Own a validated target while resetting and running its child process."""
     if not command:
@@ -404,7 +405,7 @@ def run_guarded(
         child["FERMPLOT_TEST_DATABASE_OWNER"] = os.environ["FERMPLOT_TEST_DATABASE_OWNER"]
         # A killed guard must leave its lease alive until the direct child exits.
         completed = subprocess.run(
-            list(command), env=child, pass_fds=(ownership.fileno(),), check=False
+            list(command), env=child, cwd=cwd, pass_fds=(ownership.fileno(),), check=False
         )
         if reset and completed.returncode == 0:
             prune_sibling_databases(config)
