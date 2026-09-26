@@ -546,6 +546,18 @@ def test_ownership_refuses_a_second_run_reset_and_prune_before_mutation(guarded_
                     assert result.returncode == 2, result.stderr
                     assert "already has an active run" in result.stderr
                     assert not child_ran.exists()
+            expired = config.child_environment()
+            token = json.loads(expired["FERMPLOT_TEST_DATABASE_OWNER"])
+            token[2] = "1970-01-01T00:00:00+00:00"
+            forged = dict(expired, FERMPLOT_TEST_DATABASE_OWNER=json.dumps(token))
+            result = subprocess.run(cli + ["run", "--reset", "--", *command], env=forged,
+                                    cwd=BACKEND_ROOT, capture_output=True, text=True, timeout=10)
+            assert result.returncode == 2 and "ownership has expired" in result.stderr
+            assert not child_ran.exists()
+        result = subprocess.run(cli + ["run", "--reset", "--", *command], env=expired,
+                                cwd=BACKEND_ROOT, capture_output=True, text=True, timeout=10)
+        assert result.returncode == 2 and "ownership has expired" in result.stderr
+        assert not child_ran.exists()
         result = subprocess.run(cli + ["run", "--", *command], env=environment,
                                 cwd=BACKEND_ROOT, capture_output=True, text=True, timeout=10)
         assert result.returncode == 0, result.stderr
