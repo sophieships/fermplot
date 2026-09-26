@@ -116,7 +116,7 @@ describe('RunDetailPage request ownership', () => {
         'The run events could not be read, so the charts carry no markers.'
       )
     );
-    expect(screen.getByRole('tab', { name: 'Events', exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^Events$/ })).toBeInTheDocument();
   });
 
   it('aborts and ignores a prior run response after navigation', async () => {
