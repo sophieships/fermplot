@@ -104,8 +104,8 @@ def first_failing_commit(
             try:
                 print(f"ci_main: rerunning at {commit[:12]}", file=sys.stderr, flush=True)
                 if prepare:
-                    subprocess.run(prepare, cwd=tree / subdir, check=True)
-                code = subprocess.run(command, cwd=tree / subdir).returncode
+                    subprocess.run(prepare, cwd=tree / subdir, check=True, stdout=sys.stderr)
+                code = subprocess.run(command, cwd=tree / subdir, stdout=sys.stderr).returncode
             finally:
                 _git("worktree", "remove", "--force", str(tree))
         # pytest exits 1 for failed tests; any other failure proves nothing about the commit.

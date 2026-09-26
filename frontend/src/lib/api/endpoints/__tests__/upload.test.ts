@@ -1,3 +1,4 @@
+import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { uploadAPI } from '../upload';
@@ -27,12 +28,7 @@ describe('uploadAPI.toDestination', () => {
   beforeEach(() => mockFetch.mockReset());
 
   it('posts the multipart body without a preset Content-Type and with the command headers', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify(accepted), {
-        status: 202,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(accepted, { status: 202 }));
     const formData = new FormData();
     formData.append('file', new File(['t,v\n0,1\n'], 'run.csv', { type: 'text/csv' }));
     formData.append('timezone', 'UTC');

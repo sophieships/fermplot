@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
@@ -62,6 +62,8 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => vi.useRealTimers());
+
 function render() {
   return renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />);
 }
@@ -88,9 +90,7 @@ describe('artifact evidence', () => {
     render();
     expect(await screen.findAllByText('a'.repeat(64))).not.toHaveLength(0);
     expect(
-      screen.getByText(
-        'captured for interactive-v1 as artifact-payload-1, drawn by interactive-v1'
-      )
+      screen.getByText('captured for interactive-v1 as artifact-payload-1, drawn by interactive-v1')
     ).toBeInTheDocument();
     expect(screen.getByText('run')).toBeInTheDocument();
   });
@@ -135,7 +135,9 @@ describe('artifact evidence', () => {
       })
     );
     render();
-    expect(await screen.findByTitle('Unavailable: a consumed run was archived')).toBeInTheDocument();
+    expect(
+      await screen.findByTitle('Unavailable: a consumed run was archived')
+    ).toBeInTheDocument();
     expect(screen.getByTestId('chart')).toBeInTheDocument();
   });
 
@@ -263,9 +265,7 @@ describe('artifact commands', () => {
     render();
     await user.click(await screen.findByRole('button', { name: 'Refresh' }));
     expect(
-      await screen.findByText(
-        'This resource is unavailable in this workspace.'
-      )
+      await screen.findByText('This resource is unavailable in this workspace.')
     ).toBeInTheDocument();
   });
 
@@ -438,6 +438,7 @@ describe('artifact history and preparation', () => {
   });
 
   it('re-reads the artifact once a background preparation stops running', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const requests = vi.mocked(artifactsAPI.requests);
     requests.mockResolvedValueOnce({
       schema_version: 1,
@@ -464,13 +465,20 @@ describe('artifact history and preparation', () => {
     await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
     await screen.findByText('Running');
 
-    await waitFor(() => expect(screen.getByText('Succeeded')).toBeInTheDocument(), {
-      timeout: 6000,
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3999);
     });
-    expect(
-      await screen.findByRole('heading', { name: 'Republished titer' })
-    ).toBeInTheDocument();
-  }, 10000);
+    expect(requests).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(await screen.findByText('Succeeded')).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('heading', { name: 'Republished titer' })).toBeInTheDocument();
+  });
 
   it('says no preparation has been requested rather than showing an empty table', async () => {
     const user = userEvent.setup();

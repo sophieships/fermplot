@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { jsonResponse as json } from '@/__tests__/json-response';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readConditionMatrix } from '@/features/experiments/hooks/use-design-pages';
 import { readDestinationContext } from '@/features/upload/hooks/use-destination-context';
@@ -127,22 +128,15 @@ const receipt = {
   },
 };
 
-function json(body: unknown, etag?: string): Response {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json', ...(etag ? { ETag: etag } : {}) },
-  });
-}
-
 describe('design reads behind a compressing proxy', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     mockFetch.mockReset();
     mockFetch.mockImplementation(async (url: string) => {
-      if (url.includes('/factors')) return json(factorPage, weakEtag);
-      if (url.includes('/design-units')) return json(unitPage, weakEtag);
-      if (url.includes('/conditions')) return json(conditionPage, weakEtag);
+      if (url.includes('/factors')) return json(factorPage, { headers: { ETag: weakEtag } });
+      if (url.includes('/design-units')) return json(unitPage, { headers: { ETag: weakEtag } });
+      if (url.includes('/conditions')) return json(conditionPage, { headers: { ETag: weakEtag } });
       if (url.endsWith(`/experiments/${experimentId}`)) return json(experiment);
       throw new Error(`unexpected request ${url}`);
     });

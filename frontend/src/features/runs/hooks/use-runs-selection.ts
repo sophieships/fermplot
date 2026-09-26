@@ -7,40 +7,6 @@ export function useRunsSelection(runs: RunView[]) {
   const [selectedRunIds, setSelectedRunIds] = useState<Set<string>>(new Set());
   const [selectedRunLookup, setSelectedRunLookup] = useState<Map<string, RunView>>(new Map());
 
-  const toggleRunSelection = useCallback(
-    (runId: string) => {
-      setSelectedRunIds((prev) => {
-        const newSet = new Set(prev);
-        if (newSet.has(runId)) {
-          newSet.delete(runId);
-          setSelectedRunLookup((lookup) => {
-            const next = new Map(lookup);
-            next.delete(runId);
-            return next;
-          });
-        } else {
-          newSet.add(runId);
-          const run = runs.find((candidate) => candidate.id === runId);
-          if (run) {
-            setSelectedRunLookup((lookup) => new Map(lookup).set(runId, run));
-          }
-        }
-        return newSet;
-      });
-    },
-    [runs]
-  );
-
-  const selectAll = useCallback(
-    (runIds: string[]) => {
-      setSelectedRunIds(new Set(runIds));
-      setSelectedRunLookup(
-        new Map(runs.filter((run) => runIds.includes(run.id)).map((run) => [run.id, run]))
-      );
-    },
-    [runs]
-  );
-
   const clearSelection = useCallback(() => {
     setSelectedRunIds(new Set());
     setSelectedRunLookup(new Map());
@@ -84,17 +50,6 @@ export function useRunsSelection(runs: RunView[]) {
     });
   }, []);
 
-  const isAllSelected = useMemo(() => {
-    if (runs.length === 0) return false;
-    return runs.every((run) => selectedRunIds.has(run.id));
-  }, [runs, selectedRunIds]);
-
-  const isIndeterminate = useMemo(() => {
-    if (runs.length === 0) return false;
-    const someSelected = runs.some((run) => selectedRunIds.has(run.id));
-    return someSelected && !isAllSelected;
-  }, [runs, selectedRunIds, isAllSelected]);
-
   const selectedRuns = useMemo(
     () =>
       [...selectedRunIds]
@@ -106,13 +61,9 @@ export function useRunsSelection(runs: RunView[]) {
   return {
     selectedRunIds,
     selectedRuns,
-    toggleRunSelection,
-    selectAll,
     clearSelection,
     retainSelection,
     updateSelection: updatePageSelection,
-    isAllSelected,
-    isIndeterminate,
     selectionCount: selectedRunIds.size,
   };
 }

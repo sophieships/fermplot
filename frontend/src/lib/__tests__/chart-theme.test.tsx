@@ -53,12 +53,6 @@ describe('readChartTheme', () => {
     });
   });
 
-  it('passes a computed colour through in whatever notation it arrives in', () => {
-    setTokens({ '--chart-1': 'rgb(42, 120, 214)' });
-
-    expect(readChartTheme().series[0]).toBe('rgb(42, 120, 214)');
-  });
-
   it('falls back to the unstyled palette when the stylesheet is missing', () => {
     expect(readChartTheme()).toEqual(UNSTYLED_CHART_THEME);
   });

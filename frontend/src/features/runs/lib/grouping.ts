@@ -137,13 +137,3 @@ export function toggleGroupExpansion(expandedGroups: Set<string>, groupKey: stri
   }
   return newSet;
 }
-
-export function expandAllGroups(groupedData: GroupedRow[]): Set<string> {
-  return new Set(
-    groupedData.filter((row) => row.rowType === 'group' && row.groupKey).map((row) => row.groupKey!)
-  );
-}
-
-export function collapseAllGroups(): Set<string> {
-  return new Set();
-}
