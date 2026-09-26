@@ -31,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN groupadd --system appgroup \
   && useradd --system --create-home --no-log-init -g appgroup appuser \
-  && install -d -o appuser -g appgroup /app /app/uploads /app/storage/uploads /opt/fermplot-venv
+  && install -d -o appuser -g appgroup /app /app/uploads /app/storage /app/storage/uploads /opt/fermplot-venv
 
 COPY --chown=appuser:appgroup pyproject.toml uv.lock ./
 ENV UV_PROJECT_ENVIRONMENT=/opt/fermplot-venv
