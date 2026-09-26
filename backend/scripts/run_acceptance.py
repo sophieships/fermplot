@@ -16,7 +16,9 @@ from sqlalchemy import create_engine, inspect, text
 from app.db.test_database import (
     TestDatabaseConfig,
     TestDatabaseSafetyError,
+    own_test_database,
     reset_test_database,
+    run_guarded,
     validate_test_database_environment,
     validate_test_upload_storage_path,
 )
@@ -29,7 +31,7 @@ FRONTEND_TESTS = (
     "src/providers/__tests__/auth-provider.test.tsx",
     "src/components/__tests__/workspace-app-shell.test.tsx",
     "src/lib/api/__tests__/client.test.ts",
-    "src/features/comparison/__tests__/comparison-view.test.tsx",
+    "src/features/comparison/__tests__/compare-view.test.tsx",
 )
 ACCEPTANCE_PASSES = 2
 
@@ -55,15 +57,15 @@ def _run(
     phase: str,
 ) -> None:
     print(f"\n==> {phase}", flush=True)
-    completed = subprocess.run(
+    returncode = run_guarded(
         command,
+        validate_test_database_environment(environment),
         cwd=cwd,
-        env=environment,
-        check=False,
+        environ=environment,
     )
-    if completed.returncode != 0:
+    if returncode != 0:
         raise AcceptanceFailure(
-            f"{phase} failed with exit code {completed.returncode}"
+            f"{phase} failed with exit code {returncode}"
         )
 
 
@@ -151,6 +153,41 @@ def _acceptance_profile_errors(
     if unexpected:
         errors.append("unexpected marked cases: " + ", ".join(unexpected))
     return errors
+
+
+def _run_frontend_acceptance(bun: str, environment: dict[str, str]) -> None:
+    expected = {FRONTEND_ROOT / path for path in FRONTEND_TESTS}
+    missing = sorted(str(path) for path in expected if not path.is_file())
+    if missing:
+        raise AcceptanceFailure("Missing frontend acceptance files: " + ", ".join(missing))
+
+    with tempfile.TemporaryDirectory(prefix="fermplot-acceptance-results-") as directory:
+        report_path = Path(directory) / "frontend.json"
+        _run(
+            [
+                bun, "run", "test:run", "--", *FRONTEND_TESTS,
+                "--reporter=default", "--reporter=json", f"--outputFile={report_path}",
+            ],
+            cwd=FRONTEND_ROOT,
+            environment=environment,
+            phase="Frontend workspace-switch acceptance",
+        )
+        results = json.loads(report_path.read_text())["testResults"]
+
+    collected = {Path(result["name"]) for result in results}
+    errors = []
+    if missing := sorted(str(path) for path in expected - collected):
+        errors.append("missing checked-in files: " + ", ".join(missing))
+    if unexpected := sorted(str(path) for path in collected - expected):
+        errors.append("unexpected files: " + ", ".join(unexpected))
+    for result in results:
+        if not any(case["status"] == "passed" for case in result["assertionResults"]):
+            errors.append("no executed passing cases: " + result["name"])
+    if errors:
+        raise AcceptanceFailure(
+            "Frontend acceptance coverage contract failed: " + "; ".join(errors)
+        )
+    print(f"Validated {len(collected)} checked-in frontend acceptance files.")
 
 
 def _migrate(config: TestDatabaseConfig, environment: dict[str, str]) -> None:
@@ -273,27 +310,25 @@ def _run_acceptance_pass(
     )
     _assert_clean_baseline(baseline, config, upload_path)
 
-    _run(
-        [bun, "run", "test:run", "--", *FRONTEND_TESTS],
-        cwd=FRONTEND_ROOT,
-        environment=environment,
-        phase="Frontend workspace-switch acceptance",
-    )
+    _run_frontend_acceptance(bun, environment)
 
 
 def main() -> int:
     """Validate resources, run two passes, and leave the disposable DB clean."""
     try:
         config = validate_test_database_environment()
+        bun = shutil.which("bun")
+        if bun is None:
+            print("Acceptance requires Bun on PATH.", file=sys.stderr)
+            return 2
+        with own_test_database(config):
+            return _run_owned(config, bun)
     except TestDatabaseSafetyError as exc:
         print(f"Refusing unsafe acceptance run: {exc}", file=sys.stderr)
         return 2
 
-    bun = shutil.which("bun")
-    if bun is None:
-        print("Acceptance requires Bun on PATH.", file=sys.stderr)
-        return 2
 
+def _run_owned(config: TestDatabaseConfig, bun: str) -> int:
     print(
         "Acceptance uses only the validated disposable database "
         f"{config.target.database!r} and runner-owned temporary upload storage.",

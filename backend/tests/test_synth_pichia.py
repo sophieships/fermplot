@@ -251,6 +251,7 @@ def test_replicate_spread_is_between_three_and_ten_percent():
     assert 3.0 <= cv <= 10.0
 
 
+@pytest.mark.performance
 def test_default_recipe_simulates_within_five_seconds():
     started = time.perf_counter()
     run(seed=7)

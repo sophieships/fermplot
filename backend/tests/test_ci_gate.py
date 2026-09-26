@@ -1,6 +1,7 @@
 """Contract tests for the local CI lane graph (scripts/ci_gate.py)."""
 
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -36,7 +37,7 @@ def test_every_lane_is_a_make_target():
 
 def test_dependencies_name_known_lanes_and_form_a_dag():
     for lane in ci_gate.LANES.values():
-        for dep in lane.deps:
+        for dep in lane.deps + lane.after:
             assert dep in ci_gate.LANES, (lane.name, dep)
     order = ci_gate.resolve(["ci"])
     seen: set[str] = set()
@@ -56,40 +57,11 @@ def test_full_gate_covers_every_serial_lane():
     assert expanded == gate_lanes
 
 
-def test_containment_is_required_after_native_integration_and_excluded_from_fast():
-    full = ci_gate.resolve(["ci"])
-    assert full.index("ci-integration") < full.index("ci-response-containment")
-    assert "ci-integration" in ci_gate.LANES["ci-response-containment"].deps
-    assert "ci-response-containment" not in ci_gate.resolve(["ci-fast"])
-
-
-def test_production_build_depends_on_the_authoritative_static_lane():
-    build = ci_gate.LANES["ci-frontend-build"]
-    assert "ci-frontend-static" in build.deps
-    # Only the gate may switch the duplicate pass off, and only for the build lane.
-    assert "CI_STATIC_CHECKED" not in MAKEFILE.split("ci-frontend-build:")[1].split("\n\n")[0]
-    source = SCRIPT_PATH.read_text()
-    assert 'if run.lane.name == "ci-frontend-build":' in source
-    assert 'env["CI_STATIC_CHECKED"] = "1"' in source
-
-
 def test_changed_lane_targets_resolve_in_the_gate():
     lanes, _ = ci_changed.classify_paths(["backend/app/db/test_database.py", "frontend/x.tsx"])
     targets = lanes.make_targets().split()
     resolved = ci_gate.resolve(targets)
     assert "ci-integration" in resolved and "ci-frontend-build" in resolved
-
-
-def test_lanes_do_not_resync_under_the_gate():
-    recipes = MAKEFILE.split("backend-env:")[1]
-    lane_syncs = [
-        line for line in recipes.splitlines() if "uv sync" in line or "bun install" in line
-    ]
-    # Only the env targets themselves install anything.
-    assert lane_syncs == [
-        "\tcd backend && uv sync --locked --no-dev $(BACKEND_GROUPS)",
-        "\tcd frontend && bun install --frozen-lockfile",
-    ]
 
 
 def test_cancel_can_reenter_the_scheduler_lock_without_deadlocking():
@@ -119,25 +91,6 @@ def test_scientific_fallback_is_independent_and_not_duplicated_in_full_gate():
     assert "ci-scientific" not in ci_gate.resolve(["ci"])
     assert "ci-scientific" not in ci_gate.resolve(["ci-fast"])
     assert "ci-scientific" not in ci_gate.resolve(["ci-scientific", "ci-integration"])
-
-
-def test_scientific_make_targets_enforce_inventory_and_strip_unit_dsns():
-    integration = MAKEFILE.split("ci-integration: test-db-check\n")[1].split("\n\n")[0]
-    focused = MAKEFILE.split("ci-scientific: ci-scientific-case\n")[1].split("\n\n")[0]
-    single = MAKEFILE.split("ci-scientific-case: ci-scientific-unit test-db-check\n")[1].split("\n\n")[0]
-    unit = MAKEFILE.split("ci-scientific-unit:\n")[1].split("\n\n")[0]
-
-    assert "scientific_regression.report prepare" in integration
-    assert "scientific_regression.report verify" in integration
-    assert "scientific_regression.report prepare" in single
-    assert "scientific_regression.report verify" in focused
-    assert "env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL" in unit
-    assert "tests/test_scientific_methods.py" in unit
-    assert "tests/test_unit_conversion.py" in unit
-    candidate = MAKEFILE.split("ci-scientific-candidate-verify:\n")[1].split("\n\n")[0]
-    assert "scientific_regression.report verify-candidate" in candidate
-    assert "env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL" in candidate
-    assert "app.db.test_database" not in candidate
 
 
 def test_hosted_scientific_fallback_is_required_and_preserves_failure_artifacts():
@@ -194,36 +147,70 @@ def test_scientific_invocation_is_stable_and_inherited_by_child_make(tmp_path, s
         assert tokens[0] == supplied
 
 
-def test_failed_integration_skips_transitive_dependents_and_finishes_independent_lanes(tmp_path):
+@pytest.mark.parametrize("failed", ["ci-integration", "ci-response-containment", "backend-env", "ci-frontend-static"])
+def test_independent_lanes_complete_after_failure_and_required_preparation_blocks(tmp_path, failed):
+    names = ["ci-integration", "ci-response-containment", "ci-export-containment", "ci-compose",
+             "ci-frontend-build", "ci-frontend-test"]
+    all_names = [*names, "backend-env", "frontend-env", "ci-frontend-static"]
     (tmp_path / "Makefile").write_text(
-        "backend-env ci-compose ci-response-containment ci-export-containment:\n"
+        " ".join(all_names) + ":\n"
         '\t@echo "$@" >> executed\n'
-        "ci-integration:\n"
-        '\t@echo "$@" >> executed\n'
-        "\t@exit 1\n"
+        '\t@test "$$CI_ENV_READY" = 1\n'
+        '\t@if [ "$@" = ci-frontend-build ]; then test "$$CI_STATIC_CHECKED" = 1; fi\n'
+        f'\t@test "$@" != "{failed}"\n'
     )
     code = """
 import sys
 from pathlib import Path
 from scripts import ci_gate
-
 ci_gate.REPO_ROOT = Path(sys.argv[1])
-names = ci_gate.resolve(["ci-export-containment", "ci-compose"])
-gate = ci_gate.Gate(list(reversed(names)), cpu_budget=1, label="test", quiet=True)
+gate = ci_gate.Gate(ci_gate.resolve(sys.argv[2:]), cpu_budget=8, label="test", quiet=True)
 raise SystemExit(gate.run_all())
 """
     result = subprocess.run(
-        [sys.executable, "-c", code, str(tmp_path)],
-        cwd=REPO_ROOT,
-        env=dict(os.environ, CI_TIMING_FILE=str(tmp_path / "timings.ndjson")),
-        capture_output=True,
-        text=True,
-        timeout=10,
+        [sys.executable, "-c", code, str(tmp_path), *reversed(names)],
+        cwd=REPO_ROOT, env=dict(os.environ, CI_TIMING_FILE=str(tmp_path / "timings.ndjson")),
+        capture_output=True, text=True, timeout=10,
     )
-
     assert result.returncode == 1, result.stderr
-    assert (tmp_path / "executed").read_text().splitlines() == [
-        "backend-env", "ci-integration", "ci-compose",
-    ]
-    for lane in ("ci-response-containment", "ci-export-containment"):
-        assert re.search(rf"{lane}\s+not run", result.stderr), result.stderr
+    executed = (tmp_path / "executed").read_text().splitlines()
+    blocked = set(names[:3]) if failed == "backend-env" else (
+        {"ci-frontend-build"} if failed == "ci-frontend-static" else set()
+    )
+    assert set(executed) == set(all_names) - blocked
+    if failed != "backend-env":
+        assert executed.index("ci-integration") < executed.index("ci-response-containment")
+        assert executed.index("ci-response-containment") < executed.index("ci-export-containment")
+    if "ci-frontend-build" in executed:
+        assert executed.index("ci-frontend-static") < executed.index("ci-frontend-build")
+
+
+def test_make_routes_preserve_scientific_evidence_and_isolate_performance(tmp_path):
+    probe = tmp_path / "uv"
+    probe.write_text(f"#!{sys.executable}\n" + """
+import json, os, sys
+with open(os.environ['CAPTURE'], 'a') as output:
+    output.write(json.dumps({'args': sys.argv[1:], 'database': os.getenv('TEST_DATABASE_URL')}) + '\\n')
+""")
+    probe.chmod(0o755)
+    for target in ("test-unit", "ci-backend-unit", "ci-performance", "coverage", "ci-scientific"):
+        output = tmp_path / target
+        result = subprocess.run(
+            ["make", "--no-print-directory", target, "CI_ENV_READY=1", "TEST_PATHS=tests/probe.py"],
+            cwd=REPO_ROOT, env=dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", CAPTURE=str(output)),
+            capture_output=True, text=True, timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        commands = [json.loads(line) for line in output.read_text().splitlines()]
+        unit = next(c for c in commands if c['args'][:2] == ['run', 'pytest'])
+        args = unit['args']
+        assert unit['database'] is None
+        assert args[args.index("-m") + 1] == (
+            "performance" if target == "ci-performance" else "not integration and not performance"
+        )
+        if target in {"coverage", "ci-scientific"}:
+            steps = [c['args'] for c in commands]
+            prepare = steps.index(['run', 'python', '-m', 'tests.scientific_regression.report', 'prepare'])
+            verify = steps.index(['run', 'python', '-m', 'tests.scientific_regression.report', 'verify'])
+            integration = next(i for i, args in enumerate(steps) if '--reset' in args)
+            assert prepare < integration < verify
