@@ -1,7 +1,6 @@
 """Each registered GET route charges its own budget before entering database work."""
 
 from unittest.mock import MagicMock
-from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -21,7 +20,7 @@ from app.main import app
 from app.models.settings import SystemSetting
 from tests.db_doubles import FakeQuery
 
-RUN_ID = uuid4()
+RUN_ID = "00000000-0000-4000-8000-000000000001"
 PATHS = [
     "/api/data/file-1",
     "/api/runs",
