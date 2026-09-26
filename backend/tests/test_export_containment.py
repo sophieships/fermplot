@@ -35,6 +35,7 @@ from tests.report_export_fixtures import (
     exports as exports,
     register_worker,
 )
+from tests.artifact_fixtures import series_study as series_study, artifact_study as artifact_study
 from tests.report_publication_fixtures import (
     _document,
     _place,

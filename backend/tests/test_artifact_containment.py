@@ -38,7 +38,7 @@ from tests.artifact_fixtures import (
     _created_artifact,
     _detail,
     _timeseries_spec,
-    study as study,
+    series_study as series_study,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]
@@ -46,10 +46,10 @@ HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_ins
 
 
 @pytest.fixture
-def supervisor(study, monkeypatch):
+def supervisor(series_study, monkeypatch):
     require_linux_pidfd()
-    monkeypatch.setenv("DATABASE_URL", _database_url(study.engine))
-    engine = control_engine(_database_url(study.engine), "fermplot-artifact-test")
+    monkeypatch.setenv("DATABASE_URL", _database_url(series_study.engine))
+    engine = control_engine(_database_url(series_study.engine), "fermplot-artifact-test")
     try:
         yield ResponseSupervisor(
             engine, host=HOST, consumer=ARTIFACT_CONSUMER, heartbeat_seconds=1.0
@@ -58,29 +58,29 @@ def supervisor(study, monkeypatch):
         engine.dispose()
 
 
-def test_the_supervisor_publishes_through_a_contained_identified_child(study, supervisor):
-    artifact_id = _created_artifact(study, _timeseries_spec(study))
-    accepted = _async_refresh(study, artifact_id)
+def test_the_supervisor_publishes_through_a_contained_identified_child(series_study, supervisor):
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    accepted = _async_refresh(series_study, artifact_id)
     request_id = UUID(accepted.json()["result"]["id"])
 
     assert supervisor.run_once() is True
-    with Session(study.engine) as db:
+    with Session(series_study.engine) as db:
         attempt = db.query(ArtifactMaterializationAttempt).one()
         assert attempt.child_pid and attempt.child_start_ticks is not None
         assert attempt.terminal_reason == PUBLISHED
         assert attempt.exit_confirmed_at is not None and attempt.released_at is not None
-    read = study.client.get(f"/api/artifact-materialization-requests/{request_id}").json()
+    read = series_study.client.get(f"/api/artifact-materialization-requests/{request_id}").json()
     assert read["state"] == "succeeded"
-    assert _detail(study, artifact_id)["head_materialization"]["id"] == read[
+    assert _detail(series_study, artifact_id)["head_materialization"]["id"] == read[
         "materialization_id"
     ]
 
 
-def test_a_child_that_never_receives_go_publishes_nothing(study, supervisor, monkeypatch):
-    artifact_id = _created_artifact(study, _timeseries_spec(study))
-    head = _detail(study, artifact_id)["head_materialization"]["id"]
-    _async_refresh(study, artifact_id)
-    with Session(study.engine) as db:
+def test_a_child_that_never_receives_go_publishes_nothing(series_study, supervisor, monkeypatch):
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    head = _detail(series_study, artifact_id)["head_materialization"]["id"]
+    _async_refresh(series_study, artifact_id)
+    with Session(series_study.engine) as db:
         claim = claim_next_request(
             db, host=HOST, supervisor_pid=os.getpid(), supervisor_start_ticks=1
         )
@@ -89,8 +89,8 @@ def test_a_child_that_never_receives_go_publishes_nothing(study, supervisor, mon
         replace(ARTIFACT_CONSUMER, record_child_identity=lambda *a, **k: False),
     )
     supervisor.run_attempt(claim)
-    assert _detail(study, artifact_id)["head_materialization"]["id"] == head
-    with Session(study.engine) as db:
+    assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
+    with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
         assert db.query(ArtifactMaterializationAttempt).one().released_at is not None
 
@@ -109,18 +109,18 @@ def _registered_backends(db: Session, application_name: str) -> list[tuple[int, 
     ]
 
 
-def test_the_child_registers_its_science_backend_and_leaves_none_behind(study, supervisor):
-    artifact_id = _created_artifact(study, _timeseries_spec(study))
-    head = _detail(study, artifact_id)["head_materialization"]["id"]
-    _async_refresh(study, artifact_id)
-    with Session(study.engine) as db:
+def test_the_child_registers_its_science_backend_and_leaves_none_behind(series_study, supervisor):
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    head = _detail(series_study, artifact_id)["head_materialization"]["id"]
+    _async_refresh(series_study, artifact_id)
+    with Session(series_study.engine) as db:
         claim = claim_next_request(
             db, host=HOST, supervisor_pid=os.getpid(), supervisor_start_ticks=1
         )
     application_name = f"{BACKEND_APPLICATION_PREFIX}:{claim.attempt_id}"
 
     observed: list[tuple[int, object]] = []
-    with Session(study.engine) as blocker:
+    with Session(series_study.engine) as blocker:
         # The preparation reads measurements, so it registers its backend and then waits
         # here, which is what makes the registration observable rather than momentary.
         blocker.execute(text("LOCK TABLE measurements IN ACCESS EXCLUSIVE MODE"))
@@ -133,7 +133,7 @@ def test_the_child_registers_its_science_backend_and_leaves_none_behind(study, s
         attempt.join(60)
         assert not attempt.is_alive()
         assert observed, "the child never registered its science backend"
-        with Session(study.engine) as db:
+        with Session(series_study.engine) as db:
             recorded = db.query(ArtifactMaterializationAttempt).one()
             assert recorded.terminal_reason != PUBLISHED
             assert recorded.backend_pid is None and recorded.backend_start is None
@@ -142,8 +142,8 @@ def test_the_child_registers_its_science_backend_and_leaves_none_behind(study, s
         assert _registered_backends(blocker, application_name) == []
         blocker.rollback()
 
-    assert _detail(study, artifact_id)["head_materialization"]["id"] == head
-    with Session(study.engine) as db:
+    assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
+    with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
         assert db.query(ArtifactMaterializationRequest).one().materialization_id is None
 
@@ -153,11 +153,11 @@ def test_the_child_registers_its_science_backend_and_leaves_none_behind(study, s
     for mode in ["partial", "steady", "oversize", "exit"]
 ] + [("final", "valid")])
 def test_incomplete_artifact_frames_preserve_control_and_release_proofs(
-    study, supervisor, monkeypatch, tmp_path, stage, mode
+    series_study, supervisor, monkeypatch, tmp_path, stage, mode
 ):
-    artifact_id = _created_artifact(study, _timeseries_spec(study))
-    head = _detail(study, artifact_id)["head_materialization"]["id"]
-    accepted = _async_refresh(study, artifact_id)
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    head = _detail(series_study, artifact_id)["head_materialization"]["id"]
+    accepted = _async_refresh(series_study, artifact_id)
     request_id = UUID(accepted.json()["result"]["id"])
     marker = tmp_path / "framing-ready"
     monkeypatch.setenv("FRAMING_STAGE", stage)
@@ -165,14 +165,14 @@ def test_incomplete_artifact_frames_preserve_control_and_release_proofs(
     monkeypatch.setenv("FRAMING_MARKER", str(marker))
     supervisor._child_module = "tests.framing_child"
     supervisor._heartbeat_seconds = 0.2
-    with Session(study.engine) as db:
+    with Session(series_study.engine) as db:
         claim = claim_next_request(
             db, host=HOST, supervisor_pid=os.getpid(), supervisor_start_ticks=1,
             wall_deadline_seconds=3, sql_deadline_seconds=1,
         )
 
     def attempt():
-        with Session(study.engine) as db:
+        with Session(series_study.engine) as db:
             return db.get(ArtifactMaterializationAttempt, claim.attempt_id)
 
     with ThreadPoolExecutor(max_workers=1) as executor:
@@ -183,7 +183,7 @@ def test_incomplete_artifact_frames_preserve_control_and_release_proofs(
             assert held.released_at is None and held.exit_confirmed_at is None
             initial = held.heartbeat_at
             _wait(lambda: attempt().heartbeat_at > initial, timeout=2)
-            cancelled = study.client.post(
+            cancelled = series_study.client.post(
                 f"/api/artifact-materialization-requests/{request_id}/cancel",
                 headers={"Idempotency-Key": str(uuid4())},
             )
@@ -201,8 +201,8 @@ def test_incomplete_artifact_frames_preserve_control_and_release_proofs(
     assert final.exit_confirmed_at is not None and final.released_at is not None
     assert final.backend_pid is None
     assert (final.child_pid is not None) == (stage == "final")
-    assert _detail(study, artifact_id)["head_materialization"]["id"] == head
-    with Session(study.engine) as db:
+    assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
+    with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
         request = db.get(ArtifactMaterializationRequest, request_id)
         assert request.materialization_id is None

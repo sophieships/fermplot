@@ -18,6 +18,7 @@ from app.workers.export_control import load_manifest
 
 from tests.export_control_fixtures import _attach, _claim
 from tests.report_export_fixtures import register_worker
+from tests.artifact_fixtures import series_study as series_study, artifact_study as artifact_study
 from tests.report_publication_fixtures import _document, _place, _published, study as study
 
 pytestmark = pytest.mark.integration

@@ -3,78 +3,33 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.core.rate_limit import limiter
-from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
     DEVELOPER_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
-from app.models.domain import (
-    Board,
-    MeasurementType,
-    Unit,
-)
+from app.models.domain import Board
 from tests.artifact_fixtures import (
     _kpi_spec,
     _markdown_spec,
     _table_spec,
     _timeseries_spec,
-    build_study,
 )
 
 BOARD = UUID("7d5b2a1c-4e3f-4a6b-9c8d-1e2f3a4b5c6d")
 
 
 @pytest.fixture
-def study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory):
-    limiter.reset()
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+def study(artifact_study, monkeypatch):
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
-    engine = create_engine(guarded_database.database_url)
-    with Session(engine) as db:
-        seed_development(db)
-        unit = Unit(id=uuid4(), symbol="g/L-report", name="synthetic g/L", unit_type="concentration")
-        db.add(unit)
-        db.flush()
-        metric = MeasurementType(
-            id=uuid4(),
-            code="synthetic_report_titer",
-            name="Synthetic report titer",
-            data_type="numeric",
-            default_unit_id=unit.id,
-            is_active=True,
-            is_reviewed=True,
-            current_version=1,
-        )
-        db.add(metric)
+    with Session(artifact_study.engine) as db:
         db.add(Board(id=BOARD, workspace_id=DEVELOPMENT_SANDBOX_ID, title="Titer study",
                      mode="document", state="active", record_revision=2, item_count=0,
                      principal_id=DEVELOPER_USER_ID, principal_type="user",
                      actor_name="Developer", credential_kind="development"))
         db.commit()
-        catalogue = dict(unit_id=unit.id, metric_id=metric.id)
-    actor = principal_factory(
-        "scientist",
-        id=DEVELOPER_USER_ID,
-        display_name="Developer",
-        principal_type="user",
-        roles=["scientist"],
-        workspace_id=DEVELOPMENT_SANDBOX_ID,
-        workspace_slug="development-sandbox",
-        workspace_name="Sandbox",
-    )
-    try:
-        yield build_study(api_client(principal=actor), engine, actor, catalogue, tmp_path)
-    finally:
-        engine.dispose()
+    return artifact_study
 
 
 def _artifact(study, spec):
