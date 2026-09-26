@@ -288,9 +288,12 @@ ci-scale: test-db-check
 coverage: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run coverage erase
+	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale and not containment and not export_containment"
+	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
 
 # UV_NO_SYNC: a plain `uv run` re-syncs the default dev groups, undoing the lane's sync.
 test-db-check:
