@@ -56,26 +56,24 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      - name: Rerun the failing tests at each merged commit
+      - name: Prove the failing tests and current-main repair
         id: culprit
         env:
           BAD_SHA: ${{ github.event.workflow_run.head_sha }}
           DSN: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
-        run: >-
-          python3 scripts/ci_main.py culprit --bad "$BAD_SHA" --subdir backend
-          --phases "$RUNNER_TEMP"/red/*-phases.ndjson
-          --prepare-command "uv sync --locked --no-dev --group test"
-          --unit-command "env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -m 'not integration'"
-          --integration-command "env TEST_DATABASE_URL=$DSN TEST_MIGRATION_DATABASE_URL=$DSN DATABASE_URL=$DSN MIGRATION_DATABASE_URL=$DSN UV_NO_SYNC=1 uv run python -m app.db.test_database run -- uv run pytest -m integration"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/ci_main.py culprit --bad "$BAD_SHA" --subdir backend \
+          --phases "$RUNNER_TEMP"/red/*-phases.ndjson --proof "$RUNNER_TEMP/recovery-proof.json" \
+          --prepare-command "uv sync --locked --no-dev --group test" \
+          --unit-command "env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL RATE_LIMIT_DATA=2/minute UV_NO_SYNC=1 uv run pytest -m 'not integration and not performance'" \
+          --integration-command "env TEST_DATABASE_URL=$DSN TEST_MIGRATION_DATABASE_URL=$DSN DATABASE_URL=$DSN MIGRATION_DATABASE_URL=$DSN RATE_LIMIT_UPLOAD=100/minute RATE_LIMIT_VERIFY=100/minute UV_NO_SYNC=1 uv run python -m app.db.test_database run -- uv run pytest -m integration" \
           | tee -a "$GITHUB_OUTPUT"
 
       - name: Open the revert pull request
         if: steps.culprit.outputs.culprit != ''
         env:
-          CULPRIT: ${{ steps.culprit.outputs.culprit }}
-          LANE: ${{ steps.culprit.outputs.lane }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 scripts/ci_main.py revert --culprit "$CULPRIT" --lane "$LANE" --run-url "$RUN_URL"
+          python3 scripts/ci_main.py revert --proof "$RUNNER_TEMP/recovery-proof.json" --run-url "$RUN_URL"
