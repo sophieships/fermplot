@@ -5,8 +5,6 @@ from passlib.hash import argon2
 
 from app.core import passwords
 from app.core.passwords import (
-    MAX_PASSWORD_LENGTH,
-    MIN_PASSWORD_LENGTH,
     PasswordPolicyError,
     hash_password,
     needs_rehash,
@@ -67,14 +65,10 @@ def test_the_dummy_password_cannot_sign_into_a_passwordless_account():
     assert verify_password(dummy_plaintext, "") is False
 
 
-def test_password_below_the_minimum_is_refused():
-    with pytest.raises(PasswordPolicyError, match=str(MIN_PASSWORD_LENGTH)):
-        hash_password("a" * (MIN_PASSWORD_LENGTH - 1))
-
-
-def test_password_above_the_maximum_is_refused():
-    with pytest.raises(PasswordPolicyError, match=str(MAX_PASSWORD_LENGTH)):
-        hash_password("a" * (MAX_PASSWORD_LENGTH + 1))
+@pytest.mark.parametrize("length,bound", [(11, "12"), (1025, "1024")])
+def test_password_policy_rejects_lengths_outside_the_contract(length, bound):
+    with pytest.raises(PasswordPolicyError, match=bound):
+        hash_password("a" * length)
 
 
 def test_oversized_verification_fails_before_hashing(monkeypatch: pytest.MonkeyPatch):
@@ -84,7 +78,7 @@ def test_oversized_verification_fails_before_hashing(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(passwords._context, "verify", fail)
 
-    assert verify_password("a" * (MAX_PASSWORD_LENGTH + 1), hash_password(VALID_PASSWORD)) is False
+    assert verify_password("a" * 1025, hash_password(VALID_PASSWORD)) is False
 
 
 def test_needs_rehash_detects_outdated_and_missing_hashes():

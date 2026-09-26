@@ -13,13 +13,13 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import auth
-from app.core.passwords import hash_password, verify_password
+from app.core.passwords import verify_password
 from app.models.domain import User, UserSession
 from app.schemas.auth_credentials import LoginRequest
 from app.schemas.access_requests import AcceptInviteRequest
 from app.schemas.password_reset import PasswordResetRequest
 from app.services import access_requests, password_reset, sessions, users
-from tests.test_auth_api import _make_request
+from tests.password_fixtures import suite_password_hash
 
 pytestmark = pytest.mark.integration
 OLD_PASSWORD = "original-password-for-race"
@@ -37,14 +37,14 @@ def auth_engine(guarded_database, monkeypatch):
 
 def _account(engine):
     with Session(engine) as db:
-        user = User(email=f"race-{uuid4().hex}@example.com", display_name="Race", is_active=True, password_hash=hash_password(OLD_PASSWORD))
+        user = User(email=f"race-{uuid4().hex}@example.com", display_name="Race", is_active=True, password_hash=suite_password_hash(OLD_PASSWORD))
         db.add(user)
         db.commit()
         return user.id, user.email
 
 
 @pytest.mark.parametrize("replacement_first", [True, False])
-def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_first):
+def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_first, http_request):
     user_id, email = _account(auth_engine)
     reached = Event()
     proceed = Event()
@@ -63,7 +63,7 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
     def login():
         with Session(auth_engine) as db:
             try:
-                inspect.unwrap(auth.login)(request=_make_request(), response=Response(), credentials=LoginRequest(email=email, password=OLD_PASSWORD), db=db)
+                inspect.unwrap(auth.login)(request=http_request(path="/api/auth/me"), response=Response(), credentials=LoginRequest(email=email, password=OLD_PASSWORD), db=db)
             except HTTPException as exc:
                 assert exc.status_code == 401
                 return False
@@ -109,7 +109,7 @@ def _wait_for_database_lock(engine, pid):
 
 
 @pytest.mark.parametrize("kind", ["invite", "password_reset"])
-def test_recovery_link_has_one_winner(auth_engine, kind):
+def test_recovery_link_has_one_winner(auth_engine, kind, http_request):
     user_id, _ = _account(auth_engine)
     endpoint = inspect.unwrap(auth.accept_invite if kind == "invite" else auth.reset_password)
     payload_type = AcceptInviteRequest if kind == "invite" else PasswordResetRequest
@@ -128,7 +128,7 @@ def test_recovery_link_has_one_winner(auth_engine, kind):
                 cached_user = contender.get(User, user_id)
                 pids.put(contender.connection().connection.driver_connection.info.backend_pid)
                 try:
-                    endpoint(request=_make_request(), response=Response(), payload=payload_type(token=token, password=f"{NEW_PASSWORD}-{index}"), db=contender)
+                    endpoint(request=http_request(path="/api/auth/me"), response=Response(), payload=payload_type(token=token, password=f"{NEW_PASSWORD}-{index}"), db=contender)
                 except HTTPException as exc:
                     assert exc.status_code == 400
                     assert exc.detail == {"code": f"invalid_{kind}"}
