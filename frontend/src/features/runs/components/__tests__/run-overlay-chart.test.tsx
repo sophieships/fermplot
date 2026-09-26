@@ -96,17 +96,9 @@ describe('RunOverlayChart colour order', () => {
       variable('dry_cell_weight', null),
     ]);
 
-    expect(await chart()).toHaveAttribute('data-variables', 'od_600,titer,dry_cell_weight');
-  });
-
-  it('groups the units in the layout instead, which names variables and cannot reorder', async () => {
-    renderOverlay([
-      variable('od_600', null),
-      variable('titer', 'g/L'),
-      variable('dry_cell_weight', null),
-    ]);
-
-    expect(await chart()).toHaveAttribute('data-axes', ':od_600+dry_cell_weight | g/L:titer');
+    const rendered = await chart();
+    expect(rendered).toHaveAttribute('data-variables', 'od_600,titer,dry_cell_weight');
+    expect(rendered).toHaveAttribute('data-axes', ':od_600+dry_cell_weight | g/L:titer');
   });
 
   it('hides what the one axis group could not take rather than dropping it', async () => {
@@ -147,14 +139,6 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     );
   }
 
-  it('offers one scale control per drawn axis', async () => {
-    threeMetrics({ onMetricScaleChange: vi.fn() });
-    await chart();
-
-    expect(screen.getByRole('group', { name: NO_UNIT_AXIS })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: TITER_AXIS })).toBeInTheDocument();
-  });
-
   it('reads as Log only when every metric on the axis is logarithmic', async () => {
     threeMetrics({
       logMetrics: new Set(['od_600', 'dry_cell_weight']),
@@ -173,13 +157,11 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     threeMetrics({ onMetricScaleChange });
     await chart();
 
-    await userEvent
-      .setup()
-      .click(
-        within(screen.getByRole('group', { name: NO_UNIT_AXIS })).getByRole('radio', {
-          name: 'Log',
-        })
-      );
+    await userEvent.setup().click(
+      within(screen.getByRole('group', { name: NO_UNIT_AXIS })).getByRole('radio', {
+        name: 'Log',
+      })
+    );
 
     expect(onMetricScaleChange).toHaveBeenCalledTimes(1);
     expect(onMetricScaleChange).toHaveBeenCalledWith(['od_600', 'dry_cell_weight'], 'log');

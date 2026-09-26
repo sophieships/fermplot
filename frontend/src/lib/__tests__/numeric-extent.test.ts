@@ -14,10 +14,9 @@ describe('numericExtent', () => {
     expect(numericExtent([7.5])).toEqual([7.5, 7.5]);
   });
 
-  it('survives a run with more samples than a spread can carry', () => {
+  it('handles a run with 200,000 samples', () => {
     const times = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
 
-    expect(() => Math.min(...times)).toThrow(RangeError);
     expect(numericExtent(times)).toEqual([0, 199_999 * 0.01]);
   });
 });

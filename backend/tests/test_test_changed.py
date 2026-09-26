@@ -2,6 +2,7 @@
 
 import importlib.util
 import io
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -166,6 +167,14 @@ def test_an_integration_only_selection_returns_the_integration_result(monkeypatc
 
     assert test_changed.main(["--paths-from-stdin"]) == integration_exit
     assert commands[-1] == ["make", "test-integration", "TEST_PATHS=tests/test_scientific_regression.py"]
+
+
+def test_each_lane_mints_its_own_scientific_regression_invocation(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "inherited-from-the-parent-make")
+    probe = [sys.executable, "-c", "import os, sys; sys.exit('SCIENTIFIC_REGRESSION_INVOCATION' in os.environ)"]
+
+    assert test_changed.run(probe, cwd=tmp_path) == 0
+    assert test_changed.run(probe, cwd=tmp_path, env=dict(os.environ)) == 0
 
 
 def _cli(*flags, paths):

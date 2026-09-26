@@ -9,25 +9,6 @@ describe('InterceptorManager', () => {
   });
 
   describe('request interceptors', () => {
-    it('should apply single request interceptor', async () => {
-      const interceptor = vi.fn((config) => ({
-        ...config,
-        headers: { ...config.headers, 'X-Custom': 'test' },
-      }));
-
-      manager.addRequestInterceptor(interceptor);
-
-      const config = { url: '/test', method: 'GET' };
-      const result = await manager.applyRequestInterceptors(config);
-
-      expect(interceptor).toHaveBeenCalledWith(config);
-      expect(result).toEqual({
-        url: '/test',
-        method: 'GET',
-        headers: { 'X-Custom': 'test' },
-      });
-    });
-
     it('should apply multiple request interceptors in order', async () => {
       const interceptor1 = vi.fn((config) => ({
         ...config,
@@ -46,9 +27,10 @@ describe('InterceptorManager', () => {
       const result = await manager.applyRequestInterceptors(config);
 
       expect(interceptor1).toHaveBeenCalledBefore(interceptor2);
-      expect(result.headers).toEqual({
-        'X-First': '1',
-        'X-Second': '2',
+      expect(interceptor1).toHaveBeenCalledWith(config);
+      expect(result).toEqual({
+        ...config,
+        headers: { 'X-First': '1', 'X-Second': '2' },
       });
     });
 

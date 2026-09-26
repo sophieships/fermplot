@@ -9,7 +9,7 @@ import type {
 import type { ComposeOption } from 'echarts/core';
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
-import { panelSlotColor, panelXAxisLabel } from '@/components/charts/metric-panel-option';
+import { assaySeries, panelSlotColor, panelXAxisLabel } from '@/components/charts/metric-panel-option';
 import {
   baseSeries,
   baseValueAxis,
@@ -163,7 +163,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
   const metricOrder = new Map(axes.flat().map((panel, index) => [panel.code, index]));
 
   const series: LineSeriesOption[] = axes.flatMap((group, axisIndex) =>
-    group.flatMap((panel) =>
+    group.filter((panel) => !panel.offline).flatMap((panel) =>
       panel.series.map((entry): LineSeriesOption => {
         const color = panelSlotColor(entry.slot, theme);
         // A run past the eighth slot keeps its own longer dash even on the first metric: a repeated colour is otherwise indistinguishable.
@@ -197,15 +197,15 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
 
   // The overlay cannot mark quality on the curve itself, so without these it draws a
   // default read's `suspect` points as ordinary data (`docs/contracts/run-data.md`).
-  const flagged: ScatterSeriesOption[] = axes.flatMap((group, axisIndex) =>
+  const markers: ScatterSeriesOption[] = axes.flatMap((group, axisIndex) =>
     group.flatMap((panel) =>
-      panel.series.flatMap((entry) =>
-        flaggedPointSeries(
-          `${entry.seriesName} — ${panel.name}`,
-          panel.offline ? entry.assayPoints : entry.flaggedPoints,
-          panelSlotColor(entry.slot, theme)
-        ).map((series) => ({ ...series, yAxisIndex: axisIndex }))
-      )
+      panel.series.flatMap((entry) => {
+        const name = `${entry.seriesName} — ${panel.name}`;
+        const points = panel.offline
+          ? assaySeries({ ...entry, name }, theme)
+          : flaggedPointSeries(name, entry.flaggedPoints, panelSlotColor(entry.slot, theme));
+        return points.map((series) => ({ ...series, yAxisIndex: axisIndex }));
+      })
     )
   );
 
@@ -292,6 +292,6 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         undefined
       ),
     })),
-    series: [...series, ...flagged, ...(events ? [events] : [])],
+    series: [...series, ...markers, ...(events ? [events] : [])],
   };
 }

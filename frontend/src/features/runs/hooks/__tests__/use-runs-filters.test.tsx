@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useRunsFilters } from '../use-runs-filters';
 
@@ -29,6 +29,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.searchParams = new URLSearchParams();
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe('useRunsFilters facet passthrough', () => {
   it('reads the palette facet params from the URL', () => {
@@ -123,6 +125,7 @@ describe('useRunsFilters facet passthrough', () => {
   });
 
   it('drops a pending URL write when the URL changes from outside', async () => {
+    vi.useFakeTimers();
     const { result, rerender } = renderHook(() => useRunsFilters());
 
     act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
@@ -130,7 +133,9 @@ describe('useRunsFilters facet passthrough', () => {
     rerender();
 
     expect(result.current.filters).toMatchObject({ program: 'Upstream', searchQuery: '' });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
@@ -238,13 +243,16 @@ describe('useRunsFilters facet passthrough', () => {
     });
 
     it('drops a pending filter write rather than letting it undo the page', async () => {
+      vi.useFakeTimers();
       const { result } = renderHook(() => useRunsFilters());
 
       act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
       act(() => result.current.setPage(3));
 
       expect(mocks.push).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
       expect(mocks.push).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
       expect(mocks.replace).not.toHaveBeenCalled();
     });
