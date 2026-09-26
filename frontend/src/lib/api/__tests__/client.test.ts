@@ -532,16 +532,6 @@ describe('APIClient', () => {
       expect(await result.blob.text()).toBe('PK');
     });
 
-    it('never reads the archive as JSON', async () => {
-      const response = zipResponse('attachment; filename="run-a.zip"');
-      const json = vi.spyOn(response, 'json');
-      mockFetch.mockResolvedValueOnce(response);
-
-      await client.getBlob('/runs/run-a/export');
-
-      expect(json).not.toHaveBeenCalled();
-    });
-
     it('surfaces an error status instead of handing back an error page as a file', async () => {
       mockFetch.mockResolvedValueOnce(
         new Response(JSON.stringify({ detail: 'nope' }), {

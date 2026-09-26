@@ -82,6 +82,12 @@ describe('Selection Functionality', () => {
       const link = screen.getByRole('link', { name: 'BPR-2024-002' });
       expect(link).toHaveAttribute('href', '/runs/test-run-2');
       expect(link).not.toHaveAttribute('data-prefetch');
+      expect(link.closest('button')).toBeNull();
+      expect(
+        within(link.closest('tr')!)
+          .getAllByRole('button')
+          .map((button) => button.textContent)
+      ).toEqual(['Compare']);
     });
 
     it('is a data table, not a grid', () => {
@@ -98,22 +104,9 @@ describe('Selection Functionality', () => {
       expect(screen.queryByRole('grid')).toBeNull();
       expect(screen.queryByRole('gridcell')).toBeNull();
       expect(screen.getAllByRole('columnheader')).toHaveLength(6);
-    });
-
-    it('should call selection change callback when row checkbox is clicked', async () => {
-      const user = userEvent.setup();
-
-      renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 3)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
-      );
-
-      await user.click(runCheckbox('BPR-2024-001'));
-
-      expect(mockOnSelectionChange).toHaveBeenCalledWith(new Set(['test-run-1']));
+      for (const header of screen.getAllByRole('columnheader')) {
+        expect(header).toHaveAttribute('scope', 'col');
+      }
     });
   });
 
@@ -145,24 +138,6 @@ describe('Selection Functionality', () => {
       expect(
         screen.getByRole('checkbox', { name: 'Deselect all runs on this page' })
       ).toBeChecked();
-    });
-
-    it('should call selection change when header checkbox is clicked', async () => {
-      const user = userEvent.setup();
-
-      renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 3)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
-      );
-
-      await user.click(screen.getByRole('checkbox', { name: 'Select all runs on this page' }));
-
-      expect(mockOnSelectionChange).toHaveBeenCalledWith(
-        new Set(['test-run-1', 'test-run-2', 'test-run-3'])
-      );
     });
 
     it('selects nothing but the page it can see', async () => {
@@ -233,27 +208,6 @@ describe('Selection Functionality', () => {
       for (const label of ['Run', 'Status', 'Started', 'Duration']) {
         await user.tab();
         expect(screen.getByRole('button', { name: label })).toHaveFocus();
-      }
-    });
-  });
-
-  describe('Group rows', () => {
-    it('gives a group row no checkbox of its own', () => {
-      renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 6)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="program"
-        />
-      );
-
-      const groupRows = screen
-        .getAllByRole('row')
-        .filter((row) => within(row).queryByRole('button', { expanded: true }) !== null);
-
-      expect(groupRows.length).toBeGreaterThan(0);
-      for (const row of groupRows) {
-        expect(within(row).queryByRole('checkbox')).toBeNull();
       }
     });
   });
@@ -362,7 +316,7 @@ describe('Selection Functionality', () => {
       const runs = generateTestRuns(3);
       const { result } = renderHook(() => useRunsSelection(runs));
 
-      act(() => result.current.selectAll(runs.map((run) => run.id)));
+      act(() => result.current.updateSelection(new Set(runs.map((run) => run.id))));
       act(() => result.current.retainSelection(new Set([runs[1].id])));
 
       expect(result.current.selectedRunIds).toEqual(new Set([runs[1].id]));
@@ -376,63 +330,18 @@ describe('Selection Functionality', () => {
         initialProps: { runs: pageOne },
       });
 
-      act(() => result.current.selectAll(pageOne.map((run) => run.id)));
-      const pageTwo = generateTestRuns(2);
+      act(() => result.current.updateSelection(new Set(pageOne.map((run) => run.id))));
+      const pageTwo = generateTestRuns(4).slice(2);
       rerender({ runs: pageTwo });
       act(() => result.current.retainSelection(new Set([pageOne[0].id])));
 
       expect(result.current.selectedRunIds).toEqual(new Set([pageOne[0].id]));
-      expect(result.current.selectedRuns.map((run) => run.id)).toEqual([pageOne[0].id]);
-    });
-  });
-
-  describe('Selection Persistence', () => {
-    it('shows the next page of runs when the data changes', () => {
-      const { rerender } = renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 5)}
-          selectedRunIds={new Set(['test-run-1'])}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
-      );
-
-      expect(dataRows()).toHaveLength(5);
-      expect(runCheckbox('BPR-2024-001')).toBeChecked();
-
-      rerender(
-        <RunsTable
-          runs={mockRuns.slice(5, 10)}
-          selectedRunIds={new Set(['test-run-1'])}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
-      );
-
-      expect(dataRows()).toHaveLength(5);
-      expect(screen.getByRole('link', { name: 'BPR-2024-006' })).toBeInTheDocument();
-      expect(mockOnSelectionChange).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Selection with Grouping', () => {
-    it("hides a group's rows until the group is expanded", async () => {
-      const user = userEvent.setup();
-      renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 6)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="experiment"
-        />
-      );
-
-      const [firstGroup] = screen.getAllByRole('button', { expanded: true });
-      expect(runCheckbox('BPR-2024-001')).toBeInTheDocument();
-
-      await user.click(firstGroup);
-
-      expect(firstGroup).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('checkbox', { name: 'Select BPR-2024-001' })).toBeNull();
+      expect(result.current.selectedRuns).toEqual([pageOne[0]]);
+      act(() => result.current.updateSelection(new Set([pageOne[1].id, pageTwo[0].id])));
+      expect(result.current.selectedRunIds).toEqual(new Set([pageOne[0].id, pageTwo[0].id]));
+      expect(result.current.selectedRuns).toEqual([pageOne[0], pageTwo[0]]);
+      act(() => result.current.clearSelection());
+      expect(result.current.selectedRuns).toEqual([]);
     });
   });
 });

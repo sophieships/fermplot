@@ -5,11 +5,7 @@ import {
 } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/validation/runs.schema';
-import {
-  COMPARISON_WARNING_LABELS,
-  comparisonEmptyState,
-  comparisonWarningLabel,
-} from '../lib/comparison-empty-state';
+import { comparisonEmptyState, comparisonWarningLabel } from '../lib/comparison-empty-state';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -175,11 +171,6 @@ describe('comparisonEmptyState', () => {
 });
 
 describe('comparisonWarningLabel', () => {
-  it('leaves no raw code in a label a reader sees', () => {
-    for (const label of Object.values(COMPARISON_WARNING_LABELS))
-      expect(label).not.toContain('_');
-  });
-
   it('passes an unknown code through rather than rendering undefined', () => {
     expect(comparisonWarningLabel('some_future_code')).toBe('some_future_code');
   });

@@ -1,6 +1,6 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { reportExportsAPI } from '@/lib/api/endpoints/reports';
 import { APIError } from '@/lib/api/errors';
@@ -34,6 +34,8 @@ beforeEach(() => {
   auth.delegated = false;
   vi.mocked(reportExportsAPI.create).mockResolvedValue(exportReceipt());
 });
+afterEach(() => vi.useRealTimers());
+
 function renderExport() {
   const report = versionedReport();
   renderWithProviders(
@@ -42,6 +44,7 @@ function renderExport() {
   return report;
 }
 it('enqueues, polls until the stored file exists, and downloads through the authorized client', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   vi.mocked(reportExportsAPI.get)
     .mockResolvedValueOnce(exportRead('queued'))
     .mockResolvedValueOnce(exportRead('running'))
@@ -63,7 +66,22 @@ it('enqueues, polls until the stored file exists, and downloads through the auth
     expect.stringMatching(/^ui-/),
     report.etag
   );
-  const download = await screen.findByRole('button', { name: 'Download PDF' }, { timeout: 6000 });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1999);
+  });
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(await screen.findByText('Export running.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Download PDF' })).not.toBeInTheDocument();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  const download = await screen.findByRole('button', { name: 'Download PDF' });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60000);
+  });
   expect(reportExportsAPI.get).toHaveBeenCalledTimes(3);
   expect(reportExportsAPI.get).toHaveBeenLastCalledWith(EXPORT_ID, {
     signal: expect.any(AbortSignal),
@@ -73,7 +91,7 @@ it('enqueues, polls until the stored file exists, and downloads through the auth
   expect(reportExportsAPI.content).toHaveBeenCalledWith(EXPORT_ID);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('mock-object-url');
   click.mockRestore();
-}, 10000);
+});
 it('explains export_unavailable instead of claiming an unconfirmed enqueue', async () => {
   vi.mocked(reportExportsAPI.create).mockRejectedValue(
     new APIError(503, 'Unavailable', {

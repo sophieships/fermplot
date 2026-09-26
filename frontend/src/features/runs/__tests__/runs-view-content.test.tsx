@@ -89,7 +89,6 @@ describe('RunsViewContent', () => {
     vi.clearAllMocks();
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
   it('shows loading skeleton initially', () => {
@@ -98,12 +97,24 @@ describe('RunsViewContent', () => {
     expect(screen.getByTestId('runs-skeleton')).toBeInTheDocument();
   });
 
-  it('renders runs table after successful load', async () => {
-    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+  it('renders the returned run after loading', async () => {
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      ...EMPTY_LIST_RESPONSE,
+      total: 1,
+      runs: [
+        {
+          id: 'loaded-run',
+          name: 'Loaded run',
+          status: 'completed',
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    } as never);
     renderWithProviders(<RunsView />);
-    await waitFor(() => {
-      expect(screen.queryByTestId('runs-skeleton')).not.toBeInTheDocument();
-    });
+    expect(await screen.findByRole('link', { name: 'Loaded run' })).toHaveAttribute(
+      'href',
+      '/runs/loaded-run'
+    );
   });
 
   it('shows error message when API call fails', async () => {
@@ -153,9 +164,7 @@ describe('RunsViewContent', () => {
     const before = vi.mocked(runsAPI.list).mock.calls.length;
     await user.click(screen.getByRole('button', { name: /retry/i }));
 
-    await waitFor(() =>
-      expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(before)
-    );
+    await waitFor(() => expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(before));
   });
 
   it('requests the next server page and keeps cross-page selections', async () => {
@@ -386,7 +395,6 @@ describe('RunsViewContent bulk archive', () => {
     authMocks.workspaces = [];
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
   afterEach(() => {
@@ -591,7 +599,6 @@ describe('RunsView empty and failed states', () => {
     authMocks.workspaces = [];
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
   it('replaces the whole list with onboarding when the workspace has no runs', async () => {

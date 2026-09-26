@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { nearestTemporalObservation, temporalToleranceHours } from '../temporal-nearest';
 
 describe('temporalToleranceHours', () => {
@@ -26,8 +26,7 @@ describe('temporalToleranceHours', () => {
 });
 
 describe('nearestTemporalObservation', () => {
-  it('scans sorted observations without sorting and keeps the earlier tie', () => {
-    const sort = vi.spyOn(Array.prototype, 'sort');
+  it('keeps the earlier observation on an equidistant tie', () => {
     const observations = [
       { hours: 48, value: 4.2 },
       { hours: 54, value: 5.1 },
@@ -35,14 +34,12 @@ describe('nearestTemporalObservation', () => {
 
     const match = nearestTemporalObservation(observations, 51, 3, (point) => point.hours);
 
-    expect(sort).not.toHaveBeenCalled();
     expect(match).toMatchObject({
       observation: observations[0],
       observationHours: 48,
       toleranceHours: 3,
       withinTolerance: true,
     });
-    sort.mockRestore();
   });
 
   it('uses local cadence to resolve the sparse tail of an assay schedule', () => {

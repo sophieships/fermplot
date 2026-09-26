@@ -94,27 +94,14 @@ describe('the cohort cap', () => {
     expect(screen.queryByRole('button', { name: 'Swap in' })).not.toBeInTheDocument();
   });
 
-  it('states the cap in words once the draft is full', async () => {
-    renderSheet(cohortOf(CAP));
-    await rows();
-
+  it('requires a named replacement at the cap and preserves the draft on cancellation', async () => {
+    const user = userEvent.setup();
+    const onApply = renderSheet(cohortOf(CAP));
+    expect(await rows()).toHaveLength(LIBRARY.length);
     expect(screen.getByTestId('cohort-cap-line')).toHaveTextContent(
       `${CAP} of ${CAP} — remove a run to add another`
     );
-  });
-
-  it('keeps every result readable at the cap, each offering Swap in', async () => {
-    renderSheet(cohortOf(CAP));
-
-    expect(await rows()).toHaveLength(LIBRARY.length);
     expect(screen.getAllByRole('button', { name: 'Swap in' })).toHaveLength(LIBRARY.length - CAP);
-  });
-
-  it('asks which run to drop rather than adding one over the cap', async () => {
-    const user = userEvent.setup();
-    const onApply = renderSheet(cohortOf(CAP));
-    await rows();
-
     await user.click(screen.getByRole('button', { name: 'Swap in' }));
 
     const picker = screen.getByTestId('swap-picker');
@@ -125,35 +112,18 @@ describe('the cohort cap', () => {
         .map((button) => button.textContent)
     ).toEqual(['run_1001', 'run_1002', 'run_1003', 'Cancel']);
     expect(onApply).not.toHaveBeenCalled();
-  });
-
-  it('swaps the named run out, keeping the cohort at the cap', async () => {
-    const user = userEvent.setup();
-    const onApply = renderSheet(cohortOf(CAP));
-    await rows();
+    await user.click(within(picker).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('swap-picker')).not.toBeInTheDocument();
+    expect(screen.getByTestId('apply-cohort')).toBeDisabled();
+    expect(screen.getByTestId('cohort-cap-line')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Swap in' }));
     await user.click(
       within(screen.getByTestId('swap-picker')).getByRole('button', { name: 'run_1002' })
     );
     await user.click(screen.getByTestId('apply-cohort'));
-
+    expect(onApply).toHaveBeenCalledOnce();
     expect(onApply).toHaveBeenCalledWith(['run-1', 'run-4', 'run-3']);
-  });
-
-  it('leaves the draft alone when the swap is cancelled', async () => {
-    const user = userEvent.setup();
-    renderSheet(cohortOf(CAP));
-    await rows();
-
-    await user.click(screen.getByRole('button', { name: 'Swap in' }));
-    await user.click(
-      within(screen.getByTestId('swap-picker')).getByRole('button', { name: 'Cancel' })
-    );
-
-    expect(screen.queryByTestId('swap-picker')).not.toBeInTheDocument();
-    expect(screen.getByTestId('apply-cohort')).toBeDisabled();
-    expect(screen.getByTestId('cohort-cap-line')).toBeInTheDocument();
   });
 });
 
