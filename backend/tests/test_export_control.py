@@ -28,7 +28,7 @@ from app.workers.export_control import (
 )
 from app.workers.response_control import AttemptRefused
 
-from tests.export_control_fixtures import _attach, _claim
+from tests.export_control_fixtures import _attach, _claim, _lapse_lease
 from tests.report_export_fixtures import exports as exports, register_worker
 
 
@@ -65,17 +65,9 @@ def test_a_lost_lease_requeues_twice_and_fails_the_third_attempt(exports):
     export_id = _queued(exports)
     with Session(exports.engine) as db:
         for attempt_number in (1, 2, 3):
-            claim = _claim(db, lease_seconds=1)
+            claim = _claim(db)
             assert claim is not None and claim.attempt_number == attempt_number
-            db.execute(
-                text(
-                    "UPDATE report_export_attempts"
-                    " SET lease_expires_at = claimed_at + interval '1 millisecond'"
-                    " WHERE id = :attempt"
-                ),
-                {"attempt": claim.attempt_id},
-            )
-            db.commit()
+            _lapse_lease(db, claim.attempt_id)
             assert expire_lost_attempts(db) == 1
             assert attempt_refused(db, claim) == "lease_expired"
             assert heartbeat_attempt(db, claim) is False
@@ -90,14 +82,8 @@ def test_a_lost_lease_requeues_twice_and_fails_the_third_attempt(exports):
 def test_a_superseded_owner_attaches_nothing(exports):
     export_id = _queued(exports)
     with Session(exports.engine) as db:
-        stale = _claim(db, lease_seconds=1)
-        db.execute(
-            text(
-                "UPDATE report_export_attempts"
-                " SET lease_expires_at = claimed_at + interval '1 millisecond'"
-            )
-        )
-        db.commit()
+        stale = _claim(db)
+        _lapse_lease(db, stale.attempt_id)
         expire_lost_attempts(db)
         current = _claim(db)
         assert current is not None and current.attempt_number == 2
@@ -194,11 +180,7 @@ def test_an_expired_lease_cannot_be_renewed_or_record_a_child(exports):
     _queued(exports)
     with Session(exports.engine) as db:
         claim = _claim(db)
-        db.execute(text(
-            "UPDATE report_export_attempts SET lease_expires_at = "
-            "claimed_at + interval '1 millisecond' WHERE id = :attempt"
-        ), {"attempt": claim.attempt_id})
-        db.commit()
+        _lapse_lease(db, claim.attempt_id)
         assert heartbeat_attempt(db, claim) is False
         assert record_child_identity(db, claim, child_pid=4242, child_start_ticks=99) is False
         assert attempt_refused(db, claim) == "lease_expired"
@@ -209,11 +191,7 @@ def test_finalizing_a_stale_attempt_leaves_the_new_owner_running(exports):
     export_id = _queued(exports)
     with Session(exports.engine) as db:
         stale = _claim(db)
-        db.execute(text(
-            "UPDATE report_export_attempts SET lease_expires_at = "
-            "claimed_at + interval '1 millisecond' WHERE id = :attempt"
-        ), {"attempt": stale.attempt_id})
-        db.commit()
+        _lapse_lease(db, stale.attempt_id)
         assert expire_lost_attempts(db) == 1
         current = _claim(db)
         assert current.attempt_number == 2
