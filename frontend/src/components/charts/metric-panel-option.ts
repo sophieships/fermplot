@@ -325,7 +325,10 @@ function bandStyle(color: string, alpha: number): { color: string } {
   return { color: withAlpha(color, alpha) };
 }
 
-function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterSeriesOption[] {
+export function assaySeries(
+  entry: Pick<MetricPanelSeriesInput, 'name' | 'slot' | 'assayPoints'>,
+  theme: ChartTheme
+): ScatterSeriesOption[] {
   const points = entry.assayPoints ?? [];
   if (points.length === 0) return [];
   const color = panelSlotColor(entry.slot, theme);
