@@ -176,11 +176,14 @@ def test_parent_loss_after_extraction_is_recovered_by_pidfd_termination_and_slot
         assert second is not None and second.attempt_number == 2
 
 
-def test_cancellation_during_pure_computation_stops_the_child_and_cancels_the_job(contained):
+def test_cancellation_during_pure_computation_stops_the_child_and_cancels_the_job(contained, tmp_path):
     client, engine, actor, experiment_id, host = contained
-    supervisor = _supervisor("spin_cooperative")
+    running = tmp_path / "computation-ready"
+    supervisor = _supervisor("spin_cooperative", CONTAINMENT_EXTRACTION_READY_PATH=str(running))
     assert supervisor.stdout.readline().strip() == "ready"
-    attempt = _wait(lambda: (row := _attempt(engine, experiment_id)) and row.child_pid and row.backend_pid is None and row)
+    _wait(running.exists)
+    attempt = _attempt(engine, experiment_id)
+    assert attempt.backend_pid is None
     pid, ticks = attempt.child_pid, attempt.child_start_ticks
     with Session(engine) as db:
         job = db.get(ResponseJob, attempt.job_id)
@@ -199,11 +202,17 @@ def test_cancellation_during_pure_computation_stops_the_child_and_cancels_the_jo
     assert _job(engine, experiment_id).state == "cancelled"
 
 
-def test_wall_timer_ends_the_child_with_parent_and_watchdog_gone(contained):
+def test_wall_timer_ends_the_child_with_parent_and_watchdog_gone(contained, tmp_path):
     client, engine, actor, experiment_id, host = contained
-    supervisor = _supervisor("spin_uncooperative", RESPONSE_WALL_DEADLINE_SECONDS="4", RESPONSE_SQL_DEADLINE_SECONDS="3")
+    running = tmp_path / "computation-ready"
+    supervisor = _supervisor(
+        "spin_uncooperative", RESPONSE_WALL_DEADLINE_SECONDS="4",
+        RESPONSE_SQL_DEADLINE_SECONDS="3", CONTAINMENT_EXTRACTION_READY_PATH=str(running),
+    )
     assert supervisor.stdout.readline().strip() == "ready"
-    attempt = _wait(lambda: (row := _attempt(engine, experiment_id)) and row.child_pid and row)
+    _wait(running.exists)
+    attempt = _attempt(engine, experiment_id)
+    assert attempt.backend_pid is None
     pid, ticks = attempt.child_pid, attempt.child_start_ticks
     _kill(supervisor)
     assert _alive(pid, ticks)

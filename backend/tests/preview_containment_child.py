@@ -47,9 +47,9 @@ def scripted(claim, *, database_url, storage_root, stop):
             else:
                 connection.execute(text("SELECT 1"))
         guard.clear_backend()
+        if marker := os.environ.get("PREVIEW_RUNNING_MARKER"):
+            Path(marker).touch()
         if mode == "spin_cooperative":
-            if marker := os.environ.get("PREVIEW_RUNNING_MARKER"):
-                Path(marker).touch()
             while True:
                 guard.check_active()
                 sum(range(10_000))
