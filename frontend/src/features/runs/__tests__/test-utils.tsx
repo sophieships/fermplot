@@ -95,45 +95,6 @@ export function generateTestRuns(count: number, overrides: Partial<RunView> = {}
   );
 }
 
-export function getByTestId(container: HTMLElement, testId: string) {
-  const element = container.querySelector(`[data-testid="${testId}"]`);
-  if (!element) {
-    throw new Error(`Element with testId "${testId}" not found`);
-  }
-  return element;
-}
-
-export function getAllByTestId(container: HTMLElement, testId: string) {
-  return Array.from(container.querySelectorAll(`[data-testid="${testId}"]`));
-}
-
-export function findCheckboxes(container: HTMLElement) {
-  return Array.from(container.querySelectorAll('input[type="checkbox"]'));
-}
-
-export function findButtons(container: HTMLElement) {
-  return Array.from(container.querySelectorAll('button'));
-}
-
-export function mockFileDownload() {
-  const mockElement = {
-    click: vi.fn(),
-    href: '',
-    download: '',
-    style: { display: '' },
-  };
-
-  vi.spyOn(document, 'createElement').mockReturnValue(mockElement as unknown as HTMLAnchorElement);
-  vi.spyOn(document.body, 'appendChild').mockImplementation(
-    () => mockElement as unknown as HTMLAnchorElement
-  );
-  vi.spyOn(document.body, 'removeChild').mockImplementation(
-    () => mockElement as unknown as HTMLAnchorElement
-  );
-
-  return mockElement;
-}
-
 export function dataRows(): HTMLElement[] {
   return screen.getAllByRole('row').filter((row) => row.id.startsWith('runs-row-'));
 }

@@ -47,7 +47,6 @@ const derivedMetricResponse = {
   created_at: '2026-08-10T09:00:00Z',
 };
 
-
 describe('analysis API client', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
 
@@ -161,6 +160,6 @@ describe('analysis API client', () => {
       })
     );
     expect(recomputed.metrics).toHaveLength(1);
-    expect(recomputed.analysis_run.id).toBe(analysisRunId);
+    expect(recomputed.analysis_run).toMatchObject({ id: analysisRunId, status: 'completed' });
   });
 });

@@ -109,7 +109,7 @@ describe('RunTimeSeriesChart', () => {
   });
 
   it('lays the multi-axis grid out from the measured width', () => {
-    const { container } = render(
+    const { container, unmount } = render(
       <RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />
     );
     reportWidth(1187);
@@ -117,23 +117,13 @@ describe('RunTimeSeriesChart', () => {
     expect(observed).toEqual([container.firstChild]);
 
     expect(lastGridRight()).toBe(axisLayout(1150, [1, 2, 3, 4]).gridRight);
-  });
-
-  it('ignores a collapsed container rather than reading it as no room', () => {
-    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
-    const before = mocks.options.length;
-    reportWidth(0);
-
-    expect(mocks.options.length).toBe(before);
-  });
-
-  it('does not rebuild the option for a resize within one step', () => {
-    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
-    reportWidth(1187);
-    const afterFirst = mocks.options.length;
+    const afterResize = mocks.options.length;
     reportWidth(1163);
-
-    expect(mocks.options.length).toBe(afterFirst);
+    reportWidth(0);
+    expect(mocks.options).toHaveLength(afterResize);
+    expect(mocks.renderProps.at(-1)).toEqual({ notMerge: true, lazyUpdate: undefined });
+    unmount();
+    expect(disconnects).toBe(1);
   });
 
   it('never measures a single-axis run, so a resize cannot reset its zoom', () => {
@@ -161,24 +151,6 @@ describe('RunTimeSeriesChart', () => {
       ...RUN_CHART_HEIGHT_CLASS.split(' ')
     );
     expect(lastHeight()).toBe('100%');
-  });
-
-  it('renders a phone mount once, so it builds one option', () => {
-    vi.stubGlobal('innerWidth', 390);
-    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
-
     expect(mocks.options).toHaveLength(1);
-  });
-
-  it('replaces the option rather than merging it, without deferring the render', () => {
-    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
-
-    expect(mocks.renderProps.at(-1)).toEqual({ notMerge: true, lazyUpdate: undefined });
-  });
-
-  it('disconnects the observer on unmount', () => {
-    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />).unmount();
-
-    expect(disconnects).toBe(1);
   });
 });

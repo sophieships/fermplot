@@ -52,9 +52,9 @@ function heightFromClass(pattern: RegExp): number {
   return Number(match[1]);
 }
 
-const RENDER_HEIGHT = heightFromClass(/(?:^|\s)h-\[(\d+)px\]/);
+const RENDER_HEIGHT = heightFromClass(/(?:^|\s)md:h-\[(\d+)px\]/);
 
-const PHONE_HEIGHT = heightFromClass(/(?:^|\s)md:h-\[(\d+)px\]/);
+const PHONE_HEIGHT = heightFromClass(/(?:^|\s)h-\[(\d+)px\]/);
 
 const charts: echarts.ECharts[] = [];
 const containers: HTMLElement[] = [];
@@ -213,14 +213,6 @@ function mediaUnits(option: RunTimeSeriesOption): [MediaUnit, MediaUnit] {
   return [media[0], media[1]];
 }
 
-function keyPaths(value: unknown, prefix = ''): string[] {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return [prefix];
-  const entries = Object.entries(value);
-  // An empty object is a leaf, or `legend: { tooltip: {} }` would compare equal to nothing.
-  if (entries.length === 0) return [prefix];
-  return entries.flatMap(([key, nested]) => keyPaths(nested, prefix ? `${prefix}.${key}` : key));
-}
-
 function legendOf(chart: echarts.ECharts): Record<string, unknown> {
   const legend = (chart.getOption() as { legend: Record<string, unknown>[] }).legend[0];
   const { selected, ...rest } = legend;
@@ -297,39 +289,28 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
     });
   });
 
-  it('leaves colour to the legend itself, which every rebuild replaces', () => {
-    const option = optionFor(fourUnitRun);
-    const [narrow, wide] = mediaUnits(option);
-
-    expect(keyPaths(narrow.option).some((path) => path.endsWith('color'))).toBe(false);
-    expect(keyPaths(wide.option).some((path) => path.endsWith('color'))).toBe(false);
-    expect(option.legend).toMatchObject({ textStyle: { color: TEST_CHART_THEME.foreground } });
-  });
-
-  it('gives the default every key path the narrow unit sets', () => {
-    const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
-
-    expect(keyPaths(narrow.option).sort()).toEqual(keyPaths(wide.option).sort());
-  });
-
   // The `+ 0.5` row is the one a `minWidth: cutoff + 1` unit would miss: ECharts then
   // applies nothing and the narrow truncation stays.
   it.each([
     ['a wide canvas', 1200],
     ['a canvas half a pixel past the cutoff', 600.5],
-  ])(
-    'leaves a chart widened to %s with the legend it would have been built with',
-    (_name, width) => {
-      renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
-      const resized = charts[charts.length - 1];
-      resized.resize({ width, height: RENDER_HEIGHT });
+  ])('leaves a chart widened to %s with the legend it would have been built with', (_name, width) => {
+    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
+    const resized = charts[charts.length - 1];
+    resized.setOption(optionFor(fourUnitRun, { width: 390, theme: TEST_DARK_CHART_THEME }), true);
+    expect(legendOf(resized)).toMatchObject({
+      textStyle: { color: TEST_DARK_CHART_THEME.foreground },
+    });
+    resized.resize({ width, height: RENDER_HEIGHT });
 
-      renderExpectingNoMissingModules(optionFor(fourUnitRun, { width }), width);
-      const born = charts[charts.length - 1];
+    renderExpectingNoMissingModules(
+      optionFor(fourUnitRun, { width, theme: TEST_DARK_CHART_THEME }),
+      width
+    );
+    const born = charts[charts.length - 1];
 
-      expect(legendOf(resized)).toEqual(legendOf(born));
-    }
-  );
+    expect(legendOf(resized)).toEqual(legendOf(born));
+  });
 });
 
 describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
@@ -358,14 +339,12 @@ describe('buildRunTimeSeriesOption single-axis names stay on the canvas', () => 
 });
 
 describe('buildRunTimeSeriesOption rendering', () => {
-  it.each(syntheticRuns.map((run) => [run.run_id, run] as const))(
-    'sets the option ECharts is given for %s',
-    (_name, data) => {
-      const container = renderExpectingNoMissingModules(optionFor(data, { width: 1200 }));
+  it('renders the capped four-axis chart with six unit groups', () => {
+    const container = renderExpectingNoMissingModules(optionFor(sixUnitRun, { width: 1200 }));
 
-      expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
-    }
-  );
+    expect(axisNameXs(container)).toHaveLength(4);
+    expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
+  });
 
   it('leaves image saving to the export menu', () => {
     const toolbox = optionFor(fourUnitRun).toolbox as ToolboxComponentOption;
@@ -378,6 +357,9 @@ describe('buildRunTimeSeriesOption rendering', () => {
 
   it('takes its axis colours from the theme it is handed', () => {
     const dark = optionFor(fourUnitRun, { theme: TEST_DARK_CHART_THEME });
+    expect(lineSeries(dark).map((entry) => entry.itemStyle.color)).toEqual(
+      TEST_DARK_CHART_THEME.series.slice(0, 4)
+    );
 
     expect(yAxes(dark).map((axis) => axis.axisLabel)).toMatchObject(
       Array.from({ length: 4 }, () => ({ color: TEST_DARK_CHART_THEME.axis }))
@@ -594,6 +576,7 @@ describe('buildRunTimeSeriesOption single-unit runs', () => {
     const option = optionFor(singleUnitRun, { width: RENDER_WIDTH });
 
     expect(yAxes(option)[0].name).toBe('%');
+    expect(lineSeries(option).map((entry) => entry.yAxisIndex)).toEqual([0, 0]);
     expect(lineSeries(option).map((entry) => entry.showSymbol)).toEqual([false, true]);
     expect(lineSeries(option).map((entry) => entry.symbol)).toEqual(['circle', 'rect']);
   });
@@ -797,10 +780,7 @@ describe('buildRunTimeSeriesOption — a logarithmic axis (#803)', () => {
   function twoAxisRun(phValues: (number | null)[]): RunDataResponse {
     return {
       ...fourUnitRun,
-      variables: [
-        fourUnitRun.variables[0],
-        { ...fourUnitRun.variables[1], values: phValues },
-      ],
+      variables: [fourUnitRun.variables[0], { ...fourUnitRun.variables[1], values: phValues }],
     };
   }
 

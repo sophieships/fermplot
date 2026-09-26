@@ -301,15 +301,17 @@ describe('buildCompareOverlayOption', () => {
 });
 
 describe('offline overlay quality', () => {
-  it('draws suspect offline observations with hollow markers on their axis', () => {
+  it('draws every offline observation with its quality marker and no connecting line', () => {
     const option = optionFor([
       panel({
         offline: true,
         series: [
           runSeries({
+            points: [],
             assayPoints: [
               { hours: 0, value: 1, quality: 'suspect' },
               { hours: 12, value: 2, quality: 'good' },
+              { hours: 24, value: 3, quality: 'bad' },
             ],
             flaggedPoints: [],
           }),
@@ -317,12 +319,12 @@ describe('offline overlay quality', () => {
       }),
     ]);
     const markers = flaggedSeriesOf(option);
-    expect(markers).toHaveLength(1);
-    expect(markers[0]).toMatchObject({
-      data: [[0, 1]],
-      yAxisIndex: 0,
-      symbol: 'circle',
-      itemStyle: { color: 'transparent' },
-    });
+    expect(markers).toHaveLength(3);
+    expect(markers).toMatchObject([
+      { data: [[12, 2]], yAxisIndex: 0, itemStyle: { color: panelSlotColor(0, TEST_CHART_THEME) } },
+      { data: [[0, 1]], yAxisIndex: 0, symbol: 'circle', itemStyle: { color: 'transparent' } },
+      { data: [[24, 3]], yAxisIndex: 0, symbol: 'diamond', itemStyle: { color: 'transparent' } },
+    ]);
+    expect(runSeriesOf(option)).toEqual([]);
   });
 });

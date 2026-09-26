@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { jsonResponse } from '@/__tests__/json-response';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../../client';
 import { ValidationError } from '../../errors';
@@ -33,13 +34,6 @@ const principal = {
   context_required: false,
 };
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
 function lastRequest(): { url: string; init: RequestInit } {
   const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
   return { url, init };
@@ -66,6 +60,7 @@ describe('authAPI', () => {
     });
     expect(new Headers(init.headers).has('X-Workspace-ID')).toBe(false);
     expect(result.display_name).toBe('Ada');
+    expect(result.active_workspace?.name).toBe('Lab');
   });
 
   it.each([
@@ -81,7 +76,7 @@ describe('authAPI', () => {
         }),
     ],
   ])('does not retry a 429 from %s', async (_route, call) => {
-    fetchMock.mockResolvedValue(jsonResponse({ detail: 'rate limited' }, 429));
+    fetchMock.mockResolvedValue(jsonResponse({ detail: 'rate limited' }, { status: 429 }));
 
     await expect(call()).rejects.toMatchObject({ status: 429 });
 
@@ -100,17 +95,40 @@ describe('authAPI', () => {
     expect(lastRequest().url).toBe('http://localhost:3100/api/auth/logout');
   });
 
-  it('parses the refreshed principal', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse(principal));
+  it('parses a refreshed service principal with nullable email and no active workspace', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        ...principal,
+        principal_type: 'service',
+        email: null,
+        roles: ['custom-platform-role'],
+        platform_roles: ['custom-platform-role'],
+        workspaces: [],
+        active_workspace: null,
+      })
+    );
 
     const result = await authAPI.refresh();
 
     expect(lastRequest().url).toBe('http://localhost:3100/api/auth/refresh');
-    expect(result.id).toBe(principal.id);
+    expect(result).toMatchObject({ id: principal.id, principal_type: 'service', email: null });
+  });
+
+  it('rejects a login response with a malformed active workspace', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        ...principal,
+        active_workspace: { ...workspace, id: 'not-a-uuid' },
+      })
+    );
+
+    await expect(authAPI.login({ email: 'ada@example.com', password: 'secret' })).rejects.toThrow(
+      ValidationError
+    );
   });
 
   it('posts an access request and accepts the 202 acknowledgement', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'received' }, 202));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'received' }, { status: 202 }));
 
     await authAPI.requestAccess({
       email: 'new@example.com',
@@ -172,7 +190,7 @@ describe('authAPI', () => {
   });
 
   it('posts a forgot-password request and accepts the 202 acknowledgement', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'received' }, 202));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'received' }, { status: 202 }));
 
     const result = await authAPI.forgotPassword({ email: '  Ada@Example.com ' });
 

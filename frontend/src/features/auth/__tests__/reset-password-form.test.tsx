@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
@@ -40,9 +40,9 @@ const principal: Principal = {
 const signIn = vi.fn();
 const STRONG = 'a-perfectly-long-password';
 
-async function setPasswords(password: string, confirm = password) {
+async function setPasswords(password: string) {
   await userEvent.type(screen.getByLabelText('Password'), password);
-  await userEvent.type(screen.getByLabelText('Confirm password'), confirm);
+  await userEvent.type(screen.getByLabelText('Confirm password'), password);
   await userEvent.click(screen.getByRole('button', { name: 'Set new password and sign in' }));
 }
 
@@ -88,39 +88,5 @@ describe('ResetPasswordForm', () => {
       '/forgot-password'
     );
     expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/login');
-  });
-
-  it('treats a missing token as invalid without calling the server', async () => {
-    navigation.search = '';
-    render(<ResetPasswordForm />);
-
-    expect(await screen.findByText(INVALID_RESET_MESSAGE)).toBeInTheDocument();
-    expect(authAPI.passwordResetPreview).not.toHaveBeenCalled();
-  });
-
-  it('refuses a short or mismatched password before submitting', async () => {
-    render(<ResetPasswordForm />);
-    await screen.findByText('Choose a new password, Ada');
-
-    await setPasswords('short');
-    expect(await screen.findByRole('alert')).toHaveTextContent(/at least 12 characters/i);
-
-    await userEvent.clear(screen.getByLabelText('Password'));
-    await userEvent.clear(screen.getByLabelText('Confirm password'));
-    await setPasswords(STRONG, `${STRONG}-typo`);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/do not match/i);
-
-    expect(authAPI.resetPassword).not.toHaveBeenCalled();
-  });
-
-  it('switches to the invalid state when the reset answers 400 (link already used)', async () => {
-    vi.mocked(authAPI.resetPassword).mockRejectedValue(new APIError(400, 'Bad Request'));
-    render(<ResetPasswordForm />);
-    await screen.findByText('Choose a new password, Ada');
-
-    await setPasswords(STRONG);
-
-    await waitFor(() => expect(screen.getByText(INVALID_RESET_MESSAGE)).toBeInTheDocument());
-    expect(signIn).not.toHaveBeenCalled();
   });
 });

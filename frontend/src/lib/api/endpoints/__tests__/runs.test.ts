@@ -1,3 +1,4 @@
+import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import {
   fixtureDescriptor,
@@ -158,12 +159,7 @@ describe('runsAPI.getConditional', () => {
   });
 
   it('validates a changed response and retains its ETag', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify(runDetailResponse), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json', ETag: '"r8"' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(runDetailResponse, { headers: { ETag: '"r8"' } }));
 
     const result = await runsAPI.getConditional(runAId, '"r7"');
 
@@ -178,12 +174,7 @@ describe('runsAPI.getData', () => {
 
   beforeEach(() => {
     mockFetch.mockReset();
-    mockFetch.mockResolvedValue(
-      new Response(JSON.stringify(runDataResponse), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValue(jsonResponse(runDataResponse));
   });
 
   it('serializes metric selectors as repeated keys with both inclusive bounds', async () => {
@@ -197,8 +188,14 @@ describe('runsAPI.getData', () => {
 
     expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
       path: `/api/runs/${runAId}/data`,
-      params: { max_points: '250', quality: 'good,suspect', metrics: ['pH', 'DO percent'],
-        start_hours: '1.5', end_hours: '24', series_representation: 'acquisition-v1' },
+      params: {
+        max_points: '250',
+        quality: 'good,suspect',
+        metrics: ['pH', 'DO percent'],
+        start_hours: '1.5',
+        end_hours: '24',
+        series_representation: 'acquisition-v1',
+      },
     });
   });
 
@@ -219,12 +216,7 @@ describe('runsAPI.compare', () => {
   });
 
   it('posts comparison requests to the backend-backed runs route', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify(comparisonResponse), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(comparisonResponse));
 
     const request = {
       run_ids: [runAId, runBId],
@@ -250,21 +242,15 @@ describe('runsAPI.compare', () => {
 
   it('validates comparison responses from the backend', async () => {
     mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          ...comparisonResponse,
-          series: [
-            {
-              ...comparisonResponse.series[0],
-              point_count: 99,
-            },
-          ],
-        }),
-        {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }
-      )
+      jsonResponse({
+        ...comparisonResponse,
+        series: [
+          {
+            ...comparisonResponse.series[0],
+            point_count: 99,
+          },
+        ],
+      })
     );
 
     await expect(runsAPI.compare({ run_ids: [runAId, runBId] })).rejects.toThrow(ValidationError);
@@ -274,30 +260,14 @@ describe('runsAPI.compare', () => {
 describe('runsAPI.update', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
 
-  const runDetail = {
-    id: runAId,
-    name: 'Renamed run',
-    description: 'A description',
-    status: 'completed',
-    catalog_fingerprint: 'a'.repeat(64),
-    data_revision: '7',
-    origin_ts_utc: null,
-    origin_kind: null,
-    created_at: '2026-08-01T00:00:00Z',
-    updated_at: '2026-08-02T00:00:00Z',
-  };
+  const runDetail = { ...runDetailResponse, name: 'Renamed run', description: 'A description' };
 
   beforeEach(() => {
     mockFetch.mockReset();
   });
 
   it('patches the run route with the parsed body', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify(runDetail), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(runDetail));
 
     const result = await runsAPI.update(runAId, {
       name: '  Renamed run  ',
@@ -313,12 +283,7 @@ describe('runsAPI.update', () => {
   });
 
   it('encodes the run id into the path', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify(runDetail), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(runDetail));
 
     await runsAPI.update('a/b?c', { status: 'completed' });
 
@@ -329,12 +294,7 @@ describe('runsAPI.update', () => {
   });
 
   it('measures the name the server will see, not the one that was typed', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify(runDetail), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(runDetail));
 
     await runsAPI.update(runAId, { name: `${'a'.repeat(255)}   ` });
 
@@ -368,20 +328,10 @@ describe('runsAPI.get', () => {
 
   it.each(['archived', 'draft'])('parses a run whose status is %s', async (status) => {
     mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          id: runAId,
-          name: 'Run A',
-          status,
-          catalog_fingerprint: 'a'.repeat(64),
-          data_revision: '7',
-          origin_ts_utc: null,
-          origin_kind: null,
-          created_at: '2026-08-01T00:00:00Z',
-          updated_at: '2026-08-01T00:00:00Z',
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
+      jsonResponse({
+        ...runDetailResponse,
+        status,
+      })
     );
 
     await expect(runsAPI.get(runAId)).resolves.toMatchObject({ status });
@@ -389,21 +339,11 @@ describe('runsAPI.get', () => {
 
   it('exposes the wire `metadata` bag as run_metadata', async () => {
     mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          id: runAId,
-          name: 'Run A',
-          status: 'completed',
-          catalog_fingerprint: 'a'.repeat(64),
-          data_revision: '7',
-          origin_ts_utc: null,
-          origin_kind: null,
-          created_at: '2026-08-01T00:00:00Z',
-          updated_at: '2026-08-01T00:00:00Z',
-          metadata: { site: 'Singapore MSAT', scale_l: 2.0 },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
+      jsonResponse({
+        ...runDetailResponse,
+        status: 'completed',
+        metadata: { site: 'Singapore MSAT', scale_l: 2.0 },
+      })
     );
 
     await expect(runsAPI.get(runAId)).resolves.toMatchObject({

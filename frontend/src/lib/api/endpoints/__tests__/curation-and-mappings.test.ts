@@ -1,3 +1,4 @@
+import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
@@ -93,12 +94,7 @@ describe('curation and metric mapping API clients', () => {
   });
 
   it('validates and posts curation selection actions', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify(actionResponse), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(actionResponse));
 
     const result = await curationAPI.markSuspect({
       measurement_ids: [measurementId],
@@ -130,26 +126,15 @@ describe('curation and metric mapping API clients', () => {
   it('loads and confirms metric mappings with response schemas', async () => {
     mockFetch
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            mappings: [mappingResponse],
-            total: 1,
-            limit: 200,
-            offset: 0,
-            has_more: false,
-          }),
-          {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }
-        )
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ ...mappingResponse, is_confirmed: true }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
+        jsonResponse({
+          mappings: [mappingResponse],
+          total: 1,
+          limit: 200,
+          offset: 0,
+          has_more: false,
         })
-      );
+      )
+      .mockResolvedValueOnce(jsonResponse({ ...mappingResponse, is_confirmed: true }));
 
     const mappings = await metricMappingsAPI.listForRun(runId, { confirmation_state: 'all' });
     const confirmed = await metricMappingsAPI.confirm(mappingId);
@@ -170,14 +155,11 @@ describe('curation and metric mapping API clients', () => {
     'explicit_unresolved',
   ])('retains unit resolution %s and the reported symbol', async (unitResolution) => {
     mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          ...mappingResponse,
-          unit_resolution: unitResolution,
-          unit_symbol_raw: 'source symbol',
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
+      jsonResponse({
+        ...mappingResponse,
+        unit_resolution: unitResolution,
+        unit_symbol_raw: 'source symbol',
+      })
     );
 
     const result = await metricMappingsAPI.update(mappingId, { clear_unit: true });

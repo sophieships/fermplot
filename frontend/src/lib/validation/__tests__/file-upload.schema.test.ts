@@ -29,24 +29,15 @@ describe('File Upload Schemas', () => {
         file_id: null,
         job_id: null,
         is_duplicate: true,
-        time_ranges: { 'OD 600': [0, 24] },
+        time_ranges: { 'OD 600': [0], temperature: [0, 24] },
+        resolution_status: null,
       };
       const parsed = FileUploadResponseSchema.parse(duplicateResponse);
       expect(parsed.file_id).toBeNull();
       expect(parsed.run_id).toBe(VALID_UUID);
       expect(parsed.is_duplicate).toBe(true);
-    });
-
-    it('should accept a time_ranges entry that is not a pair', () => {
-      expect(() =>
-        FileUploadResponseSchema.parse({ ...baseResponse, time_ranges: { 'OD 600': [0] } })
-      ).not.toThrow();
-    });
-
-    it('should accept the null resolution_status the backend model can emit', () => {
-      expect(() =>
-        FileUploadResponseSchema.parse({ ...baseResponse, resolution_status: null })
-      ).not.toThrow();
+      expect(parsed.time_ranges).toEqual({ 'OD 600': [0], temperature: [0, 24] });
+      expect(parsed.resolution_status).toBeNull();
     });
 
     it('should default is_duplicate to false when the field is absent', () => {

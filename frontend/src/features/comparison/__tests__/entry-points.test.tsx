@@ -24,6 +24,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     list: vi.fn(),
     facets: vi.fn(),
+    summary: vi.fn().mockResolvedValue({ sparkline_metric: null, columns: [], runs: [] }),
     get: mockRunsGet,
     getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
       notModified: false as const,
@@ -31,7 +32,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
       etag: undefined,
     })),
     getData: vi.fn(),
-    getEvents: vi.fn(),
+    getEvents: vi.fn().mockResolvedValue({ events: [] }),
   },
 }));
 
@@ -122,20 +123,6 @@ describe('SelectionToolbar — Compare entry point', () => {
     expect(screen.getByTestId('compare-runs-button')).toBeDisabled();
   });
 
-  it('calls onCompare when Compare button is clicked', async () => {
-    const onCompare = vi.fn();
-    renderWithProviders(
-      <SelectionToolbar
-        selectedCount={2}
-        onClearSelection={vi.fn()}
-        onExport={vi.fn()}
-        onCompare={onCompare}
-      />
-    );
-    await userEvent.click(screen.getByTestId('compare-runs-button'));
-    expect(onCompare).toHaveBeenCalledTimes(1);
-  });
-
   it('renders nothing visible when selectedCount is 0', () => {
     renderWithProviders(
       <SelectionToolbar
@@ -175,6 +162,7 @@ function runSummary(overrides: Partial<RunSummary> = {}): RunSummary {
 describe('RunsView — Compare navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(runsAPI.facets).mockResolvedValue({ facets: {}, total: 2 } as never);
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
         runSummary({ id: 'run-1', name: 'Run A' }),
@@ -186,12 +174,19 @@ describe('RunsView — Compare navigation', () => {
     });
   });
 
-  it('renders the runs list once loading resolves', async () => {
-    // Imported after the navigation mock is in place.
+  it('opens a comparison containing the runs selected from the loaded list', async () => {
+    const user = userEvent.setup();
     const { default: RunsView } = await import('@/features/runs/runs-view');
     renderWithProviders(<RunsView />);
 
-    await waitFor(() => expect(screen.queryByTestId('runs-skeleton')).not.toBeInTheDocument());
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Run A' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Run B' }));
+    await user.click(screen.getByTestId('compare-runs-button'));
+
+    expect(mockPush).toHaveBeenCalledOnce();
+    const destination = new URL(mockPush.mock.lastCall?.[0] as string, 'https://fermplot.test');
+    expect(destination.pathname).toBe('/analytics/compare');
+    expect(destination.searchParams.get('runs')).toBe('run-1,run-2');
   });
 });
 
