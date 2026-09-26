@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
@@ -47,6 +47,11 @@ vi.mock('@/providers/auth-provider', () => ({
 
 const summaryRead = vi.mocked(studyResultsAPI.summary);
 const lastParams = () => summaryRead.mock.calls.at(-1)![1];
+
+// ECharts transformation inside next/dynamic can exhaust findByRole before React renders.
+beforeAll(async () => {
+  await import('../components/results-summary-plot');
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

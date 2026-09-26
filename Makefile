@@ -1,4 +1,4 @@
-.PHONY: test-integration ci-attest test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
+.PHONY: ci-performance test-integration ci-attest test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -28,13 +28,14 @@ help:
 	@echo "  make ci-frontend-build     Just the production build"
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
-	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to it)"
+	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to a checkout-owned database)"
 	@echo "  make ci-security           Run backend dependency audit"
 	@echo "  make canonical-unit-rollout  Preview/apply a reviewed global catalog and historical assay plan"
 	@echo "  make pilot-catalogue       Inspect the catalogue or validate an explicit reviewed pilot plan"
 	@echo "  make scientific-readiness  Inventory historical units or apply one reviewed workspace batch"
 	@echo "  make ci-scientific         Run scientific corpus and independent scalar/unit goldens"
 	@echo "  make ci-scientific-candidate-verify  Check complete candidates for an explicit invocation"
+	@echo "  make ci-performance        Run isolated wall-clock budgets on an idle machine"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -158,13 +159,17 @@ CI_UNIT_WORKERS ?= 4
 UNIT_PYTEST_ARGS := -n $(CI_UNIT_WORKERS) --dist=worksteal
 ci-backend-unit:
 	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) tests -m "not integration"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) tests -m "not integration and not performance"
 
-# pytest exits 5 when every selected file holds only integration cases.
+ci-performance:
+	$(BACKEND_SYNC)
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n 0 --durations=0 tests -m performance
+
+# pytest exits 5 when the selected files contain only deselected cases.
 test-unit:
 	@test -n "$(TEST_PATHS)" || { echo "test-unit requires TEST_PATHS" >&2; exit 1; }
 	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) $(TEST_PATHS) -m "not integration" || [ $$? -eq 5 ]
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) $(TEST_PATHS) -m "not integration and not performance" || [ $$? -eq 5 ]
 
 # ruff from the locked `lint` group, not `uvx`, so the enforced version cannot drift from uv.lock.
 ci-backend-docstyle:
@@ -212,7 +217,8 @@ ci-docs:
 	test -f backend/docs/sphinx/_build/html/database/index.html
 	test -f backend/docs/sphinx/_build/html/_static/schema-diagram.png
 
-TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test
+CHECKOUT_TAG := $(shell python3 -c 'import hashlib, pathlib; print(hashlib.sha256(str(pathlib.Path.cwd().resolve()).encode()).hexdigest()[:8])')
+TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_$(CHECKOUT_TAG)
 TEST_MIGRATION_DATABASE_URL ?= $(TEST_DATABASE_URL)
 export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
 # RATE_LIMIT_* raised: the suite's bursty upload/verify cases 429 under the defaults.
@@ -222,15 +228,12 @@ INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durat
 
 # No up-front migration: each pytest worker migrates its own template from the
 # frozen baseline (backend/tests/conftest.py).
-# The closing prune is its own recipe line, so make stops before it when pytest
-# fails and a failed run keeps its worker databases for a post-mortem.
+# The guarded runner owns the database through reset, pytest, and successful pruning.
 ci-integration: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale and not containment and not export_containment"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale and not containment and not export_containment"
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
 
 # ci-integration for selected files; a partial run cannot satisfy `report verify`.
 TEST_PATHS ?=
@@ -238,9 +241,7 @@ test-integration: test-db-check
 	@test -n "$(TEST_PATHS)" || { echo "test-integration requires TEST_PATHS" >&2; exit 1; }
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) $(TEST_PATHS) -m "integration and not scale and not containment and not export_containment"
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) $(TEST_PATHS) -m "integration and not scale and not containment and not export_containment"
 
 SCIENTIFIC_REGRESSION_OUTPUT ?= $(CURDIR)/.scientific-regression
 export SCIENTIFIC_REGRESSION_OUTPUT
@@ -252,7 +253,7 @@ SCIENTIFIC_PYTEST_ARGS ?=
 
 ci-scientific-unit:
 	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n $(CI_UNIT_WORKERS) --dist=worksteal tests/test_scientific_methods.py tests/test_scientific_specs.py tests/test_unit_conversion.py tests/test_scientific_regression_contract.py -m "not integration"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n $(CI_UNIT_WORKERS) --dist=worksteal tests/test_scientific_methods.py tests/test_scientific_specs.py tests/test_unit_conversion.py tests/test_scientific_regression_contract.py -m "not integration and not performance"
 
 ci-scientific-candidate-verify:
 	$(BACKEND_SYNC)
@@ -263,14 +264,11 @@ ci-scientific: ci-scientific-case
 
 ci-scientific-case: ci-scientific-unit test-db-check
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests/test_scientific_regression.py -m integration $(SCIENTIFIC_PYTEST_ARGS)
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests/test_scientific_regression.py -m integration $(SCIENTIFIC_PYTEST_ARGS)
 
 ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py tests/test_screening_import_fault_injection.py -m "integration and fault_injection"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py tests/test_screening_import_fault_injection.py -m "integration and fault_injection"
 
 ci-response-containment:
 	$(BACKEND_SYNC)
@@ -282,15 +280,15 @@ ci-export-containment:
 
 ci-scale: test-db-check
 	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests -m "integration and scale"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n 1 --durations=0 tests -m "integration and scale"
 
 coverage: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run coverage erase
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale and not containment and not export_containment"
+	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest --cov=app --cov-report= tests -m "not integration and not performance"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale and not containment and not export_containment"
+	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
 
 # UV_NO_SYNC: a plain `uv run` re-syncs the default dev groups, undoing the lane's sync.
 test-db-check:

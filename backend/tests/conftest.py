@@ -23,6 +23,7 @@ from app.db.test_database import (  # noqa: E402
     clone_test_database,
     derive_worker_database_configs,
     rebuild_template_database,
+    own_test_database,
     validate_test_upload_storage_path,
 )
 
@@ -38,6 +39,8 @@ else:
 _INTEGRATION_CONFIG: DatabaseConfig | None = None
 _INTEGRATION_TEMPLATE_CONFIG: DatabaseConfig | None = None
 _INTEGRATION_RAN = False
+_DATABASE_OWNERSHIP = ExitStack()
+_BASE_INTEGRATION_CONFIG: DatabaseConfig | None = None
 
 # Unit-test collection must not inherit either runtime credential. Integration
 # execution installs only the pair that passed the explicit safety guard.
@@ -55,6 +58,18 @@ else:
 # Upload modules resolve these at import time, so ambient paths must be replaced
 # before any application module can observe them.
 os.environ["UPLOAD_STORAGE_DIR"] = str(_UPLOAD_PATH)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionstart(session):
+    """Acquire ownership before xdist can start a destructive worker fixture."""
+    if _BASE_INTEGRATION_CONFIG is not None and not session.config.option.collectonly:
+        _DATABASE_OWNERSHIP.enter_context(own_test_database(_BASE_INTEGRATION_CONFIG))
+
+
+def pytest_unconfigure(config):
+    """Release database ownership after workers and session cleanup finish."""
+    _DATABASE_OWNERSHIP.close()
 
 
 @pytest.fixture(scope="session")
@@ -109,6 +124,13 @@ def guarded_database(requires_postgres):
 
 
 @pytest.fixture(autouse=True)
+def disable_rate_limiting(monkeypatch):
+    from app.core.rate_limit import limiter
+
+    monkeypatch.setattr(limiter, "enabled", False)
+
+
+@pytest.fixture(autouse=True)
 def reject_postgres_from_non_integration_tests(request, monkeypatch):
     """Fail any PostgreSQL connection that is not explicitly integration-marked."""
     if request.node.get_closest_marker("integration") is not None:
@@ -148,11 +170,8 @@ def client():
         import magic  # noqa: F401
     except ImportError as exc:
         pytest.skip(f"libmagic not available: {exc}")
-    from app.core.rate_limit import limiter
     from app.main import app
 
-    # Rate limiting is disabled here; test_rate_limit_configuration.py re-enables it locally.
-    limiter.enabled = False
     return TestClient(app)
 
 
