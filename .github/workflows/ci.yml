@@ -243,13 +243,14 @@ jobs:
       # to integration mode at import time when TEST_DATABASE_URL is set.
       - name: Run unit tests
         env:
+          RATE_LIMIT_DATA: 2/minute
           PYTHONPATH: ${{ github.workspace }}/scripts
         run: >-
           python3 ../scripts/ci_timing.py run --lane ci-backend-unit
           --workers "$CI_UNIT_WORKERS" --junit ../.ci-timings/unit.xml --
           uv run pytest -p ci_timing -n "$CI_UNIT_WORKERS" --dist=worksteal
           --durations=20 --junitxml=../.ci-timings/unit.xml
-          tests -m "not integration"
+          tests -m "not integration and not performance"
 
       - name: Validate production worker compose
         working-directory: .

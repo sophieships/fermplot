@@ -13,7 +13,7 @@ root prints the same target list with one-line descriptions.
 | Diff-owned lanes | root | `make ci-changed BASE_REF=origin/main` | The lanes hosted CI would run for this diff; unknown paths or an empty diff run everything |
 | Inner loop | root | `make test-changed BASE_REF=origin/main` | Tests the diff (including uncommitted work) can affect, selected by import graph (`scripts/test_changed.py`); unclassifiable inputs run the owning lane. Not merge evidence |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
-| Backend unit | `backend` | `uv run pytest -m "not integration"` | Tests that need no PostgreSQL |
+| Backend unit | `backend` | `uv run pytest -m "not integration and not performance"` | Tests that need no PostgreSQL |
 | Backend lint | `backend` | `uv run ruff check .` | Lint and docstring rules from `pyproject.toml` |
 | Focused integration | root | `make test-integration TEST_PATHS=tests/test_runs_api.py` | Selected PostgreSQL tests; skips the scientific-profile verification |
 | Integration | root | `make ci-integration` | Creates the test database if absent, migrates one template per pytest worker, clones a database per case; includes the complete scientific regression profile, excludes `scale` |
@@ -21,6 +21,7 @@ root prints the same target list with one-line descriptions.
 | Scientific candidate verification | root | `make ci-scientific-candidate-verify` | Verify the exact candidate inventory/content for an explicit invocation without database work; environment setup in [scientific regression](scientific-regression.md) |
 | Scientific case debugging | root | `make ci-scientific-case SCIENTIFIC_PYTEST_ARGS='-k CASE_KEY'` | Selected profile cases plus independent goldens; skips complete-profile verification and is not merge evidence |
 | Scale | root | `make ci-scale` | `@pytest.mark.scale` cases (production-sized data); not part of `ci` |
+| Runtime budgets | root | `make ci-performance` | Serial `performance` cases on an idle machine; run before releases and after simulator performance changes |
 | Fault injection | root | `make ci-fault-injection` | The process-level ingestion fault suite, serially (also inside `ci-integration`) |
 | Response containment | root | `make ci-response-containment` | The `@pytest.mark.containment` Linux response runtime suite, in Docker; part of `make ci`, not of `ci-fast`. Each invocation owns a UUID-named image, container, upload volume and `_containment_<uuid>` test database and removes only those. A skipped native case is not containment evidence ([response runtime](ops/response-runtime.md)) |
 | Coverage | root | `make coverage` | Unit + integration with coverage; HTML in `backend/htmlcov/` |
@@ -106,3 +107,27 @@ GitHub-hosted runners with
 
 A green `make ci` is the merge evidence when the hosted run does not start (Actions
 spending limit).
+
+## Concurrent test runs
+
+The Makefile derives a default disposable database name from the checkout path.
+A guarded PostgreSQL run takes a server-side ownership lock before its initial
+reset and retains it through pytest, session cleanup, and successful sibling pruning. A second invocation
+using that base refuses before mutation, including another invocation in the same
+checkout or with the same explicit test DSNs. Use separate validated bases to run
+in parallel. Each pytest process holds a shared lease; a killed parent leaves surviving children
+protected. Inherited ownership binds to the server session PID and start time.
+
+Standalone create, reset, and base-prune commands use the same lock. An explicit
+`--all-test-databases --yes` prune remains a server-wide operator action; stop test
+runs before using it. The disposable-name checks and pruning scope still apply.
+
+Hosted CI retains failing node IDs, phases, and outcomes in the existing
+`.ci-timings/*-phases.ndjson` and JUnit reports. Database contents and uploads are
+cleaned between cases and at session finish; reproduce failures from those reports
+and the scientific evidence.
+
+Ordinary unit gates use `RATE_LIMIT_DATA=2/minute` to exercise repeated refusal
+behavior with few requests. The rate-configuration tests verify the application
+default separately in a fresh process. Performance-marked tests run only through
+`make ci-performance`; focused unit runs and coverage also exclude them.
