@@ -110,7 +110,7 @@ def test_the_first_merged_commit_that_fails_the_red_tests_is_the_culprit(github,
         + "\n"
     )
     github["runs"] = [_run("failure", shas[3]), _run("success", shas[0])]
-    check = "import sys; sys.exit(open('verdict').read() == 'fail')"
+    check = "import sys; print('collected 1 item'); sys.exit(open('verdict').read() == 'fail')"
     env = dict(os.environ, GITHUB_API_URL=github["url"], GITHUB_TOKEN="token")
     result = subprocess.run(
         [
@@ -122,5 +122,5 @@ def test_the_first_merged_commit_that_fails_the_red_tests_is_the_culprit(github,
         env=env, cwd=repo, capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stderr
-    assert f"culprit={shas[2]}" in result.stdout.splitlines()
-    assert "lane=ci-backend-unit" in result.stdout.splitlines()
+    assert result.stdout.splitlines() == [f"culprit={shas[2]}", "lane=ci-backend-unit"]
+    assert "collected 1 item" in result.stderr

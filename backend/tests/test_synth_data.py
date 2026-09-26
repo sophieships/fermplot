@@ -300,25 +300,28 @@ def test_read_manifest_rejects_invalid_phase_or_event(tmp_path, mutate):
 def preview_campaign(tmp_path_factory):
     """Generate the preview campaign once per session, shared across xdist workers.
 
-    The worker that wins the marker generates; the others wait for the manifest the
-    generator writes last. ``test_committed_preview_fixtures_match_fresh_generator_output``
+    The worker that wins the marker generates; the others wait for the sentinel it
+    writes after the generator returns, because the manifest exists, empty, before its
+    rows are written. ``test_committed_preview_fixtures_match_fresh_generator_output``
     never uses this: it is the test that proves a fresh generation still matches.
     """
     shared = tmp_path_factory.getbasetemp()
     if os.environ.get("PYTEST_XDIST_WORKER"):
         shared = shared.parent
     out_dir = shared / "preview_campaign"
+    done = shared / "preview_campaign.done"
     campaign = build_campaign("company_history_preview")
     try:
         os.mkdir(out_dir)
     except FileExistsError:
         deadline = time.monotonic() + 600
-        while not (out_dir / "manifest.jsonl").exists():
+        while not done.exists():
             if time.monotonic() > deadline:
                 raise TimeoutError(f"no preview campaign appeared in {out_dir}")
             time.sleep(0.5)
     else:
         simulate_campaign(campaign, RunRecipe(), out_dir)
+        done.touch()
     artifacts = [
         Artifact(
             csv_path=out_dir / entry["csv_path"],
