@@ -9,6 +9,8 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
+from app.db.test_database import reset_test_database
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -212,6 +214,28 @@ def _refused(engine, statement, parameters=None):
         with engine.begin() as connection:
             connection.execute(text(statement), parameters or {})
     return error.value.orig.sqlstate, error.value.orig.diag.constraint_name
+
+
+def _audit_rows(engine):
+    """Read the retained audit identities and their original chain hashes."""
+    with engine.connect() as connection:
+        return connection.execute(
+            text("SELECT id, row_hash, prev_hash FROM audit_logs ORDER BY id")
+        ).all()
+
+
+@pytest.fixture
+def migration_database(guarded_database):
+    """Provide an empty sibling for tests that exercise historical revisions."""
+    target = guarded_database.for_sibling_database(
+        f"{guarded_database.target.database}_migration"
+    )
+    reset_test_database(target)
+    engine = create_engine(target.migration_database_url)
+    try:
+        yield target, engine
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture

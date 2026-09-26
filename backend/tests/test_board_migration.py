@@ -4,11 +4,12 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.db.test_database import reset_test_database
 from tests.migration_fixtures import (
+    _audit_rows,
+    migration_database as migration_database,
     DIGEST,
     OTHER_DIGEST,
     Graph,
@@ -137,17 +138,6 @@ def _place(connection, placement):
 
 
 @pytest.fixture
-def upgraded(guarded_database):
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_board")
-    reset_test_database(target)
-    engine = create_engine(target.migration_database_url)
-    try:
-        yield target, engine
-    finally:
-        engine.dispose()
-
-
-@pytest.fixture
 def populated(migrated_engine):
     """A board carrying one pinned chart and one narrative that cites it."""
     engine = migrated_engine
@@ -161,8 +151,8 @@ def populated(migrated_engine):
     return engine, placement
 
 
-def test_board_upgrade_preserves_prior_rows_and_admits_its_audit_target(upgraded):
-    target, engine = upgraded
+def test_board_upgrade_preserves_prior_rows_and_admits_its_audit_target(migration_database):
+    target, engine = migration_database
     previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
     assert previous.returncode == 0, previous.stderr
     with engine.begin() as connection:
@@ -174,10 +164,7 @@ def test_board_upgrade_preserves_prior_rows_and_admits_its_audit_target(upgraded
             ),
             {"target_id": str(graph.artifact_id)},
         )
-    with engine.connect() as connection:
-        original = connection.execute(
-            text("SELECT id, row_hash, prev_hash FROM audit_logs ORDER BY id")
-        ).all()
+    original = _audit_rows(engine)
     assert original
 
     head = _alembic(target, "upgrade", "head")
@@ -185,13 +172,8 @@ def test_board_upgrade_preserves_prior_rows_and_admits_its_audit_target(upgraded
     checked = _alembic(target, "check")
     assert checked.returncode == 0, checked.stdout + checked.stderr
 
+    assert _audit_rows(engine) == original
     with engine.connect() as connection:
-        assert (
-            connection.execute(
-                text("SELECT id, row_hash, prev_hash FROM audit_logs ORDER BY id")
-            ).all()
-            == original
-        )
         assert connection.execute(
             text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
             {"id": graph.materialization_id},
@@ -283,27 +265,23 @@ def test_direct_sql_refuses_citations_that_do_not_name_same_board_evidence(popul
         "cited_payload_hash": DIGEST,
     }
 
-    assert _refused(
-        engine, str(_INSERT_CITATION), {**citation, "evidence_item_key": "absent"}
-    ) == ("23503", "board_citations_evidence_fkey")
-
-    assert _refused(
-        engine,
-        str(_INSERT_CITATION),
-        {**citation, "cited_artifact_id": placement.narrative.artifact_id},
-    ) == ("23503", "board_citations_evidence_fkey")
-
-    assert _refused(
-        engine,
-        str(_INSERT_CITATION),
-        {**citation, "item_id": placement.chart_item_id, "ordinal": 0},
-    ) == ("23503", "board_citations_item_fkey")
-
-    assert _refused(
-        engine,
-        str(_INSERT_CITATION),
-        {**citation, "cited_materialization_id": placement.narrative.materialization_id},
-    ) == ("23503", "board_citations_evidence_pin_fkey")
+    for changes, expected in (
+        ({"evidence_item_key": "absent"}, ("23503", "board_citations_evidence_fkey")),
+        (
+            {"cited_artifact_id": placement.narrative.artifact_id},
+            ("23503", "board_citations_evidence_fkey"),
+        ),
+        (
+            {"item_id": placement.chart_item_id, "ordinal": 0},
+            ("23503", "board_citations_item_fkey"),
+        ),
+        (
+            {"cited_materialization_id": placement.narrative.materialization_id},
+            ("23503", "board_citations_evidence_pin_fkey"),
+        ),
+        ({"cited_payload_hash": OTHER_DIGEST}, ("23514", None)),
+    ):
+        assert _refused(engine, str(_INSERT_CITATION), {**citation, **changes}) == expected
 
 
 def test_direct_sql_refuses_an_item_placed_behind_the_count_a_board_declares(populated):
@@ -350,27 +328,6 @@ def test_direct_sql_refuses_an_item_placed_behind_the_count_a_board_declares(pop
             ),
             {"id": placement.board_id},
         )
-
-
-def test_direct_sql_refuses_a_citation_whose_digest_is_not_its_evidence(populated):
-    """A citation's frozen digest is the pinned materialization's, not a claim about it."""
-    engine, placement = populated
-    assert _refused(
-        engine,
-        str(_INSERT_CITATION),
-        {
-            "id": uuid4(),
-            "board_id": placement.board_id,
-            "workspace_id": placement.workspace_id,
-            "item_id": placement.narrative_item_id,
-            "ordinal": 1,
-            "evidence_item_key": "chart",
-            "cited_artifact_id": placement.chart.artifact_id,
-            "cited_version_id": placement.chart.version_id,
-            "cited_materialization_id": placement.chart.materialization_id,
-            "cited_payload_hash": OTHER_DIGEST,
-        },
-    ) == ("23514", None)
 
 
 def test_direct_sql_refuses_editing_a_board_outside_its_revision_rules(populated):
@@ -523,9 +480,9 @@ def test_a_board_records_the_same_credential_kinds_an_artifact_does(populated):
     ) == ("23514", "chk_boards_authority")
 
 
-def test_downgrading_a_populated_board_graph_is_refused_upfront(upgraded):
+def test_downgrading_a_populated_board_graph_is_refused_upfront(migration_database):
     """Nothing is dropped while a board or its audit history is still retained."""
-    target, engine = upgraded
+    target, engine = migration_database
     head = _alembic(target, "upgrade", "head")
     assert head.returncode == 0, head.stderr
 
@@ -563,8 +520,8 @@ def test_downgrading_a_populated_board_graph_is_refused_upfront(upgraded):
         ).scalar_one() == 2
 
 
-def test_downgrading_an_unused_board_graph_removes_every_object(upgraded):
-    target, engine = upgraded
+def test_downgrading_an_unused_board_graph_removes_every_object(migration_database):
+    target, engine = migration_database
     head = _alembic(target, "upgrade", "head")
     assert head.returncode == 0, head.stderr
     cleared = _alembic(target, "downgrade", PREVIOUS_REVISION)
