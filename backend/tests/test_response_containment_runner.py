@@ -73,7 +73,7 @@ def test_each_run_owns_unique_resources_and_cleans_container_before_database(mon
 
 @pytest.mark.integration
 def test_failed_export_keeps_another_runs_database_and_connection(guarded_database, monkeypatch):
-    base = guarded_database.for_sibling_database(f"fermplot_test_export_{uuid4().hex[:12]}")
+    base = guarded_database.for_sibling_database(f"fermplot_test_{uuid4().hex[:10]}")
     worker = base.for_sibling_database(f"{base.target.database}_gw0")
     for config in (base, worker):
         test_database.create_test_database(config)
