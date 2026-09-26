@@ -21,6 +21,28 @@ def _recipe(program):
     )
 
 
+@pytest.mark.parametrize(
+    ("records", "window_h", "expected"),
+    [
+        ([(0, 1, 0), (1, 1, 0.01), (1, 10, 0.01), (2, 1, 0.02)], 1.0, 2.5),
+        ([(0, 1, 0), (2, 1, 0.02), (1, 10, 0.01), (1, 1, 0.01)], 1.0, 40 / 13),
+        ([(0.2, 1, 0), (0.3, 1, 0.02), (0.4, 1, 0.01)], 0.1, 50.0),
+        ([(-1, 100, -1), (0, 1, 0), (1, 3, 0.01), (2, 1, 0.01), (3, 100, 1)], 1.0, 5.0),
+        ([(0, 1, 0), (0.5, 1, 0.01)], 1.0, 0.0),
+        ([], 1.0, 0.0),
+    ],
+    ids=("duplicates", "row-order", "float-boundary", "outer-boundaries", "short", "empty"),
+)
+def test_peak_feed_rate_uses_inclusive_time_windows(records, window_h, expected):
+    from scripts.synth_data.organisms.ecoli_glucose import _peak_feed_rate_g_l_h
+
+    rows = [
+        {"Time (h)": time, "Vessel Volume (L)": volume, "Glucose Delivered (kg)": delivered}
+        for time, volume, delivered in records
+    ]
+    assert _peak_feed_rate_g_l_h(rows, 0, 2, window_h) == expected
+
+
 def _capture(monkeypatch, recipe, *, held=False, harvest=None, sample_at_feed=False):
     original = core.run_reactor
     cascade = core._apply_cascade

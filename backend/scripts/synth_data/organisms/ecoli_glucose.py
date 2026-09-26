@@ -36,7 +36,6 @@ from scripts.synth_data.organisms.core import (
     rq_series,
     scale_tier,
     run_reactor,
-    window_mean,
 )
 from scripts.synth_data.organisms.parametric import (
     CleanSimulation,
@@ -739,16 +738,19 @@ def _peak_feed_rate_g_l_h(
 ) -> float:
     """Return the highest sustained glucose feed rate (g/L/h) before induction."""
     window = [r for r in rows if feed_start_h <= r["Time (h)"] <= induction_h]
+    times = np.array([row["Time (h)"] for row in window])
+    volumes = np.array([row["Vessel Volume (L)"] for row in window])
     best = 0.0
     for index, start in enumerate(window):
-        for row in window[index + 1 :]:
-            span_h = row["Time (h)"] - start["Time (h)"]
-            if span_h < window_h:
-                continue
-            delivered_g = (row["Glucose Delivered (kg)"] - start["Glucose Delivered (kg)"]) * 1000.0
-            volume_l = window_mean(window, "Vessel Volume (L)", start["Time (h)"], row["Time (h)"])
-            best = max(best, delivered_g / span_h / max(volume_l, 1e-9))
-            break
+        endpoints = np.flatnonzero(~(times[index + 1 :] - start["Time (h)"] < window_h))
+        if not len(endpoints):
+            continue
+        row = window[index + 1 + endpoints[0]]
+        span_h = row["Time (h)"] - start["Time (h)"]
+        delivered_g = (row["Glucose Delivered (kg)"] - start["Glucose Delivered (kg)"]) * 1000.0
+        values = volumes[(start["Time (h)"] <= times) & (times <= row["Time (h)"])]
+        volume_l = float(np.mean(values)) if len(values) else 0.0
+        best = max(best, delivered_g / span_h / max(volume_l, 1e-9))
     return best
 
 
