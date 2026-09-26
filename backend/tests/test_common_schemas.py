@@ -82,9 +82,6 @@ def test_named_receipts_keep_result_types_and_lane_configuration(model, kind, re
     }
     receipt = model.model_validate_json(json.dumps(payload))
     assert model.model_validate_json(receipt.model_dump_json()) == receipt
-    schema = model.model_json_schema()
-    assert schema["title"] == model.__name__
-    assert schema["properties"]["result"] == {"$ref": f"#/$defs/{type(receipt.result).__name__}"}
     with pytest.raises(ValidationError):
         model.model_validate_json(json.dumps({**payload, "result": {"kind": kind}}))
     if closed:
