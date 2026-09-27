@@ -35,13 +35,13 @@ def run(seed: int = 42, **overrides) -> object:
     return _simulate(seed, tuple(sorted(overrides.items())))
 
 
-def test_simulation_is_deterministic_for_a_seed():
+def test_baseline_is_deterministic_and_physical(assert_synthetic_baseline):
     first = run()
-    second = run()
-
-    assert first.rows == second.rows
-    assert first.signatures == second.signatures
-    assert first.recorded_conditions == second.recorded_conditions
+    _simulate.cache_clear()
+    assert first == run()
+    assert_synthetic_baseline(first, "ecoli_recombinant")
+    assert first.balance["volume_closure_l"] <= 1e-4
+    assert first.balance["carbon_input_mol"] > 0.0
 
 
 def test_recorded_conditions_cover_every_planned_key():
@@ -98,15 +98,6 @@ def test_medium_labels_are_accepted(medium):
     assert sim.truth_metrics["max_dcw_g_per_L"] > 5.0
 
 
-def test_carbon_closes_on_both_the_core_and_the_independent_audit():
-    sim = run()
-
-    assert sim.balance["carbon_closure_fraction"] <= 0.03
-    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
-    assert sim.balance["volume_closure_l"] <= 1e-4
-    assert sim.balance["carbon_input_mol"] > 0.0
-
-
 def test_growth_signature_sits_in_the_literature_band():
     signatures = run().signatures
 
@@ -125,14 +116,6 @@ def test_gas_and_oxygen_signatures_are_physical():
     assert 0.5 <= signatures["max_co2_offgas_percent"] <= 5.0
     assert signatures["min_do_percent"] >= 10.0
     assert 30.0 <= signatures["peak_our_mmol_per_l_h"] <= 350.0
-
-
-def test_every_emitted_column_stays_non_negative():
-    for row in run().rows:
-        for column, value in row.items():
-            if column in {"Time (h)", "Specific Growth Rate (1/h)"}:
-                continue
-            assert value >= -1e-9, f"{column} went negative at {row['Time (h)']} h"
 
 
 def test_production_temperature_has_an_optimum_at_30_c():

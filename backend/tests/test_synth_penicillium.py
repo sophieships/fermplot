@@ -31,29 +31,6 @@ PROGRAM = dict(
     feed_start_h=32.0,
     induction_h=72.0,
 )
-REQUIRED_COLUMNS = [
-    "Time (h)",
-    "Dry Cell Weight (g/L)",
-    "Product Concentration (g/L)",
-    "Penicillin (g/L)",
-    "DO (%)",
-    "Feed Delivered (kg)",
-    "Glucose Delivered (kg)",
-    "CER (mmol/L*hr)",
-    "OUR (mmol/L*hr)",
-    "Vessel Weight (kg)",
-    "pH",
-    "Temperature (C)",
-    "Agitation (RPM)",
-    "Base Weight (kg)",
-    "Vessel Volume (L)",
-    "Glucose (g/L)",
-    "Lactose (g/L)",
-    "Ammonia (mM)",
-    "Broth Viscosity (cP)",
-    "Productivity (g/L/h)",
-    "Yield (%)",
-]
 
 
 def run(seed: int = 508_001, **overrides) -> CleanSimulation:
@@ -67,26 +44,10 @@ def baseline() -> CleanSimulation:
     return run()
 
 
-def test_simulation_is_deterministic(baseline: CleanSimulation) -> None:
-    repeat = run()
-    assert repeat.signatures == baseline.signatures
-    assert repeat.rows[-1] == baseline.rows[-1]
-    assert repeat.parameters == baseline.parameters
-
-
-def test_emits_every_required_column(baseline: CleanSimulation) -> None:
-    for column in REQUIRED_COLUMNS:
-        assert column in baseline.rows[0], column
-    grouped = {metric for group in baseline.series_groups for metric in group["metrics"]}
-    assert grouped.issubset(set(baseline.rows[0]))
-
-
-def test_every_column_is_non_negative_and_finite(baseline: CleanSimulation) -> None:
-    for row in baseline.rows:
-        for column, value in row.items():
-            assert np.isfinite(value), (column, row["Time (h)"])
-            if column != "Specific Growth Rate (1/h)":
-                assert value >= -1e-9, (column, row["Time (h)"], value)
+def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
+    assert baseline == run()
+    assert_synthetic_baseline(baseline, "penicillium_penicillin")
+    assert baseline.balance["volume_closure_l"] <= 1e-3
 
 
 def test_trajectory_is_dense_over_the_whole_run(baseline: CleanSimulation) -> None:
@@ -113,14 +74,6 @@ def test_fields_that_do_not_apply_are_ignored() -> None:
     sim = run(inducer_mm=1.0, methanol_setpoint_g_l=3.0, feed_bolus_percent_per_day=5.0)
     assert "inducer_mm" not in sim.planned_conditions
     assert sim.signatures == run().signatures
-
-
-def test_carbon_and_volume_balances_close(baseline: CleanSimulation) -> None:
-    audit = baseline.balance["clean_trajectory_carbon_audit"]
-    assert audit["closure_fraction"] <= 0.03
-    assert audit["input_carbon_mol"] > 0.0
-    assert baseline.balance["carbon_closure_fraction"] <= 0.03
-    assert baseline.balance["volume_closure_l"] <= 1e-3
 
 
 def test_signature_bands(baseline: CleanSimulation) -> None:

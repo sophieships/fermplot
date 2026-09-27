@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import time
-
 import pytest
+
+from tests.synth_runtime_budget import within_runtime_budget
 
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.pichia_methanol import (
-    ASSAY_METRICS,
     DEFAULTS,
-    OFFLINE_METRICS,
-    PROCESS_METRICS,
     simulate_clean,
 )
 
@@ -33,29 +30,6 @@ PROGRAM_512 = {
     "feed_start_h": 14.0,
     "induction_h": 48.0,
 }
-PRE_PORT_COLUMNS = [
-    "Time (h)",
-    "OD 600",
-    "Dry Cell Weight (g/L)",
-    "Product Concentration (g/L)",
-    "DO (%)",
-    "Glycerol Delivered (kg)",
-    "Methanol Delivered (kg)",
-    "Feed Delivered (kg)",
-    "CER (mmol/L*hr)",
-    "OUR (mmol/L*hr)",
-    "Vessel Weight (kg)",
-    "pH",
-    "Temperature (C)",
-    "Agitation (RPM)",
-    "Base Weight (kg)",
-    "Vessel Volume (L)",
-    "Glycerol (g/L)",
-    "Methanol (g/L)",
-    "Foam Proxy",
-    "Productivity (g/L/h)",
-    "Yield (%)",
-]
 
 
 def run(seed: int = 42, program: dict | None = None, **overrides):
@@ -69,28 +43,10 @@ def baseline():
     return run()
 
 
-def test_same_seed_reproduces_every_row_and_signature(baseline):
-    repeat = run()
-    assert repeat.rows == baseline.rows
-    assert repeat.signatures == baseline.signatures
-    assert repeat.recorded_conditions == baseline.recorded_conditions
-
-
-def test_emits_every_pre_port_column_and_grouping(baseline):
-    for column in PRE_PORT_COLUMNS:
-        assert column in baseline.rows[0], column
-    grouped = {metric for group in baseline.series_groups for metric in group["metrics"]}
-    assert set(OFFLINE_METRICS + PROCESS_METRICS + ASSAY_METRICS) == grouped
-    assert grouped.issubset(set(baseline.rows[0]))
-
-
-def test_every_emitted_column_is_non_negative_and_finite(baseline):
-    for row in baseline.rows:
-        for column, value in row.items():
-            assert value == value, column  # not NaN
-            if column in {"Specific Growth Rate (1/h)"}:
-                continue
-            assert value >= -1e-9, (column, row["Time (h)"], value)
+def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
+    assert baseline == run()
+    assert_synthetic_baseline(baseline, "pichia_methanol")
+    assert baseline.balance["volume_closure_l"] < 1e-4
 
 
 def test_planned_and_recorded_cover_every_default_key(baseline):
@@ -105,12 +61,6 @@ def test_planned_and_recorded_cover_every_default_key(baseline):
     assert 1.8 <= baseline.recorded_conditions["methanol_setpoint_g_l"] <= 2.2
     assert 1.1 <= baseline.recorded_conditions["feed_rate_g_l_h"] <= 1.5
     assert 1.9 <= baseline.recorded_conditions["inoculum_density"] <= 2.5
-
-
-def test_carbon_and_volume_balances_close(baseline):
-    assert baseline.balance["carbon_closure_fraction"] <= 0.03
-    assert baseline.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
-    assert baseline.balance["volume_closure_l"] < 1e-4
 
 
 def test_signatures_sit_in_their_literature_bands(baseline):
@@ -252,10 +202,9 @@ def test_replicate_spread_is_between_three_and_ten_percent():
 
 
 @pytest.mark.performance
-def test_default_recipe_simulates_within_five_seconds():
-    started = time.perf_counter()
-    run(seed=7)
-    assert time.perf_counter() - started < 5.0
+def test_default_recipe_simulates_within_the_runtime_budget():
+    with within_runtime_budget():
+        run(seed=7)
 
 
 def test_cascade_keeps_physical_do_above_five_percent(monkeypatch):
