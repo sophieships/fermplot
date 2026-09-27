@@ -51,7 +51,7 @@ SENSITIVE: dict[str, tuple[str, ...]] = {
         "frontend/bun.lock",
     ),
     "CI config": (".github/", "Makefile", "scripts/", "docker/", "docker-compose"),
-    "worker containment": ("backend/app/workers/", *EXPORT_INPUTS),
+    "worker containment": ("backend/app/workers/", "frontend/src/export/"),
     "scientific algorithms": (
         "backend/app/core/calculations.py",
         "backend/app/core/exact_ratio.py",

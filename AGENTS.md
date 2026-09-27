@@ -18,7 +18,9 @@ needs fixing.
 - `CI success` on a pull request runs `make ci-pr`: static checks, the tests the diff
   selects and the `core` set. A diff that touches a `SENSITIVE` prefix in
   `scripts/ci_changed.py`, or that the selection cannot classify, runs its full lanes
-  instead. Main runs the full gate on every merged snapshot, one run at a time.
+  instead. Shared frontend libraries and charts use selected tests before merge;
+  direct export-runtime changes require full lanes. Main keeps one active full run
+  and the newest pending snapshot; that snapshot includes the intervening merges.
   An invariant every pull request must keep is a test module marked `pytest.mark.core`;
   a path whose change must never wait for main is a `SENSITIVE` prefix.
 - While main's full run is red, the last step of `CI success`, "Fail while main is
@@ -26,8 +28,15 @@ needs fixing.
   step or job means the pull request itself is broken. Re-run that job once main is
   green. A red main opens its own revert pull request when a merged commit reproduces
   the failure.
-- Hosted CI starts on `ready_for_review`, and runner time is the scarce resource. Keep
-  a PR draft while iterating, run `make ci-pr` before the final push, then mark it ready.
+- Keep a PR draft while iterating with `make test-changed`, then push and mark it ready.
+  Hosted `CI success` is the pre-merge gate. Run `make ci-pr` locally when diagnosing
+  a gate failure or checking a risky change before pushing.
+  Merge eligible PRs while main validation is pending, checking main's latest verdict
+  before each merge. Stop on red and prioritize its repair. Resolve overlapping edits
+  against current main and rerun affected tests; keep independent work moving.
+  When only CI is running, use `notify-when-done` with `gh run watch --interval 60
+  --exit-status`, report its log path, and end the turn. Image publishing requires
+  full green evidence for the exact source tree.
   When the hosted run never starts, `make ci-attest` runs `make ci` on the clean, pushed
   head and posts `CI success` for it; it refuses once any hosted job has started, so it
   is never a way past a slow or red run.
