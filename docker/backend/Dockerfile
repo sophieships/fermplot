@@ -29,23 +29,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
 
-COPY . .
+RUN groupadd --system appgroup \
+  && useradd --system --create-home --no-log-init -g appgroup appuser \
+  && install -d -o appuser -g appgroup /app /app/uploads /app/storage /app/storage/uploads /opt/fermplot-venv
 
+COPY --chown=appuser:appgroup pyproject.toml uv.lock ./
 ENV UV_PROJECT_ENVIRONMENT=/opt/fermplot-venv
-RUN --mount=type=cache,target=/root/.cache/uv \
+USER appuser
+RUN --mount=type=cache,target=/home/appuser/.cache/uv,mode=0777 \
     uv sync --frozen
 ENV PATH="/opt/fermplot-venv/bin:$PATH"
 
+COPY --chown=appuser:appgroup . .
 RUN chmod +x docker-entrypoint.sh
 
-RUN mkdir -p uploads storage/uploads /opt/fermplot-venv \
-  && groupadd --system appgroup \
-  && useradd --system --create-home --no-log-init -g appgroup appuser \
-  && chown -R appuser:appgroup /app /app/uploads /opt/fermplot-venv
-
 EXPOSE 8000
-
-USER appuser
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 

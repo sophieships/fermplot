@@ -8,7 +8,9 @@ run is not containment evidence.
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -59,9 +61,11 @@ print("done", flush=True)
 def contained_preview(previewable, monkeypatch, tmp_path):
     monkeypatch.setenv("RESPONSE_SERVICE_INSTANCE_ID", str(uuid4()))
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    monkeypatch.setenv("PREVIEW_RUNNING_MARKER", str(tmp_path / "preview-running"))
     return previewable
 
 
+@contextmanager
 def _supervisor(mode: str, *, child_module="tests.preview_containment_child", **env):
     """Start a real preview consumer and wait until it is polling for work."""
     process = subprocess.Popen(
@@ -77,8 +81,13 @@ def _supervisor(mode: str, *, child_module="tests.preview_containment_child", **
             **env,
         },
     )
-    assert process.stdout.readline().strip() == "ready"
-    return process
+    try:
+        assert process.stdout.readline().strip() == "ready"
+        yield process
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=10)
 
 
 def _preview(engine) -> ScientificPreviewAttempt | None:
@@ -109,17 +118,13 @@ def _queue_preview(fixture) -> ScientificPreviewAttempt:
 
 
 def test_a_slow_count_is_cancelled_then_terminated_by_exact_backend_identity(contained_preview):
-    supervisor = _supervisor("slow_count")
-    try:
+    with _supervisor("slow_count") as supervisor:
         preview = _queue_preview(contained_preview)
         registered = _wait(lambda: _preview(contained_preview.engine).backend_pid)
         with Session(contained_preview.engine) as db:
             cancel_preview(db, preview.id, preview.token)
             db.commit()
         assert supervisor.stdout.readline().strip() == "done"
-    finally:
-        supervisor.kill()
-        supervisor.wait(timeout=10)
     with Session(contained_preview.engine) as db:
         final = db.get(ScientificPreviewAttempt, preview.id)
         assert final.terminal_reason == "preview_cancelled"
@@ -139,13 +144,9 @@ def test_a_slow_count_is_cancelled_then_terminated_by_exact_backend_identity(con
 def test_a_child_looping_over_short_statements_is_ended_at_the_original_deadline(
     contained_preview,
 ):
-    supervisor = _supervisor("short_statements")
-    try:
+    with _supervisor("short_statements") as supervisor:
         preview = _queue_preview(contained_preview)
         assert supervisor.stdout.readline().strip() == "done"
-    finally:
-        supervisor.kill()
-        supervisor.wait(timeout=10)
     with Session(contained_preview.engine) as db:
         final = db.get(ScientificPreviewAttempt, preview.id)
         assert final.terminal_reason == "preview_deadline_exceeded"
@@ -153,78 +154,48 @@ def test_a_child_looping_over_short_statements_is_ended_at_the_original_deadline
         assert final.payload is None
 
 
-def test_an_uncooperative_child_is_killed_through_its_pidfd_and_its_slot_released(
-    contained_preview,
-):
-    supervisor = _supervisor("spin_uncooperative")
-    try:
+def test_the_wall_timer_ends_running_work_after_parent_loss(contained_preview):
+    with _supervisor("spin_uncooperative") as supervisor:
         preview = _queue_preview(contained_preview)
-        child = _wait(lambda: _preview(contained_preview.engine).child_pid)
-        ticks = _preview(contained_preview.engine).child_start_ticks
-        assert supervisor.stdout.readline().strip() == "done"
-    finally:
+        _wait(Path(os.environ["PREVIEW_RUNNING_MARKER"]).exists)
+        held = _preview(contained_preview.engine)
+        assert held.backend_pid is None and held.released_at is None
         supervisor.kill()
         supervisor.wait(timeout=10)
-    assert not _alive(child, ticks)
-    with Session(contained_preview.engine) as db:
-        final = db.get(ScientificPreviewAttempt, preview.id)
-        assert final.released_at is not None and final.payload is None
-
-
-def test_losing_the_supervisor_leaves_no_orphan_and_holds_the_slot(contained_preview):
-    supervisor = _supervisor("spin_cooperative")
-    try:
-        preview = _queue_preview(contained_preview)
-        child = _wait(lambda: _preview(contained_preview.engine).child_pid)
-        ticks = _preview(contained_preview.engine).child_start_ticks
-    finally:
-        supervisor.kill()
-        supervisor.wait(timeout=10)
-    with Session(contained_preview.engine) as db:
-        held = db.get(ScientificPreviewAttempt, preview.id)
-        assert held.released_at is None and held.child_pid == child
-    # The child's own wall timer ends it without either control process.
-    _wait(lambda: not _alive(child, ticks), timeout=PREVIEW_TOTAL_SECONDS + 10)
+        assert _alive(held.child_pid, held.child_start_ticks)
+        _wait(lambda: not _alive(held.child_pid, held.child_start_ticks), timeout=PREVIEW_TOTAL_SECONDS)
+        assert _preview(contained_preview.engine).released_at is None
+        assert datetime.now(timezone.utc) >= preview.deadline_at
 
 
 def test_a_child_that_never_frames_its_report_is_refused_without_a_payload(contained_preview):
-    supervisor = _supervisor("unframed_report")
-    try:
+    with _supervisor("unframed_report") as supervisor:
         preview = _queue_preview(contained_preview)
         assert supervisor.stdout.readline().strip() == "done"
-    finally:
-        supervisor.kill()
-        supervisor.wait(timeout=10)
     with Session(contained_preview.engine) as db:
         final = db.get(ScientificPreviewAttempt, preview.id)
         assert final.terminal_reason == "preview_payload_too_large"
         assert final.payload is None and final.released_at is not None
 
 
-def test_a_caller_disconnect_cancels_the_preview_and_publishes_no_output(contained_preview):
-    supervisor = _supervisor("spin_cooperative")
-    try:
+@pytest.mark.parametrize("mode", ["spin_cooperative", "spin_uncooperative"])
+def test_cancellation_ends_running_work_before_its_deadline(contained_preview, mode):
+    with _supervisor(mode) as supervisor:
         preview = _queue_preview(contained_preview)
-        _wait(lambda: _preview(contained_preview.engine).child_pid)
+        _wait(Path(os.environ["PREVIEW_RUNNING_MARKER"]).exists)
+        child = _preview(contained_preview.engine)
         with Session(contained_preview.engine) as db:
             cancel_preview(db, preview.id, preview.token)
             db.commit()
-        assert supervisor.stdout.readline().strip() == "done"
-    finally:
-        supervisor.kill()
-        supervisor.wait(timeout=10)
+        output, _ = supervisor.communicate(timeout=PREVIEW_TOTAL_SECONDS)
+        assert supervisor.returncode == 0 and output.strip() == "done"
+        assert datetime.now(timezone.utc) < preview.deadline_at
+        assert not _alive(child.child_pid, child.child_start_ticks)
     with Session(contained_preview.engine) as db:
         final = db.get(ScientificPreviewAttempt, preview.id)
         assert final.terminal_reason == "preview_cancelled"
+        assert final.exit_confirmed_at is not None and final.backend_pid is None
         assert final.payload is None and final.released_at is not None
-
-
-def _await_deadline(fixture, preview) -> None:
-    _wait(
-        lambda: _preview(fixture.engine).deadline_at
-        <= datetime.now(timezone.utc),
-        timeout=PREVIEW_TOTAL_SECONDS + 5,
-    )
 
 
 def _watchdog() -> ResponseWatchdog:
@@ -232,74 +203,37 @@ def _watchdog() -> ResponseWatchdog:
     return ResponseWatchdog(engine, host=HostIdentity.local(uuid4()))
 
 
-def test_the_watchdog_terminates_an_orphaned_child_through_its_pidfd(contained_preview):
-    """The supervisor dies mid-run; only the watchdog can end the child and free the slot."""
-    supervisor = _supervisor("spin_cooperative")
-    preview = _queue_preview(contained_preview)
-    try:
-        child = _wait(lambda: _preview(contained_preview.engine).child_pid)
-        ticks = _preview(contained_preview.engine).child_start_ticks
-    finally:
-        supervisor.kill()
-        supervisor.wait(timeout=10)
-    assert _alive(child, ticks)
-    _await_deadline(contained_preview, preview)
-    assert _watchdog().run_once() >= 1
-    assert not _alive(child, ticks)
-    with Session(contained_preview.engine) as db:
-        recovered = db.get(ScientificPreviewAttempt, preview.id)
-        assert recovered.terminal_reason == "preview_deadline_exceeded"
-        assert recovered.exit_confirmed_at is not None
-        assert recovered.released_at is not None and recovered.backend_pid is None
-        assert recovered.payload is None
-
-
-def test_a_child_the_watchdog_cannot_prove_dead_keeps_its_slot(
-    contained_preview, monkeypatch, tmp_path
+def test_the_watchdog_releases_a_running_orphan_only_after_proven_exit(
+    contained_preview, monkeypatch
 ):
-    """Unproven termination must retain occupancy, not release it on a signal alone.
-
-    The preview is cancelled rather than left to expire: waiting for the deadline would
-    race the child's own wall timer, and this case needs the child still running.
-    """
-    running = tmp_path / "preview-running"
-    supervisor = _supervisor("spin_cooperative", PREVIEW_RUNNING_MARKER=str(running))
-    preview = _queue_preview(contained_preview)
-    try:
-        # Child identity precedes registration; cancellation before this marker can end it.
-        _wait(running.exists)
-        child = _wait(lambda: _preview(contained_preview.engine).child_pid)
-        ticks = _preview(contained_preview.engine).child_start_ticks
-    finally:
+    with _supervisor("spin_uncooperative") as supervisor:
+        preview = _queue_preview(contained_preview)
+        _wait(Path(os.environ["PREVIEW_RUNNING_MARKER"]).exists)
+        child = _preview(contained_preview.engine)
         supervisor.kill()
         supervisor.wait(timeout=10)
-    with Session(contained_preview.engine) as db:
-        cancel_preview(db, preview.id, preview.token)
-        db.commit()
-    assert _alive(child, ticks)
-    monkeypatch.setattr(ChildHandle, "terminate", lambda *_a, **_k: False)
-    assert _watchdog().run_once() == 0
-    with Session(contained_preview.engine) as db:
-        retained = db.get(ScientificPreviewAttempt, preview.id)
+        with Session(contained_preview.engine) as db:
+            cancel_preview(db, preview.id, preview.token)
+            db.commit()
+        assert _alive(child.child_pid, child.child_start_ticks)
+        with monkeypatch.context() as patch:
+            patch.setattr(ChildHandle, "terminate", lambda *_a, **_k: False)
+            assert _watchdog().run_once() == 0
+        retained = _preview(contained_preview.engine)
         assert retained.released_at is None and retained.exit_confirmed_at is None
-        assert retained.child_pid == child
-    monkeypatch.undo()
-    assert _watchdog().run_once() >= 1
-    assert not _alive(child, ticks)
-    with Session(contained_preview.engine) as db:
-        released = db.get(ScientificPreviewAttempt, preview.id)
-        assert released.released_at is not None and released.terminal_reason == "preview_cancelled"
+        assert retained.child_pid == child.child_pid
+        assert _alive(child.child_pid, child.child_start_ticks)
+        assert _watchdog().run_once() == 1
+        assert datetime.now(timezone.utc) < preview.deadline_at
+        assert not _alive(child.child_pid, child.child_start_ticks)
+    released = _preview(contained_preview.engine)
+    assert released.released_at is not None and released.exit_confirmed_at is not None
+    assert released.terminal_reason == "preview_cancelled"
+    assert released.backend_pid is None and released.payload is None
 
 
 def test_a_real_child_success_reaches_the_caller_as_a_two_hundred(contained_preview):
-    """The production child, the production consumer and the route, end to end.
-
-    The science was never the broken part: what failed was handing the finished payload
-    back over a row the consumer had already released. The child module only registers
-    the responses capability the release build will register; it scripts no work.
-    """
-    supervisor = _supervisor("unused", child_module="app.workers.preview_child")
-    try:
+    with _supervisor("unused", child_module="app.workers.preview_child"):
         response = contained_preview.client.post(
             f"/api/experiments/{contained_preview.experiment_id}/responses/preview",
             json={
@@ -307,9 +241,6 @@ def test_a_real_child_success_reaches_the_caller_as_a_two_hundred(contained_prev
                 "spec": _spec(contained_preview.catalogue),
             },
         )
-    finally:
-        supervisor.kill()
-        supervisor.wait(timeout=10)
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["committed"] is False and body["kind"] == "response_preview"

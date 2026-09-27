@@ -10,6 +10,8 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from datetime import timedelta
 from html.parser import HTMLParser
 from pathlib import Path
@@ -42,7 +44,7 @@ from tests.report_publication_fixtures import (
     _published,
     study as study,
 )
-from tests.containment_fixtures import linux_only as linux_only
+from tests.containment_fixtures import _wait, linux_only as linux_only
 
 pytestmark = [pytest.mark.integration, pytest.mark.export_containment]
 RENDER_ROOT = Path(os.environ.get("EXPORT_RENDER_ROOT", "/opt/fermplot-export"))
@@ -296,22 +298,39 @@ def _hanging_child_pid(exports, export_id, timeout=20):
     raise AssertionError("the render child never reported its identity")
 
 
+@contextmanager
+def _running_tree(exports, export_id):
+    child_pid = _hanging_child_pid(exports, export_id)
+    _, (attempt,), _ = _rows(exports, export_id)
+    (workdir,) = TEMP_ROOT.glob(f"export-{attempt.id}-*")
+    marker = workdir / "descendant.pid"
+    _wait(marker.exists, timeout=5)
+    with ExitStack() as cleanup:
+        child = ChildHandle.open(child_pid, attempt.child_start_ticks)
+        assert child is not None
+        cleanup.callback(child.close)
+        descendant = ChildHandle.open(int(marker.read_text()))
+        assert descendant is not None
+        cleanup.callback(descendant.close)
+        assert not child.wait_exit(0) and not descendant.wait_exit(0)
+        yield attempt, workdir, child, descendant
+
+
 def test_the_deadline_ends_the_render_tree_and_publishes_nothing(exports, monkeypatch):
     monkeypatch.setenv("EXPORT_CHILD_MODE", "hang")
     export_id = _request(exports)
     supervisor = _supervisor(exports, SCRIPTED, wall_deadline_seconds=2)
-    started = monotonic()
-    assert supervisor.run_once() is True
-    assert monotonic() - started < 30
-    request, attempts, files = _rows(exports, export_id)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        running = executor.submit(supervisor.run_once)
+        with _running_tree(exports, export_id) as (attempt, workdir, child, descendant):
+            assert running.result(timeout=30) is True
+            assert child.wait_exit(0) and descendant.wait_exit(0)
+            assert session_members(child.pid) == [] and not workdir.exists()
+    request, (attempt,), files = _rows(exports, export_id)
     assert files == []
     assert request.state == "failed" and request.failure_code == "deadline_exceeded"
-    assert request.attempt_count == 1
-    (attempt,) = attempts
-    assert attempt.terminal_reason == "deadline_exceeded"
+    assert request.attempt_count == 1 and attempt.terminal_reason == "deadline_exceeded"
     assert attempt.exit_confirmed_at is not None and attempt.released_at is not None
-    assert session_members(attempt.child_pid) == []
-    assert subprocess.run(["pgrep", "-f", "sleep 3600"], capture_output=True).returncode == 1
     _no_work_left()
 
 
@@ -449,32 +468,12 @@ def test_a_dead_coordinator_removes_the_whole_render_tree_and_directory(exports,
     )
     try:
         assert parent.stdout.readline().strip() == "ready"
-        child_pid = _hanging_child_pid(exports, export_id)
-        _, attempts, _ = _rows(exports, export_id)
-        handle = ChildHandle.open(child_pid, attempts[0].child_start_ticks)
-        assert handle is not None
-        workdirs = list(TEMP_ROOT.glob(f"export-{attempts[0].id}-*"))
-        assert len(workdirs) == 1
-        marker = workdirs[0] / "descendant.pid"
-        deadline = monotonic() + 5
-        while not marker.exists() and monotonic() < deadline:
-            sleep(0.05)
-        descendant_pid = int(marker.read_text())
-        descendant = ChildHandle.open(descendant_pid)
-        assert descendant is not None
-        parent.kill()
-        parent.wait(10)
-        try:
-            assert handle.wait_exit(5.0), "the render child outlived its coordinator"
-            assert descendant.wait_exit(5.0), "the descendant outlived its coordinator"
-        finally:
-            handle.close()
-            descendant.close()
-        deadline = monotonic() + 10
-        while (session_members(child_pid) or workdirs[0].exists()) and monotonic() < deadline:
-            sleep(0.05)
-        assert session_members(child_pid) == []
-        assert not workdirs[0].exists()
+        with _running_tree(exports, export_id) as (attempt, workdir, child, descendant):
+            parent.kill()
+            parent.wait(10)
+            assert child.wait_exit(5), "the render child outlived its coordinator"
+            assert descendant.wait_exit(5), "the descendant outlived its coordinator"
+            _wait(lambda: not session_members(child.pid) and not workdir.exists(), timeout=10)
         _no_work_left()
     finally:
         if parent.poll() is None:
