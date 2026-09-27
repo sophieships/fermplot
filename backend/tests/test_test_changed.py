@@ -219,6 +219,7 @@ def _cli(*flags, paths):
         ".github/workflows/ci.yml",
         "scripts/ci_gate.py",
         "backend/app/workers/response_supervisor.py",
+        "frontend/src/export/render-entry.ts",
         "backend/app/services/scientific_methods.py",
         "brand-new-toolchain.toml",
     ],
@@ -305,14 +306,23 @@ def test_missing_or_unmapped_inputs_execute_the_owning_lane(monkeypatch, real_gr
     assert expected_lane in commands[0]
 
 
-@pytest.mark.parametrize("path", [
-    "frontend/src/lib/numeric-extent.ts",
-    "frontend/src/components/charts/metric-panel.tsx",
-    "frontend/src/features/experiments/lib/results-display.ts",
+@pytest.mark.parametrize("path, guard", [
+    ("frontend/src/lib/numeric-extent.ts", "src/lib/__tests__/numeric-extent.test.ts"),
+    ("frontend/src/components/charts/metric-panel.tsx", "src/components/charts/__tests__/metric-panel.test.tsx"),
+    ("frontend/src/features/experiments/lib/results-display.ts", "src/features/experiments/__tests__/study-results-matrix.test.tsx"),
 ])
-def test_shared_export_inputs_execute_full_export_validation(monkeypatch, path):
+def test_shared_export_inputs_gate_selected_consumers_before_full_main_validation(
+    monkeypatch, real_graphs, path, guard
+):
+    monkeypatch.setattr(test_changed, "frontend_graph", lambda: real_graphs[1])
     commands = []
-    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: commands.append(command) or 0)
+    monkeypatch.setattr(
+        test_changed, "run", lambda command, **kwargs: commands.append((command, kwargs)) or 0
+    )
 
     assert test_changed.gate([path], False) == 0
-    assert {"ci-export-containment", "ci-frontend"} <= set(commands[0])
+    command, options = commands[0]
+    assert {"ci-frontend-static", "test-frontend", "test-integration"} <= set(command)
+    assert guard in options["env"]["FRONTEND_TEST_PATHS"].split()
+    lanes, _ = test_changed.classify_paths([path])
+    assert {"ci-export-containment", "ci-frontend"} <= set(lanes.make_targets().split())
