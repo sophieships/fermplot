@@ -1,59 +1,44 @@
-"""Model-level contracts for workspace ownership and memberships."""
+"""Database enforcement of membership identity and uniqueness."""
 
-from __future__ import annotations
+from uuid import uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 
-from app.models.domain import (
-    AnalysisRun,
-    CurationAction,
-    DataSource,
-    Run,
-    WorkspaceMembership,
-)
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
-def test_membership_requires_exactly_one_principal_and_unique_scope():
-    table = WorkspaceMembership.__table__
-    checks = {
-        constraint.name: str(constraint.sqltext)
-        for constraint in table.constraints
-        if isinstance(constraint, CheckConstraint)
-    }
-    unique_columns = {
-        tuple(column.name for column in constraint.columns)
-        for constraint in table.constraints
-        if isinstance(constraint, UniqueConstraint)
-    }
-
-    assert "chk_workspace_memberships_one_principal" in checks
-    assert ("workspace_id", "user_id") in unique_columns
-    assert ("workspace_id", "service_principal_id") in unique_columns
-    assert table.c.workspace_id.nullable is False
-    assert table.c.role_id.nullable is False
-    assert table.c.is_active.nullable is False
-
-
-def test_column_list_set_null_links_are_modelled_for_autogenerate():
-    expected = {
-        "runs_experiment_id_fkey": ("experiment_id",),
-        "data_sources_uploaded_file_id_fkey": ("uploaded_file_id",),
-        "analysis_runs_run_id_fkey": ("run_id",),
-        "analysis_runs_uploaded_file_id_fkey": ("uploaded_file_id",),
-        "curation_actions_reversed_action_id_fkey": ("reversed_action_id",),
-        "curation_actions_reversed_by_action_id_fkey": (
-            "reversed_by_action_id",
-        ),
-    }
-    constraints = {
-        constraint.name: constraint
-        for model in (Run, DataSource, AnalysisRun, CurationAction)
-        for constraint in model.__table__.constraints
-        if isinstance(constraint, ForeignKeyConstraint)
-    }
-
-    for name, set_null_columns in expected.items():
-        assert constraints[name].ondelete == "SET NULL"
-        assert constraints[name].info["postgresql_set_null_columns"] == (
-            set_null_columns
-        )
+def test_membership_requires_exactly_one_principal_and_unique_scope(guarded_database):
+    engine = create_engine(guarded_database.migration_database_url)
+    workspace, user, service = uuid4(), uuid4(), uuid4()
+    insert = text("""
+        INSERT INTO workspace_memberships
+            (workspace_id, role_id, user_id, service_principal_id, is_active)
+        VALUES (:workspace, :role, :user, :service, :active)
+    """)
+    try:
+        with engine.begin() as db:
+            db.execute(text("INSERT INTO workspaces (id, slug, name) VALUES (:id, 'membership', 'Membership')"), {"id": workspace})
+            db.execute(text("INSERT INTO users (id, email, display_name) VALUES (:id, 'membership@example.com', 'Member')"), {"id": user})
+            db.execute(text("INSERT INTO service_principals (id, name, api_key_hash) VALUES (:id, 'Member service', :hash)"), {"id": service, "hash": "f" * 64})
+            role = db.scalar(text("SELECT id FROM roles WHERE name = 'viewer'"))
+            valid = {"workspace": workspace, "role": role, "user": user, "service": None, "active": True}
+            db.execute(insert, valid)
+            db.execute(insert, {**valid, "user": None, "service": service})
+        for changed, sqlstate in [
+            ({"user": None}, "23514"),
+            ({"service": service}, "23514"),
+            ({}, "23505"),
+            ({"user": None, "service": service}, "23505"),
+            ({"workspace": None}, "23502"),
+            ({"role": None}, "23502"),
+            ({"active": None}, "23502"),
+        ]:
+            with pytest.raises(IntegrityError) as refused, engine.begin() as db:
+                db.execute(insert, {**valid, **changed})
+            assert refused.value.orig.sqlstate == sqlstate, changed
+        with engine.connect() as db:
+            assert db.scalar(text("SELECT count(*) FROM workspace_memberships WHERE workspace_id = :id"), {"id": workspace}) == 2
+    finally:
+        engine.dispose()

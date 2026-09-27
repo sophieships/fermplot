@@ -44,6 +44,17 @@ from app.schemas.auth import Principal
 pytestmark = pytest.mark.core
 
 
+@pytest.fixture
+def workspace_db(guarded_database, monkeypatch):
+    monkeypatch.setenv("ENV", "development")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            yield db
+    finally:
+        engine.dispose()
+
+
 def _request(persona: str | None = None, cookies: dict[str, str] | None = None):
     return MagicMock(
         headers={"X-Dev-Persona": persona} if persona is not None else {},
@@ -373,317 +384,282 @@ def test_unregistered_legacy_principal_has_no_workspace_access(principal_factory
 
 @pytest.mark.integration
 def test_development_seeds_are_idempotent_and_role_scoped(
-    guarded_database,
+    workspace_db,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("ENV", "development")
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            seed_development(db)
+    db = workspace_db
+    seed_development(db)
+    seed_development(db)
 
-            users = db.scalars(
-                select(User).where(
-                    User.id.in_(
-                        [
-                            DEVELOPER_USER_ID,
-                            COMPANY_SCIENTIST_USER_ID,
-                            WORKSPACE_ADMIN_USER_ID,
-                        ]
-                    )
-                )
-            ).all()
-            workspaces = db.scalars(
-                select(Workspace).where(
-                    Workspace.id.in_([DEVELOPMENT_SANDBOX_ID, COMPANY_HISTORY_ID])
-                )
-            ).all()
-            memberships = db.scalars(
-                select(WorkspaceMembership).where(
-                    WorkspaceMembership.user_id.in_([user.id for user in users])
-                )
-            ).all()
-            admin_role_id = db.scalar(select(Role.id).where(Role.name == "admin"))
-            platform_admin = db.scalar(
-                select(UserRole).where(
-                    UserRole.user_id == WORKSPACE_ADMIN_USER_ID,
-                    UserRole.role_id == admin_role_id,
-                )
+    users = db.scalars(
+        select(User).where(
+            User.id.in_(
+                [
+                    DEVELOPER_USER_ID,
+                    COMPANY_SCIENTIST_USER_ID,
+                    WORKSPACE_ADMIN_USER_ID,
+                ]
             )
+        )
+    ).all()
+    workspaces = db.scalars(
+        select(Workspace).where(
+            Workspace.id.in_([DEVELOPMENT_SANDBOX_ID, COMPANY_HISTORY_ID])
+        )
+    ).all()
+    memberships = db.scalars(
+        select(WorkspaceMembership).where(
+            WorkspaceMembership.user_id.in_([user.id for user in users])
+        )
+    ).all()
+    admin_role_id = db.scalar(select(Role.id).where(Role.name == "admin"))
+    platform_admin = db.scalar(
+        select(UserRole).where(
+            UserRole.user_id == WORKSPACE_ADMIN_USER_ID,
+            UserRole.role_id == admin_role_id,
+        )
+    )
 
-        assert len(users) == 3
-        assert len(workspaces) == 2
-        assert len(memberships) == 4
-        assert {membership.id for membership in memberships} == {
-            membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID),
-            membership_id(COMPANY_SCIENTIST_USER_ID, COMPANY_HISTORY_ID),
-            membership_id(WORKSPACE_ADMIN_USER_ID, DEVELOPMENT_SANDBOX_ID),
-            membership_id(WORKSPACE_ADMIN_USER_ID, COMPANY_HISTORY_ID),
-        }
-        assert platform_admin is not None
-    finally:
-        engine.dispose()
+    assert len(users) == 3
+    assert len(workspaces) == 2
+    assert len(memberships) == 4
+    assert {membership.id for membership in memberships} == {
+        membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID),
+        membership_id(COMPANY_SCIENTIST_USER_ID, COMPANY_HISTORY_ID),
+        membership_id(WORKSPACE_ADMIN_USER_ID, DEVELOPMENT_SANDBOX_ID),
+        membership_id(WORKSPACE_ADMIN_USER_ID, COMPANY_HISTORY_ID),
+    }
+    assert platform_admin is not None
 
 
 @pytest.mark.integration
 def test_real_membership_query_hides_inactive_and_archived_workspaces(
-    guarded_database,
+    workspace_db,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("ENV", "development")
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            principal = Principal(
-                id=DEVELOPER_USER_ID,
-                display_name="Developer",
-                principal_type="user",
-                roles=[],
+    db = workspace_db
+    seed_development(db)
+    principal = Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Developer",
+        principal_type="user",
+        roles=[],
+    )
+    membership = db.scalar(
+        select(WorkspaceMembership).where(
+            WorkspaceMembership.user_id == DEVELOPER_USER_ID
+        )
+    )
+    assert membership is not None
+    membership.is_active = False
+    db.commit()
+
+    with pytest.raises(HTTPException) as inactive_error:
+        resolve_workspace_context(
+            db,
+            principal,
+            str(DEVELOPMENT_SANDBOX_ID),
+        )
+    assert inactive_error.value.status_code == 404
+
+    membership.is_active = True
+    workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
+    assert workspace is not None
+    for unavailable_status in ("archived", "quarantined"):
+        workspace.status = unavailable_status
+        db.commit()
+
+        with pytest.raises(HTTPException) as unavailable_error:
+            resolve_workspace_context(
+                db,
+                principal,
+                str(DEVELOPMENT_SANDBOX_ID),
             )
-            membership = db.scalar(
-                select(WorkspaceMembership).where(
-                    WorkspaceMembership.user_id == DEVELOPER_USER_ID
-                )
-            )
-            assert membership is not None
-            membership.is_active = False
-            db.commit()
-
-            with pytest.raises(HTTPException) as inactive_error:
-                resolve_workspace_context(
-                    db,
-                    principal,
-                    str(DEVELOPMENT_SANDBOX_ID),
-                )
-            assert inactive_error.value.status_code == 404
-
-            membership.is_active = True
-            workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
-            assert workspace is not None
-            for unavailable_status in ("archived", "quarantined"):
-                workspace.status = unavailable_status
-                db.commit()
-
-                with pytest.raises(HTTPException) as unavailable_error:
-                    resolve_workspace_context(
-                        db,
-                        principal,
-                        str(DEVELOPMENT_SANDBOX_ID),
-                    )
-                assert unavailable_error.value.status_code == 404
-    finally:
-        engine.dispose()
+        assert unavailable_error.value.status_code == 404
 
 
 @pytest.mark.integration
 def test_registered_service_principal_receives_workspace_context(
-    guarded_database,
+    workspace_db,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("ENV", "development")
-    engine = create_engine(guarded_database.database_url)
     service_id = uuid4()
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            scientist_role_id = db.scalar(select(Role.id).where(Role.name == "scientist"))
-            service = ServicePrincipal(
-                id=service_id,
-                name="Test Automation",
-                api_key_hash="f" * 64,
-                is_active=True,
-            )
-            db.add(service)
-            db.add(
-                WorkspaceMembership(
-                    workspace_id=COMPANY_HISTORY_ID,
-                    role_id=scientist_role_id,
-                    service_principal_id=service_id,
-                )
-            )
-            db.commit()
+    db = workspace_db
+    seed_development(db)
+    scientist_role_id = db.scalar(select(Role.id).where(Role.name == "scientist"))
+    service = ServicePrincipal(
+        id=service_id,
+        name="Test Automation",
+        api_key_hash="f" * 64,
+        is_active=True,
+    )
+    db.add(service)
+    db.add(
+        WorkspaceMembership(
+            workspace_id=COMPANY_HISTORY_ID,
+            role_id=scientist_role_id,
+            service_principal_id=service_id,
+        )
+    )
+    db.commit()
 
-            context = resolve_workspace_context(
-                db,
-                Principal.from_service_principal(service, []),
-                None,
-            )
+    context = resolve_workspace_context(
+        db,
+        Principal.from_service_principal(service, []),
+        None,
+    )
 
-        assert context.email is None
-        assert context.active_workspace is not None
-        assert context.active_workspace.id == COMPANY_HISTORY_ID
-    finally:
-        engine.dispose()
+    assert context.email is None
+    assert context.active_workspace is not None
+    assert context.active_workspace.id == COMPANY_HISTORY_ID
 
 
 @pytest.mark.integration
 def test_development_seed_removes_stale_persona_grants(
-    guarded_database,
+    workspace_db,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("ENV", "development")
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            admin_role_id = db.scalar(select(Role.id).where(Role.name == "admin"))
-            scientist_role_id = db.scalar(select(Role.id).where(Role.name == "scientist"))
-            db.add(
-                UserRole(
-                    user_id=COMPANY_SCIENTIST_USER_ID,
-                    role_id=admin_role_id,
-                )
-            )
-            db.add(
-                WorkspaceMembership(
-                    user_id=COMPANY_SCIENTIST_USER_ID,
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    role_id=scientist_role_id,
-                )
-            )
-            db.commit()
-
-            seed_development(db)
-
-            memberships = db.scalars(
-                select(WorkspaceMembership).where(
-                    WorkspaceMembership.user_id == COMPANY_SCIENTIST_USER_ID
-                )
-            ).all()
-            platform_roles = db.scalars(
-                select(UserRole).where(
-                    UserRole.user_id == COMPANY_SCIENTIST_USER_ID
-                )
-            ).all()
-
-        assert len(memberships) == 1
-        assert memberships[0].id == membership_id(
-            COMPANY_SCIENTIST_USER_ID,
-            COMPANY_HISTORY_ID,
+    db = workspace_db
+    seed_development(db)
+    admin_role_id = db.scalar(select(Role.id).where(Role.name == "admin"))
+    scientist_role_id = db.scalar(select(Role.id).where(Role.name == "scientist"))
+    db.add(
+        UserRole(
+            user_id=COMPANY_SCIENTIST_USER_ID,
+            role_id=admin_role_id,
         )
-        assert memberships[0].workspace_id == COMPANY_HISTORY_ID
-        assert platform_roles == []
-    finally:
-        engine.dispose()
+    )
+    db.add(
+        WorkspaceMembership(
+            user_id=COMPANY_SCIENTIST_USER_ID,
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            role_id=scientist_role_id,
+        )
+    )
+    db.commit()
+
+    seed_development(db)
+
+    memberships = db.scalars(
+        select(WorkspaceMembership).where(
+            WorkspaceMembership.user_id == COMPANY_SCIENTIST_USER_ID
+        )
+    ).all()
+    platform_roles = db.scalars(
+        select(UserRole).where(
+            UserRole.user_id == COMPANY_SCIENTIST_USER_ID
+        )
+    ).all()
+
+    assert len(memberships) == 1
+    assert memberships[0].id == membership_id(
+        COMPANY_SCIENTIST_USER_ID,
+        COMPANY_HISTORY_ID,
+    )
+    assert memberships[0].workspace_id == COMPANY_HISTORY_ID
+    assert platform_roles == []
 
 
 @pytest.mark.integration
 def test_development_seed_rejects_membership_id_drift(
-    guarded_database,
+    workspace_db,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("ENV", "development")
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            membership = db.scalar(
-                select(WorkspaceMembership).where(
-                    WorkspaceMembership.user_id == DEVELOPER_USER_ID,
-                    WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
-                )
-            )
-            assert membership is not None
-            role_id = membership.role_id
-            db.delete(membership)
-            db.commit()
-            drifted_id = uuid4()
-            db.add(
-                WorkspaceMembership(
-                    id=drifted_id,
-                    user_id=DEVELOPER_USER_ID,
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    role_id=role_id,
-                )
-            )
-            db.commit()
+    db = workspace_db
+    seed_development(db)
+    membership = db.scalar(
+        select(WorkspaceMembership).where(
+            WorkspaceMembership.user_id == DEVELOPER_USER_ID,
+            WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+        )
+    )
+    assert membership is not None
+    role_id = membership.role_id
+    db.delete(membership)
+    db.commit()
+    drifted_id = uuid4()
+    db.add(
+        WorkspaceMembership(
+            id=drifted_id,
+            user_id=DEVELOPER_USER_ID,
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            role_id=role_id,
+        )
+    )
+    db.commit()
 
-            with pytest.raises(ValueError, match="membership ID collision"):
-                seed_development(db)
-            db.rollback()
+    with pytest.raises(ValueError, match="membership ID collision"):
+        seed_development(db)
+    db.rollback()
 
-            preserved = db.get(WorkspaceMembership, drifted_id)
-            assert preserved is not None
-    finally:
-        engine.dispose()
+    preserved = db.get(WorkspaceMembership, drifted_id)
+    assert preserved is not None
 
 
 @pytest.mark.integration
 def test_development_seed_preflights_all_reserved_membership_ids(
-    guarded_database,
+    workspace_db,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("ENV", "development")
-    engine = create_engine(guarded_database.database_url)
     reserved_id = membership_id(
         COMPANY_SCIENTIST_USER_ID,
         COMPANY_HISTORY_ID,
     )
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            company_membership = db.get(WorkspaceMembership, reserved_id)
-            assert company_membership is not None
-            role_id = company_membership.role_id
-            db.delete(company_membership)
-            db.commit()
-            db.add(
-                WorkspaceMembership(
-                    id=reserved_id,
-                    user_id=DEVELOPER_USER_ID,
-                    workspace_id=COMPANY_HISTORY_ID,
-                    role_id=role_id,
-                )
-            )
-            db.commit()
+    db = workspace_db
+    seed_development(db)
+    company_membership = db.get(WorkspaceMembership, reserved_id)
+    assert company_membership is not None
+    role_id = company_membership.role_id
+    db.delete(company_membership)
+    db.commit()
+    db.add(
+        WorkspaceMembership(
+            id=reserved_id,
+            user_id=DEVELOPER_USER_ID,
+            workspace_id=COMPANY_HISTORY_ID,
+            role_id=role_id,
+        )
+    )
+    db.commit()
 
-            with pytest.raises(ValueError, match="stable membership ID collision"):
-                seed_development(db)
-            db.rollback()
+    with pytest.raises(ValueError, match="stable membership ID collision"):
+        seed_development(db)
+    db.rollback()
 
-            collision = db.get(WorkspaceMembership, reserved_id)
-            assert collision is not None
-            assert collision.user_id == DEVELOPER_USER_ID
-            assert collision.workspace_id == COMPANY_HISTORY_ID
-    finally:
-        engine.dispose()
+    collision = db.get(WorkspaceMembership, reserved_id)
+    assert collision is not None
+    assert collision.user_id == DEVELOPER_USER_ID
+    assert collision.workspace_id == COMPANY_HISTORY_ID
 
 
 @pytest.mark.integration
 def test_session_token_resolves_a_persona_with_roles_and_workspaces(
-    guarded_database,
+    workspace_db,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("JWT_SECRET", "workspace-session-secret-of-sufficient-length")
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            db.commit()
+    db = workspace_db
+    seed_development(db)
+    db.commit()
 
-            token = issue_access_token(WORKSPACE_ADMIN_USER_ID)
-            principal = require_auth(
-                request=_request(cookies={JWT_ACCESS_COOKIE: token}),
-                x_api_key=None,
-                authorization=None,
-                db=db,
-            )
-            context = resolve_workspace_context(db, principal, str(COMPANY_HISTORY_ID))
+    token = issue_access_token(WORKSPACE_ADMIN_USER_ID)
+    principal = require_auth(
+        request=_request(cookies={JWT_ACCESS_COOKIE: token}),
+        x_api_key=None,
+        authorization=None,
+        db=db,
+    )
+    context = resolve_workspace_context(db, principal, str(COMPANY_HISTORY_ID))
 
-        assert principal.id == WORKSPACE_ADMIN_USER_ID
-        assert principal.principal_type == "user"
-        assert principal.roles == ["admin"]
-        assert principal.registered is True
-        assert {workspace.id for workspace in context.workspaces} == {
-            DEVELOPMENT_SANDBOX_ID,
-            COMPANY_HISTORY_ID,
-        }
-        assert context.active_workspace is not None
-        assert context.active_workspace.id == COMPANY_HISTORY_ID
-    finally:
-        engine.dispose()
+    assert principal.id == WORKSPACE_ADMIN_USER_ID
+    assert principal.principal_type == "user"
+    assert principal.roles == ["admin"]
+    assert principal.registered is True
+    assert {workspace.id for workspace in context.workspaces} == {
+        DEVELOPMENT_SANDBOX_ID,
+        COMPANY_HISTORY_ID,
+    }
+    assert context.active_workspace is not None
+    assert context.active_workspace.id == COMPANY_HISTORY_ID

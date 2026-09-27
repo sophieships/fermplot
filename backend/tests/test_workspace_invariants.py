@@ -17,7 +17,11 @@ from sqlalchemy.orm import Session
 
 from app.db.app_role import ensure_app_role
 from app.db.bulk import insert_models_in_batches
-from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
+from app.models.domain import (
+    AnalysisResult, AnalysisRun, AssayResult, CurationAction, DataSource, DerivedMetric, Experiment, IngestionJob,
+    Measurement, MeasurementNormalized, MeasurementRaw, MeasurementType, MetricMapping,
+    ProcessPhase, Run, RunEvent, RunMetric, Sample, UploadedFile, Workspace,
+)
 
 pytestmark = pytest.mark.core
 
@@ -87,276 +91,54 @@ def _reject_copy_batch(engine: Engine, rows: list, *, sqlstate: str) -> None:
 
 
 def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
-    ids = {
-        name: uuid4()
-        for name in (
-            "workspace_a",
-            "workspace_b",
-            "experiment_a",
-            "experiment_b",
-            "run_a",
-            "run_a2",
-            "run_b",
-            "file_a",
-            "file_b",
-            "source_a",
-            "source_a2",
-            "source_b",
-            "job_a",
-            "job_b",
-            "mapping_a",
-            "mapping_b",
-            "raw_a",
-            "raw_b",
-            "analysis_a",
-            "analysis_a2",
-            "analysis_b",
-            "result_a",
-            "result_a2",
-            "result_b",
-            "event_a",
-            "event_b",
-            "measurement_a",
-            "measurement_b",
-            "sample_a",
-            "sample_b",
-            "curation_a",
-            "curation_b",
-        )
-    }
-    with engine.begin() as connection:
-        ids["measurement_type"] = connection.execute(
-            text("SELECT id FROM measurement_types ORDER BY code LIMIT 1")
-        ).scalar_one()
+    owners = ("workspace", "experiment", "run", "file", "source", "job", "mapping",
+              "raw", "analysis", "result", "event", "measurement", "sample", "curation")
+    ids = {f"{owner}_{suffix}": uuid4() for owner in owners for suffix in ("a", "b")}
+    ids.update({f"{owner}_a2": uuid4() for owner in ("run", "source", "analysis", "result")})
+    with Session(engine) as db:
+        ids["measurement_type"] = db.scalar(select(MeasurementType.id).order_by(MeasurementType.code).limit(1))
+        metric = ids["measurement_type"]
         for suffix in ("a", "b"):
-            workspace_id = ids[f"workspace_{suffix}"]
-            _insert(
-                connection,
-                """
-                INSERT INTO workspaces (id, slug, name)
-                VALUES (:id, :slug, :name)
-                """,
-                id=workspace_id,
-                slug=f"workspace-{suffix}",
-                name=f"Workspace {suffix.upper()}",
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO experiments (id, workspace_id, name)
-                VALUES (:id, :workspace_id, :name)
-                """,
-                id=ids[f"experiment_{suffix}"],
-                workspace_id=workspace_id,
-                name=f"Experiment {suffix.upper()}",
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO runs (id, workspace_id, experiment_id, name)
-                VALUES (:id, :workspace_id, :experiment_id, :name)
-                """,
-                id=ids[f"run_{suffix}"],
-                workspace_id=workspace_id,
-                experiment_id=ids[f"experiment_{suffix}"],
-                name=f"Run {suffix.upper()}",
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO uploaded_files (
-                    id, workspace_id, filename, file_size
-                )
-                VALUES (:id, :workspace_id, :filename, 1)
-                """,
-                id=ids[f"file_{suffix}"],
-                workspace_id=workspace_id,
-                filename=f"{suffix}.csv",
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO data_sources (
-                    id, workspace_id, run_id, uploaded_file_id,
-                    source_type, source_name
-                )
-                VALUES (
-                    :id, :workspace_id, :run_id, :file_id,
-                    'csv_upload', :source_name
-                )
-                """,
-                id=ids[f"source_{suffix}"],
-                workspace_id=workspace_id,
-                run_id=ids[f"run_{suffix}"],
-                file_id=ids[f"file_{suffix}"],
-                source_name=f"source-{suffix}",
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO ingestion_jobs (id, data_source_id)
-                VALUES (:id, :source_id)
-                """,
-                id=ids[f"job_{suffix}"],
-                source_id=ids[f"source_{suffix}"],
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO metric_mappings (
-                    id, data_source_id, column_name, measurement_type_id,
-                    resolution_method
-                )
-                VALUES (
-                    :id, :source_id, :column_name, :measurement_type_id, 'exact'
-                )
-                """,
-                id=ids[f"mapping_{suffix}"],
-                source_id=ids[f"source_{suffix}"],
-                column_name=f"value-{suffix}",
-                measurement_type_id=ids["measurement_type"],
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO measurements_raw (
-                    id, job_id, data_source_id, row_index, column_name
-                )
-                VALUES (:id, :job_id, :source_id, 0, :column_name)
-                """,
-                id=ids[f"raw_{suffix}"],
-                job_id=ids[f"job_{suffix}"],
-                source_id=ids[f"source_{suffix}"],
-                column_name=f"value-{suffix}",
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO analysis_runs (
-                    id, workspace_id, uploaded_file_id, run_id,
-                    analysis_type, method_version
-                )
-                VALUES (
-                    :id, :workspace_id, :file_id, :run_id, 'growth', 'v1'
-                )
-                """,
-                id=ids[f"analysis_{suffix}"],
-                workspace_id=workspace_id,
-                file_id=ids[f"file_{suffix}"],
-                run_id=ids[f"run_{suffix}"],
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO analysis_results (
-                    id, analysis_run_id, result_type, measurement_type_id
-                )
-                VALUES (:id, :analysis_id, 'scalar', :measurement_type_id)
-                """,
-                id=ids[f"result_{suffix}"],
-                analysis_id=ids[f"analysis_{suffix}"],
-                measurement_type_id=ids["measurement_type"],
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO run_events (id, run_id, event_type)
-                VALUES (:id, :run_id, 'sample')
-                """,
-                id=ids[f"event_{suffix}"],
-                run_id=ids[f"run_{suffix}"],
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO measurements (
-                    id, workspace_id, file_id, run_id, measurement_type_id,
-                    time_hours, value_numeric
-                )
-                VALUES (
-                    :id, :workspace_id, :file_id, :run_id,
-                    :measurement_type_id, 0, 1
-                )
-                """,
-                id=ids[f"measurement_{suffix}"],
-                workspace_id=workspace_id,
-                file_id=ids[f"file_{suffix}"],
-                run_id=ids[f"run_{suffix}"],
-                measurement_type_id=ids["measurement_type"],
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO samples (
-                    id, run_id, data_source_id, sample_code, run_event_id
-                )
-                VALUES (:id, :run_id, :source_id, :sample_code, :event_id)
-                """,
-                id=ids[f"sample_{suffix}"],
-                run_id=ids[f"run_{suffix}"],
-                source_id=ids[f"source_{suffix}"],
-                sample_code=f"sample-{suffix}",
-                event_id=ids[f"event_{suffix}"],
-            )
-            _insert(
-                connection,
-                """
-                INSERT INTO curation_actions (
-                    id, workspace_id, action_type, actor
-                )
-                VALUES (:id, :workspace_id, 'mark_invalid', 'test')
-                """,
-                id=ids[f"curation_{suffix}"],
-                workspace_id=workspace_id,
-            )
-        _insert(
-            connection,
-            """
-            INSERT INTO runs (id, workspace_id, experiment_id, name)
-            VALUES (:id, :workspace_id, :experiment_id, 'Run A2')
-            """,
-            id=ids["run_a2"],
-            workspace_id=ids["workspace_a"],
-            experiment_id=ids["experiment_a"],
-        )
-        _insert(
-            connection,
-            """
-            INSERT INTO data_sources (
-                id, workspace_id, run_id, source_type, source_name
-            )
-            VALUES (
-                :id, :workspace_id, :run_id, 'api_import', 'source-a2'
-            )
-            """,
-            id=ids["source_a2"],
-            workspace_id=ids["workspace_a"],
-            run_id=ids["run_a2"],
-        )
-        _insert(
-            connection,
-            """
-            INSERT INTO analysis_runs (
-                id, workspace_id, run_id, analysis_type, method_version
-            )
-            VALUES (:id, :workspace_id, :run_id, 'growth', 'v1')
-            """,
-            id=ids["analysis_a2"],
-            workspace_id=ids["workspace_a"],
-            run_id=ids["run_a2"],
-        )
-        _insert(
-            connection,
-            """
-            INSERT INTO analysis_results (
-                id, analysis_run_id, result_type, measurement_type_id
-            )
-            VALUES (:id, :analysis_id, 'scalar', :measurement_type_id)
-            """,
-            id=ids["result_a2"],
-            analysis_id=ids["analysis_a2"],
-            measurement_type_id=ids["measurement_type"],
-        )
+            workspace, run, source = (ids[f"{owner}_{suffix}"] for owner in ("workspace", "run", "source"))
+            db.add(Workspace(id=workspace, slug=f"workspace-{suffix}", name=f"Workspace {suffix.upper()}"))
+            db.flush()
+            db.add(Experiment(id=ids[f"experiment_{suffix}"], workspace_id=workspace, name=f"Experiment {suffix.upper()}"))
+            db.add(UploadedFile(id=ids[f"file_{suffix}"], workspace_id=workspace, filename=f"{suffix}.csv", file_size=1))
+            db.flush()
+            db.add(Run(id=run, workspace_id=workspace, experiment_id=ids[f"experiment_{suffix}"], name=f"Run {suffix.upper()}"))
+            db.flush()
+            db.add(DataSource(id=source, workspace_id=workspace, run_id=run,
+                              uploaded_file_id=ids[f"file_{suffix}"], source_type="csv_upload", source_name=f"source-{suffix}"))
+            db.add(AnalysisRun(id=ids[f"analysis_{suffix}"], workspace_id=workspace, run_id=run,
+                               uploaded_file_id=ids[f"file_{suffix}"], analysis_type="growth", method_version="v1"))
+            db.add(RunEvent(id=ids[f"event_{suffix}"], run_id=run, event_type="sample"))
+            db.add(Measurement(id=ids[f"measurement_{suffix}"], workspace_id=workspace,
+                               run_id=run, file_id=ids[f"file_{suffix}"], measurement_type_id=metric,
+                               time_hours=0, value_numeric=1))
+            db.add(CurationAction(id=ids[f"curation_{suffix}"], workspace_id=workspace,
+                                  action_type="mark_invalid", actor="test"))
+            db.flush()
+            db.add(IngestionJob(id=ids[f"job_{suffix}"], data_source_id=source))
+            db.add(MetricMapping(id=ids[f"mapping_{suffix}"], data_source_id=source,
+                                 column_name=f"value-{suffix}", measurement_type_id=metric, resolution_method="exact"))
+            db.add(AnalysisResult(id=ids[f"result_{suffix}"], analysis_run_id=ids[f"analysis_{suffix}"],
+                                  result_type="scalar", measurement_type_id=metric))
+            db.add(Sample(id=ids[f"sample_{suffix}"], run_id=run, data_source_id=source,
+                          sample_code=f"sample-{suffix}", run_event_id=ids[f"event_{suffix}"]))
+            db.flush()
+            db.add(MeasurementRaw(id=ids[f"raw_{suffix}"], job_id=ids[f"job_{suffix}"],
+                                  data_source_id=source, row_index=0, column_name=f"value-{suffix}"))
+        db.add(Run(id=ids["run_a2"], workspace_id=ids["workspace_a"],
+                   experiment_id=ids["experiment_a"], name="Run A2"))
+        db.flush()
+        db.add(DataSource(id=ids["source_a2"], workspace_id=ids["workspace_a"],
+                          run_id=ids["run_a2"], source_type="api_import", source_name="source-a2"))
+        db.add(AnalysisRun(id=ids["analysis_a2"], workspace_id=ids["workspace_a"],
+                           run_id=ids["run_a2"], analysis_type="growth", method_version="v1"))
+        db.flush()
+        db.add(AnalysisResult(id=ids["result_a2"], analysis_run_id=ids["analysis_a2"],
+                              result_type="scalar", measurement_type_id=metric))
+        db.commit()
     return ids
 
 
@@ -621,156 +403,39 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
     phase_id = uuid4()
     assay_id = uuid4()
     run_metric_id = uuid4()
-    with engine.begin() as connection:
-        _insert(
-            connection,
-            """
-            INSERT INTO measurements_raw (
-                id, job_id, data_source_id, row_index, column_name
-            )
-            VALUES (:id, :job_id, :source_id, 1, 'value-a')
-            """,
-            id=second_raw_id,
-            job_id=ids["job_a"],
-            source_id=ids["source_a"],
+    with Session(engine) as db:
+        db.add(MeasurementRaw(id=second_raw_id, job_id=ids["job_a"],
+                              data_source_id=ids["source_a"], row_index=1, column_name="value-a"))
+        db.flush()
+        normalized = MeasurementNormalized(
+            id=normalized_id, raw_measurement_id=second_raw_id, job_id=ids["job_a"],
+            data_source_id=ids["source_a"], measurement_type_id=ids["measurement_type"],
+            metric_mapping_id=ids["mapping_a"], time_hours=0,
         )
-        _insert(
-            connection,
-            """
-            INSERT INTO measurements_normalized (
-                id, raw_measurement_id, job_id, data_source_id,
-                measurement_type_id, metric_mapping_id, time_hours
-            )
-            VALUES (
-                :id, :raw_id, :job_id, :source_id,
-                :measurement_type_id, :mapping_id, 0
-            )
-            """,
-            id=normalized_id,
-            raw_id=second_raw_id,
-            job_id=ids["job_a"],
-            source_id=ids["source_a"],
-            measurement_type_id=ids["measurement_type"],
-            mapping_id=ids["mapping_a"],
+        unmapped = MeasurementNormalized(
+            id=initially_unmapped_normalized_id, raw_measurement_id=ids["raw_a"],
+            job_id=ids["job_a"], data_source_id=ids["source_a"],
+            measurement_type_id=ids["measurement_type"], time_hours=1,
         )
-        _insert(
-            connection,
-            """
-            INSERT INTO measurements_normalized (
-                id, raw_measurement_id, job_id, data_source_id,
-                measurement_type_id, time_hours
-            )
-            VALUES (
-                :id, :raw_id, :job_id, :source_id,
-                :measurement_type_id, 1
-            )
-            """,
-            id=initially_unmapped_normalized_id,
-            raw_id=ids["raw_a"],
-            job_id=ids["job_a"],
-            source_id=ids["source_a"],
-            measurement_type_id=ids["measurement_type"],
+        unlinked = Measurement(
+            id=initially_unlinked_measurement_id, workspace_id=ids["workspace_a"],
+            measurement_type_id=ids["measurement_type"], time_hours=1, value_numeric=1,
         )
-        _insert(
-            connection,
-            """
-            INSERT INTO measurements (
-                id, workspace_id, measurement_type_id,
-                time_hours, value_numeric
-            )
-            VALUES (
-                :id, :workspace_id, :measurement_type_id, 1, 1
-            )
-            """,
-            id=initially_unlinked_measurement_id,
-            workspace_id=ids["workspace_a"],
-            measurement_type_id=ids["measurement_type"],
-        )
-        connection.execute(
-            text(
-                """
-                UPDATE measurements SET run_id = :run_id WHERE id = :id
-                """
-            ),
-            {
-                "run_id": ids["run_a"],
-                "id": initially_unlinked_measurement_id,
-            },
-        )
-        connection.execute(
-            text(
-                """
-                UPDATE measurements_normalized
-                SET metric_mapping_id = :mapping_id
-                WHERE id = :id
-                """
-            ),
-            {
-                "mapping_id": ids["mapping_a"],
-                "id": initially_unmapped_normalized_id,
-            },
-        )
-        _insert(
-            connection,
-            """
-            INSERT INTO derived_metrics (
-                id, run_id, analysis_run_id, result_type,
-                method_version, version, lineage_hash
-            )
-            VALUES (
-                :id, :run_id, :analysis_id, 'parent-update',
-                'v1', 1, 'parent-update'
-            )
-            """,
-            id=derived_id,
-            run_id=ids["run_a"],
-            analysis_id=ids["analysis_a"],
-        )
-        _insert(
-            connection,
-            """
-            INSERT INTO process_phases (
-                id, run_id, phase_type, start_event_id, end_event_id
-            )
-            VALUES (
-                :id, :run_id, 'production', :event_id, :event_id
-            )
-            """,
-            id=phase_id,
-            run_id=ids["run_a"],
-            event_id=ids["event_a"],
-        )
-        _insert(
-            connection,
-            """
-            INSERT INTO assay_results (
-                id, sample_id, run_id, data_source_id,
-                measurement_type_id, measurement_id, value_numeric
-            )
-            VALUES (
-                :id, :sample_id, :run_id, :source_id,
-                :measurement_type_id, :measurement_id, 1
-            )
-            """,
-            id=assay_id,
-            sample_id=ids["sample_a"],
-            run_id=ids["run_a"],
-            source_id=ids["source_a"],
-            measurement_type_id=ids["measurement_type"],
-            measurement_id=ids["measurement_a"],
-        )
-        _insert(
-            connection,
-            """
-            INSERT INTO run_metrics (
-                id, run_id, measurement_type_id, value_numeric
-            )
-            VALUES (:id, :run_id, :measurement_type_id, 1)
-            """,
-            id=run_metric_id,
-            run_id=ids["run_a"],
-            measurement_type_id=ids["measurement_type"],
-        )
+        db.add_all([normalized, unmapped, unlinked])
+        db.flush()
+        unlinked.run_id = ids["run_a"]
+        unmapped.metric_mapping_id = ids["mapping_a"]
+        db.add_all([
+            DerivedMetric(id=derived_id, run_id=ids["run_a"], analysis_run_id=ids["analysis_a"],
+                          result_type="parent-update", method_version="v1", version=1, lineage_hash="parent-update"),
+            ProcessPhase(id=phase_id, run_id=ids["run_a"], phase_type="production",
+                         start_event_id=ids["event_a"], end_event_id=ids["event_a"]),
+            AssayResult(id=assay_id, sample_id=ids["sample_a"], run_id=ids["run_a"],
+                        data_source_id=ids["source_a"], measurement_type_id=ids["measurement_type"],
+                        measurement_id=ids["measurement_a"], value_numeric=1),
+            RunMetric(id=run_metric_id, run_id=ids["run_a"], measurement_type_id=ids["measurement_type"], value_numeric=1),
+        ])
+        db.commit()
 
     cases = (
         (

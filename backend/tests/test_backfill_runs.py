@@ -1,111 +1,120 @@
-"""Tests for backfill_runs script helpers."""
+"""Legacy backfill assigns only its orphan rows and publishes them atomically."""
 
-from datetime import datetime, timezone
-from types import SimpleNamespace
 from uuid import uuid4
 
-from unittest.mock import MagicMock
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, Run, UploadedFile
-from scripts.backfill_runs import backfill_file, create_run_for_file, update_measurements_for_run
+from app.models.domain import DataSource, Measurement, MeasurementType, Run, UploadedFile, Workspace
+from scripts import backfill_runs
+
+pytestmark = pytest.mark.integration
 
 
-def test_create_run_sets_source_metadata():
-    session = MagicMock()
-    added = []
+@pytest.fixture
+def legacy(guarded_database, monkeypatch):
+    monkeypatch.setattr(backfill_runs, "BATCH_SIZE", 1)
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine, expire_on_commit=False) as db:
+            owners = [
+                Workspace(id=uuid4(), slug=f"backfill-{i}", name=f"Backfill {i}") for i in range(2)
+            ]
+            db.add_all(owners)
+            db.flush()
+            files = [
+                UploadedFile(
+                    id=uuid4(),
+                    workspace_id=owners[i // 2].id,
+                    filename=f"legacy-{i}.csv",
+                    file_size=123,
+                    upload_metadata={"timezone": "UTC"},
+                )
+                for i in range(3)
+            ]
+            run = Run(id=uuid4(), workspace_id=owners[0].id, name="Existing")
+            metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
+            db.add_all([*files, run])
+            db.flush()
+            rows = [
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=file.workspace_id,
+                    file_id=file.id,
+                    run_id=run.id if i == 2 else None,
+                    measurement_type_id=metric.id,
+                    time_hours=i,
+                    value_numeric=i,
+                    time_source="manual",
+                )
+                for i, file in enumerate([files[0], files[0], files[0], files[1], files[2]])
+            ]
+            db.add_all(rows)
+            db.commit()
+            rows[0].time_source = None
+            db.commit()
+            yield db, files[0], run, rows
+    finally:
+        engine.dispose()
 
-    def add(obj):
-        added.append(obj)
 
-    def flush():
-        for obj in added:
-            if isinstance(obj, (Run, DataSource)) and obj.id is None:
-                obj.id = uuid4()
-
-    session.add.side_effect = add
-    session.flush.side_effect = flush
-
-    uploaded = UploadedFile(
-        filename="legacy.csv",
-        file_size=123,
-        upload_metadata={"timezone": "UTC"},
+def test_backfill_commits_only_target_orphans_and_one_revision(legacy):
+    db, uploaded, existing, rows = legacy
+    assert backfill_runs.create_run_for_file(db, uploaded, uploaded.workspace_id, dry_run=True) == (
+        None,
+        None,
     )
-    uploaded.id = uuid4()
-    uploaded.created_at = datetime.now(timezone.utc)
-    workspace_id = uuid4()
-
-    run, data_source = create_run_for_file(
-        session,
-        uploaded,
-        workspace_id,
-        dry_run=False,
+    assert (
+        backfill_runs.update_measurements_for_run(
+            db, uploaded.id, uuid4(), uploaded.workspace_id, dry_run=True
+        )
+        == 2
     )
-
-    assert run is not None
-    assert data_source is not None
-    assert run.workspace_id == workspace_id
-    assert uploaded.workspace_id == workspace_id
-    assert data_source.workspace_id == workspace_id
-    assert data_source.source_metadata == {"backfilled": True}
-
-
-def test_update_measurements_uses_batch_ids():
-    session = MagicMock()
-    query = MagicMock()
-    query.filter.return_value = query
-    query.count.return_value = 2
-    session.query.return_value = query
-
-    executed = []
-    select_calls = {"count": 0}
-
-    def execute(stmt, params=None):
-        sql = str(stmt)
-        executed.append(sql)
-        if "SELECT id" in sql:
-            select_calls["count"] += 1
-            if select_calls["count"] == 1:
-                return SimpleNamespace(fetchall=lambda: [(uuid4(),), (uuid4(),)])
-            return SimpleNamespace(fetchall=lambda: [])
-        return None
-
-    session.execute.side_effect = execute
-
-    updated = update_measurements_for_run(
-        session=session,
-        file_id=uuid4(),
-        run_id=uuid4(),
-        workspace_id=uuid4(),
-        dry_run=False,
-    )
-
-    assert updated == 2
-    assert any("WHERE id = ANY" in sql for sql in executed)
-    assert not any("UPDATE measurements" in sql and "LIMIT" in sql for sql in executed)
-    session.commit.assert_not_called()
+    assert db.query(DataSource).count() == 0 and db.query(Run).count() == 1
+    assert [db.get(Measurement, row.id).run_id for row in rows[:2]] == [None, None]
+    assert backfill_runs.backfill_file(db, uploaded, uploaded.workspace_id) == 2
+    with Session(db.bind) as observed:
+        source = observed.scalar(
+            select(DataSource).where(DataSource.uploaded_file_id == uploaded.id)
+        )
+        run = observed.get(Run, source.run_id)
+        assert (run.workspace_id, run.name, run.timezone, run.data_revision) == (
+            uploaded.workspace_id,
+            "legacy-0",
+            "UTC",
+            1,
+        )
+        assert source.workspace_id == uploaded.workspace_id
+        assert source.source_metadata == {"backfilled": True}
+        saved = [observed.get(Measurement, row.id) for row in rows]
+        assert [row.run_id for row in saved] == [run.id, run.id, existing.id, None, None]
+        assert [row.workspace_id for row in saved] == [row.workspace_id for row in rows]
+        assert [row.time_source for row in saved] == [
+            "unknown",
+            "manual",
+            "manual",
+            "manual",
+            "manual",
+        ]
 
 
-def test_backfill_file_commits_assignment_and_one_revision_together(monkeypatch):
-    session = MagicMock()
-    workspace_id = uuid4()
-    run = Run(id=uuid4(), workspace_id=workspace_id, name="legacy")
-    uploaded = UploadedFile(id=uuid4(), workspace_id=workspace_id, filename="legacy.csv")
-    bump_calls = []
-    monkeypatch.setattr(
-        "scripts.backfill_runs.create_run_for_file",
-        lambda *args, **kwargs: (run, MagicMock()),
-    )
-    monkeypatch.setattr(
-        "scripts.backfill_runs.update_measurements_for_run",
-        lambda *args, **kwargs: 250,
-    )
-    monkeypatch.setattr(
-        "scripts.backfill_runs.bump_run_data_revisions",
-        lambda db, *, workspace_id, run_ids: bump_calls.append(
-            (workspace_id, list(run_ids))
-        ),
-    )
+def test_failure_after_revision_staging_rolls_back_every_assignment(legacy, monkeypatch):
+    db, uploaded, _, rows = legacy
+    bump = backfill_runs.bump_run_data_revisions
 
-    assert backfill_file(session, uploaded, workspace_id) == 250
-    assert bump_calls == [(workspace_id, [run.id])]
-    session.commit.assert_called_once_with()
+    def refuse(*args, **kwargs):
+        bump(*args, **kwargs)
+        raise RuntimeError("publication refused")
+
+    monkeypatch.setattr(backfill_runs, "bump_run_data_revisions", refuse)
+    with pytest.raises(RuntimeError, match="publication refused"):
+        backfill_runs.backfill_file(db, uploaded, uploaded.workspace_id)
+    db.rollback()
+    with Session(db.bind) as observed:
+        assert (
+            observed.scalar(select(DataSource).where(DataSource.uploaded_file_id == uploaded.id))
+            is None
+        )
+        assert observed.query(Run).filter(Run.name == "legacy-0").count() == 0
+        assert [observed.get(Measurement, row.id).run_id for row in rows[:2]] == [None, None]

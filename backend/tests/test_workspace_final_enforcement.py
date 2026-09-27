@@ -3,7 +3,8 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.db.workspace_readiness import (
@@ -11,6 +12,8 @@ from app.db.workspace_readiness import (
     WorkspaceReadinessError,
     assert_workspace_schema_ready,
 )
+
+from app.models.domain import Measurement, MeasurementType, Run, UploadedFile, Workspace
 
 pytestmark = pytest.mark.core
 
@@ -35,87 +38,23 @@ def _reject(engine, statement: str, parameters: dict[str, object]) -> None:
 
 
 def _seed_analysis_graph(engine) -> dict[str, object]:
-    ids = {
-        name: uuid4()
-        for name in (
-            "workspace_a",
-            "workspace_b",
-            "run_a",
-            "run_b",
-            "file_a",
-            "file_b",
-            "measurement_a",
-            "measurement_b",
-        )
-    }
-    with engine.begin() as connection:
-        measurement_type_id = connection.execute(
-            text("SELECT id FROM measurement_types ORDER BY code LIMIT 1")
-        ).scalar_one()
-        ids["measurement_type"] = measurement_type_id
+    ids = {f"{owner}_{suffix}": uuid4()
+           for owner in ("workspace", "run", "file", "measurement") for suffix in ("a", "b")}
+    with Session(engine) as db:
+        ids["measurement_type"] = db.scalar(select(MeasurementType.id).order_by(MeasurementType.code).limit(1))
         for suffix in ("a", "b"):
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO workspaces (id, slug, name)
-                    VALUES (:workspace_id, :slug, :name)
-                    """
-                ),
-                {
-                    "workspace_id": ids[f"workspace_{suffix}"],
-                    "slug": f"final-{suffix}",
-                    "name": f"Final {suffix.upper()}",
-                },
-            )
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO runs (id, workspace_id, name)
-                    VALUES (:run_id, :workspace_id, :name)
-                    """
-                ),
-                {
-                    "run_id": ids[f"run_{suffix}"],
-                    "workspace_id": ids[f"workspace_{suffix}"],
-                    "name": f"Run {suffix.upper()}",
-                },
-            )
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO uploaded_files (
-                        id, workspace_id, filename, file_size
-                    )
-                    VALUES (:file_id, :workspace_id, :filename, 1)
-                    """
-                ),
-                {
-                    "file_id": ids[f"file_{suffix}"],
-                    "workspace_id": ids[f"workspace_{suffix}"],
-                    "filename": f"{suffix}.csv",
-                },
-            )
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO measurements (
-                        id, workspace_id, run_id, file_id,
-                        measurement_type_id, time_hours, value_numeric
-                    )
-                    VALUES (
-                        :measurement_id, :workspace_id, :run_id, :file_id,
-                        :measurement_type_id, 0, 1
-                    )
-                    """
-                ),
-                {
-                    "measurement_id": ids[f"measurement_{suffix}"],
-                    "workspace_id": ids[f"workspace_{suffix}"],
-                    "run_id": ids[f"run_{suffix}"],
-                    "file_id": ids[f"file_{suffix}"],
-                    "measurement_type_id": measurement_type_id,
-                },
-            )
+            workspace, run, file = (ids[f"{owner}_{suffix}"] for owner in ("workspace", "run", "file"))
+            db.add(Workspace(id=workspace, slug=f"final-{suffix}", name=f"Final {suffix.upper()}"))
+            db.flush()
+            db.add_all([
+                Run(id=run, workspace_id=workspace, name=f"Run {suffix.upper()}"),
+                UploadedFile(id=file, workspace_id=workspace, filename=f"{suffix}.csv", file_size=1),
+            ])
+            db.flush()
+            db.add(Measurement(id=ids[f"measurement_{suffix}"], workspace_id=workspace,
+                               run_id=run, file_id=file, measurement_type_id=ids["measurement_type"],
+                               time_hours=0, value_numeric=1))
+        db.commit()
     return ids
 
 

@@ -61,8 +61,6 @@ def _rate_limiter_disabled():
     limiter.enabled = previous
 
 
-
-
 def test_issue_password_reset_binds_the_current_credential_for_an_hour():
     user = _user()
 
@@ -76,48 +74,18 @@ def test_issue_password_reset_binds_the_current_credential_for_an_hour():
     assert abs(issued.expires_at - claims.expires_at) < timedelta(seconds=2)
 
 
-def test_resolve_password_reset_refuses_a_used_link():
-    user = _user()
-    issued = issue_password_reset(user)
-    user.password_hash = hash_password(PASSWORD)
-
+@pytest.mark.parametrize("state", ["used", "inactive", "unknown", "invite", "expired"])
+def test_resolve_password_reset_refuses_an_unusable_link(state):
+    user = _user(is_active=state != "inactive")
+    token = issue_password_reset(user).token
+    if state == "used":
+        user.password_hash = hash_password(PASSWORD)
+    elif state == "invite":
+        token = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
+    elif state == "expired":
+        token = issue_password_reset_token(user.id, password_fingerprint=password_fingerprint(user.password_hash), ttl=timedelta(seconds=-1))
     with pytest.raises(InvalidPasswordResetError):
-        resolve_password_reset(FakeIdentityDB(users=[user]), issued.token)
-
-
-def test_resolve_password_reset_refuses_an_inactive_account():
-    user = _user(is_active=False)
-    issued = issue_password_reset(user)
-
-    with pytest.raises(InvalidPasswordResetError):
-        resolve_password_reset(FakeIdentityDB(users=[user]), issued.token)
-
-
-def test_resolve_password_reset_refuses_an_unknown_account():
-    token = issue_password_reset_token(uuid4(), password_fingerprint=password_fingerprint(None))
-
-    with pytest.raises(InvalidPasswordResetError):
-        resolve_password_reset(FakeIdentityDB(users=[]), token)
-
-
-def test_resolve_password_reset_refuses_an_invite_token():
-    user = _user(password_hash=None)
-    invite = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
-
-    with pytest.raises(InvalidPasswordResetError):
-        resolve_password_reset(FakeIdentityDB(users=[user]), invite)
-
-
-def test_resolve_password_reset_refuses_an_expired_token():
-    user = _user()
-    token = issue_password_reset_token(
-        user.id,
-        password_fingerprint=password_fingerprint(user.password_hash),
-        ttl=timedelta(seconds=-1),
-    )
-
-    with pytest.raises(InvalidPasswordResetError):
-        resolve_password_reset(FakeIdentityDB(users=[user]), token)
+        resolve_password_reset(FakeIdentityDB(users=[] if state == "unknown" else [user]), token)
 
 
 def test_issue_password_reset_works_for_an_account_without_a_password():
@@ -126,8 +94,6 @@ def test_issue_password_reset_works_for_an_account_without_a_password():
     issued = issue_password_reset(user)
 
     assert resolve_password_reset(FakeIdentityDB(users=[user]), issued.token) is user
-
-
 
 
 def test_forgot_password_mails_a_link_to_a_known_active_account(api_client):
@@ -237,6 +203,8 @@ def test_reset_password_sets_the_password_and_signs_in(api_client):
             )
         ],
     )
+    stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
+    db.tables[UserSession] = [stale]
     client = api_client(db=db)
     reset = issue_password_reset(user)
 
@@ -253,6 +221,11 @@ def test_reset_password_sets_the_password_and_signs_in(api_client):
     assert body["active_workspace"]["slug"] == "lab"
     assert JWT_ACCESS_COOKIE in response.cookies
     assert JWT_REFRESH_COOKIE in response.cookies
+    assert stale.revoked_reason == "password_changed"
+    [session] = [row for row in db.tables[UserSession] if row.revoked_at is None]
+    claims = decode_token(response.cookies[JWT_REFRESH_COOKIE], TokenType.REFRESH)
+    assert claims.session_id == session.id
+    assert claims.token_id == session.current_token_id
     [row] = db.audit_rows
     assert row["actor"] == "Ada Lovelace"
     assert (row["action"], row["target_type"], row["target_id"]) == (
@@ -268,26 +241,6 @@ def test_reset_password_sets_the_password_and_signs_in(api_client):
     )
     assert replay.status_code == 400
     assert replay.json()["detail"] == {"code": "invalid_password_reset"}
-
-
-def test_reset_password_ends_every_older_session_and_starts_one(api_client):
-    user = _user()
-    stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
-    db = FakeIdentityDB(users=[user])
-    db.tables[UserSession] = [stale]
-    client = api_client(db=db)
-    reset = issue_password_reset(user)
-
-    response = client.post(
-        "/api/auth/password-reset", json={"token": reset.token, "password": PASSWORD}
-    )
-
-    assert response.status_code == 200, response.text
-    assert stale.revoked_reason == "password_changed"
-    [session] = [s for s in db.tables[UserSession] if s.revoked_at is None]
-    claims = decode_token(response.cookies[JWT_REFRESH_COOKIE], TokenType.REFRESH)
-    assert claims.session_id == session.id
-    assert claims.token_id == session.current_token_id
 
 
 def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(api_client):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,10 +21,8 @@ from app.core import delegated_credentials as core_credentials
 from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
 from app.core.delegated_credentials import (
-    CREDENTIAL_LIST_LIMIT,
     InvalidDelegatedCredential,
     LOCK_TIMEOUT_MS,
-    MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
     fingerprint_of,
     load_live_credential,
     secret_digest,
@@ -120,6 +119,7 @@ def delegated(guarded_database, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", "delegated-suite-secret-of-sufficient-length")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
     # The per-operation probes mint one credential each, well past the minute the auth
     # limiter counts; this module asserts budget identity rather than live throttling.
     monkeypatch.setattr(limiter, "enabled", False)
@@ -334,7 +334,6 @@ def _detail_code(answered) -> str | None:
     return None
 
 
-
 def test_creation_shows_the_secret_once_and_a_replay_shows_none(delegated):
     client, engine = delegated
     key = f"mint-{uuid4()}"
@@ -472,7 +471,10 @@ def test_a_delegated_credential_can_never_mint_or_manage_a_credential(delegated)
         f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=headers
     )
 
-    for response in (login, minting, revoking):
+    refresh = client.post("/api/auth/refresh", headers=headers)
+    identity = client.get("/api/auth/me", headers=headers)
+    listing = client.get("/api/api-tokens", headers=headers)
+    for response in (login, refresh, identity, listing, minting, revoking):
         assert response.status_code == 403
         assert response.json()["detail"] == {"code": "delegated_route_denied"}
     assert "set-cookie" not in login.headers
@@ -800,8 +802,6 @@ def test_a_malformed_or_expired_credential_shares_one_refusal(delegated):
     assert payload["credential"]["status"] == "active"
 
 
-
-
 def test_every_allowed_operation_has_a_probe():
     assert set(ALLOWED_REQUESTS) == set(ALLOWED_OPERATIONS)
 
@@ -934,14 +934,14 @@ def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(
                 revoked_at=issued + timedelta(hours=1) if history_status == "revoked" else None,
                 revoked_reason="rotated" if history_status == "revoked" else None,
             )
-            for index in range(CREDENTIAL_LIST_LIMIT + 20)
+            for index in range(120)
         )
         db.commit()
 
     listed = client.get("/api/api-tokens", headers=HUMAN)
 
     credentials = listed.json()["credentials"]
-    assert len(credentials) == CREDENTIAL_LIST_LIMIT
+    assert len(credentials) == 100
     assert credentials[0]["id"] == live["credential"]["id"]
     assert credentials[0]["status"] == "active"
     assert {row["status"] for row in credentials[1:]} == {history_status}
@@ -1414,9 +1414,8 @@ def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
         if selects_delegated_authentication(request.headers):
             resolve_delegated_request(request)
         else:
-            require_auth(
-                request=request, x_api_key=None, authorization=None, db=Session(engine)
-            )
+            with Session(engine) as db:
+                require_auth(request=request, x_api_key=None, authorization=None, db=db)
         return _request_budget_key(request)
 
     session = "; ".join(f"{name}={value}" for name, value in client.cookies.items())
@@ -1427,6 +1426,9 @@ def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
     assert from_first == from_second == from_human
     assert from_human == budget_identity(DEVELOPER_USER_ID)
     assert from_human != "127.0.0.1"
+    _sign_in(client, ADMIN)
+    other_session = "; ".join(f"{name}={value}" for name, value in client.cookies.items())
+    assert charged({**HUMAN, "Cookie": other_session}) != from_human
 
 
 def test_a_bearer_cannot_hold_more_than_twenty_active_credentials(delegated):
@@ -1444,7 +1446,7 @@ def test_a_bearer_cannot_hold_more_than_twenty_active_credentials(delegated):
                 resource_mode="workspace",
                 expires_at=datetime.now(UTC) + timedelta(days=30),
             )
-            for index in range(MAXIMUM_ACTIVE_PER_USER_WORKSPACE)
+            for index in range(20)
         )
         db.commit()
 
@@ -1462,7 +1464,7 @@ def test_a_bearer_cannot_hold_more_than_twenty_active_credentials(delegated):
     assert refused.status_code == 409
     assert refused.json()["detail"] == {"code": "delegated_credential_limit_reached"}
     with Session(engine) as db:
-        assert db.query(DelegatedCredential).count() == MAXIMUM_ACTIVE_PER_USER_WORKSPACE
+        assert db.query(DelegatedCredential).count() == 20
 
 
 def test_two_concurrent_issuances_cannot_pass_the_active_ceiling(delegated):
@@ -1480,39 +1482,35 @@ def test_two_concurrent_issuances_cannot_pass_the_active_ceiling(delegated):
                 resource_mode="workspace",
                 expires_at=datetime.now(UTC) + timedelta(days=30),
             )
-            for index in range(MAXIMUM_ACTIVE_PER_USER_WORKSPACE - 1)
+            for index in range(19)
         )
         db.commit()
     session = "; ".join(f"{name}={value}" for name, value in client.cookies.items())
-    answers: list = []
-
-    def mint(agent) -> None:
-        answers.append(
-            agent.post(
+    def mint():
+        with TestClient(app) as agent:
+            return agent.post(
                 "/api/api-tokens",
-                headers={
-                    **HUMAN,
-                    "Cookie": session,
-                    "Idempotency-Key": f"race-{uuid4()}",
-                },
-                json={
-                    "name": "racing agent",
-                    "scopes": ["data:read"],
-                    "role_ceiling": "viewer",
-                    "resource_mode": "workspace",
-                },
+                headers={**HUMAN, "Cookie": session, "Idempotency-Key": f"race-{uuid4()}"},
+                json={"name": "racing agent", "scopes": ["data:read"],
+                      "role_ceiling": "viewer", "resource_mode": "workspace"},
             )
+
+    with Session(engine) as blocker, ThreadPoolExecutor(max_workers=2) as pool:
+        blocker.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": credential_service.advisory_lock_key(
+                DEVELOPMENT_SANDBOX_ID, DEVELOPER_USER_ID, credential_service.ISSUANCE_LOCK
+            )},
         )
-
-    racers = [threading.Thread(target=mint, args=(TestClient(app),)) for _ in range(2)]
-    for racer in racers:
-        racer.start()
-    for racer in racers:
-        racer.join(timeout=20)
-
-    assert sorted(answer.status_code for answer in answers) == [201, 409]
+        attempts = [pool.submit(mint) for _ in range(2)]
+        try:
+            wait_for_blocked_session(blocker, minimum_waiters=2)
+            assert all(not attempt.done() for attempt in attempts)
+        finally:
+            blocker.rollback()
+        assert sorted(attempt.result(timeout=20).status_code for attempt in attempts) == [201, 409]
     with Session(engine) as db:
-        assert db.query(DelegatedCredential).count() == MAXIMUM_ACTIVE_PER_USER_WORKSPACE
+        assert db.query(DelegatedCredential).count() == 20
 
 
 def test_the_default_lifetime_is_thirty_days(delegated):

@@ -50,113 +50,29 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
             quarantine = db.scalar(select(Workspace).where(Workspace.status == "quarantined"))
             assert quarantine is not None
 
-            sandbox_run = Run(
-                id=uuid4(),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                name="Sandbox Visible Run",
-                status="completed",
-            )
-            company_run = Run(
-                id=uuid4(),
-                workspace_id=COMPANY_HISTORY_ID,
-                name="Company Hidden Run",
-                status="completed",
-            )
-            quarantine_run = Run(
-                id=uuid4(),
-                workspace_id=quarantine.id,
-                name="Quarantine Hidden Run",
-                status="completed",
-            )
-            sandbox_file = UploadedFile(
-                id=uuid4(),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                filename="sandbox.csv",
-                file_size=0,
-                status="completed",
-            )
-            company_file = UploadedFile(
-                id=uuid4(),
-                workspace_id=COMPANY_HISTORY_ID,
-                filename="company.csv",
-                file_size=0,
-                status="completed",
-            )
-            quarantine_file = UploadedFile(
-                id=uuid4(),
-                workspace_id=quarantine.id,
-                filename="quarantine.csv",
-                file_size=0,
-                status="completed",
-            )
             metric = MeasurementType(
-                id=uuid4(),
-                code="workspace_read_test",
-                name="Workspace Read Test",
-                current_version=1,
+                id=uuid4(), code="workspace_read_test", name="Workspace Read Test", current_version=1,
             )
-            db.add_all(
-                [
-                    sandbox_run,
-                    company_run,
-                    quarantine_run,
-                    sandbox_file,
-                    company_file,
-                    quarantine_file,
-                    metric,
-                ]
-            )
-            db.flush()
-
-            sandbox_source = DataSource(
-                id=uuid4(),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                run_id=sandbox_run.id,
-                uploaded_file_id=sandbox_file.id,
-                source_type="csv_upload",
-                source_name="sandbox.csv",
-            )
-            company_source = DataSource(
-                id=uuid4(),
-                workspace_id=COMPANY_HISTORY_ID,
-                run_id=company_run.id,
-                uploaded_file_id=company_file.id,
-                source_type="csv_upload",
-                source_name="company.csv",
-            )
-            quarantine_source = DataSource(
-                id=uuid4(),
-                workspace_id=quarantine.id,
-                run_id=quarantine_run.id,
-                uploaded_file_id=quarantine_file.id,
-                source_type="csv_upload",
-                source_name="quarantine.csv",
-            )
-            db.add_all([sandbox_source, company_source, quarantine_source])
-            db.flush()
-
+            db.add(metric)
             bundles: dict[str, dict[str, object]] = {}
-            bundle_inputs = {
-                "sandbox": (
-                    DEVELOPMENT_SANDBOX_ID,
-                    sandbox_run,
-                    sandbox_file,
-                    sandbox_source,
-                ),
-                "company": (
-                    COMPANY_HISTORY_ID,
-                    company_run,
-                    company_file,
-                    company_source,
-                ),
-                "quarantine": (
-                    quarantine.id,
-                    quarantine_run,
-                    quarantine_file,
-                    quarantine_source,
-                ),
-            }
-            for label, (workspace_id, run, uploaded_file, source) in bundle_inputs.items():
+            for label, workspace_id, run_name in (
+                ("sandbox", DEVELOPMENT_SANDBOX_ID, "Sandbox Visible Run"),
+                ("company", COMPANY_HISTORY_ID, "Company Hidden Run"),
+                ("quarantine", quarantine.id, "Quarantine Hidden Run"),
+            ):
+                run = Run(id=uuid4(), workspace_id=workspace_id, name=run_name, status="completed")
+                uploaded_file = UploadedFile(
+                    id=uuid4(), workspace_id=workspace_id, filename=f"{label}.csv",
+                    file_size=0, status="completed",
+                )
+                db.add_all([run, uploaded_file])
+                db.flush()
+                source = DataSource(
+                    id=uuid4(), workspace_id=workspace_id, run_id=run.id,
+                    uploaded_file_id=uploaded_file.id, source_type="csv_upload", source_name=f"{label}.csv",
+                )
+                db.add(source)
+                db.flush()
                 job = IngestionJob(
                     id=uuid4(),
                     data_source_id=source.id,
@@ -290,6 +206,7 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                 )
                 db.add_all([normalized, derived])
                 bundles[label] = {
+                    "run": run, "file": uploaded_file, "source": source,
                     "job": job,
                     "mapping": mapping,
                     "sample": sample,
@@ -307,20 +224,9 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
             db.commit()
 
             return {
-                "sandbox_run": str(sandbox_run.id),
-                "company_run": str(company_run.id),
-                "quarantine_run": str(quarantine_run.id),
-                "sandbox_file": str(sandbox_file.id),
-                "company_file": str(company_file.id),
-                "quarantine_file": str(quarantine_file.id),
-                "sandbox_source": str(sandbox_source.id),
-                "company_source": str(company_source.id),
-                "quarantine_source": str(quarantine_source.id),
-                **{
-                    f"{label}_{name}": str(record.id)
-                    for label, bundle in bundles.items()
-                    for name, record in bundle.items()
-                },
+                f"{label}_{name}": str(record.id)
+                for label, bundle in bundles.items()
+                for name, record in bundle.items()
             }
     finally:
         engine.dispose()
@@ -380,35 +286,39 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert len(exported_rows) > 1
 
         visible_requests = {
-            f"/api/runs/{ids['sandbox_run']}/data?series_representation=acquisition-v1": (
+            "/api/runs/{run}/data?series_representation=acquisition-v1": (
                 "eligibility_exclusions",
                 1,
             ),
-            f"/api/runs/{ids['sandbox_run']}/events": ("total", 1),
-            f"/api/runs/{ids['sandbox_run']}/phases": ("total", 1),
-            f"/api/data/{ids['sandbox_file']}": ("variables", 1),
-            f"/api/data/normalized?run_id={ids['sandbox_run']}": ("total", 1),
-            f"/api/runs/{ids['sandbox_run']}/ingestions": ("jobs", 1),
+            "/api/runs/{run}/events": ("total", 1),
+            "/api/runs/{run}/phases": ("total", 1),
+            "/api/data/{file}": ("variables", 1),
+            "/api/data/normalized?run_id={run}": ("total", 1),
+            "/api/runs/{run}/ingestions": ("jobs", 1),
             "/api/ingestions": ("jobs", 1),
-            f"/api/runs/{ids['sandbox_run']}/metric-mappings": ("total", 1),
-            f"/api/data-sources/{ids['sandbox_source']}/metric-mappings": (
+            "/api/runs/{run}/metric-mappings": ("total", 1),
+            "/api/data-sources/{source}/metric-mappings": (
                 "total",
                 1,
             ),
-            f"/api/runs/{ids['sandbox_run']}/samples": ("total", 1),
-            f"/api/runs/{ids['sandbox_run']}/assay-results": ("total", 1),
-            f"/api/samples/{ids['sandbox_sample']}/assay-results": ("total", 1),
-            f"/api/runs/{ids['sandbox_run']}/derived-metrics": ("total", 1),
-            f"/api/runs/{ids['sandbox_run']}/curation-actions": ("total", 1),
+            "/api/runs/{run}/samples": ("total", 1),
+            "/api/runs/{run}/assay-results": ("total", 1),
+            "/api/samples/{sample}/assay-results": ("total", 1),
+            "/api/runs/{run}/derived-metrics": ("total", 1),
+            "/api/runs/{run}/curation-actions": ("total", 1),
         }
-        for path, (field, expected_size) in visible_requests.items():
-            response = client.get(path)
-            assert response.status_code == 200, (path, response.text)
-            value = response.json()[field]
-            assert (len(value) if isinstance(value, (dict, list)) else value) == expected_size, (
-                path,
-                response.text,
-            )
+        for label, headers in (("sandbox", {}), ("company", {"X-Dev-Persona": "company-scientist"})):
+            selected = {name: ids[f"{label}_{name}"] for name in ("run", "file", "source", "sample")}
+            for template, (field, expected_size) in visible_requests.items():
+                path = template.format(**selected)
+                response = client.get(path, headers=headers)
+                assert response.status_code == 200, (path, response.text)
+                value = response.json()[field]
+                assert (len(value) if isinstance(value, (dict, list)) else value) == expected_size, (path, response.text)
+            for template in ("/api/ingestions/{job}", "/api/samples/{sample}", "/api/analysis-runs/{analysis}"):
+                path = template.format(**{name: ids[f"{label}_{name}"] for name in ("job", "sample", "analysis")})
+                response = client.get(path, headers=headers)
+                assert response.status_code == 200, (path, response.text)
 
         workspace_jobs = client.get("/api/ingestions").json()["jobs"]
         assert [(job["run_id"], job["run_name"], job["filename"]) for job in workspace_jobs] == [
@@ -449,13 +359,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert scoped_comparison.json()["series"] == []
         assert scoped_comparison.json()["eligibility_exclusions"][0]["count"] == 1
         assert scoped_derived["metrics"][0]["stale"] is False
-
-        visible_job = client.get(f"/api/ingestions/{ids['sandbox_job']}")
-        visible_sample = client.get(f"/api/samples/{ids['sandbox_sample']}")
-        visible_analysis = client.get(f"/api/analysis-runs/{ids['sandbox_analysis']}")
-        assert visible_job.status_code == 200
-        assert visible_sample.status_code == 200
-        assert visible_analysis.status_code == 200
 
         hidden_requests = {
             f"/api/data/{ids['company_file']}",
@@ -536,44 +439,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert company_runs.status_code == 200
         assert [run["id"] for run in company_runs.json()["runs"]] == [ids["company_run"]]
         assert sandbox_from_company.status_code == 404
-        company_visible_requests = {
-            f"/api/runs/{ids['company_run']}/data?series_representation=acquisition-v1": (
-                "eligibility_exclusions",
-                1,
-            ),
-            f"/api/runs/{ids['company_run']}/events": ("total", 1),
-            f"/api/runs/{ids['company_run']}/phases": ("total", 1),
-            f"/api/data/{ids['company_file']}": ("variables", 1),
-            f"/api/data/normalized?run_id={ids['company_run']}": ("total", 1),
-            f"/api/runs/{ids['company_run']}/ingestions": ("jobs", 1),
-            "/api/ingestions": ("jobs", 1),
-            f"/api/runs/{ids['company_run']}/metric-mappings": ("total", 1),
-            f"/api/data-sources/{ids['company_source']}/metric-mappings": (
-                "total",
-                1,
-            ),
-            f"/api/runs/{ids['company_run']}/samples": ("total", 1),
-            f"/api/runs/{ids['company_run']}/assay-results": ("total", 1),
-            f"/api/samples/{ids['company_sample']}/assay-results": ("total", 1),
-            f"/api/runs/{ids['company_run']}/derived-metrics": ("total", 1),
-            f"/api/runs/{ids['company_run']}/curation-actions": ("total", 1),
-        }
-        for path, (field, expected_size) in company_visible_requests.items():
-            response = client.get(path, headers=company_headers)
-            assert response.status_code == 200, (path, response.text)
-            value = response.json()[field]
-            assert (len(value) if isinstance(value, (dict, list)) else value) == expected_size, (
-                path,
-                response.text,
-            )
-        for path in (
-            f"/api/ingestions/{ids['company_job']}",
-            f"/api/samples/{ids['company_sample']}",
-            f"/api/analysis-runs/{ids['company_analysis']}",
-        ):
-            response = client.get(path, headers=company_headers)
-            assert response.status_code == 200, (path, response.text)
-
         admin_headers = {
             "X-Dev-Persona": "workspace-administrator",
             "X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID),

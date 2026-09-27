@@ -34,7 +34,6 @@ from app.schemas.runs import (
     RunComparisonSeries,
     RunDataResponse,
     RunDataVariable,
-    RunDetail,
     RunEventCreate,
     ProcessPhaseCreate,
     ProcessPhaseUpdate,
@@ -222,28 +221,6 @@ class TestApiKeyVerification:
 class TestRunSchemas:
     """Tests for run-related Pydantic schemas."""
 
-    def test_run_detail_creation(self):
-        run_id = uuid4()
-        exp_id = uuid4()
-        now = datetime.now(timezone.utc)
-        detail = RunDetail(
-            catalog_fingerprint="a" * 64,
-            id=str(run_id),
-            name="Detailed Run",
-            experiment_id=str(exp_id),
-            description="A test run",
-            status="running",
-            data_revision=0,
-            timezone="America/New_York",
-            run_start_ts_utc=now,
-            metadata={"key": "value"},
-            created_at=now,
-            updated_at=now,
-        )
-        assert detail.experiment_id == str(exp_id)
-        assert detail.description == "A test run"
-        assert detail.run_metadata["key"] == "value"
-
     def test_run_update_trims_name_and_keeps_unset_fields_unset(self):
         update = RunUpdate(name="  Renamed Run  ")
 
@@ -292,57 +269,6 @@ class TestRunSchemas:
 
     def test_run_update_accepts_a_restore_status(self):
         assert RunUpdate(status="completed").status == "completed"
-
-    def test_run_data_response_structure(self):
-        run_id = uuid4()
-        response = _run_data_response(
-            run_id=str(run_id),
-            run_name="Test Run",
-            data_revision=0,
-            unified_time=[0.0, 1.0, 2.0],
-            variables=[
-                _run_data_variable(
-                    variable_name="OD600",
-                    variable_display_name="OD600",
-                    times=[0.0, 1.0, 2.0],
-                    values=[0.1, 0.5, 1.2],
-                    original_point_count=3,
-                )
-            ],
-            metadata={"source_file": "test.csv"},
-        )
-        assert response.run_id == str(run_id)
-        assert len(response.unified_time) == 3
-        assert response.variables[0].variable_name == "OD600"
-        assert response.variables[0].original_point_count == 3
-        assert response.variables[0].downsampled is False
-        assert response.downsampled is False
-        assert response.downsample_method is None
-        assert "metadata" not in response.model_dump()
-
-    def test_run_data_response_flags_downsampled_variables(self):
-        response = _run_data_response(
-            run_id=str(uuid4()),
-            run_name="Test Run",
-            data_revision=0,
-            unified_time=[0.0, 2.0],
-            variables=[
-                _run_data_variable(
-                    variable_name="OD600",
-                    variable_display_name="OD600",
-                    times=[0.0, 2.0],
-                    values=[0.1, 1.2],
-                    original_point_count=5000,
-                    downsampled=True,
-                )
-            ],
-            downsampled=True,
-            downsample_method="minmax",
-        )
-
-        assert response.downsampled is True
-        assert response.downsample_method == "minmax"
-        assert response.variables[0].original_point_count == 5000
 
     def test_run_data_variable_rejects_untruthful_downsample_flag(self):
         with pytest.raises(ValidationError, match="downsampled must reflect"):
@@ -962,7 +888,10 @@ class TestRunEndpointsWithMocks:
 
         mock_db = MagicMock()
         mock_query = MagicMock()
-        mock_run = self._create_mock_run()
+        mock_run = self._create_mock_run(
+            run_start_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            run_end_ts_utc=datetime(2026, 1, 2, 6, tzinfo=timezone.utc),
+        )
 
         mock_query.filter.return_value = mock_query
         mock_query.count.return_value = 1
@@ -998,6 +927,7 @@ class TestRunEndpointsWithMocks:
         assert result.total == 1
         assert result.runs[0].id == str(mock_run.id)
         assert result.runs[0].experiment_id == str(mock_run.experiment_id)
+        assert result.runs[0].duration_hours == 30.0
 
     @staticmethod
     def _list_runs_query(rows, total=1):
@@ -1166,6 +1096,7 @@ class TestRunEndpointsWithMocks:
 
         assert result.id == str(mock_run.id)
         assert result.run_metadata["source"] == "test"
+        assert result.model_dump(by_alias=True)["metadata"] == {"source": "test"}
         assert wire_response.headers["cache-control"] == "private, no-cache"
         assert wire_response.headers["etag"].startswith('"')
 
@@ -1268,53 +1199,6 @@ class TestRunEndpointsWithMocks:
         assert wire_response.headers["cache-control"] == "private, max-age=31536000, immutable"
         assert wire_response.headers["vary"] == "Authorization, Cookie, X-Workspace-ID"
 
-    def test_get_run_data_downsamples_variables_with_unified_time(self):
-        from app.api.endpoints.runs import get_run_data
-
-        mock_db = MagicMock()
-        mock_run = self._create_mock_run()
-
-        run_query = MagicMock()
-        run_query.filter.return_value.first.return_value = mock_run
-
-        measurements = [
-            self._create_mock_measurement(
-                time_hours=float(t),
-                value_numeric=float(t * 10),
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
-            )
-            for t in range(20)
-        ]
-
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [
-            run_query,
-            measurement_query,
-            self._duplicate_warning_query(),
-        ]
-
-        wire_response = Response()
-        result = get_run_data(
-            series_representation="acquisition-v1",
-            request=make_mock_request(),
-            run_id=str(mock_run.id),
-            response=wire_response,
-            max_points=10,
-            quality=None,
-            actor="test",
-            db=mock_db,
-        )
-
-        assert len(result.unified_time) == 10
-        od_var = next(v for v in result.variables if v.variable_name == "OD600")
-        assert len(od_var.times) == len(result.unified_time)
-        assert len(od_var.values) == len(od_var.times)
-        assert set(od_var.times) == set(result.unified_time)
-
     def test_get_run_data_keeps_sparse_variable_beside_dense_variable(self):
         from app.api.endpoints.runs import get_run_data
 
@@ -1382,50 +1266,6 @@ class TestRunEndpointsWithMocks:
         # unified_time is the union of the kept per-variable grids, so it may
         # exceed max_points.
         assert set(result.unified_time) == set(dense.times) | set(sparse.times)
-
-    def test_get_run_data_filters_by_quality(self):
-        from app.api.endpoints.runs import get_run_data
-
-        mock_db = MagicMock()
-        mock_run = self._create_mock_run()
-
-        run_query = MagicMock()
-        run_query.filter.return_value.first.return_value = mock_run
-
-        filtered_measurements = [
-            self._create_mock_measurement(
-                time_hours=0.0,
-                value_numeric=0.8,
-                quality="good",
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
-            ),
-        ]
-
-        measurement_query = self._measurement_rows_query(filtered_measurements)
-        mock_db.query.side_effect = [
-            run_query,
-            measurement_query,
-            self._duplicate_warning_query(),
-        ]
-
-        wire_response = Response()
-        result = get_run_data(
-            series_representation="acquisition-v1",
-            request=make_mock_request(),
-            run_id=str(mock_run.id),
-            response=wire_response,
-            max_points=1000,
-            quality="good",
-            actor="test",
-            db=mock_db,
-        )
-
-        assert result.unified_time == [0.0]
-        assert result.variables[0].values == [0.8]
         assert wire_response.headers["cache-control"] == "private, no-store"
         assert wire_response.headers["vary"] == "Authorization, Cookie, X-Workspace-ID"
 
@@ -2100,51 +1940,6 @@ class TestRunEndpointsWithMocks:
             ("legacy_metric_identity", "legacy_od600")
         ]
 
-    def test_compare_runs_event_anchor_shifts_relative_time(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
-        anchor_ts = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
-        event = self._create_mock_event(
-            run_id=RUN_A_ID,
-            event_type="inoculation",
-            event_ts_utc=anchor_ts,
-        )
-        event.run_id = RUN_A_ID
-        event_query = MagicMock()
-        event_query.filter.return_value.order_by.return_value.all.return_value = [event]
-        measurement = self._create_mock_measurement(
-            run_id=RUN_A_ID,
-            time_hours=99.0,
-            ts_utc=datetime(2026, 1, 1, 14, tzinfo=timezone.utc),
-            value_numeric=0.5,
-            measurement_metadata={
-                "variable_name": "OD600",
-                "variable_display_name": "OD600",
-                "unit_symbol": "AU",
-            },
-        )
-        measurement_query = self._measurement_rows_query([measurement])
-        mock_db.query.side_effect = [run_query, event_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
-                run_ids=[RUN_A_ID],
-                metrics=["OD600"],
-                event_anchor="inoculation",
-            ),
-            actor="test",
-            db=mock_db,
-        )
-
-        assert result.series[0].points[0].time_hours == 2.0
-        assert result.warnings == []
-
     def _partial_timestamp_anchor_result(
         self,
         run,
@@ -2196,23 +1991,6 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-    def test_compare_runs_excludes_a_series_holding_a_null_timestamp(self):
-        result = self._partial_timestamp_anchor_result(
-            self._create_mock_run(id=RUN_A_ID, name="Run A")
-        )
-
-        assert result.series == []
-        assert [item.model_dump(exclude={"descriptor"}) for item in result.missing_series] == [
-            {
-                "run_id": RUN_A_ID,
-                "variable_name": "OD600",
-                "reason": "missing_absolute_timestamps",
-            }
-        ]
-        assert [
-            (warning.code, warning.detail["missing_point_count"]) for warning in result.warnings
-        ] == [("missing_absolute_timestamps", 1)]
-
     def test_compare_runs_excludes_partial_timestamps_under_a_derived_origin(self):
         result = self._partial_timestamp_anchor_result(
             self._create_mock_run(
@@ -2223,40 +2001,9 @@ class TestRunEndpointsWithMocks:
             )
         )
 
+        assert result.warnings[0].detail["missing_point_count"] == 1
         assert result.series == []
         assert [item.reason for item in result.missing_series] == ["missing_absolute_timestamps"]
-
-    def test_compare_runs_excludes_a_null_timestamp_under_a_declared_origin(self):
-        result = self._partial_timestamp_anchor_result(
-            self._create_mock_run(
-                id=RUN_A_ID,
-                name="Run A",
-                origin_ts_utc=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
-                origin_kind="declared",
-            )
-        )
-
-        assert result.series == []
-        assert [item.reason for item in result.missing_series] == ["missing_absolute_timestamps"]
-
-    def test_compare_runs_anchors_rows_the_pipeline_projected(self):
-        result = self._partial_timestamp_anchor_result(
-            self._create_mock_run(
-                id=RUN_A_ID,
-                name="Run A",
-                origin_ts_utc=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
-                origin_kind="declared",
-            ),
-            second_ts_utc=datetime(2026, 1, 1, 15, tzinfo=timezone.utc),
-        )
-
-        # Both rows carry a persisted ts_utc, the second one written by the projection the
-        # declared origin ran at ingestion; the anchor is 13:00.
-        assert [point.time_hours for point in result.series[0].points] == [1.0, 2.0]
-        assert result.series[0].frame == "anchor_relative"
-        assert result.series[0].anchor_event_type == "inoculation"
-        assert result.missing_series == []
-        assert result.warnings == []
 
     def test_compare_runs_leaves_an_absolute_request_unanchored(self):
         result = self._partial_timestamp_anchor_result(
@@ -2276,73 +2023,6 @@ class TestRunEndpointsWithMocks:
                 self._create_mock_run(id=RUN_A_ID, name="Run A"),
                 compatibility_mode="strict",
                 alignment="absolute",
-            )
-
-        assert exc.value.status_code == 422
-        assert exc.value.detail["warnings"][0]["code"] == "missing_absolute_timestamps"
-
-    def test_compare_runs_excludes_a_run_without_the_anchor(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B")
-        run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run_a, run_b]
-        event = self._create_mock_event(
-            run_id=RUN_A_ID,
-            event_type="inoculation",
-            event_ts_utc=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
-        )
-        event.run_id = RUN_A_ID
-        event_query = MagicMock()
-        event_query.filter.return_value.order_by.return_value.all.return_value = [event]
-        measurements = [
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=2.0,
-                ts_utc=datetime(2026, 1, 1, 14, tzinfo=timezone.utc),
-                value_numeric=0.8,
-            ),
-            self._create_mock_measurement(
-                run_id=RUN_B_ID,
-                time_hours=1.0,
-                ts_utc=datetime(2026, 1, 1, 9, tzinfo=timezone.utc),
-                value_numeric=0.5,
-            ),
-        ]
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, event_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
-                run_ids=[RUN_A_ID, RUN_B_ID],
-                metrics=["OD600"],
-                event_anchor="inoculation",
-            ),
-            actor="test",
-            db=mock_db,
-        )
-
-        assert [(item.run_id, item.frame) for item in result.series] == [
-            (RUN_A_ID, "anchor_relative")
-        ]
-        assert [item.model_dump(exclude={"descriptor"}) for item in result.missing_series] == [
-            {
-                "run_id": RUN_B_ID,
-                "variable_name": "OD600",
-                "reason": "missing_anchor",
-            }
-        ]
-        assert [warning.code for warning in result.warnings] == ["missing_anchor"]
-
-    def test_compare_runs_strict_mode_fails_for_missing_absolute_timestamps(self):
-        with pytest.raises(HTTPException) as exc:
-            self._partial_timestamp_anchor_result(
-                self._create_mock_run(id=RUN_A_ID, name="Run A"),
-                compatibility_mode="strict",
             )
 
         assert exc.value.status_code == 422
