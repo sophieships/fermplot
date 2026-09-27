@@ -10,7 +10,8 @@ root prints the same target list with one-line descriptions.
 | Full gate | root | `make ci` | Every lane `ci.yml` runs, scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
-| Diff-owned lanes | root | `make ci-changed BASE_REF=origin/main` | The lanes hosted CI would run for this diff; unknown paths or an empty diff run everything |
+| Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, affected tests and the backend core set; sensitive or unclassifiable diffs expand to full lanes |
+| Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything |
 | Inner loop | root | `make test-changed BASE_REF=origin/main` | Tests the diff (including uncommitted work) can affect, selected by import graph (`scripts/test_changed.py`); unclassifiable inputs run the owning lane. Not merge evidence |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration and not performance"` | Tests that need no PostgreSQL |
@@ -82,31 +83,29 @@ and `\unrestrict` lines before comparing schema fingerprints.
 ## Hosted CI
 
 `.github/workflows/ci.yml` runs on `pull_request` (`opened`, `synchronize`, `reopened`,
-`ready_for_review`) and `push`. Draft PRs start no jobs; marking one ready starts the first
-gate and later pushes rerun it. `detect-changes` classifies the diff, each job runs only
-when it owns a changed area, and `CI success` is the one required status check. Every
-non-draft PR run, every push to main (including documentation-only pushes), and manual
-workflow dispatch runs the scientific profile exactly once: inside backend integration
-when selected, otherwise through the focused scientific job. A workflow change selects
-the full backend and frontend jobs. `make ci-changed` applies the same fallback locally;
-`make ci-fast` remains a no-services subset and is not scientific regression evidence.
+`ready_for_review`), pushes to main and manual dispatch. Change detection reads the
+live PR head and draft state before selecting work. Drafts and obsolete heads skip
+validation; duplicate events for the same head queue without canceling each other.
+`CI success` is the required check.
 
-Jobs run on the self-hosted `fleet` runners on the runner host, selected by the `CI_RUNNER`
-repository variable. Self-hosted minutes are free. If the host is down, move CI back to
-GitHub-hosted runners with
-`gh variable set CI_RUNNER -R sophieships/fermplot-redesign --body ubuntu-latest`.
+Ordinary PRs run `make ci-pr`: static checks, import-selected tests and the backend
+core set. Shared frontend libraries and charts use this gate. Sensitive paths in
+`scripts/ci_changed.py` and unclassifiable diffs select full lanes. Full execution
+includes the scientific profile once, inside backend integration or the focused
+scientific job. Verified evidence for the exact tree can satisfy full lanes; the
+dependency audit runs again when needed.
 
-| Job | Runs when the diff touches | Commands |
-| --- | --- | --- |
-| Backend (unit, integration, security, docs) | `backend/**`, `docker/backend/**` | `uv run pytest tests -m "not integration"`, guarded integration pytest, `uvx pip-audit` |
-| Backend step: Docstring style (ruff) | `backend/app/**`, `backend/tests/**`, `backend/scripts/**`, `backend/alembic/versions/**`, `backend/pyproject.toml` | `uv run ruff check app/ tests/ scripts/ alembic/` from the locked `lint` group |
-| Backend step: Validate model docstrings | `backend/app/models/**` | `uv run python -m scripts.validate_model_docstrings` |
-| Backend steps: Sphinx documentation | `backend/docs/**`, `backend/app/models/**`, `backend/app/db/**`, `backend/alembic/versions/**`, `backend/pyproject.toml`, `backend/uv.lock` | `python generate_diagram.py`, `make html` (both via `uv run --project ../..`) |
-| Scientific regression (focused) | Backend job not selected | `make ci-scientific CI_ENV_READY=1` |
-| Frontend (lint, typecheck, unit tests, build) | `frontend/**`, `docker/frontend/**` | `bun run lint`, `bun run typecheck`, `bun run test:run`, `node node_modules/next/dist/bin/next build` |
+Main keeps its active full run and newest pending snapshot, covering intervening
+merges. Manual dispatch also selects full validation. The [agent guide](../AGENTS.md#gates)
+defines the development, merge and repair sequence; image publication requires full
+green evidence for its source tree.
 
-A green `make ci` is the merge evidence when the hosted run does not start (Actions
-spending limit).
+`CI_RUNNER_FAST` selects the PR/control runner; `CI_RUNNER_FULL` selects the full-lane
+runner. Both run on the runner host and fall back to `CI_RUNNER` when unset. Moving CI to
+GitHub-hosted runners requires setting all three repository variables to `ubuntu-latest`.
+
+If hosted execution never starts, `make ci-attest` runs the full gate on the clean,
+pushed head and posts its result. It refuses once a hosted job has started.
 
 ## Concurrent test runs
 
