@@ -11,6 +11,16 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build")
+EXPORT_INPUTS = (
+    "frontend/src/export/",
+    "frontend/src/lib/",
+    "frontend/src/components/charts/",
+    "frontend/src/features/experiments/lib/",
+    "frontend/src/features/runs/types/",
+    "frontend/package.json",
+    "frontend/bun.lock",
+    "frontend/tsconfig.json",
+)
 
 # A pull request touching one of these runs its full lanes before merge; every other
 # pull request runs the fast gate and is fully validated on main.
@@ -41,7 +51,7 @@ SENSITIVE: dict[str, tuple[str, ...]] = {
         "frontend/bun.lock",
     ),
     "CI config": (".github/", "Makefile", "scripts/", "docker/", "docker-compose"),
-    "worker containment": ("backend/app/workers/", "frontend/src/export/"),
+    "worker containment": ("backend/app/workers/", *EXPORT_INPUTS),
     "scientific algorithms": (
         "backend/app/core/calculations.py",
         "backend/app/core/exact_ratio.py",
@@ -133,19 +143,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         elif path.startswith(".github/workflows/"):
             lanes = LaneSelection.all()
         # The export image bundles shared frontend code; its Linux checks use the backend lane.
-        elif path.startswith(
-            (
-                "frontend/src/export/",
-                "frontend/src/lib/",
-                "frontend/src/components/charts/",
-                "frontend/src/features/experiments/lib/",
-                "frontend/src/features/runs/types/",
-            )
-        ) or path in {
-            "frontend/package.json",
-            "frontend/bun.lock",
-            "frontend/tsconfig.json",
-        }:
+        elif path.startswith(EXPORT_INPUTS):
             lanes.enable("backend", "frontend")
         elif path.startswith(("frontend/", "docker/frontend/")) or path in {
             ".env.publish.example",
