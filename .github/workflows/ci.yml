@@ -17,10 +17,11 @@ permissions:
   contents: read
 
 concurrency:
-  # A late draft synchronize event must not cancel ready-for-review validation.
+  # Duplicate events for one head must finish without canceling a required check.
   # Main keeps the active run and newest pending snapshot.
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.ref }}-${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft' || 'ready' }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.ref }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+  queue: ${{ github.event_name == 'push' && 'single' || 'max' }}
 
 # Runner selection. The CI_RUNNER repository variable names the self-hosted runner
 # label (`fleet`, two runners on the runner host). CI_RUNNER_FAST and CI_RUNNER_FULL split
@@ -35,13 +36,14 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect changed areas
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
+      active: ${{ steps.live.outputs.active }}
       reuse: ${{ steps.evidence.outputs.reuse }}
       audit: ${{ steps.evidence.outputs.audit }}
       evidence_url: ${{ steps.evidence.outputs.evidence_url }}
@@ -54,13 +56,32 @@ jobs:
       docs_models: ${{ steps.changes.outputs.docs_models }}
       docs_build: ${{ steps.changes.outputs.docs_build }}
     steps:
+      - name: Check the live pull request and event head
+        id: live
+        uses: actions/github-script@v9
+        with:
+          script: |
+            if (context.eventName !== 'pull_request') {
+              core.setOutput('active', 'true');
+              return;
+            }
+            const pull = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+            const current = pull.data.head.sha === context.payload.pull_request.head.sha;
+            core.setOutput('active', String(current && !pull.data.draft));
+
       - name: Checkout
+        if: steps.live.outputs.active == 'true'
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Classify changed files
         id: changes
+        if: steps.live.outputs.active == 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -69,6 +90,7 @@ jobs:
 
       - name: Choose the fast gate or the full lanes
         id: mode
+        if: steps.live.outputs.active == 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -609,7 +631,7 @@ jobs:
       - response-containment
       - export-containment
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: always() && needs.detect-changes.outputs.active != 'false'
     runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
