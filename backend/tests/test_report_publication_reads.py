@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from tests.artifact_fixtures import _timeseries_spec
+from tests.artifact_fixtures import series_study as series_study, artifact_study as artifact_study
 from tests.report_publication_fixtures import (
     _artifact,
     _document,

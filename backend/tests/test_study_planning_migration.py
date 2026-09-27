@@ -21,7 +21,7 @@ from app.models.domain import (
     Workspace,
 )
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, _refused
 
 pytestmark = pytest.mark.integration
 
@@ -220,9 +220,9 @@ def design(guarded_database):
         engine.dispose()
 
 
-@pytest.mark.parametrize(
-    "mutation",
-    [
+def test_lineage_and_authored_history_refuse_direct_rewrites(design):
+    engine, ids = design
+    for mutation in (
         "UPDATE experiment_design_units SET workspace_id = :foreign_workspace WHERE id = :unit",
         "UPDATE experiment_design_units SET experiment_id = :other_experiment WHERE id = :unit",
         "UPDATE factor_definitions SET kind = 'categorical' WHERE id = :factor",
@@ -230,14 +230,8 @@ def design(guarded_database):
         "UPDATE experiment_changes SET after_snapshot = '{}'::jsonb WHERE id = :change",
         "DELETE FROM experiment_changes WHERE id = :change",
         "DELETE FROM factor_definition_versions WHERE id = :version",
-    ],
-)
-def test_lineage_and_authored_history_refuse_direct_rewrites(design, mutation):
-    engine, ids = design
-    with engine.connect() as connection:
-        with pytest.raises(IntegrityError):
-            with connection.begin():
-                connection.execute(text(mutation), ids)
+    ):
+        _refused(engine, mutation, ids)
 
 
 @pytest.mark.parametrize("mismatch", ["workspace", "experiment", "kind", "typed_value"])

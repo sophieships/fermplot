@@ -3,11 +3,12 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.db.test_database import reset_test_database
 from tests.migration_fixtures import (
+    _audit_rows,
+    migration_database as migration_database,
     DIGEST,
     Graph,
     _seed_domain,
@@ -154,21 +155,8 @@ def _refused_write(engine, writer):
     return error.value.orig.sqlstate, error.value.orig.diag.constraint_name
 
 
-@pytest.fixture
-def upgraded(guarded_database):
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_publication"
-    )
-    reset_test_database(target)
-    engine = create_engine(target.migration_database_url)
-    try:
-        yield target, engine
-    finally:
-        engine.dispose()
-
-
-def test_publication_upgrade_preserves_prior_rows_and_admits_its_audit_target(upgraded):
-    target, engine = upgraded
+def test_publication_upgrade_preserves_prior_rows_and_admits_its_audit_target(migration_database):
+    target, engine = migration_database
     previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
     assert previous.returncode == 0, previous.stderr
     with engine.begin() as connection:
@@ -180,10 +168,7 @@ def test_publication_upgrade_preserves_prior_rows_and_admits_its_audit_target(up
             ),
             {"target_id": str(graph.artifact_id)},
         )
-    with engine.connect() as connection:
-        original = connection.execute(
-            text("SELECT id, row_hash, prev_hash FROM audit_logs ORDER BY id")
-        ).all()
+    original = _audit_rows(engine)
     assert original
 
     head = _alembic(target, "upgrade", "head")
@@ -191,13 +176,8 @@ def test_publication_upgrade_preserves_prior_rows_and_admits_its_audit_target(up
     checked = _alembic(target, "check")
     assert checked.returncode == 0, checked.stdout + checked.stderr
 
+    assert _audit_rows(engine) == original
     with engine.connect() as connection:
-        assert (
-            connection.execute(
-                text("SELECT id, row_hash, prev_hash FROM audit_logs ORDER BY id")
-            ).all()
-            == original
-        )
         assert connection.execute(
             text("SELECT payload_hash FROM artifact_materializations WHERE id = :id"),
             {"id": graph.materialization_id},
@@ -358,8 +338,8 @@ def test_committed_publication_refuses_later_child_inserts(migrated_engine, chil
 
 
 @pytest.mark.parametrize("retained", ["edition", "audit", "unused"])
-def test_publication_downgrade_preserves_retained_history(upgraded, retained):
-    target, engine = upgraded
+def test_publication_downgrade_preserves_retained_history(migration_database, retained):
+    target, engine = migration_database
     assert _alembic(target, "upgrade", "head").returncode == 0
     with engine.begin() as connection:
         if retained == "edition":

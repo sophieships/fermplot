@@ -20,7 +20,8 @@ from app.services import artifact_templates as templates
 from app.services.scientific_queries import QueryRefused
 from tests.artifact_fixtures import (
     _timeseries_spec,
-    study as study,
+    series_study as series_study,
+    artifact_study as artifact_study,
 )
 
 pytestmark = pytest.mark.integration
@@ -85,8 +86,8 @@ def _board(study, board_id):
     return read.json()
 
 
-def test_templates_publish_typed_slots_and_carry_no_private_identity(study):
-    listed = study.client.get("/api/templates")
+def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_study):
+    listed = artifact_study.client.get("/api/templates")
     assert listed.status_code == 200, listed.text
     assert listed.headers["Cache-Control"] == "private, no-store"
     entries = {entry["key"]: entry for entry in listed.json()["templates"]}
@@ -107,27 +108,27 @@ def test_templates_publish_typed_slots_and_carry_no_private_identity(study):
             "text",
         }
         rendered = str(template.definition())
-        for identity in (*study.run_ids, study.experiment_id, study.response_id):
+        for identity in (*artifact_study.run_ids, artifact_study.experiment_id, artifact_study.response_id):
             assert str(identity) not in rendered
 
-    one = study.client.get(f"/api/templates/{COMPARISON}")
+    one = artifact_study.client.get(f"/api/templates/{COMPARISON}")
     assert one.status_code == 200, one.text
     assert one.json() == entries[COMPARISON]
     assert [item["item_key"] for item in one.json()["items"]] == ["comparison", "narrative"]
     assert one.json()["items"][1]["cites"] == ["comparison"]
 
-    missing = study.client.get("/api/templates/no-such-template:v1")
+    missing = artifact_study.client.get("/api/templates/no-such-template:v1")
     assert missing.status_code == 404
     assert missing.json()["detail"] == {"code": "not_found"}
 
 
-def test_a_template_preview_writes_nothing_and_reports_every_item(study):
-    before = _counts(study.engine)
-    preview = _preview(study, DOCUMENT, {**_comparison_bindings(study),
-                                         "experiment_id": str(study.experiment_id)})
+def test_a_template_preview_writes_nothing_and_reports_every_item(artifact_study):
+    before = _counts(artifact_study.engine)
+    preview = _preview(artifact_study, DOCUMENT, {**_comparison_bindings(artifact_study),
+                                         "experiment_id": str(artifact_study.experiment_id)})
     assert preview.status_code == 200, preview.text
     assert preview.headers["Cache-Control"] == "private, no-store"
-    assert _counts(study.engine) == before
+    assert _counts(artifact_study.engine) == before
 
     body = preview.json()
     assert body["key"] == DOCUMENT
@@ -148,10 +149,10 @@ def test_a_template_preview_writes_nothing_and_reports_every_item(study):
 
 
 def test_one_aggregate_budget_covers_every_item_and_refuses_the_whole_preview(
-    study, monkeypatch
+    artifact_study, monkeypatch
 ):
-    bindings = {**_comparison_bindings(study), "experiment_id": str(study.experiment_id)}
-    admitted = _preview(study, DOCUMENT, bindings)
+    bindings = {**_comparison_bindings(artifact_study), "experiment_id": str(artifact_study.experiment_id)}
+    admitted = _preview(artifact_study, DOCUMENT, bindings)
     assert admitted.status_code == 200, admitted.text
     items = admitted.json()["items"]
     first = items[0]["payload_bytes"]
@@ -159,81 +160,81 @@ def test_one_aggregate_budget_covers_every_item_and_refuses_the_whole_preview(
     assert total > first
 
     monkeypatch.setattr(templates, "AGGREGATE_PAYLOAD_BYTES", first)
-    before = _counts(study.engine)
-    refused = _preview(study, DOCUMENT, bindings)
+    before = _counts(artifact_study.engine)
+    refused = _preview(artifact_study, DOCUMENT, bindings)
     assert refused.status_code == 422, refused.text
     detail = refused.json()["detail"]
     assert detail["code"] == "template_budget_exceeded"
     assert detail["limit"] == "payload_bytes"
     assert detail["allowed"] == first
     assert detail["requested"] > first
-    assert _counts(study.engine) == before
+    assert _counts(artifact_study.engine) == before
 
     monkeypatch.setattr(templates, "AGGREGATE_PAYLOAD_BYTES", first + items[2]["payload_bytes"])
-    single = _preview(study, COMPARISON, _comparison_bindings(study))
+    single = _preview(artifact_study, COMPARISON, _comparison_bindings(artifact_study))
     assert single.status_code == 200, single.text
     assert single.json()["items"][0]["payload_bytes"] == first
 
 
-def test_incomplete_or_undeclared_bindings_refuse_the_whole_template(study):
-    before = _counts(study.engine)
+def test_incomplete_or_undeclared_bindings_refuse_the_whole_template(artifact_study):
+    before = _counts(artifact_study.engine)
     incomplete = _instantiate(
-        study, COMPARISON, {k: v for k, v in _comparison_bindings(study).items() if k != "metric_id"}
+        artifact_study, COMPARISON, {k: v for k, v in _comparison_bindings(artifact_study).items() if k != "metric_id"}
     )
     assert incomplete.status_code == 422, incomplete.text
     assert incomplete.json()["detail"]["code"] == "template_binding_incomplete"
     assert incomplete.json()["detail"]["slots"] == ["metric_id"]
 
     undeclared = _instantiate(
-        study, COMPARISON, {**_comparison_bindings(study), "response_id": str(study.response_id)}
+        artifact_study, COMPARISON, {**_comparison_bindings(artifact_study), "response_id": str(artifact_study.response_id)}
     )
     assert undeclared.status_code == 422, undeclared.text
     assert undeclared.json()["detail"]["code"] == "template_slot_unknown"
 
     too_few = _instantiate(
-        study, COMPARISON, {**_comparison_bindings(study), "run_ids": [str(study.run_ids[0])]}
+        artifact_study, COMPARISON, {**_comparison_bindings(artifact_study), "run_ids": [str(artifact_study.run_ids[0])]}
     )
     assert too_few.status_code == 422, too_few.text
     assert too_few.json()["detail"]["code"] == "template_slot_too_small"
-    assert _counts(study.engine) == before
+    assert _counts(artifact_study.engine) == before
 
 
-def test_a_foreign_binding_leaves_no_partial_board_or_artifact(study):
-    before = _counts(study.engine)
+def test_a_foreign_binding_leaves_no_partial_board_or_artifact(artifact_study):
+    before = _counts(artifact_study.engine)
     foreign_run = _instantiate(
-        study,
+        artifact_study,
         COMPARISON,
-        {**_comparison_bindings(study), "run_ids": [str(study.run_ids[0]), str(uuid4())]},
+        {**_comparison_bindings(artifact_study), "run_ids": [str(artifact_study.run_ids[0]), str(uuid4())]},
     )
     assert foreign_run.status_code == 404, foreign_run.text
     assert foreign_run.json()["detail"] == {"code": "not_found"}
-    assert _counts(study.engine) == before
+    assert _counts(artifact_study.engine) == before
 
     foreign_response = _instantiate(
-        study, REVIEW, {**_review_bindings(study), "response_id": str(uuid4())}
+        artifact_study, REVIEW, {**_review_bindings(artifact_study), "response_id": str(uuid4())}
     )
     assert foreign_response.status_code == 422, foreign_response.text
     assert foreign_response.json()["detail"]["code"] == "artifact_response_not_selected"
-    assert _counts(study.engine) == before
+    assert _counts(artifact_study.engine) == before
 
 
-def test_instantiate_publishes_the_whole_board_once_per_key(study):
+def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):
     key = f"template-{uuid4()}"
-    bindings = _review_bindings(study)
-    created = _instantiate(study, REVIEW, bindings, idempotency_key=key)
+    bindings = _review_bindings(artifact_study)
+    created = _instantiate(artifact_study, REVIEW, bindings, idempotency_key=key)
     assert created.status_code == 201, created.text
     board_id = created.json()["result"]["id"]
     assert created.headers["Location"] == f"/api/boards/{board_id}"
 
-    replay = _instantiate(study, REVIEW, bindings, idempotency_key=key)
+    replay = _instantiate(artifact_study, REVIEW, bindings, idempotency_key=key)
     assert replay.status_code == 201, replay.text
     assert replay.headers["Command-Replayed"] == "true"
     assert replay.json()["result"]["id"] == board_id
-    with Session(study.engine) as db:
+    with Session(artifact_study.engine) as db:
         assert db.query(Board).count() == 1
         assert db.query(Artifact).count() == 3
 
-    detail = _board(study, board_id)
+    detail = _board(artifact_study, board_id)
     template = next(entry for entry in templates.TEMPLATES if entry.key == REVIEW)
     assert detail["board"]["title"] == "Response review"
     assert detail["board"]["mode"] == "document"
@@ -262,7 +263,7 @@ def test_instantiate_publishes_the_whole_board_once_per_key(study):
     ]
     assert all(citation["state"] == "current" for citation in narrative["citations"])
 
-    saved = study.client.get(
+    saved = artifact_study.client.get(
         f"/api/artifacts/{narrative['artifact_id']}"
     ).json()["head_materialization"]["payload"]
     assert {entry["materialization_id"] for entry in saved["citations"]} == {
@@ -271,18 +272,18 @@ def test_instantiate_publishes_the_whole_board_once_per_key(study):
     assert saved["blocks"][0]["content"][0]["value"] == bindings["narrative"]
 
 
-def test_detaching_a_generated_item_keeps_its_template_provenance(study):
-    created = _instantiate(study, COMPARISON, _comparison_bindings(study))
+def test_detaching_a_generated_item_keeps_its_template_provenance(series_study):
+    created = _instantiate(series_study, COMPARISON, _comparison_bindings(series_study))
     assert created.status_code == 201, created.text
     board_id = created.json()["result"]["id"]
-    detail = _board(study, board_id)
+    detail = _board(series_study, board_id)
     comparison, narrative = detail["items"]
 
-    detached = study.client.put(
+    detached = series_study.client.put(
         f"/api/boards/{board_id}",
         headers={
             "Idempotency-Key": str(uuid4()),
-            "If-Match": study.client.get(f"/api/boards/{board_id}").headers["ETag"],
+            "If-Match": series_study.client.get(f"/api/boards/{board_id}").headers["ETag"],
         },
         json={
             "title": "Titer review",
@@ -308,26 +309,26 @@ def test_detaching_a_generated_item_keeps_its_template_provenance(study):
         },
     )
     assert detached.status_code == 200, detached.text
-    after = _board(study, board_id)["items"][0]
+    after = _board(series_study, board_id)["items"][0]
     assert after["origin"] == "detached"
     assert after["id"] == comparison["id"]
     assert after["template"] == comparison["template"]
     assert after["caption"] == "Detached comparison"
 
 
-def test_a_failure_inside_the_command_publishes_no_part_of_the_board(study, monkeypatch):
+def test_a_failure_inside_the_command_publishes_no_part_of_the_board(series_study, monkeypatch):
     from app.services import boards as board_service
 
-    before = _counts(study.engine)
+    before = _counts(series_study.engine)
 
     def refuse(*args, **kwargs):
         raise RuntimeError("audit chain unavailable")
 
     monkeypatch.setattr(board_service, "log_event", refuse)
     with pytest.raises(RuntimeError):
-        _instantiate(study, COMPARISON, _comparison_bindings(study))
+        _instantiate(series_study, COMPARISON, _comparison_bindings(series_study))
     monkeypatch.undo()
-    assert _counts(study.engine) == before
+    assert _counts(series_study.engine) == before
 
 
 def _twin_comparison(monkeypatch):
@@ -372,16 +373,16 @@ def _counted_preparation(monkeypatch):
     return prepared
 
 
-def test_a_later_item_over_the_allowance_prepares_none_of_the_template(study, monkeypatch):
-    estimate = study.client.post(
-        "/api/scientific-queries/estimate", json=_timeseries_spec(study)["query"]
+def test_a_later_item_over_the_allowance_prepares_none_of_the_template(series_study, monkeypatch):
+    estimate = series_study.client.post(
+        "/api/scientific-queries/estimate", json=_timeseries_spec(series_study)["query"]
     )
     assert estimate.status_code == 200, estimate.text
     projected = estimate.json()["series"]["projected_retained_points"]
     assert projected > 0
 
     key = _twin_comparison(monkeypatch)
-    admitted = _preview(study, key, _comparison_bindings(study))
+    admitted = _preview(series_study, key, _comparison_bindings(series_study))
     assert admitted.status_code == 200, admitted.text
     assert [item["item_key"] for item in admitted.json()["items"]] == [
         "comparison",
@@ -391,8 +392,8 @@ def test_a_later_item_over_the_allowance_prepares_none_of_the_template(study, mo
 
     monkeypatch.setattr(templates, "AGGREGATE_RETAINED_POINTS", projected)
     prepared = _counted_preparation(monkeypatch)
-    before = _counts(study.engine)
-    refused = _preview(study, key, _comparison_bindings(study))
+    before = _counts(series_study.engine)
+    refused = _preview(series_study, key, _comparison_bindings(series_study))
     assert prepared == []
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"] == {
@@ -402,41 +403,41 @@ def test_a_later_item_over_the_allowance_prepares_none_of_the_template(study, mo
         "requested": 2 * projected,
         "allowed": projected,
     }
-    assert _counts(study.engine) == before
+    assert _counts(series_study.engine) == before
 
 
-def test_the_shared_deadline_refuses_the_whole_template(study, monkeypatch):
+def test_the_shared_deadline_refuses_the_whole_template(artifact_study, monkeypatch):
     monkeypatch.setattr(templates, "AGGREGATE_SECONDS", 0)
     prepared = _counted_preparation(monkeypatch)
-    before = _counts(study.engine)
+    before = _counts(artifact_study.engine)
     refused = _preview(
-        study,
+        artifact_study,
         DOCUMENT,
-        {**_comparison_bindings(study), "experiment_id": str(study.experiment_id)},
+        {**_comparison_bindings(artifact_study), "experiment_id": str(artifact_study.experiment_id)},
     )
     assert refused.status_code == 503, refused.text
     assert refused.json()["detail"] == {"code": "template_deadline_exceeded"}
     assert refused.headers["Retry-After"] == "1"
     assert refused.headers["Cache-Control"] == "private, no-store"
     assert prepared == []
-    assert _counts(study.engine) == before
+    assert _counts(artifact_study.engine) == before
 
 
-def test_a_replay_and_a_closed_capability_prepare_nothing(study, monkeypatch):
+def test_a_replay_and_a_closed_capability_prepare_nothing(artifact_study, monkeypatch):
     key = f"template-{uuid4()}"
-    bindings = _review_bindings(study)
-    created = _instantiate(study, REVIEW, bindings, idempotency_key=key)
+    bindings = _review_bindings(artifact_study)
+    created = _instantiate(artifact_study, REVIEW, bindings, idempotency_key=key)
     assert created.status_code == 201, created.text
 
     prepared = _counted_preparation(monkeypatch)
-    replay = _instantiate(study, REVIEW, bindings, idempotency_key=key)
+    replay = _instantiate(artifact_study, REVIEW, bindings, idempotency_key=key)
     assert prepared == []
     assert replay.status_code == 201, replay.text
     assert replay.headers["Command-Replayed"] == "true"
     assert replay.json() == created.json()
 
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
-    refused = _instantiate(study, COMPARISON, _comparison_bindings(study))
+    refused = _instantiate(artifact_study, COMPARISON, _comparison_bindings(artifact_study))
     assert prepared == []
     assert refused.status_code == 404, refused.text
     assert refused.json()["detail"]["capability"] == "artifacts"
@@ -477,24 +478,24 @@ def _agent_principal(study, api_client):
     return agent
 
 
-def test_a_delegated_agent_drafts_a_template_board_and_edits_it(study, api_client):
-    _agent_principal(study, api_client)
-    created = _instantiate(study, COMPARISON, _comparison_bindings(study))
+def test_a_delegated_agent_drafts_a_template_board_and_edits_it(series_study, api_client):
+    _agent_principal(series_study, api_client)
+    created = _instantiate(series_study, COMPARISON, _comparison_bindings(series_study))
     assert created.status_code == 201, created.text
     board_id = created.json()["result"]["id"]
 
-    detail = _board(study, board_id)
+    detail = _board(series_study, board_id)
     assert detail["board"]["authorship"] == "agent"
     assert detail["board"]["creator"]["credential_kind"] == "api_key"
     assert detail["board"]["creator"]["principal_type"] == "service"
     assert [item["authorship"] for item in detail["items"]] == ["agent", "agent"]
 
     comparison, narrative = detail["items"]
-    edited = study.client.put(
+    edited = series_study.client.put(
         f"/api/boards/{board_id}",
         headers={
             "Idempotency-Key": str(uuid4()),
-            "If-Match": study.client.get(f"/api/boards/{board_id}").headers["ETag"],
+            "If-Match": series_study.client.get(f"/api/boards/{board_id}").headers["ETag"],
         },
         json={
             "title": "Agent draft",
@@ -519,14 +520,14 @@ def test_a_delegated_agent_drafts_a_template_board_and_edits_it(study, api_clien
         },
     )
     assert edited.status_code == 200, edited.text
-    after = _board(study, board_id)
+    after = _board(series_study, board_id)
     assert after["board"]["title"] == "Agent draft"
     assert after["board"]["record_revision"] == 2
     assert after["items"][0]["caption"] == "Reviewed by the agent"
     assert after["items"][0]["authorship"] == "agent"
 
 
-def test_a_refused_bounded_read_answers_the_refusal_not_an_internal_error(study, monkeypatch):
+def test_a_refused_bounded_read_answers_the_refusal_not_an_internal_error(series_study, monkeypatch):
     """A template prepares through the bounded services and refuses the way they do."""
 
     def refuse(*_args, **_kwargs):
@@ -535,7 +536,7 @@ def test_a_refused_bounded_read_answers_the_refusal_not_an_internal_error(study,
         )
 
     monkeypatch.setattr(templates, "estimate_series", refuse)
-    preview = _preview(study, COMPARISON, _comparison_bindings(study))
+    preview = _preview(series_study, COMPARISON, _comparison_bindings(series_study))
     monkeypatch.undo()
     assert preview.status_code == 422, preview.text
     assert preview.json()["detail"]["code"] == "scientific_query_refused"

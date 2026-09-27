@@ -3,10 +3,11 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
-from app.db.test_database import reset_test_database
 from tests.migration_fixtures import (
+    _audit_rows,
+    migration_database as migration_database,
     _alembic,
     DIGEST,
     Graph,
@@ -25,21 +26,8 @@ pytestmark = pytest.mark.integration
 PREVIOUS_REVISION = "job_failure_detail_20260906_01"
 
 
-@pytest.fixture
-def upgraded(guarded_database):
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_artifact"
-    )
-    reset_test_database(target)
-    engine = create_engine(target.migration_database_url)
-    try:
-        yield target, engine
-    finally:
-        engine.dispose()
-
-
-def test_artifact_upgrade_preserves_prior_rows_and_admits_its_audit_targets(upgraded):
-    target, engine = upgraded
+def test_artifact_upgrade_preserves_prior_rows_and_admits_its_audit_targets(migration_database):
+    target, engine = migration_database
     previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
     assert previous.returncode == 0, previous.stderr
     with engine.begin() as connection:
@@ -51,10 +39,7 @@ def test_artifact_upgrade_preserves_prior_rows_and_admits_its_audit_targets(upgr
             ),
             {"target_id": str(uuid4())},
         )
-    with engine.connect() as connection:
-        original = connection.execute(
-            text("SELECT id, row_hash, prev_hash FROM audit_logs ORDER BY id")
-        ).all()
+    original = _audit_rows(engine)
     assert original
 
     head = _alembic(target, "upgrade", "head")
@@ -62,13 +47,8 @@ def test_artifact_upgrade_preserves_prior_rows_and_admits_its_audit_targets(upgr
     checked = _alembic(target, "check")
     assert checked.returncode == 0, checked.stdout + checked.stderr
 
+    assert _audit_rows(engine) == original
     with engine.connect() as connection:
-        assert (
-            connection.execute(
-                text("SELECT id, row_hash, prev_hash FROM audit_logs ORDER BY id")
-            ).all()
-            == original
-        )
         assert connection.execute(
             text("SELECT count(*) FROM runs WHERE id = :run_id"), {"run_id": graph.run_id}
         ).scalar_one() == 1
@@ -323,30 +303,20 @@ def test_direct_sql_refuses_an_edge_a_published_manifest_never_declared(migrated
             ),
             {"id": other_run, "workspace_id": graph.workspace_id},
         )
-    state, _ = _refused(
-        engine,
-        "INSERT INTO artifact_dependencies"
-        " (manifest_id, ordinal, workspace_id, edge_kind, run_id, data_revision)"
-        " VALUES (:manifest_id, 2, :workspace_id, 'run', :run_id, 0)",
-        {
-            "manifest_id": graph.manifest_id,
-            "workspace_id": graph.workspace_id,
-            "run_id": other_run,
-        },
-    )
-    assert state == "23514"
-    state, _ = _refused(
-        engine,
-        "INSERT INTO artifact_dependencies"
-        " (manifest_id, ordinal, workspace_id, edge_kind, run_id, data_revision)"
-        " VALUES (:manifest_id, 0, :workspace_id, 'run', :run_id, 0)",
-        {
-            "manifest_id": graph.manifest_id,
-            "workspace_id": graph.workspace_id,
-            "run_id": other_run,
-        },
-    )
-    assert state == "23505"
+    for ordinal, expected_state in ((2, "23514"), (0, "23505")):
+        state, _ = _refused(
+            engine,
+            "INSERT INTO artifact_dependencies"
+            " (manifest_id, ordinal, workspace_id, edge_kind, run_id, data_revision)"
+            " VALUES (:manifest_id, :ordinal, :workspace_id, 'run', :run_id, 0)",
+            {
+                "manifest_id": graph.manifest_id,
+                "ordinal": ordinal,
+                "workspace_id": graph.workspace_id,
+                "run_id": other_run,
+            },
+        )
+        assert state == expected_state, ordinal
     with engine.connect() as connection:
         assert connection.execute(
             text("SELECT count(*) FROM artifact_dependencies WHERE manifest_id = :id"),
@@ -463,9 +433,9 @@ def test_direct_sql_refuses_changing_an_upload_a_saved_artifact_pinned(migrated_
         ).scalar_one() == DIGEST
 
 
-def test_downgrading_a_populated_artifact_graph_is_refused_upfront(upgraded):
+def test_downgrading_a_populated_artifact_graph_is_refused_upfront(migration_database):
     """Nothing is dropped while a saved artifact or its audit history is still retained."""
-    target, engine = upgraded
+    target, engine = migration_database
     head = _alembic(target, "upgrade", "head")
     assert head.returncode == 0, head.stderr
 
@@ -500,8 +470,8 @@ def test_downgrading_a_populated_artifact_graph_is_refused_upfront(upgraded):
         ).scalar_one() == 1
 
 
-def test_downgrading_an_unused_artifact_graph_removes_every_object(upgraded):
-    target, engine = upgraded
+def test_downgrading_an_unused_artifact_graph_removes_every_object(migration_database):
+    target, engine = migration_database
     head = _alembic(target, "upgrade", "head")
     assert head.returncode == 0, head.stderr
     cleared = _alembic(target, "downgrade", PREVIOUS_REVISION)

@@ -28,6 +28,7 @@ from app.services.artifact_canonical import payload_digest
 from app.services.run_data_revisions import bump_run_data_revisions
 
 from tests.artifact_fixtures import _kpi_spec, _markdown_spec, _table_spec, _timeseries_spec
+from tests.artifact_fixtures import series_study as series_study, artifact_study as artifact_study
 from tests.report_publication_fixtures import (
     ACKNOWLEDGED,
     BOARD,

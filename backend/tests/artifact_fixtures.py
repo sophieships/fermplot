@@ -1,4 +1,4 @@
-"""One real study with retained scalars, shared by every artifact integration case."""
+"""Isolated studies with source series and optional retained response scalars."""
 
 import hashlib
 from datetime import datetime, timedelta, timezone
@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
     DEVELOPER_USER_ID,
@@ -37,16 +38,15 @@ RUN_VALUES = ((1.0, 3.0, 5.0), (2.0, 6.0, 10.0))
 
 
 class Study:
-    """A bound, planned, executed study with everything the four kinds need."""
+    """A bound two-run study and its scientific catalogue."""
 
-    def __init__(self, client, engine, actor, catalogue, experiment_id, run_ids, response_id):
+    def __init__(self, client, engine, actor, catalogue, experiment_id, run_ids):
         self.client = client
         self.engine = engine
         self.actor = actor
         self.catalogue = catalogue
         self.experiment_id = experiment_id
         self.run_ids = run_ids
-        self.response_id = response_id
 
     def etag(self, artifact_id: UUID) -> str:
         """Return the current artifact ETag the next command must present."""
@@ -69,7 +69,7 @@ def _put(client, experiment_id, path, body):
 
 
 def build_study(client, engine, actor, catalogue, tmp_path) -> Study:
-    """Create the study, plan two units, bind two executed runs and publish their scalars."""
+    """Create two planned, bound runs with verified observation sources."""
     created = client.post(
         "/api/experiments",
         headers={"Idempotency-Key": str(uuid4())},
@@ -140,25 +140,6 @@ def build_study(client, engine, actor, catalogue, tmp_path) -> Study:
             db.flush()
             source.uploaded_file_id = uploaded.id
             source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
-        digest = hashlib.sha256(b"Synthetic artifact test quota, not capacity approval").hexdigest()
-        db.add(
-            RetainedStorageCapacity(
-                id=1,
-                volume_device=tmp_path.stat().st_dev,
-                minimum_free_bytes=0,
-                reserved_bytes=0,
-                measurement_digest=digest,
-            )
-        )
-        db.add(
-            ScientificStorageBudget(
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                retained_limit_bytes=64 * 1024**2,
-                accounted_bytes=0,
-                reserved_bytes=0,
-                measurement_digest=digest,
-            )
-        )
         db.commit()
 
     bound = client.post(
@@ -176,51 +157,7 @@ def build_study(client, engine, actor, catalogue, tmp_path) -> Study:
     )
     assert bound.status_code == 200, bound.text
 
-    with Session(engine) as db:
-        registration, report = register_pilot_plan(
-            db,
-            plan=_plan(db, catalogue, source_unit_ids=[catalogue["unit_id"]]),
-            operator="test-operator",
-            activate=True,
-        )
-        assert report["ready"], report["issues"]
-        db.commit()
-
-    authored = _put(
-        client,
-        experiment_id,
-        "responses",
-        {
-            "responses": [
-                {
-                    "label": "Mean",
-                    "position": 1,
-                    "is_primary": True,
-                    "objective": "maximize",
-                    "spec": _spec(catalogue, "sample_mean:v1"),
-                }
-            ]
-        },
-    )
-    assert authored.status_code == 200, authored.text
-    listed = client.get(f"/api/experiments/{experiment_id}/responses").json()["responses"]
-    response_id = UUID(listed[0]["id"])
-    spec_version_id = listed[0]["active_spec"]["id"]
-
-    admitted = client.post(
-        f"/api/experiments/{experiment_id}/responses/recompute",
-        headers={
-            "Idempotency-Key": str(uuid4()),
-            "If-Match": _experiment_etag(client, experiment_id),
-        },
-        json={
-            "run_ids": [str(run_id) for run_id in run_ids],
-            "spec_version_ids": [spec_version_id],
-        },
-    )
-    assert admitted.status_code == 202, admitted.text
-    run_all_attempts(engine, tmp_path)
-    return Study(client, engine, actor, catalogue, experiment_id, run_ids, response_id)
+    return Study(client, engine, actor, catalogue, experiment_id, run_ids)
 
 
 def run_all_attempts(engine, tmp_path) -> int:
@@ -245,7 +182,8 @@ def run_all_attempts(engine, tmp_path) -> int:
 
 
 @pytest.fixture
-def study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory):
+def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory):
+    limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -256,7 +194,7 @@ def study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory
     with Session(engine) as db:
         seed_development(db)
         unit = Unit(
-            id=uuid4(), symbol="g/L-artifact", name="synthetic g/L", unit_type="concentration"
+            id=uuid4(), symbol="g/L-report", name="synthetic g/L", unit_type="concentration"
         )
         db.add(unit)
         db.flush()
@@ -287,6 +225,77 @@ def study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory
         yield build_study(api_client(principal=actor), engine, actor, catalogue, tmp_path)
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def artifact_study(series_study, tmp_path):
+    client, engine = series_study.client, series_study.engine
+    catalogue, experiment_id = series_study.catalogue, series_study.experiment_id
+    run_ids = series_study.run_ids
+    with Session(engine) as db:
+        digest = hashlib.sha256(b"Synthetic artifact test quota, not capacity approval").hexdigest()
+        db.add(
+            RetainedStorageCapacity(
+                id=1,
+                volume_device=tmp_path.stat().st_dev,
+                minimum_free_bytes=0,
+                reserved_bytes=0,
+                measurement_digest=digest,
+            )
+        )
+        db.add(
+            ScientificStorageBudget(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                retained_limit_bytes=64 * 1024**2,
+                accounted_bytes=0,
+                reserved_bytes=0,
+                measurement_digest=digest,
+            )
+        )
+        registration, report = register_pilot_plan(
+            db,
+            plan=_plan(db, catalogue, source_unit_ids=[catalogue["unit_id"]]),
+            operator="test-operator",
+            activate=True,
+        )
+        assert report["ready"], report["issues"]
+        db.commit()
+
+    authored = _put(
+        client,
+        experiment_id,
+        "responses",
+        {
+            "responses": [
+                {
+                    "label": "Mean",
+                    "position": 1,
+                    "is_primary": True,
+                    "objective": "maximize",
+                    "spec": _spec(catalogue, "sample_mean:v1"),
+                }
+            ]
+        },
+    )
+    assert authored.status_code == 200, authored.text
+    listed = client.get(f"/api/experiments/{experiment_id}/responses").json()["responses"]
+    series_study.response_id = UUID(listed[0]["id"])
+    spec_version_id = listed[0]["active_spec"]["id"]
+
+    admitted = client.post(
+        f"/api/experiments/{experiment_id}/responses/recompute",
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": _experiment_etag(client, experiment_id),
+        },
+        json={
+            "run_ids": [str(run_id) for run_id in run_ids],
+            "spec_version_ids": [spec_version_id],
+        },
+    )
+    assert admitted.status_code == 202, admitted.text
+    run_all_attempts(engine, tmp_path)
+    return series_study
 
 
 def _timeseries_spec(study, **overrides):

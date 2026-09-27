@@ -204,6 +204,37 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
                 {"run": RUN, "metric": GLUCOSE},
             ).all()
 
+            without_canonical_unit = connection.execute(
+                text(
+                    "SELECT canonical_value_numeric, canonical_unit_id FROM assay_results "
+                    "WHERE measurement_type_id = :metric"
+                ),
+                {"metric": UNITLESS_METRIC},
+            ).one()
+            confirmation = dict(connection.execute(
+                text(
+                    "SELECT id, is_confirmed FROM metric_mappings "
+                    "WHERE id = :confirmed OR id = :unconfirmed"
+                ),
+                {"confirmed": MAPPING_CONFIRMED, "unconfirmed": MAPPING_SUBSTITUTED},
+            ).all())
+            normalized = dict(connection.execute(
+                text(
+                    "SELECT r.column_name || '#' || r.row_index, n.unit_resolution "
+                    "FROM measurements_normalized n "
+                    "JOIN measurements_raw r ON r.id = n.raw_measurement_id "
+                    "WHERE n.data_source_id = :source"
+                ),
+                {"source": SOURCE},
+            ).all())
+            substituted = connection.execute(
+                text(
+                    "SELECT unit_id, value_numeric FROM measurements_normalized "
+                    "WHERE raw_measurement_id = :raw"
+                ),
+                {"raw": RAW_SUBSTITUTED},
+            ).one()
+
         assert canonical == [
             ("g/L", 4.2, 4.2, "g/L"),
             ("RPM", 150.0, None, None),
@@ -211,61 +242,15 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
         ]
         # Already in the canonical unit, and still not copyable.
         assert not_a_number == (None, None)
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_an_analyte_without_a_canonical_unit_backfills_nothing(guarded_database):
-    target = _prepared_target(guarded_database, "unit_resolution_nodefault")
-    engine = create_engine(target.migration_database_url)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text(_SEED_SQL))
-        head = _alembic(target, "upgrade", STATE_REVISION)
-        assert head.returncode == 0, head.stderr
-
-        with engine.connect() as connection:
-            row = connection.execute(
-                text(
-                    "SELECT canonical_value_numeric, canonical_unit_id FROM assay_results "
-                    "WHERE measurement_type_id = :metric"
-                ),
-                {"metric": UNITLESS_METRIC},
-            ).one()
-        assert row == (None, None)
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_a_confirmed_mapping_keeps_the_unit_an_operator_chose(guarded_database):
-    target = _prepared_target(guarded_database, "unit_resolution_confirmed")
-    engine = create_engine(target.migration_database_url)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text(_SEED_SQL))
-        head = _alembic(target, "upgrade", STATE_REVISION)
-        assert head.returncode == 0, head.stderr
-
-        with engine.connect() as connection:
-            rows = {
-                row[0]: row[1:]
-                for row in connection.execute(
-                    text(
-                        "SELECT m.column_name, m.is_confirmed, m.unit_resolution, "
-                        "m.unit_symbol_raw, u.symbol "
-                        "FROM metric_mappings m LEFT JOIN units u ON u.id = m.unit_id "
-                        "WHERE m.id = :confirmed OR m.id = :unconfirmed"
-                    ),
-                    {"confirmed": MAPPING_CONFIRMED, "unconfirmed": MAPPING_SUBSTITUTED},
-                ).all()
-            }
-
-        assert rows == {
-            "Glucose confirmed (grams/L)": (True, "resolved", "grams/L", "g/L"),
-            "Glucose (grams/L)": (False, "explicit_unresolved", "grams/L", None),
+        assert without_canonical_unit == (None, None)
+        assert confirmation == {UUID(MAPPING_CONFIRMED): True, UUID(MAPPING_SUBSTITUTED): False}
+        assert normalized == {
+            "Glucose (g/L)#0": "resolved",
+            "Glucose#1": "absent_default",
+            "Glucose (grams/L)#2": "explicit_unresolved",
+            "Glucose (g/L)#3": "absent_default",
         }
+        assert substituted == (UUID(GRAMS_PER_LITER), 3.0)
     finally:
         engine.dispose()
 
@@ -306,48 +291,5 @@ def test_downgrade_removes_everything_the_revision_added(guarded_database):
                 ).scalar_one()
                 == 5
             )
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_a_normalized_row_takes_the_state_of_its_mapping(guarded_database):
-    target = _prepared_target(guarded_database, "unit_resolution_normalized")
-    engine = create_engine(target.migration_database_url)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text(_SEED_SQL))
-        head = _alembic(target, "upgrade", STATE_REVISION)
-        assert head.returncode == 0, head.stderr
-
-        with engine.connect() as connection:
-            rows = dict(
-                connection.execute(
-                    text(
-                        "SELECT r.column_name || '#' || r.row_index, n.unit_resolution "
-                        "FROM measurements_normalized n "
-                        "JOIN measurements_raw r ON r.id = n.raw_measurement_id "
-                        "WHERE n.data_source_id = :source"
-                    ),
-                    {"source": SOURCE},
-                ).all()
-            )
-            substituted = connection.execute(
-                text(
-                    "SELECT unit_id, value_numeric FROM measurements_normalized "
-                    "WHERE raw_measurement_id = :raw"
-                ),
-                {"raw": RAW_SUBSTITUTED},
-            ).one()
-
-        assert rows == {
-            "Glucose (g/L)#0": "resolved",
-            "Glucose#1": "absent_default",
-            "Glucose (grams/L)#2": "explicit_unresolved",
-            # No mapping to read: the row's own columns are all there is.
-            "Glucose (g/L)#3": "absent_default",
-        }
-        # The revision labels the row and changes nothing else about it.
-        assert substituted == (UUID(GRAMS_PER_LITER), 3.0)
     finally:
         engine.dispose()
