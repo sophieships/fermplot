@@ -43,8 +43,8 @@ from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.retained_measurements import measurement_series_statement
 from app.services.scientific_eligibility import assay_ineligibility_reason
-from app.schemas.runs import RunDetail
 from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.series_queries import run_detail_read
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.csv_safety import (
     ESCAPE_PREFIX,
@@ -354,7 +354,11 @@ def _iter_members(
         yield from _drain(buffer)
 
         if "metadata" in include:
-            _write_json(archive, "run.json", _run_payload(db, run))
+            _write_json(
+                archive,
+                "run.json",
+                run_detail_read(db, run).model_dump(mode="json", by_alias=True),
+            )
             yield from _write_json_array(
                 archive, buffer, "curation_actions.json", _curation_actions(db, run)
             )
@@ -556,25 +560,6 @@ def _manifest(
     if "timeseries" in include:
         manifest["metric_versions"] = _metric_versions(db, run)
     return manifest
-
-
-def _run_payload(db: Session, run: Run) -> dict[str, Any]:
-    """Serialize the run detail record that the API also serves."""
-    return RunDetail(
-        catalog_fingerprint=scientific_catalog_fingerprint(db),
-        id=str(run.id),
-        name=run.name,
-        description=run.description,
-        status=run.status,
-        data_revision=run.data_revision,
-        timezone=run.timezone,
-        run_start_ts_utc=run.run_start_ts_utc,
-        run_end_ts_utc=run.run_end_ts_utc,
-        metadata=run.run_metadata,
-        experiment_id=str(run.experiment_id) if run.experiment_id else None,
-        created_at=run.created_at,
-        updated_at=run.updated_at,
-    ).model_dump(mode="json", by_alias=True)
 
 
 def _metric_versions(db: Session, run: Run) -> list[dict[str, Any]]:

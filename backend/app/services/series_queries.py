@@ -31,6 +31,7 @@ from app.schemas.auth import Principal
 from app.schemas.runs import (
     ProcessPhaseRead,
     RunComparisonMissingReason,
+    RunDetail,
     RunEventSummary,
 )
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesFrame, SeriesView
@@ -220,6 +221,27 @@ def _aligned_time_hours(row: RetainedMeasurementRow, anchor_ts: datetime | None)
     # No None guard: an anchored series holding a point without ts_utc is excluded before
     # it reaches here, and a fallback to run-relative hours would mix two frames.
     return (row.ts_utc - anchor_ts).total_seconds() / 3600
+
+
+def run_detail_read(db: Session, run: Run) -> RunDetail:
+    """Project one run's detail record, the shape the API and the export bundle both serve."""
+    return RunDetail(
+        catalog_fingerprint=scientific_catalog_fingerprint(db),
+        id=str(run.id),
+        name=run.name,
+        description=run.description,
+        status=run.status,
+        data_revision=run.data_revision,
+        timezone=run.timezone,
+        origin_ts_utc=run.origin_ts_utc,
+        origin_kind=run.origin_kind,
+        run_start_ts_utc=run.run_start_ts_utc,
+        run_end_ts_utc=run.run_end_ts_utc,
+        metadata=run.run_metadata,
+        experiment_id=str(run.experiment_id) if run.experiment_id else None,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+    )
 
 
 def run_event_summary(row: RunEvent) -> RunEventSummary:

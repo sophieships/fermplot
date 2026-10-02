@@ -777,3 +777,11 @@ Retained sources with a stored SHA-256 checksum must match their copied bytes;
 a mismatch returns `503 source_checksum_mismatch`. Sources without a checksum are
 explicitly marked `unverified_source`, because a stored path alone proves no
 content identity.
+
+## Bundle run-origin amendment (2026-09-21)
+
+The bundle's `run.json` is the same `RunDetail` projection the run detail route
+serves, built by one function, so it carries `origin_ts_utc` and `origin_kind`
+with the values that route reports. The bundle's timeseries frame is
+run-relative against that origin, and a member that omitted it would describe a
+frame the same archive cannot reconstruct.
