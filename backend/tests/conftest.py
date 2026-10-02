@@ -369,3 +369,110 @@ def assert_synthetic_baseline():
         assert audit["input_carbon_mol"] > 0.0
 
     return check
+
+
+@pytest.fixture
+def admission_github():
+    """Serve mutable, paginated GitHub evidence for the read-only admission command."""
+    import copy
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlsplit
+
+    repo = "sophieships/fermplot-redesign"
+    head = "a" * 40
+    run = {
+        "id": 20, "head_sha": head, "head_branch": "feature", "event": "pull_request",
+        "path": ".github/workflows/ci.yml", "head_repository": {"full_name": repo},
+        "pull_requests": [{"number": 7, "head": {"sha": head}}],
+        "status": "completed", "conclusion": "success", "run_attempt": 1,
+        "html_url": "https://github.test/run/20",
+        "created_at": "2026-10-01T10:00:00Z", "run_started_at": "2026-10-01T10:00:00Z",
+    }
+    served = {
+        "repo": repo, "head": head, "calls": [], "pull_reads": 0,
+        "pull": {
+            "state": "open", "merged": False, "draft": False, "labels": [],
+            "head": {"sha": head, "repo": {"full_name": repo}},
+            "base": {"sha": "b" * 40, "ref": "main", "repo": {"full_name": repo}},
+        },
+        "runs": [run], "statuses": [], "errors": {}, "raw": {},
+        "jobs": [{"id": 30, "run_id": 20, "head_sha": head, "name": "CI success",
+                  "status": "completed", "conclusion": "success"}],
+        "main_runs": [dict(run, id=10, head_sha="b" * 40, head_branch="main", event="push",
+                           html_url="https://github.test/run/10")],
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            served["calls"].append((self.command, self.path))
+            parsed = urlsplit(self.path)
+            query = parse_qs(parsed.query)
+            path = parsed.path
+            error = served["errors"].get(self.path, served["errors"].get(path))
+            if error:
+                self.send_error(error)
+                return
+            key = None
+            if path in served["raw"]:
+                body = served["raw"][path]
+            elif path.endswith("/pulls/7"):
+                served["pull_reads"] += 1
+                body = served.get("final_pull", served["pull"]) if served["pull_reads"] > 1 \
+                    else served["pull"]
+            elif path.endswith("/actions/workflows/ci.yml/runs"):
+                if query.get("branch") == ["main"]:
+                    body = served["main_runs"]
+                    if query.get("status") == ["completed"]:
+                        body = [run for run in body if run["status"] == "completed"]
+                else:
+                    body = served["runs"]
+                key = "workflow_runs"
+            elif path.endswith("/jobs"):
+                run_id = int(path.split("/")[-2])
+                body = served.get("jobs_by_run", {}).get(run_id, served["jobs"])
+                key = "jobs"
+            elif "/attempts/" in path:
+                body = served["attempts"][int(path.rsplit("/", 1)[1])]
+            elif "/actions/runs/" in path:
+                body = served.get("current_run") or next(
+                    run for run in served["runs"] if run["id"] == int(path.rsplit("/", 1)[1])
+                )
+            elif path.endswith("/statuses"):
+                body = served["statuses"]
+            else:
+                self.send_error(404)
+                return
+            body = copy.deepcopy(body)
+            if isinstance(body, list):
+                page = int(query.get("page", [1])[0])
+                start = (page - 1) * 100
+                batch = body[start:start + 100]
+                body = {"total_count": len(body), key: batch} if key else batch
+            payload = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self):
+            served["calls"].append((self.command, self.path))
+            self.send_error(405)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
+    thread.start()
+    served["url"] = f"http://127.0.0.1:{server.server_port}"
+    try:
+        yield served
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
