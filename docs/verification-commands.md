@@ -10,6 +10,7 @@ root prints the same target list with one-line descriptions.
 | Full gate | root | `make ci` | Every lane `ci.yml` runs, scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
+| Merge admission | root | `make ci-admit PR=123 HEAD_SHA=<reviewed-full-sha>` | Read-only check of the current PR head, its successful CI evidence and main’s latest completed verdict |
 | Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, affected tests and the backend core set; sensitive or unclassifiable diffs expand to full lanes |
 | Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything |
 | Inner loop | root | `make test-changed BASE_REF=origin/main` | Tests the diff (including uncommitted work) can affect, selected by import graph (`scripts/test_changed.py`); unclassifiable inputs run the owning lane. Not merge evidence |
@@ -106,6 +107,36 @@ GitHub-hosted runners requires setting all three repository variables to `ubuntu
 
 If hosted execution never starts, `make ci-attest` runs the full gate on the clean,
 pushed head and posts its result. It refuses once a hosted job has started.
+
+## Merge admission
+
+Immediately before an authorized merge, run:
+
+```bash
+make ci-admit PR=123 HEAD_SHA=<reviewed-full-sha>
+```
+
+The command reads GitHub using `GH_TOKEN`, `GITHUB_TOKEN`, or the existing `gh` login.
+It requires an open, ready PR targeting main whose current head matches the supplied
+full SHA. It checks CI evidence for that head, reads main’s latest completed `ci.yml`
+push verdict, then reads the PR again to reject a changed head, draft, base or `fix-main` label.
+Unreadable or missing evidence refuses admission; exit zero prints `admission=true`
+and the verified head. A refusal exits nonzero and explains why on stderr.
+
+A newly red main refuses routine admission even when the PR’s earlier `CI success`
+remains green. A newer successful main verdict allows admission again. Pending main
+validation is allowed using the latest decided verdict; canceled, superseded runs do
+not clear a red verdict. While a run is retried, its latest decided attempt remains
+the verdict until a later attempt decides. The existing `fix-main` label permits repair PRs through a red
+main, but their own current-head CI must still pass. Local `ci-attest` status evidence
+is accepted only when hosted validation has not started.
+
+This is an opt-in, non-atomic preflight. It performs no merge and is not connected to
+GitHub rulesets or production controls. PR or main state can change after the reads,
+and arbitrary GitHub merges can bypass it. Its output is a point-in-time observation,
+not reusable admission evidence. Run it again before each merge and bind any separately
+authorized merge to the checked head (for example with `gh pr merge --match-head-commit`).
+A server-side integration mechanism would be needed to make admission and merge atomic.
 
 ## Concurrent test runs
 
