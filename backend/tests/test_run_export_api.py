@@ -126,6 +126,7 @@ def test_exported_run_payload_carries_the_origin_the_detail_route_reports(
     assert detail["origin_ts_utc"] is not None
     assert exported["origin_kind"] == detail["origin_kind"]
     assert exported["origin_ts_utc"] == detail["origin_ts_utc"]
+    assert exported == detail
 
 
 def test_export_omits_audit_for_a_scientist_and_includes_it_for_an_admin(principal_factory, api_client):
