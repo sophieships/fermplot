@@ -95,7 +95,7 @@ export function useRunDetail(runId: string): UseRunDetailResult {
           signal: controller.signal,
         });
         if (controller.signal.aborted || result.notModified) return;
-        installRunDetail(result.data, result.etag);
+        installRunDetail(result.data, result.etag ?? undefined);
       } catch (caught) {
         if (controller.signal.aborted) return;
         logError(caught, { runId, operation: background ? 'revalidateRun' : 'fetchRun' });
