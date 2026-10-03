@@ -411,15 +411,20 @@ def test_upload_sync_failure_removes_uncommitted_files(monkeypatch, tmp_path, sy
     db = _FakeDB()
 
     def fail_sync(target):
-        if sync == "file" or (sync == "root") == (target == tmp_path):
+        if (
+            sync == "file"
+            or (sync == "root" and target == tmp_path)
+            or (sync == "destination_dir" and target != tmp_path)
+        ):
             raise OSError(errno.EIO, "upload sync failed")
 
     if sync == "file":
         monkeypatch.setattr(os, "fsync", fail_sync)
     else:
         monkeypatch.setattr(upload_endpoint, "fsync_directory", fail_sync)
-    with pytest.raises(HTTPException):
+    with pytest.raises(HTTPException) as caught:
         _call_upload(_upload(b"Time (h),OD 600\n0,0.1\n"), db)
+    assert caught.value.status_code == 500
     assert db.committed is False
     assert not list(tmp_path.rglob("*.csv*"))
 
