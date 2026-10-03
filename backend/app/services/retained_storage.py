@@ -62,6 +62,15 @@ def _open_descriptor(path: Path, flags: int, mode: int = 0o600) -> int:
         raise
 
 
+def fsync_directory(path: Path) -> None:
+    """Make a directory's current entries durable."""
+    descriptor = _open_descriptor(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 @contextmanager
 def storage_transaction(bind: Engine | Connection) -> Iterator[Session]:
     """Open a short independent accounting transaction before domain locks."""
@@ -415,11 +424,7 @@ def finish_retained_upload(
             finally:
                 os.close(descriptor)
         for path in sorted(directories):
-            directory = _open_descriptor(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            fsync_directory(path)
         with storage_transaction(bind) as db:
             capacity, reservation = _upload_reservation(db, reservation_id)
             if (
