@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 
 from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import ScientificReadUnavailable
-from app.models.domain import RunEvent
+from app.db.seeds.runner import seed_development
+from app.models.domain import AuditLog, CurationAction, ProcessPhase, RunEvent
 from app.services import run_export
 from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
@@ -33,6 +34,7 @@ from app.services.run_export import (
 )
 
 from tests.run_export_fixtures import FakeExportDB, _measurement_row
+from tests.scientific_query_fixtures import _seed_runs
 
 pytestmark = pytest.mark.core
 
@@ -270,6 +272,51 @@ def test_keyset_pages_carry_every_row_once_in_identity_order(monkeypatch):
             assert [row[0].id for row in tuples] == sorted(event_ids)
     finally:
         engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("member", ["events.csv", "phases.csv", "curation_actions.json", "audit.jsonl"])
+def test_bundle_rows_are_chronological_across_pages(
+    member, guarded_database, principal_factory, monkeypatch
+):
+    monkeypatch.setattr(run_export, "ROW_BATCH", 2)
+    monkeypatch.setenv("ENV", "development")
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        seed_development(db)
+        run = _seed_runs(db, None, [], count=1, points=0)[0]
+        expected = []
+        for index in range(6 if member == "events.csv" else 3):
+            moment = NOW + timedelta(hours=index)
+            fields = {"id": UUID(int=100 - index), "created_at": moment}
+            if member == "events.csv":
+                row = RunEvent(**fields, run_id=run.id, event_type="feed",
+                               event_ts_utc=None if index < 3 else moment)
+            elif member == "phases.csv":
+                row = ProcessPhase(**fields, run_id=run.id, phase_type="feed",
+                                   start_time_hours=float(index), start_ts_utc=moment)
+            elif member == "curation_actions.json":
+                row = CurationAction(**fields, workspace_id=run.workspace_id,
+                                     action_type="mark_invalid", actor="tester", reason="test",
+                                     audit_target_metadata={"run_ids": [str(run.id)]})
+            else:
+                row = AuditLog(event_time=NOW - timedelta(hours=index), actor="tester",
+                               action="create", target_type="run", target_id=str(run.id),
+                               workspace_id=run.workspace_id)
+            db.add(row)
+            db.flush()
+            expected.append(str(row.id))
+        if member == "audit.jsonl":
+            expected.reverse()
+        actor = principal_factory("admin", workspace_id=run.workspace_id)
+        include = {"metadata" if member == "curation_actions.json" else member.split(".")[0]}
+        _, archive = _bundle(principal_factory, db, run, include, actor)
+        content = archive.read(member).decode()
+        rows = (list(csv.DictReader(io.StringIO(content))) if member.endswith(".csv") else
+                json.loads(content) if member.endswith(".json") else
+                [json.loads(line) for line in content.splitlines()])
+        assert [str(row["id"]) for row in rows] == expected
+    engine.dispose()
 
 
 def test_timeseries_neutralises_formula_cells_without_touching_numbers(principal_factory):
