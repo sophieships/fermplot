@@ -1454,10 +1454,10 @@ class IngestionPipeline:
             )
             .all()
         )
-
         raw_rows = (
             self._db.query(MeasurementRaw.id, MeasurementRaw.row_index, MeasurementRaw.column_name)
-            .join(MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
+            .join(MeasurementNormalized,
+                  MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
             .filter(MeasurementNormalized.job_id == job.id,
                     MeasurementNormalized.unit_resolution.notin_(UNCURATABLE_UNIT_STATES)).all()
         )
