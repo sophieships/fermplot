@@ -1,5 +1,7 @@
 'use client';
 
+import { logError } from '@/lib/error-utils';
+
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -210,7 +212,8 @@ export function NavUser(): React.ReactElement {
                 <DropdownMenuRadioGroup
                   value={principal.active_workspace?.id ?? ''}
                   onValueChange={(workspaceId) => {
-                    void selectWorkspace(workspaceId).catch(() => {
+                    void selectWorkspace(workspaceId).catch((error) => {
+                      logError(error);
                       toast.error('Could not switch workspace. Try again.');
                     });
                   }}
@@ -240,7 +243,8 @@ export function NavUser(): React.ReactElement {
                   value={activeDevPersona}
                   onValueChange={(personaKey) => {
                     void selectDevPersona(personaKey as (typeof devPersonas)[number]['key']).catch(
-                      () => {
+                      (error) => {
+                        logError(error);
                         toast.error('Could not switch development profile. Try again.');
                       }
                     );

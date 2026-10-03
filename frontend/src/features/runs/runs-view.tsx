@@ -466,7 +466,8 @@ function RunsViewContent() {
                 variant="secondary"
                 disabled={isSwitching}
                 onClick={() => {
-                  void selectWorkspace(demoWorkspace.id).catch(() => {
+                  void selectWorkspace(demoWorkspace.id).catch((error) => {
+                    logError(error);
                     toast.error(`Could not open ${demoWorkspace.name}. Try again.`);
                   });
                 }}

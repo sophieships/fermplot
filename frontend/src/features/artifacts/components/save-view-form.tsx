@@ -1,5 +1,7 @@
 'use client';
 
+import { logError } from '@/lib/error-utils';
+
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -100,7 +102,8 @@ export function SaveViewForm({
     try {
       const request = await artifactsAPI.request(receipt.result.id);
       onSaved({ artifactId: request.artifact_id, requestId: request.id });
-    } catch {
+    } catch (error) {
+      logError(error);
       setSaveLinkFailed(true);
     }
   };

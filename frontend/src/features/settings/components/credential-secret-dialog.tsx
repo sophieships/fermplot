@@ -1,5 +1,7 @@
 'use client';
 
+import { logError } from '@/lib/error-utils';
+
 import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -38,7 +40,8 @@ export function CredentialSecretDialog({
       await navigator.clipboard.writeText(secret);
       setCopied(true);
       setCopyFailed(false);
-    } catch {
+    } catch (error) {
+      logError(error);
       setCopied(false);
       setCopyFailed(true);
     }

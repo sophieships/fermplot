@@ -1,10 +1,10 @@
 const DESCRIPTION = [
-  'A catch clause, or the function passed to `.catch()`, must rethrow the failure or put it',
-  'in front of the user. One of these, anywhere in the handler body including nested',
+  'A catch clause, or the function passed to `.catch()`, must read its error parameter',
+  'and report the failure. One of these, anywhere in the handler body including nested',
   'functions, satisfies the rule:',
   '(1) a `throw` statement;',
   '(2) a call to `reject`, which settles the surrounding promise with the failure;',
-  '(3) a call to `toast.error`, `getApiErrorMessage`, `runWriteErrorMessage` or',
+  '(3) a call to `logError`, `toast.error`, `getApiErrorMessage`, `runWriteErrorMessage` or',
   '`refusalMessage`, as a bare identifier or as the property of a member call;',
   '(4) a call to an error-state setter, an identifier or member property matching',
   '/^set([A-Z][A-Za-z0-9]*)?(Error|Errors|Failure|Failed|Refusal)$/ — `setError`,',
@@ -12,11 +12,11 @@ const DESCRIPTION = [
   '(5) a call carrying a failure marker: the string `error`, `failed`, `unavailable` or',
   '`refused`, or an object literal with an `error`, `failure` or `refusal` property, at any',
   'depth of an argument — `setStatus("failed")`, `setState({ error: message })`.',
-  'A call to `logError` or `console.*` never satisfies the rule, whatever it is passed, and',
+  'A call to `console.*` never satisfies the rule, whatever it is passed, and',
   'a `.catch()` whose argument is not a function literal is not checked.',
 ].join(' ');
 
-const MESSAGE_HELPERS = new Set(['getApiErrorMessage', 'runWriteErrorMessage', 'refusalMessage']);
+const MESSAGE_HELPERS = new Set(['getApiErrorMessage', 'runWriteErrorMessage', 'refusalMessage', 'logError']);
 const ERROR_SETTER = /^set([A-Z][A-Za-z0-9]*)?(Error|Errors|Failure|Failed|Refusal)$/;
 const FAILURE_WORDS = new Set(['error', 'failed', 'unavailable', 'refused']);
 const FAILURE_PROPERTIES = new Set(['error', 'failure', 'refusal']);
@@ -28,7 +28,6 @@ function calleeName(node) {
 }
 
 function isLoggingCall(node) {
-  if (node.callee.type === 'Identifier') return node.callee.name === 'logError';
   return (
     node.callee.type === 'MemberExpression' &&
     node.callee.object.type === 'Identifier' &&
@@ -101,13 +100,16 @@ export default {
     schema: [],
     messages: {
       swallowed:
-        'This handler swallows the failure. Rethrow it, or show it with toast.error, getApiErrorMessage, runWriteErrorMessage, refusalMessage or an error-state setter.',
+        'This handler swallows the failure. Read the error parameter and rethrow it, report it with logError, or show it with toast.error, getApiErrorMessage, runWriteErrorMessage, refusalMessage or an error-state setter.',
     },
   },
   create(context) {
     return {
       CatchClause(node) {
-        if (handlesFailure(node.body)) return;
+        const readsError = context.sourceCode.getDeclaredVariables(node).some(
+          (variable) => variable.references.some((reference) => reference.isRead())
+        );
+        if (readsError && handlesFailure(node.body)) return;
         context.report({ node, messageId: 'swallowed' });
       },
       CallExpression(node) {
@@ -119,7 +121,12 @@ export default {
         if (handler.type !== 'ArrowFunctionExpression' && handler.type !== 'FunctionExpression') {
           return;
         }
-        if (handlesFailure(handler.body)) return;
+        const readsError = context.sourceCode.getDeclaredVariables(handler).some(
+          (variable) => variable.defs.some((definition) =>
+            definition.type === 'Parameter' && definition.index === 0
+          ) && variable.references.some((reference) => reference.isRead())
+        );
+        if (readsError && handlesFailure(handler.body)) return;
         context.report({ node: handler, messageId: 'swallowed' });
       },
     };

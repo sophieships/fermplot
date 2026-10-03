@@ -1,5 +1,7 @@
 'use client';
 
+import { logError } from '@/lib/error-utils';
+
 import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -37,7 +39,8 @@ export function InviteLinkDialog({
     try {
       await navigator.clipboard.writeText(invite.inviteUrl);
       setCopied(true);
-    } catch {
+    } catch (error) {
+      logError(error);
       setCopied(false);
       toast.error('The invite link could not be copied. Copy it from the field instead.');
     }

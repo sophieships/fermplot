@@ -10,7 +10,7 @@ import { IconRefresh } from '@tabler/icons-react';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
-import { getApiErrorMessage } from '@/lib/error-utils';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -171,7 +171,8 @@ export default function CompareView() {
       await navigator.clipboard.writeText(comparisonShareUrl(window.location.href, comparison));
       setShareError(null);
       toast.success('Comparison link copied');
-    } catch {
+    } catch (error) {
+      logError(error);
       setShareError('The comparison link could not be copied. Try again.');
     }
   }, [comparison]);
