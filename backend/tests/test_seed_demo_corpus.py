@@ -186,12 +186,13 @@ def test_a_duplicate_short_circuit_counts_as_success(tmp_path):
     assert outcomes[0].ok is True
 
 
-def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(tmp_path):
+@pytest.mark.parametrize(("header", "wait"), [("7", 7.0), ("tomorrow", 60.0)])
+def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(tmp_path, capsys, header, wait):
     paths = _corpus(tmp_path, names=("run_1001_clean.csv",))
     api, _ = _api(
         [
             _json_response(200, {"runs": []}),
-            Response(429, {"Retry-After": "7"}, b'{"detail":"rate limit exceeded"}'),
+            Response(429, {"Retry-After": header}, b'{"detail":"rate limit exceeded"}'),
             _json_response(201, {"run_id": "r1", "is_duplicate": False}),
         ]
     )
@@ -199,7 +200,11 @@ def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(tmp_pat
 
     outcomes = seed_uploads(api, WORKSPACE_ID, paths, sleep=slept.append, pace_seconds=0)
 
-    assert slept == [7.0]
+    assert slept == [wait]
+    if header == "tomorrow":
+        output = capsys.readouterr().out
+        assert "tomorrow" in output
+        assert "not a number of seconds" in output
     assert outcomes[0].state == "uploaded"
 
 
@@ -219,12 +224,13 @@ def test_uploads_are_paced_between_files(tmp_path):
     assert slept == [13]
 
 
-def test_a_rejected_upload_is_a_failure(tmp_path):
+@pytest.mark.parametrize("body", [b'{"detail":"Failed to process CSV"}', b"broken response"])
+def test_a_rejected_upload_is_a_failure(tmp_path, body):
     paths = _corpus(tmp_path, names=("run_1001_clean.csv",))
     api, _ = _api(
         [
             _json_response(200, {"runs": []}),
-            _json_response(400, {"detail": "Failed to process CSV"}),
+            Response(400, {}, body),
         ]
     )
 
@@ -232,6 +238,9 @@ def test_a_rejected_upload_is_a_failure(tmp_path):
 
     assert outcomes[0].ok is False
     assert "400" in outcomes[0].detail
+    if body == b"broken response":
+        assert "broken response" in outcomes[0].detail
+        assert "Expecting value" in outcomes[0].detail
 
 
 def test_the_remote_command_quotes_operator_supplied_values():
@@ -366,15 +375,19 @@ def test_poll_output_splits_new_lines_from_the_exit_status():
     lines, status = _split_poll_output(f"one\n{STATUS_MARKER}0\n")
     assert (lines, status) == (["one"], 0)
     lines, status = _split_poll_output(f"{STATUS_MARKER}nonsense\n")
-    assert (lines, status) == ([], 1)
+    assert status == 1
+    assert len(lines) == 1
+    assert "nonsense" in lines[0]
+    assert "invalid literal for int()" in lines[0]
 
 
-def test_following_prints_each_line_once_and_returns_the_exit_status(capsys):
+@pytest.mark.parametrize("raw_status", ["0", "nonsense"])
+def test_following_prints_each_line_once_and_returns_the_exit_status(capsys, raw_status):
     runner = _Runner(
         [
             (0, b"first\nsecond\n"),
             (0, b"third\n"),
-            (0, f"fourth\n{STATUS_MARKER}0\n".encode()),
+            (0, f"fourth\n{STATUS_MARKER}{raw_status}\n".encode()),
         ]
     )
     status = follow_remote_load(
@@ -384,8 +397,15 @@ def test_following_prints_each_line_once_and_returns_the_exit_status(capsys):
         sleep=lambda _: None,
         clock=lambda: 0.0,
     )
-    assert status == 0
-    assert capsys.readouterr().out.splitlines() == ["first", "second", "third", "fourth"]
+    output = capsys.readouterr().out.splitlines()
+    assert output[:4] == ["first", "second", "third", "fourth"]
+    if raw_status == "0":
+        assert status == 0
+        assert len(output) == 4
+    else:
+        assert status != 0
+        assert "nonsense" in output[4]
+        assert "invalid literal for int()" in output[4]
     assert [call[2].split()[2] for call in runner.calls] == ["+1", "+3", "+4"]
 
 

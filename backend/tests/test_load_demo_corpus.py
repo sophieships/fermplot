@@ -365,3 +365,26 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
     captured = capsys.readouterr()
     assert "resumable" in captured.err
     assert "0007" in captured.err
+
+
+@pytest.mark.integration
+def test_main_reports_a_rejected_source_marker(session, monkeypatch, capsys, tmp_path):
+    _workspace(session)
+    seed_metrics(session)
+    _patch_session(monkeypatch, session)
+    directory = tmp_path / str(uuid4())
+    directory.mkdir()
+    (directory / ".fermplot-source.json").write_text("broken marker")
+    monkeypatch.setattr("app.db.corpus.loader.resolve_upload_storage_dir", lambda: tmp_path)
+    code = main([
+        "--manifest", str(PREVIEW_MANIFEST), "--workspace", "demo-lab",
+        "--actor", "tester", "--limit", "0",
+    ])
+    assert code == 0
+    assert directory.is_dir()
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert str(directory) in output
+    assert "broken marker" in output
+    assert "Expecting value" in output
+    assert "failed=0" in output
