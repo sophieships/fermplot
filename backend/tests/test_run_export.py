@@ -265,7 +265,7 @@ def test_keyset_pages_carry_every_row_once_in_identity_order(monkeypatch):
 
     try:
         with db:
-            entities = [row[0] for row in run_export._event_rows(db, run)]
+            entities = [row.id for row in run_export._keyset_rows(db.query(RunEvent), RunEvent.id)]
             tuples = run_export._keyset_rows(db.query(RunEvent, RunEvent.event_type), RunEvent.id)
 
             assert entities == sorted(event_ids)
@@ -290,19 +290,27 @@ def test_bundle_rows_are_chronological_across_pages(
             moment = NOW + timedelta(hours=index)
             fields = {"id": UUID(int=100 - index), "created_at": moment}
             if member == "events.csv":
-                row = RunEvent(**fields, run_id=run.id, event_type="feed",
-                               event_ts_utc=None if index < 3 else moment)
+                row = RunEvent(
+                    **fields, run_id=run.id, event_type="feed",
+                    event_ts_utc=None if index < 3 else moment,
+                )
             elif member == "phases.csv":
-                row = ProcessPhase(**fields, run_id=run.id, phase_type="feed",
-                                   start_time_hours=float(index), start_ts_utc=moment)
+                row = ProcessPhase(
+                    **fields, run_id=run.id, phase_type="feed",
+                    start_time_hours=float(index), start_ts_utc=moment,
+                )
             elif member == "curation_actions.json":
-                row = CurationAction(**fields, workspace_id=run.workspace_id,
-                                     action_type="mark_invalid", actor="tester", reason="test",
-                                     audit_target_metadata={"run_ids": [str(run.id)]})
+                row = CurationAction(
+                    **fields, workspace_id=run.workspace_id,
+                    action_type="mark_invalid", actor="tester", reason="test",
+                    audit_target_metadata={"run_ids": [str(run.id)]},
+                )
             else:
-                row = AuditLog(event_time=NOW - timedelta(hours=index), actor="tester",
-                               action="create", target_type="run", target_id=str(run.id),
-                               workspace_id=run.workspace_id)
+                row = AuditLog(
+                    event_time=NOW - timedelta(hours=index), actor="tester",
+                    action="create", target_type="run", target_id=str(run.id),
+                    workspace_id=run.workspace_id,
+                )
             db.add(row)
             db.flush()
             expected.append(str(row.id))
@@ -312,9 +320,12 @@ def test_bundle_rows_are_chronological_across_pages(
         include = {"metadata" if member == "curation_actions.json" else member.split(".")[0]}
         _, archive = _bundle(principal_factory, db, run, include, actor)
         content = archive.read(member).decode()
-        rows = (list(csv.DictReader(io.StringIO(content))) if member.endswith(".csv") else
-                json.loads(content) if member.endswith(".json") else
-                [json.loads(line) for line in content.splitlines()])
+        if member.endswith(".csv"):
+            rows = list(csv.DictReader(io.StringIO(content)))
+        elif member.endswith(".json"):
+            rows = json.loads(content)
+        else:
+            rows = [json.loads(line) for line in content.splitlines()]
         assert [str(row["id"]) for row in rows] == expected
     engine.dispose()
 
