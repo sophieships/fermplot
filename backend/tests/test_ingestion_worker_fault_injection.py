@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import multiprocessing
-import os
 import hashlib
 import time
 from datetime import datetime, timedelta, timezone
@@ -36,6 +35,7 @@ from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import (
+    WORKER_FATAL_EXIT_CODE,
     DEFAULT_LEASE_SECONDS,
     IngestionWorker,
     enqueue_ingestion_job,
@@ -1189,7 +1189,7 @@ def test_heartbeat_failure_stops_live_ingestion(guarded_database, tmp_path):
     try:
         control.send("fail_heartbeat")
         process.join(_PROCESS_TIMEOUT_SECONDS)
-        assert process.exitcode == os.EX_SOFTWARE
+        assert process.exitcode == WORKER_FATAL_EXIT_CODE
     finally:
         if process.is_alive():
             process.kill()

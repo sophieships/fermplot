@@ -1,6 +1,5 @@
 """Tests for ingestion worker queue execution."""
 
-import os
 import subprocess
 import sys
 import time
@@ -19,6 +18,7 @@ from app.workers import ingestion as ingestion_module
 from app.workers import retry_policy as retry_policy_module
 from app.workers.retry_policy import RetryPolicy
 from app.workers.ingestion import (
+    WORKER_FATAL_EXIT_CODE,
     IngestionQueueWakeup,
     IngestionWorker,
     enqueue_ingestion_job,
@@ -726,5 +726,5 @@ worker.reap_expired_leases = fail
 stops = iter([False, False, True])
 worker.run_until_stopped(lambda: next(stops), poll_seconds=0)
 """], capture_output=True, text=True, timeout=30)
-    assert child.returncode == os.EX_SOFTWARE, child.stderr
+    assert child.returncode == WORKER_FATAL_EXIT_CODE, child.stderr
     assert child.stdout.splitlines() == ["iteration"]

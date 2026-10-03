@@ -8,6 +8,7 @@ and only the attempt and batch control state is written afterwards.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from app.models.domain import (
 )
 from app.services.attempt_lease import bound_lease_session
 from app.services.screening_publish import ScreeningPublicationError, publish_batch
+from app.workers.ingestion import WORKER_FATAL_EXIT_CODE
 
 logger = logging.getLogger(__name__)
 
@@ -249,9 +251,11 @@ class ScreeningImportWorker:
                 try:
                     if not self.renew_lease(attempt_id, token):
                         return
-                except Exception:
-                    logger.exception("Screening heartbeat failed for attempt %s", attempt_id)
-                    return
+                except Exception:  # noqa: BLE001 - stop publication when lease renewal fails
+                    logger.critical(
+                        "Screening heartbeat failed for attempt %s", attempt_id, exc_info=True
+                    )
+                    os._exit(WORKER_FATAL_EXIT_CODE)
 
         thread = threading.Thread(target=renew, name=f"screening-heartbeat-{attempt_id}")
         thread.start()

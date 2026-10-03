@@ -1,7 +1,6 @@
 """Real worker and database loss during a complete 384-row screening publication."""
 
 import multiprocessing
-import os
 import time
 from multiprocessing.connection import Connection
 from unittest.mock import Mock
@@ -16,6 +15,7 @@ from app.models.domain import Experiment, Run, ScreeningImportAttempt, Screening
 from app.services import screening_publish
 from app.services.screening_csv import canonical_digest
 from app.workers import screening as screening_worker
+from app.workers.ingestion import WORKER_FATAL_EXIT_CODE
 
 from tests.screening_fixtures import (
     _commit,
@@ -202,8 +202,8 @@ def test_heartbeat_failure_stops_live_screening(screening, guarded_database):
         assert control.recv()["staged_results"] == 192
         control.send("fail_heartbeat")
         child.join(30)
-        assert child.exitcode == os.EX_SOFTWARE
-        assert all(count == 0 for _, count in _counts(engine, experiment_id))
+        assert child.exitcode == WORKER_FATAL_EXIT_CODE
+        assert all(count == 0 for count in _counts(engine, experiment_id).values())
         with Session(engine) as db:
             db.execute(text(
                 "UPDATE screening_import_attempts SET lease_expires_at = clock_timestamp() "
@@ -213,7 +213,7 @@ def test_heartbeat_failure_stops_live_screening(screening, guarded_database):
             assert screening_worker.ScreeningImportWorker(db).reap_expired_leases() == 1
         assert _publish(engine).state == "published"
         assert _publish(engine) is None
-        assert all(count == 384 for _, count in _counts(engine, experiment_id))
+        assert all(count == 384 for count in _counts(engine, experiment_id).values())
     finally:
         if child.is_alive():
             child.kill()
