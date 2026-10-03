@@ -1,11 +1,15 @@
 """Tests for the outbound email backends."""
 
+import json
 import logging
 import sys
 import types
 from datetime import UTC, datetime
 
 import pytest
+
+from app.db.database import SessionLocal
+from app.models.domain import AuditLog, TargetType
 
 from app.core.mail import (
     access_request_notification,
@@ -72,10 +76,14 @@ def test_application_startup_refuses_an_unknown_backend(monkeypatch: pytest.Monk
             pass
 
 
-def _install_fake_boto3(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False) -> list[dict]:
+def _install_fake_boto3(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False, construction_failure: bool = False) -> list[dict]:
     calls: list[dict] = []
 
     class _Client:
+        def __init__(self):
+            if construction_failure:
+                raise ValueError("Invalid configuration")
+
         def send_email(self, **kwargs):
             calls.append(kwargs)
             if fail:
@@ -122,18 +130,21 @@ def test_ses_backend_names_the_configuration_set_when_configured(
     assert calls[1]["ConfigurationSetName"] == "fermplot-beta"
 
 
-def test_ses_failure_is_logged_and_reported_not_raised(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-):
+@pytest.mark.integration
+@pytest.mark.parametrize("construction_failure,error", [(True, "ValueError"), (False, "RuntimeError")])
+def test_mail_failure_is_recorded_durably(monkeypatch, construction_failure, error):
     monkeypatch.setenv("EMAIL_BACKEND", "ses")
-    _install_fake_boto3(monkeypatch, fail=True)
-    caplog.set_level(logging.ERROR, logger="app.core.mail")
+    _install_fake_boto3(monkeypatch, fail=True, construction_failure=construction_failure)
 
-    sent = send_email(to="person@example.com", subject="Subject", text="Body")
+    sent = send_email(to="person@example.com", subject="Subject", text="private body")
 
     assert sent is False
-    assert "person@example.com" in caplog.text
-    assert "Email delivery failed" in caplog.text
+    with SessionLocal() as db:
+        rows = db.query(AuditLog).filter_by(target_type=TargetType.USER, target_id="mail-failure").all()
+        assert len(rows) == 1
+        assert rows[0].after_json == {"notification": "failed", "backend": "ses", "error": error}
+        assert "person@example.com" not in json.dumps(rows[0].after_json)
+        assert "private body" not in json.dumps(rows[0].after_json)
 
 
 def _sent_region(monkeypatch: pytest.MonkeyPatch) -> str:
