@@ -113,8 +113,8 @@ class Response:
         """Return a short, printable description of a failure response."""
         try:
             payload = json.loads(self.body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return self.body[:200].decode("utf-8", "replace")
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            return f"{self.body[:200].decode('utf-8', 'replace')} (not JSON: {exc})"
         return json.dumps(payload.get("detail", payload))[:200]
 
 
@@ -204,6 +204,7 @@ def retry_after_seconds(response: Response, default: float = DEFAULT_RETRY_AFTER
     try:
         seconds = float(raw.strip())
     except ValueError:
+        print(f"Retry-After {raw!r} is not a number of seconds", end="; ")
         return default
     return seconds if seconds > 0 else default
 
@@ -579,10 +580,11 @@ def _split_poll_output(stdout: str) -> tuple[list[str], int | None]:
     lines = stdout.splitlines()
     status: int | None = None
     if lines and lines[-1].startswith(STATUS_MARKER):
-        raw = lines.pop().removeprefix(STATUS_MARKER).strip()
+        raw = lines.pop().removeprefix(STATUS_MARKER)
         try:
             status = int(raw)
-        except ValueError:
+        except ValueError as exc:
+            lines.append(f"Invalid remote status {raw!r}: {exc}")
             status = 1
     return lines, status
 

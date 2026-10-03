@@ -331,6 +331,7 @@ def load_corpus(
             db,
             workspace.id,
             storage_root=resolved_storage_root,
+            warnings=summary.warnings,
         )
         ledger = _initialize_load_ledger(
             db,
@@ -544,6 +545,7 @@ def _load_or_resume_entry(
             db,
             workspace.id,
             storage_root=storage_root,
+            warnings=summary.warnings,
         )
         _record_failed_item(db, ledger_id, key, exc)
         summary.failed += 1
@@ -998,20 +1000,25 @@ def _write_retained_source_identity(
     temporary.replace(identity_path)
 
 
-def _marked_orphan_source(directory: Path, workspace_id) -> UUID | None:
+def _marked_orphan_source(directory: Path, workspace_id, warnings: list[str]) -> UUID | None:
     """The data source a marker names, when it belongs to this workspace and directory."""
+    raw = None
     try:
-        identity = json.loads((directory / SOURCE_IDENTITY_MARKER).read_text())
+        raw = (directory / SOURCE_IDENTITY_MARKER).read_text()
+        identity = json.loads(raw)
         identity_workspace_id = UUID(identity["workspace_id"])
         data_source_id = UUID(identity["data_source_id"])
+    except FileNotFoundError:
+        return None
     except (
-        FileNotFoundError,
         KeyError,
         OSError,
         TypeError,
         ValueError,
         json.JSONDecodeError,
-    ):
+    ) as exc:
+        content = f" {raw[:200]!r}" if raw is not None else ""
+        warnings.append(f"{directory}: rejected source marker{content}: {exc}")
         return None
     if identity_workspace_id != workspace_id or directory.name != str(data_source_id):
         return None
@@ -1023,6 +1030,7 @@ def _remove_orphaned_retained_sources(
     workspace_id,
     *,
     storage_root: Path,
+    warnings: list[str],
 ) -> None:
     """Remove identity-marked source directories with no committed DB row.
 
@@ -1031,11 +1039,11 @@ def _remove_orphaned_retained_sources(
     if not storage_root.is_dir():
         return
     for directory in storage_root.iterdir():
-        if not directory.is_dir() or _marked_orphan_source(directory, workspace_id) is None:
+        if not directory.is_dir() or _marked_orphan_source(directory, workspace_id, warnings) is None:
             continue
         try:
             with retained_file_exclusion(storage_root, (directory,)):
-                data_source_id = _marked_orphan_source(directory, workspace_id)
+                data_source_id = _marked_orphan_source(directory, workspace_id, warnings)
                 if data_source_id is None or db.get(DataSource, data_source_id) is not None:
                     continue
                 assert_retained_paths_unpinned(db, storage_root=storage_root, paths=(directory,))

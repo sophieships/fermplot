@@ -346,6 +346,7 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
         skipped = 0
         failed = 1
         errors = ["company_history_preview:0007: ingestion failed"]
+        warnings = []
 
     monkeypatch.setattr(
         "app.db.load_demo_corpus.load_corpus", lambda *args, **kwargs: _Summary()

@@ -139,7 +139,7 @@ def test_a_refusal_keeps_the_api_code_and_detail(status):
         assert "201" in lost["detail"]
         assert "boom" in lost["detail"]
         assert "Expecting value" in lost["detail"]
-        assert journal.get("draft-0001").status == "pending"
+        assert journal.get("draft-0001").status == "submitted"
     assert invalid.value.code == "invalid_token"
     assert len(recorder.requests) == 3
 
