@@ -9,6 +9,7 @@ import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-m
 import { SearchModal } from '@/components/modals/search-modal';
 import { SettingsModal } from '@/components/modals/settings-modal';
 import { SiteHeader } from '@/components/site-header';
+import { StaleCatalogueBanner } from '@/components/stale-catalogue-banner';
 import { Button } from '@/components/ui/button';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -70,6 +71,7 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
               table scrolls the page sideways under the fixed sidebar. */}
           <SidebarInset className="min-w-0">
             <SiteHeader />
+            <StaleCatalogueBanner key={scopeKey} />
             {/* min-h-0: lets a page that scrolls its own body (the runs table) size against this
                 box instead of overflowing it. */}
             <FeatureErrorBoundary key={scopeKey} featureName="Application">

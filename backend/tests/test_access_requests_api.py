@@ -75,6 +75,7 @@ def _workspace(slug: str, name: str | None = None) -> Workspace:
 
 @pytest.fixture(autouse=True)
 def _session_mode(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda db, workspace_id: False)
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("ENV", "production")

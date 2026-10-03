@@ -17,6 +17,7 @@ export const PrincipalSchema = z.object({
   workspaces: z.array(WorkspaceAccessSchema),
   active_workspace: WorkspaceAccessSchema.nullable(),
   context_required: z.boolean(),
+  catalogue_stale: z.boolean(),
 });
 
 export type WorkspaceAccess = z.infer<typeof WorkspaceAccessSchema>;

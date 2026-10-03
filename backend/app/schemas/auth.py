@@ -54,6 +54,7 @@ class Principal(BaseModel):
     workspaces: list[WorkspaceAccess] = Field(default_factory=list)
     active_workspace: WorkspaceAccess | None = None
     context_required: bool = False
+    catalogue_stale: bool = False
     registered: bool = Field(default=True, exclude=True)
     credential_type: Literal["session", "api_key", "delegated"] | None = Field(
         default=None, exclude=True

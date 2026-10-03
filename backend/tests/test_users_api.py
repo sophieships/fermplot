@@ -57,6 +57,7 @@ def _principal(platform_roles: list[str], registered: bool = True) -> Principal:
 
 @pytest.fixture(autouse=True)
 def _enforcement_on(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda db, workspace_id: False)
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("ENV", "production")
