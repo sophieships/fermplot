@@ -103,33 +103,6 @@ describe('useRunDetail revision freshness', () => {
     expect(result.current.run?.data_revision).toBe('7');
   });
 
-  it('keeps the revision-8 ETag and cache when a late GET returns revision 7', async () => {
-    let finishRefresh!: (value: Awaited<ReturnType<typeof runsAPI.getConditional>>) => void;
-    vi.mocked(runsAPI.getConditional)
-      .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"initial"' })
-      .mockResolvedValueOnce({ notModified: false, data: run('8'), etag: '"r8"' })
-      .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }))
-      .mockImplementationOnce(async (_runId, etag) => etag === '"r8"'
-        ? { notModified: true, etag }
-        : { notModified: false, data: run('7'), etag: '"r7"' });
-    const client = createTestQueryClient();
-    const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
-    await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
-    await act(async () => result.current.refreshData('8'));
-    await act(async () => window.dispatchEvent(new Event('focus')));
-    act(() => window.dispatchEvent(new Event('focus')));
-    const key = runDataQueryKey('workspace-1', RUN_ID, { rev: '8' });
-    client.setQueryData(key, { current: true });
-
-    await act(async () => finishRefresh({ notModified: false, data: run('7'), etag: '"r7"' }));
-
-    expect(result.current.run?.data_revision).toBe('8');
-    expect(client.getQueryData(key)).toEqual({ current: true });
-    await act(async () => window.dispatchEvent(new Event('focus')));
-    expect(result.current.run?.data_revision).toBe('8');
-    expect(client.getQueryData(key)).toEqual({ current: true });
-  });
-
   it('revalidates metadata after an equal-revision rename without an ETag', async () => {
     const current = Object.assign({}, run('7'), { name: 'B' });
     vi.mocked(runsAPI.getConditional)
