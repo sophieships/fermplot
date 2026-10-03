@@ -857,7 +857,7 @@ class IngestionWorker:
                             "Ingestion worker lost lease for job %s", lease.job_id
                         )
                         return
-                except Exception:  # noqa: BLE001 - stop publication when lease renewal fails
+                except Exception:
                     logger.critical(
                         "Ingestion heartbeat failed for job %s", lease.job_id, exc_info=True
                     )
@@ -908,7 +908,7 @@ class IngestionWorker:
                 except LeaseLostError as exc:
                     logger.warning("Ingestion worker lost its attempt: %s", exc)
                     self._rollback()
-                except Exception:  # noqa: BLE001 - failed rollback stops the process before session reuse
+                except Exception:
                     # Log before rolling back: a rollback on a dead connection raises
                     # and would replace the failure it was meant to report.
                     logger.exception("Ingestion worker attempt failed")

@@ -251,7 +251,7 @@ class ScreeningImportWorker:
                 try:
                     if not self.renew_lease(attempt_id, token):
                         return
-                except Exception:  # noqa: BLE001 - stop publication when lease renewal fails
+                except Exception:
                     logger.critical(
                         "Screening heartbeat failed for attempt %s", attempt_id, exc_info=True
                     )
