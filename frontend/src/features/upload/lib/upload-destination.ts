@@ -87,7 +87,7 @@ export type DestinationUploadFailure =
   | { kind: 'rejected'; message: string }
   | { kind: 'uncertain'; reason: 'network' | 'response' };
 
-const REJECTION_MESSAGES: Record<string, string> = {
+export const REJECTION_MESSAGES: Readonly<Record<string, string>> = {
   ...SHARED_REFUSALS,
   unit_bound: 'This planned unit already has an execution. Choose an empty unit.',
   unit_retired: 'This planned unit has been retired. Choose an active unit.',
@@ -98,7 +98,7 @@ const REJECTION_MESSAGES: Record<string, string> = {
   upload_destination_requires_new_run:
     'A planned-unit upload always creates a new run; it cannot target an existing run.',
   invalid_upload_destination: 'The chosen destination could not be sent. Choose it again.',
-  retained_storage_exhausted: 'The workspace has no retained storage left for this upload.',
+  retained_capacity_exhausted: 'The server is out of storage for uploads.',
   upload_too_large: 'This file exceeds the upload size limit.',
 };
 

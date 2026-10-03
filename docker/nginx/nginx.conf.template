@@ -28,7 +28,7 @@ http {
   access_log /var/log/nginx/access.log upstream;
   error_log  /var/log/nginx/error.log warn;
 
-  client_max_body_size 50m;
+  client_max_body_size 51m;
 
   # Two proxies front the backend (Cloudflare -> host nginx -> this one). Without these,
   # $remote_addr is the docker bridge gateway for every visitor and the rate limiter

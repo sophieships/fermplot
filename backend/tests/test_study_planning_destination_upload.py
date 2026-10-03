@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Event
+from types import SimpleNamespace
 from time import sleep
 from uuid import uuid4
 
@@ -361,7 +362,7 @@ def test_destination_upload_accounts_retained_volume(planning, monkeypatch, tmp_
             assert reservations == []
         else:
             assert [row.state for row in reservations] == ["active"]
-            assert db.get(RetainedStorageCapacity, 1).reserved_bytes == upload.MAX_FILE_SIZE
+            assert db.get(RetainedStorageCapacity, 1).reserved_bytes == len(b"Time (h),OD 600\n0,0.1\n1,0.2\n")
 
 
 def test_destination_upload_source_lock_precedes_run(planning, monkeypatch, tmp_path):
@@ -395,3 +396,34 @@ def test_destination_upload_source_lock_precedes_run(planning, monkeypatch, tmp_
             assert future.result(timeout=10) is not None
         finally:
             event.remove(engine, "before_cursor_execute", detect_source_lock)
+
+
+def test_small_upload_reserves_its_own_size(planning, monkeypatch, tmp_path):
+    client, engine, _, _, _ = _destination_fixture(planning, monkeypatch, tmp_path)
+    with Session(engine) as db:
+        db.add(
+            RetainedStorageCapacity(
+                id=1,
+                volume_device=tmp_path.stat().st_dev,
+                minimum_free_bytes=100,
+                measurement_digest="a" * 64,
+            )
+        )
+        db.commit()
+    monkeypatch.setattr(
+        "app.services.retained_storage.os.statvfs",
+        lambda _: SimpleNamespace(f_bavail=1000, f_frsize=1),
+    )
+    response = client.post(
+        "/api/upload",
+        data={"timezone": "UTC"},
+        files={
+            "file": (
+                "small.csv",
+                b"Time (h),OD 600\n0,0.1\n1,0.2\n2,0.3\n3,0.4\n",
+                "text/csv",
+            ),
+        },
+    )
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "pending"
