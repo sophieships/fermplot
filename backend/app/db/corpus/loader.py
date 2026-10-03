@@ -541,13 +541,13 @@ def _load_or_resume_entry(
         db.rollback()
         if write is not None:
             _release_failed_write(db, write, storage_root=storage_root, summary=summary, key=key)
+        _record_failed_item(db, ledger_id, key, exc)
         _remove_orphaned_retained_sources(
             db,
             workspace.id,
             storage_root=storage_root,
             warnings=summary.warnings,
         )
-        _record_failed_item(db, ledger_id, key, exc)
         summary.failed += 1
         summary.errors.append(f"{key}: {exc}")
         return
@@ -1055,8 +1055,9 @@ def _remove_orphaned_retained_sources(
                     continue
                 assert_retained_paths_unpinned(db, storage_root=storage_root, paths=(directory,))
                 shutil.rmtree(directory)
-        except RetainedStorageError:
-            continue
+        except RetainedStorageError as exc:
+            if exc.code not in {"retained_storage_busy", "retained_evidence_pinned"}:
+                raise
 
 
 def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:

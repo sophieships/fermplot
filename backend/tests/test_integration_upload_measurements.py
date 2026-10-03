@@ -1,7 +1,10 @@
+import errno
 import hashlib
 import io
 from datetime import UTC, datetime
-from uuid import uuid4
+from pathlib import Path
+from unittest.mock import Mock
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -10,7 +13,7 @@ from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
+from app.models.domain import AuditLog, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 
@@ -784,3 +787,37 @@ def test_a_missing_source_file_surfaces_its_code_through_the_job_resource(
         assert uploaded_file.status == "failed"
         assert uploaded_file.upload_metadata["ingestion_error_code"] == "source_file_missing"
         assert str(tmp_path) not in uploaded_file.upload_metadata["ingestion_error"]
+
+
+@pytest.mark.integration
+def test_failed_upload_cleanup_is_recorded_durably(requires_postgres, client, monkeypatch):
+    api_key = "cleanup-failure-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(
+        upload_endpoint, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload"))
+    )
+    filename = "upload-with-a-filename-longer-than-twenty-seven-characters.csv"
+    unlink = Path.unlink
+    failed_paths = []
+
+    def refuse_temp(path, *args, **kwargs):
+        if path.name == filename:
+            failed_paths.append(path)
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", refuse_temp)
+
+    response = _post_upload(client, api_key, filename, "Time (h),OD 600\n0,0.1\n")
+
+    assert response.status_code == 500
+    with SessionLocal() as db:
+        row = db.query(AuditLog).filter_by(target_type=TargetType.UPLOAD).one()
+        assert UUID(row.target_id).version == 4
+        assert row.workspace_id == LEGACY_QUARANTINE_ID
+        assert row.after_json == {
+            "outcome": "cleanup_failed",
+            "path": f"{failed_paths[0].parent.name}/{filename}",
+            "errno": errno.EACCES,
+            "error": "PermissionError",
+        }

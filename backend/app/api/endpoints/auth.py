@@ -57,7 +57,7 @@ from app.core.tokens import (
     refresh_ttl,
 )
 from app.db.database import get_db
-from app.models.domain import User
+from app.models.domain import TargetType, User
 from app.schemas.access_requests import (
     AcceptInviteRequest,
     AccessRequestReceived,
@@ -458,6 +458,8 @@ def request_access(
             to=mail.access_request_notify_to(),
             subject=subject,
             text=text,
+            target_type=TargetType.ACCESS_REQUEST,
+            target_id=str(access_request.id),
         )
         logger.info(
             "Recorded access request %s from %s", access_request.id, _get_client_ip(request)
@@ -578,7 +580,14 @@ def forgot_password(
         reset_url=mail.reset_url_for(reset.token),
         expires_at=reset.expires_at,
     )
-    background_tasks.add_task(mail.send_email, to=user.email, subject=subject, text=text)
+    background_tasks.add_task(
+        mail.send_email,
+        to=user.email,
+        subject=subject,
+        text=text,
+        target_type=TargetType.USER,
+        target_id=str(user.id),
+    )
     logger.info(
         "Password reset link issued for user %s from %s", user.id, _get_client_ip(request)
     )

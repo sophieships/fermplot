@@ -121,3 +121,11 @@ Recorded results and their hardware/workload limits are in
 current chain until a proposed alternative is compared against those costs and
 proves equivalent append-only ordering, idempotency and verification semantics.
 No audit-chain redesign or production cancellation is included here.
+
+## Upload cleanup and mail failures
+
+```sql
+SELECT * FROM audit_logs
+WHERE (target_type = 'upload' AND after_json->>'outcome' = 'cleanup_failed')
+   OR after_json->>'notification' = 'failed';
+```
