@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import os
 import shutil
 import tempfile
 import uuid
@@ -78,6 +79,7 @@ from app.services.command_receipts import (
     execute_command,
 )
 from app.services.initiating_authority import initiating_authority_fields
+from app.services.retained_backup import fsync_directory
 from app.services.retained_storage import (
     RetainedStorageError,
     reserve_retained_upload,
@@ -120,6 +122,15 @@ def resolve_upload_path(relative_path: str) -> Path:
         # Historical UploadedFile rows stored absolute paths; new writes are storage-relative.
         return legacy_path
     return resolve_stored_upload_path(relative_path, storage_root=UPLOAD_STORAGE_DIR)
+
+
+def _publish_staged_upload(staged: Path, destination: Path) -> None:
+    """Make uploaded bytes and their final directory entries durable before commit."""
+    with staged.open("rb") as handle:
+        os.fsync(handle.fileno())
+    os.rename(staged, destination)
+    fsync_directory(destination.parent)
+    fsync_directory(UPLOAD_STORAGE_DIR)
 
 
 def _validate_mime_type(file: UploadFile) -> None:
@@ -712,7 +723,7 @@ def _queue_destination_upload(
         )
         stored_path = _build_durable_upload_path(str(source.id), safe_name)
         created_paths.append(stored_path)
-        shutil.move(str(temp_file_path), str(stored_path))
+        _publish_staged_upload(temp_file_path, stored_path)
         uploaded.file_path = f"{source.id}/{safe_name}"
         intent_id = uuid.uuid4()
         enqueue = enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
@@ -1126,7 +1137,7 @@ def upload_file(
 
             stored_file_path = _build_durable_upload_path(str(db_data_source.id), safe_name)
             created_paths.append(stored_file_path)
-            shutil.move(str(temp_file_path), str(stored_file_path))
+            _publish_staged_upload(temp_file_path, stored_file_path)
             temp_file_path = None
             db_file.file_path = f"{db_data_source.id}/{safe_name}"
             db_file.file_size = stored_file_path.stat().st_size
