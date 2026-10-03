@@ -12,7 +12,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
-from app.services.retained_storage import RetainedStorageError, _open_descriptor, _safe_path
+from app.services.retained_storage import (
+    RetainedStorageError,
+    _open_descriptor,
+    _safe_path,
+    fsync_directory,
+)
 
 MAX_CHUNK_BYTES = 4 * 1024**2
 COPY_BYTES = 64 * 1024
@@ -135,14 +140,6 @@ def assert_retained_file_unchanged(storage_root: Path, evidence: RetainedFile) -
         raise RetainedStorageError("retained_file_changed")
 
 
-def _fsync_directory(path: Path) -> None:
-    descriptor = _open_descriptor(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
 def install_retained_chunk(
     storage_root: Path,
     workspace_id: UUID,
@@ -162,7 +159,7 @@ def install_retained_chunk(
     for part in (".scientific-inputs", str(workspace_id), digest[:2]):
         directory = _safe_path(directory / part, storage_root)
         directory.mkdir(mode=0o700, exist_ok=True)
-        _fsync_directory(directory.parent)
+        fsync_directory(directory.parent)
     destination = directory / digest
     key = str(destination.relative_to(storage_root.absolute()))
     if destination.exists():
@@ -176,8 +173,8 @@ def install_retained_chunk(
             output.flush()
             os.fsync(output.fileno())
             os.link(temporary, destination, follow_symlinks=False)
-            _fsync_directory(directory)
+            fsync_directory(directory)
         finally:
             temporary.unlink()
-            _fsync_directory(directory)
+            fsync_directory(directory)
     return verify_retained_file(storage_root, key, digest, checkpoint=checkpoint)

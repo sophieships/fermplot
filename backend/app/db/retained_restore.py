@@ -30,7 +30,6 @@ from app.db.transaction_budget import transaction_budget
 from app.schemas.retained_storage_configuration import RestoreBindingPlan
 from app.services.retained_backup import (
     DUMP_NAME,
-    fsync_directory,
     fsync_tree,
     read_bundle_manifest,
 )
@@ -48,7 +47,7 @@ from app.services.retained_restore import (
     verify_file_closure,
     verify_restored_database,
 )
-from app.services.retained_storage import retained_file_exclusion
+from app.services.retained_storage import fsync_directory, retained_file_exclusion
 from app.services.retained_storage_operations import document_digest
 
 DOCKER_BUNDLE_MOUNT = "/bundle"

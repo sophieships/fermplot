@@ -79,9 +79,9 @@ from app.services.command_receipts import (
     execute_command,
 )
 from app.services.initiating_authority import initiating_authority_fields
-from app.services.retained_backup import fsync_directory
 from app.services.retained_storage import (
     RetainedStorageError,
+    fsync_directory,
     reserve_retained_upload,
     finish_retained_upload,
     abandon_retained_upload,

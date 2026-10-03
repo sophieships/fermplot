@@ -40,7 +40,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.retained_input_files import COPY_BYTES, retained_relative_key
-from app.services.retained_storage import _safe_path
+from app.services.retained_storage import _safe_path, fsync_directory
 from app.services.scientific_catalog import read_catalog_epoch, scientific_catalog_fingerprint
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 from app.services.scientific_readiness import readiness_digest
@@ -196,15 +196,6 @@ def enumerate_required_files(
     if len(files) > MAX_BUNDLE_FILES:
         raise RetainedBackupError("retained_bundle_too_many_files")
     return files
-
-
-def fsync_directory(path: Path) -> None:
-    """Make a directory's current entries durable."""
-    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
 
 
 def fsync_tree(root: Path, *, checkpoint: Checkpoint = lambda: None) -> int:
