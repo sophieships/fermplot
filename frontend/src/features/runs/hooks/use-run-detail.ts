@@ -21,7 +21,7 @@ export interface UseRunDetailResult {
   notFound: boolean;
   error: string | null;
   reload: () => void;
-  setRun: (run: RunDetail) => void;
+  installRunDetail: (incoming: RunDetail, etag?: string | null) => void;
   /** Install the exact mutation revision, or conditionally revalidate when absent. */
   refreshData: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
 }
@@ -71,6 +71,14 @@ export function useRunDetail(runId: string): UseRunDetailResult {
     [discardOlderRunData, replaceRun, runId, scopeKey]
   );
 
+  const installRunDetail = useCallback((incoming: RunDetail, etag?: string | null) => {
+    const previous = runRef.current;
+    if (previous?.id === incoming.id && isNewerDataRevision(previous.data_revision, incoming.data_revision)) return;
+    if (previous?.id === incoming.id && isNewerDataRevision(incoming.data_revision, previous.data_revision)) discardOlderRunData(incoming.data_revision);
+    replaceRun(incoming);
+    etagRef.current = etag == null ? null : { runId: incoming.id, value: etag };
+  }, [discardOlderRunData, replaceRun]);
+
   const load = useCallback(
     async (background = false) => {
       requestControllerRef.current?.abort();
@@ -87,16 +95,7 @@ export function useRunDetail(runId: string): UseRunDetailResult {
           signal: controller.signal,
         });
         if (controller.signal.aborted || result.notModified) return;
-        if (result.etag) etagRef.current = { runId, value: result.etag };
-        const previous = runRef.current;
-        if (previous?.id === runId && isNewerDataRevision(previous.data_revision, result.data.data_revision)) return;
-        if (
-          previous?.id === runId &&
-          isNewerDataRevision(result.data.data_revision, previous.data_revision)
-        ) {
-          discardOlderRunData(result.data.data_revision);
-        }
-        replaceRun(result.data);
+        installRunDetail(result.data, result.etag);
       } catch (caught) {
         if (controller.signal.aborted) return;
         logError(caught, { runId, operation: background ? 'revalidateRun' : 'fetchRun' });
@@ -109,7 +108,7 @@ export function useRunDetail(runId: string): UseRunDetailResult {
         if (!controller.signal.aborted && (!background || !hasCurrentRun)) setLoading(false);
       }
     },
-    [discardOlderRunData, replaceRun, runId]
+    [installRunDetail, runId]
   );
 
   useEffect(() => {
@@ -160,7 +159,7 @@ export function useRunDetail(runId: string): UseRunDetailResult {
     notFound: notFound && failureRunId === runId,
     error: failureRunId === runId ? error : null,
     reload: () => void load(),
-    setRun: replaceRun,
+    installRunDetail,
     refreshData,
   };
 }
