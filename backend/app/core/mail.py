@@ -1,8 +1,8 @@
 """Outbound email: the access-request notification, the invite link, and the reset link.
 
 ``EMAIL_BACKEND`` selects ``console`` (default: logged, never sent), ``ses`` (boto3,
-default credential chain) or ``disabled``. ``send_email`` reports failure rather than
-raising, so a recorded request never turns into a 500 because the mail hop failed.
+default credential chain) or ``disabled``. ``send_email`` records backend failures
+durably and returns ``False``; a failure to write the audit record propagates.
 """
 
 from __future__ import annotations
@@ -11,6 +11,11 @@ import logging
 import os
 from datetime import datetime
 from typing import Protocol
+
+from app.db.database import SessionLocal
+from app.models.domain import AuditAction, TargetType
+from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 
 logger = logging.getLogger(__name__)
 
@@ -117,23 +122,39 @@ _SENDERS: dict[str, _Sender] = {
 }
 
 
-def send_email(*, to: str, subject: str, text: str) -> bool:
+def send_email(
+    *, to: str, subject: str, text: str, target_type: TargetType, target_id: str
+) -> bool:
     """Send one plain-text message through the configured backend.
 
     Returns:
-        ``True`` if the backend accepted the message, ``False`` if it raised. Never
-        raises for a delivery failure: the record the caller made must stand either way.
+        ``True`` if accepted; ``False`` after durably recording a backend failure.
+
+    Raises:
+        Exception: If recording the backend failure fails.
     """
-    # The backend lookup is inside the guard: this runs as a background task after the
-    # response, so a fault raised here would surface nowhere.
     backend = os.getenv(BACKEND_ENV) or DEFAULT_BACKEND
     try:
         backend = email_backend()
         return _SENDERS[backend](to=to, subject=subject, text=text)
-    except Exception:  # noqa: BLE001 - every backend failure is reported the same way
+    except Exception as exc:  # noqa: BLE001 - backend failure is recorded durably
         logger.exception(
             "Email delivery failed (backend=%s) to=%s subject=%r", backend, to, subject
         )
+        audit_db = SessionLocal()
+        try:
+            log_event(
+                audit_db,
+                ctx=AuditContext.system(),
+                action=AuditAction.UPDATE,
+                target_type=target_type,
+                target_id=target_id,
+                after={"notification": "failed", "backend": backend, "error": type(exc).__name__},
+                strict=True,
+            )
+            audit_db.commit()
+        finally:
+            audit_db.close()
         return False
 
 

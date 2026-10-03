@@ -45,7 +45,7 @@ from app.core.source_interpretation import (
     stored_interpretation,
 )
 from app.core.timezone import validate_iana_timezone
-from app.db.database import get_db
+from app.db.database import SessionLocal, get_db
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AuditAction,
@@ -150,15 +150,33 @@ def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
     )
 
 
-def _cleanup_upload_file(path: Path | None) -> None:
-    """Best-effort unlink for temporary or failed upload files."""
+def _cleanup_upload_file(path: Path | None, workspace_id: uuid.UUID) -> None:
+    """Unlink temporary or failed upload files and record cleanup failures."""
     if path is None:
         return
 
     try:
         path.unlink(missing_ok=True)
     except OSError as exc:
-        logger.warning("Failed to cleanup file %s: %s", path, exc)
+        audit_db = SessionLocal()
+        try:
+            log_event(
+                audit_db,
+                ctx=AuditContext.system(),
+                action=AuditAction.DELETE,
+                target_type=TargetType.UPLOAD,
+                target_id=path.relative_to(UPLOAD_STORAGE_DIR).as_posix(),
+                workspace_id=workspace_id,
+                after={
+                    "outcome": "cleanup_failed",
+                    "errno": exc.errno,
+                    "error": type(exc).__name__,
+                },
+                strict=True,
+            )
+            audit_db.commit()
+        finally:
+            audit_db.close()
 
 
 def _build_durable_upload_path(data_source_id: str, filename: str) -> Path:
@@ -786,7 +804,8 @@ def _queue_destination_upload(
             return payload, stored_path
     finally:
         if not committed:
-            _cleanup_upload_file(stored_path)
+            db.rollback()
+            _cleanup_upload_file(stored_path, workspace_id)
 
 
 @contextmanager
@@ -1212,17 +1231,17 @@ def upload_file(
         except HTTPException:
             db.rollback()
             if not committed:
-                _cleanup_upload_file(stored_file_path)
+                _cleanup_upload_file(stored_file_path, workspace_id)
             raise
         except Exception as exc:
             db.rollback()
             if not committed:
-                _cleanup_upload_file(stored_file_path)
+                _cleanup_upload_file(stored_file_path, workspace_id)
             logger.exception("Upload failed for %s", safe_name)
             logger.exception("Upload failed for file %s", file.filename)
             raise HTTPException(500, "Upload failed") from exc
         finally:
-            _cleanup_upload_file(temp_file_path)
+            _cleanup_upload_file(temp_file_path, workspace_id)
             if not committed:
                 try:
                     abandon_retained_upload(

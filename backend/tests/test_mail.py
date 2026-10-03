@@ -1,15 +1,11 @@
 """Tests for the outbound email backends."""
 
-import json
 import logging
 import sys
 import types
 from datetime import UTC, datetime
 
 import pytest
-
-from app.db.database import SessionLocal
-from app.models.domain import AuditLog, TargetType
 
 from app.core.mail import (
     access_request_notification,
@@ -21,6 +17,10 @@ from app.core.mail import (
     reset_url_for,
     send_email,
 )
+from app.db.database import SessionLocal
+from app.models.domain import AuditLog, TargetType
+
+_TARGET = {"target_type": TargetType.USER, "target_id": "mail-failure"}
 
 
 def test_console_backend_logs_and_reports_success(
@@ -29,7 +29,7 @@ def test_console_backend_logs_and_reports_success(
     monkeypatch.delenv("EMAIL_BACKEND", raising=False)
     caplog.set_level(logging.INFO, logger="app.core.mail")
 
-    sent = send_email(to="person@example.com", subject="Hello", text="the body")
+    sent = send_email(**_TARGET, to="person@example.com", subject="Hello", text="the body")
 
     assert sent is True
     assert email_backend() == "console"
@@ -43,7 +43,7 @@ def test_disabled_backend_is_a_silent_success(
     monkeypatch.setenv("EMAIL_BACKEND", "disabled")
     caplog.set_level(logging.INFO, logger="app.core.mail")
 
-    assert send_email(to="person@example.com", subject="Hello", text="the body") is True
+    assert send_email(**_TARGET, to="person@example.com", subject="Hello", text="the body") is True
     assert "the body" not in caplog.text
 
 
@@ -54,13 +54,14 @@ def test_unknown_backend_is_refused(monkeypatch: pytest.MonkeyPatch):
         email_backend()
 
 
+@pytest.mark.integration
 def test_send_with_an_unknown_backend_is_reported_not_raised(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
     monkeypatch.setenv("EMAIL_BACKEND", "sess")
     caplog.set_level(logging.ERROR, logger="app.core.mail")
 
-    assert send_email(to="person@example.com", subject="Hello", text="body") is False
+    assert send_email(**_TARGET, to="person@example.com", subject="Hello", text="body") is False
     assert "backend=sess" in caplog.text
 
 
@@ -76,7 +77,9 @@ def test_application_startup_refuses_an_unknown_backend(monkeypatch: pytest.Monk
             pass
 
 
-def _install_fake_boto3(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False, construction_failure: bool = False) -> list[dict]:
+def _install_fake_boto3(
+    monkeypatch: pytest.MonkeyPatch, *, fail: bool = False, construction_failure: bool = False
+) -> list[dict]:
     calls: list[dict] = []
 
     class _Client:
@@ -104,7 +107,7 @@ def test_ses_backend_sends_through_sesv2(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AWS_REGION", "eu-west-1")
     calls = _install_fake_boto3(monkeypatch)
 
-    sent = send_email(to="person@example.com", subject="Subject", text="Body")
+    sent = send_email(**_TARGET, to="person@example.com", subject="Subject", text="Body")
 
     assert sent is True
     assert calls[0] == {"_service": "sesv2", "_region": "eu-west-1"}
@@ -121,35 +124,39 @@ def test_ses_backend_names_the_configuration_set_when_configured(
     monkeypatch.setenv("EMAIL_BACKEND", "ses")
     monkeypatch.delenv("EMAIL_SES_CONFIGURATION_SET", raising=False)
     calls = _install_fake_boto3(monkeypatch)
-    send_email(to="person@example.com", subject="Subject", text="Body")
+    send_email(**_TARGET, to="person@example.com", subject="Subject", text="Body")
     assert "ConfigurationSetName" not in calls[1]
 
     monkeypatch.setenv("EMAIL_SES_CONFIGURATION_SET", " fermplot-beta ")
     calls = _install_fake_boto3(monkeypatch)
-    send_email(to="person@example.com", subject="Subject", text="Body")
+    send_email(**_TARGET, to="person@example.com", subject="Subject", text="Body")
     assert calls[1]["ConfigurationSetName"] == "fermplot-beta"
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("construction_failure,error", [(True, "ValueError"), (False, "RuntimeError")])
+@pytest.mark.parametrize(
+    "construction_failure,error", [(True, "ValueError"), (False, "RuntimeError")]
+)
 def test_mail_failure_is_recorded_durably(monkeypatch, construction_failure, error):
     monkeypatch.setenv("EMAIL_BACKEND", "ses")
     _install_fake_boto3(monkeypatch, fail=True, construction_failure=construction_failure)
 
-    sent = send_email(to="person@example.com", subject="Subject", text="private body")
+    sent = send_email(**_TARGET, to="person@example.com", subject="Subject", text="private body")
 
     assert sent is False
     with SessionLocal() as db:
-        rows = db.query(AuditLog).filter_by(target_type=TargetType.USER, target_id="mail-failure").all()
+        rows = (
+            db.query(AuditLog)
+            .filter_by(target_type=TargetType.USER, target_id="mail-failure")
+            .all()
+        )
         assert len(rows) == 1
         assert rows[0].after_json == {"notification": "failed", "backend": "ses", "error": error}
-        assert "person@example.com" not in json.dumps(rows[0].after_json)
-        assert "private body" not in json.dumps(rows[0].after_json)
 
 
 def _sent_region(monkeypatch: pytest.MonkeyPatch) -> str:
     calls = _install_fake_boto3(monkeypatch)
-    send_email(to="person@example.com", subject="Subject", text="Body")
+    send_email(**_TARGET, to="person@example.com", subject="Subject", text="Body")
     return calls[0]["_region"]
 
 

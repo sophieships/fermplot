@@ -1185,7 +1185,9 @@ def test_a_directory_already_at_the_new_source_path_is_left_untouched(
 
 
 @pytest.mark.integration
-def test_orphan_sweep_propagates_unexpected_storage_refusal(requires_postgres, tmp_path, monkeypatch):
+def test_orphan_sweep_propagates_unexpected_storage_refusal(
+    requires_postgres, tmp_path, monkeypatch
+):
     session_factory, engine = _session_factory()
     try:
         with session_factory() as db:
@@ -1199,7 +1201,13 @@ def test_orphan_sweep_propagates_unexpected_storage_refusal(requires_postgres, t
                 MagicMock(side_effect=RetainedStorageError("retained_path_invalid")),
             )
             with pytest.raises(RetainedStorageError, match="retained_path_invalid"):
-                load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test", storage_root=storage_root)
+                load_corpus(
+                    db,
+                    manifest_path,
+                    workspace=workspace,
+                    actor="acceptance-test",
+                    storage_root=storage_root,
+                )
             assert directory.exists()
             assert db.query(Run).count() == 0
     finally:

@@ -13,7 +13,7 @@ from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import AuditLog, TargetType, DataSource, IngestionJob, Run, UploadedFile
+from app.models.domain import AuditLog, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 
@@ -793,7 +793,9 @@ def test_a_missing_source_file_surfaces_its_code_through_the_job_resource(
 def test_failed_upload_cleanup_is_recorded_durably(requires_postgres, client, monkeypatch):
     api_key = "cleanup-failure-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "_stream_upload_to_disk", Mock(side_effect=ValueError("bad upload")))
+    monkeypatch.setattr(
+        upload_endpoint, "_stream_upload_to_disk", Mock(side_effect=ValueError("bad upload"))
+    )
     unlink = Path.unlink
     failed_paths = []
 
@@ -813,4 +815,8 @@ def test_failed_upload_cleanup_is_recorded_durably(requires_postgres, client, mo
         assert len(rows) == 1
         assert rows[0].target_id == failed_paths[0].name
         assert rows[0].workspace_id == LEGACY_QUARANTINE_ID
-        assert rows[0].after_json == {"outcome": "cleanup_failed", "errno": errno.EACCES, "error": "PermissionError"}
+        assert rows[0].after_json == {
+            "outcome": "cleanup_failed",
+            "errno": errno.EACCES,
+            "error": "PermissionError",
+        }
