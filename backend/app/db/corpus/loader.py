@@ -1039,7 +1039,10 @@ def _remove_orphaned_retained_sources(
     if not storage_root.is_dir():
         return
     for directory in storage_root.iterdir():
-        if not directory.is_dir() or _marked_orphan_source(directory, workspace_id, warnings) is None:
+        if (
+            not directory.is_dir()
+            or _marked_orphan_source(directory, workspace_id, warnings) is None
+        ):
             continue
         try:
             with retained_file_exclusion(storage_root, (directory,)):
