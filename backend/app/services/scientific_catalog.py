@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import bindparam, func, select
+from sqlalchemy import bindparam, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -11,9 +11,10 @@ from app.models.domain import (
 from app.services.catalogue_json import canonical_digest
 from app.services.scientific_eligibility import EVIDENCE_KEY
 
-_STALE_NORMALIZED = (
-    MeasurementNormalized.norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"].astext
-    != bindparam("catalogue_fingerprint")
+_FINGERPRINT = MeasurementNormalized.norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"].astext
+_STALE_NORMALIZED = or_(
+    _FINGERPRINT < bindparam("catalogue_fingerprint"),
+    _FINGERPRINT > bindparam("catalogue_fingerprint"),
 )
 
 
@@ -80,11 +81,15 @@ def stale_normalized_count(db: Session) -> int:
 
 def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
     """Report whether a workspace has curated measurements with stale evidence."""
+    # OFFSET 0 prevents EXISTS from choosing a full scan for its low startup cost.
+    stale = select(MeasurementNormalized.id).where(_STALE_NORMALIZED).offset(0).subquery()
     return db.execute(
-        select(select(Measurement.id).join(
-            MeasurementNormalized,
-            Measurement.normalized_measurement_id == MeasurementNormalized.id,
-        ).where(Measurement.workspace_id == workspace_id, _STALE_NORMALIZED).exists()),
+        select(select(stale.c.id).where(
+            select(Measurement.id).where(
+                Measurement.normalized_measurement_id == stale.c.id,
+                Measurement.workspace_id == workspace_id,
+            ).exists(),
+        ).exists()),
         {"catalogue_fingerprint": scientific_catalog_fingerprint(db)},
     ).scalar_one()
 
