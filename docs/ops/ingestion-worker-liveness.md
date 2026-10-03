@@ -6,6 +6,10 @@ statement timeout. A live transaction issuing short statements can exceed both.
 The reaper deliberately skips that transaction's `FOR KEY SHARE` job lock, so an
 expired lease is not evidence that a second worker can safely take over.
 
+Ingestion or screening lease-renewal exceptions and ingestion-loop rollback failures
+log at critical level and immediately end the worker process with exit code 70.
+The supervisor restart and fenced lease reaping recover the interrupted job.
+
 ## Read-only diagnosis
 
 With the operator's `DATABASE_URL` configured, run:

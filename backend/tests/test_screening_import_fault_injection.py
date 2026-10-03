@@ -3,17 +3,19 @@
 import multiprocessing
 import time
 from multiprocessing.connection import Connection
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.domain import Experiment, Run, ScreeningImportAttempt, ScreeningImportBatch
 from app.services import screening_publish
 from app.services.screening_csv import canonical_digest
 from app.workers import screening as screening_worker
+from app.workers.ingestion import WORKER_FATAL_EXIT_CODE
 
 from tests.screening_fixtures import (
     _commit,
@@ -49,7 +51,13 @@ def _publish_at_row_192(database_url: str, worker_id: str, control: Connection) 
                     "WHERE r.experiment_id = :experiment_id"
                 ), {"experiment_id": kwargs["batch"].experiment_id}),
             })
-            assert control.recv() == "resume"
+            command = control.recv()
+            if command == "fail_heartbeat":
+                screening_worker.ScreeningImportWorker.renew_lease = Mock(
+                    side_effect=SQLAlchemyError("renewal boom")
+                )
+                command = control.recv()
+            assert command == "resume"
 
     screening_publish._write_observations = barrier
     try:
@@ -164,6 +172,48 @@ def test_mid_plate_worker_loss_rolls_back_and_retries_once(screening, guarded_da
             assert len({item[identity] for item in manifest["items"]}) == 384
         assert len(manifest["run_revisions"]) == 384
         assert {revision["data_revision"] for revision in manifest["run_revisions"]} == {"1"}
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join(30)
+        control.close()
+
+
+def test_heartbeat_failure_stops_live_screening(screening, guarded_database):
+    client, engine, catalogue = screening
+    wells = _wells(384, 24)
+    experiment_id = _study(engine, placements=[f"P1/{well}" for well in wells])
+    preview = _preview(
+        client, experiment_id, _culture_csv(wells), _mapping(catalogue, plate_format="384")
+    )
+    assert preview.status_code == 200, preview.text
+    assert _commit(client, preview.json()).status_code == 202
+    batch_id = UUID(preview.json()["batch_id"])
+    context = multiprocessing.get_context("spawn")
+    control, child_control = context.Pipe()
+    child = context.Process(
+        target=_publish_at_row_192,
+        args=(guarded_database.database_url, "heartbeat-failure", child_control),
+    )
+    child.start()
+    child_control.close()
+    try:
+        assert control.poll(60)
+        assert control.recv()["staged_results"] == 192
+        control.send("fail_heartbeat")
+        child.join(30)
+        assert child.exitcode == WORKER_FATAL_EXIT_CODE
+        assert all(count == 0 for count in _counts(engine, experiment_id).values())
+        with Session(engine) as db:
+            db.execute(text(
+                "UPDATE screening_import_attempts SET lease_expires_at = clock_timestamp() "
+                "- interval '1 second' WHERE batch_id = :batch_id"
+            ), {"batch_id": batch_id})
+            db.commit()
+            assert screening_worker.ScreeningImportWorker(db).reap_expired_leases() == 1
+        assert _publish(engine).state == "published"
+        assert _publish(engine) is None
+        assert all(count == 384 for count in _counts(engine, experiment_id).values())
     finally:
         if child.is_alive():
             child.kill()

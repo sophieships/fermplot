@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections.abc import Mapping
@@ -66,6 +67,7 @@ from app.workers.retry_policy import (
 )
 
 logger = logging.getLogger(__name__)
+WORKER_FATAL_EXIT_CODE = 70
 
 # One sentence per reason a normalized row was left uncurated, keyed by the `reason` the
 # normalize step records (`UNIT_NOTICE_REASONS`).
@@ -856,9 +858,10 @@ class IngestionWorker:
                         )
                         return
                 except Exception:
-                    logger.exception(
-                        "Ingestion heartbeat failed for job %s", lease.job_id
+                    logger.critical(
+                        "Ingestion heartbeat failed for job %s", lease.job_id, exc_info=True
                     )
+                    os._exit(WORKER_FATAL_EXIT_CODE)
 
         heartbeat_thread = threading.Thread(
             target=renew,
@@ -912,7 +915,11 @@ class IngestionWorker:
                     try:
                         self._db.rollback()
                     except SQLAlchemyError:
-                        logger.exception("Ingestion worker could not roll back")
+                        logger.critical(
+                            "Ingestion attempt on worker %s could not roll back",
+                            self._worker_id, exc_info=True,
+                        )
+                        os._exit(WORKER_FATAL_EXIT_CODE)
                     time.sleep(poll_seconds)
         finally:
             wakeup.close()
