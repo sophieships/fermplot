@@ -113,8 +113,8 @@ class Response:
         """Return a short, printable description of a failure response."""
         try:
             payload = json.loads(self.body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return self.body[:200].decode("utf-8", "replace")
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            return f"{self.body[:200].decode('utf-8', 'replace')} (not JSON: {exc})"
         return json.dumps(payload.get("detail", payload))[:200]
 
 
@@ -341,8 +341,13 @@ def _upload_with_retry(
         if response.status == 429:
             if attempt == MAX_RATE_LIMIT_RETRIES:
                 return UploadOutcome(name, "failed", "rate limited after repeated retries")
-            wait = retry_after_seconds(response)
-            print(f"  {name:<34} rate limited; waiting {wait:.0f}s")
+            seconds = retry_after_seconds(response, default=0)
+            wait = seconds or DEFAULT_RETRY_AFTER_SECONDS
+            raw = response.header("Retry-After")
+            note = ""
+            if raw is not None and not seconds:
+                note = f" (Retry-After {raw!r} is not a positive number of seconds)"
+            print(f"  {name:<34} rate limited; waiting {wait:.0f}s{note}")
             sleep(wait)
             continue
         if response.status not in (200, 201):
@@ -582,7 +587,8 @@ def _split_poll_output(stdout: str) -> tuple[list[str], int | None]:
         raw = lines.pop().removeprefix(STATUS_MARKER).strip()
         try:
             status = int(raw)
-        except ValueError:
+        except ValueError as exc:
+            lines.append(f"Invalid remote status {raw!r}: {exc}")
             status = 1
     return lines, status
 

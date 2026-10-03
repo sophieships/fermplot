@@ -817,7 +817,7 @@ def test_orphan_sweep_deletes_only_unheld_unpinned_directories(tmp_path, monkeyp
 
     monkeypatch.setattr("app.db.corpus.loader.assert_retained_paths_unpinned", refuse_pinned)
     with retained_file_exclusion(storage_root, (held,)):
-        _remove_orphaned_retained_sources(db, workspace_id, storage_root=storage_root)
+        _remove_orphaned_retained_sources(db, workspace_id, storage_root=storage_root, warnings=[])
 
     assert held.exists()
     assert pinned.exists()

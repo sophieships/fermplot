@@ -347,6 +347,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         db.close()
 
     print(_summary_line(summary, dry_run=args.dry_run))
+    for warning in summary.warnings:
+        print(f"  warning: {warning}", file=sys.stderr)
     if summary.errors:
         for error in summary.errors[:20]:
             print(f"  failed: {error}", file=sys.stderr)

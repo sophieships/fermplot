@@ -121,13 +121,22 @@ def test_a_refusal_keeps_the_api_code_and_detail():
         "template_binding_incomplete",
         ["metric_id"],
     )
-    assert (crashed.value.status_code, crashed.value.code, crashed.value.detail) == (
-        500,
-        None,
-        None,
-    )
+    assert (crashed.value.status_code, crashed.value.code) == (500, None)
+    assert "boom" in crashed.value.detail
+    assert "Expecting value" in crashed.value.detail
     assert invalid.value.code == "invalid_token"
     assert len(recorder.requests) == 3
+
+    api, _, settings = _api(httpx.Response(201, text="boom"))
+    server = build_server(api, settings, CommandJournal())
+    lost = _refusal(anyio.run(
+        _call, server, "create_draft_evidence",
+        {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"},
+    ))
+    assert lost["code"] == "response_lost"
+    assert "201" in lost["detail"]
+    assert "boom" in lost["detail"]
+    assert "Expecting value" in lost["detail"]
 
 
 def test_malicious_text_in_bindings_and_responses_changes_no_request():

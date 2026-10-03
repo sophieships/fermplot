@@ -6,6 +6,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -346,6 +347,7 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
         skipped = 0
         failed = 1
         errors = ["company_history_preview:0007: ingestion failed"]
+        warnings = []
 
     monkeypatch.setattr(
         "app.db.load_demo_corpus.load_corpus", lambda *args, **kwargs: _Summary()
@@ -365,3 +367,30 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
     captured = capsys.readouterr()
     assert "resumable" in captured.err
     assert "0007" in captured.err
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("limit", "exit_code"), [(0, 0), (1, 1)])
+def test_main_reports_a_rejected_source_marker(
+    session, monkeypatch, capsys, tmp_path, limit, exit_code
+):
+    _workspace(session)
+    seed_metrics(session)
+    _patch_session(monkeypatch, session)
+    directory = tmp_path / str(uuid4())
+    directory.mkdir()
+    (directory / ".fermplot-source.json").write_text("broken marker")
+    monkeypatch.setattr("app.db.corpus.loader.resolve_upload_storage_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        "app.db.corpus.loader._load_entry", Mock(side_effect=RuntimeError("entry failed"))
+    )
+    code = main([
+        "--manifest", str(PREVIEW_MANIFEST), "--workspace", "demo-lab",
+        "--actor", "tester", "--limit", str(limit),
+    ])
+    assert code == exit_code
+    assert directory.is_dir()
+    output = capsys.readouterr().err
+    assert str(directory) in output
+    assert output.count("broken marker") == 1
+    assert "Expecting value" in output

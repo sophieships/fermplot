@@ -126,7 +126,7 @@ class FermplotApi:
         Raises:
             CredentialUnusable: The credential was discarded after an earlier 401; no
                 request is built.
-            ApiUnreachable: No response arrived.
+            ApiUnreachable: No response arrived or a successful response was not JSON.
             ApiRefusal: The API answered outside 2xx.
         """
         authorization = self._credential.authorization()
@@ -151,8 +151,11 @@ class FermplotApi:
             raise ApiUnreachable(str(exc)) from exc
         try:
             payload = response.json()
-        except ValueError:
-            payload = None
+        except ValueError as exc:
+            detail = f"{response.text[:200]} (not JSON: {exc})"
+            if not 200 <= response.status_code < 300:
+                raise ApiRefusal(response.status_code, detail) from exc
+            raise ApiUnreachable(f"HTTP {response.status_code}: {detail}") from exc
         if not 200 <= response.status_code < 300:
             detail = payload.get("detail") if isinstance(payload, dict) else None
             refusal = ApiRefusal(response.status_code, detail)
