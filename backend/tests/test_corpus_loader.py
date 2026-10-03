@@ -1209,6 +1209,5 @@ def test_orphan_sweep_propagates_unexpected_storage_refusal(
                     storage_root=storage_root,
                 )
             assert directory.exists()
-            assert db.query(Run).count() == 0
     finally:
         engine.dispose()

@@ -5,8 +5,7 @@ from __future__ import annotations
 from fastapi import BackgroundTasks
 
 from app.core import mail
-from app.models.core import TargetType
-from app.models.domain import User
+from app.models.domain import TargetType, User
 from app.schemas.access_requests import InviteIssued
 from app.services.access_requests import IssuedInvite
 

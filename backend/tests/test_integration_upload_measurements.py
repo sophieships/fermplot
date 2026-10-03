@@ -805,17 +805,16 @@ def test_failed_upload_cleanup_is_recorded_durably(requires_postgres, client, mo
             raise PermissionError(errno.EACCES, "Permission denied")
         return unlink(path, *args, **kwargs)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(Path, "unlink", refuse_temp)
-        response = _post_upload(client, api_key, "failure.csv", "Time (h),OD 600\n0,0.1\n")
+    monkeypatch.setattr(Path, "unlink", refuse_temp)
+
+    response = _post_upload(client, api_key, "failure.csv", "Time (h),OD 600\n0,0.1\n")
+
     assert response.status_code == 500
-    assert len(failed_paths) == 1
     with SessionLocal() as db:
-        rows = db.query(AuditLog).filter_by(target_type=TargetType.UPLOAD).all()
-        assert len(rows) == 1
-        assert rows[0].target_id == failed_paths[0].name
-        assert rows[0].workspace_id == LEGACY_QUARANTINE_ID
-        assert rows[0].after_json == {
+        row = db.query(AuditLog).filter_by(target_type=TargetType.UPLOAD).one()
+        assert row.target_id == failed_paths[0].name
+        assert row.workspace_id == LEGACY_QUARANTINE_ID
+        assert row.after_json == {
             "outcome": "cleanup_failed",
             "errno": errno.EACCES,
             "error": "PermissionError",

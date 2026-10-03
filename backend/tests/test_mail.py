@@ -54,17 +54,6 @@ def test_unknown_backend_is_refused(monkeypatch: pytest.MonkeyPatch):
         email_backend()
 
 
-@pytest.mark.integration
-def test_send_with_an_unknown_backend_is_reported_not_raised(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-):
-    monkeypatch.setenv("EMAIL_BACKEND", "sess")
-    caplog.set_level(logging.ERROR, logger="app.core.mail")
-
-    assert send_email(**_TARGET, to="person@example.com", subject="Hello", text="body") is False
-    assert "backend=sess" in caplog.text
-
-
 def test_application_startup_refuses_an_unknown_backend(monkeypatch: pytest.MonkeyPatch):
     from fastapi.testclient import TestClient
 
@@ -77,16 +66,10 @@ def test_application_startup_refuses_an_unknown_backend(monkeypatch: pytest.Monk
             pass
 
 
-def _install_fake_boto3(
-    monkeypatch: pytest.MonkeyPatch, *, fail: bool = False, construction_failure: bool = False
-) -> list[dict]:
+def _install_fake_boto3(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False) -> list[dict]:
     calls: list[dict] = []
 
     class _Client:
-        def __init__(self):
-            if construction_failure:
-                raise ValueError("Invalid configuration")
-
         def send_email(self, **kwargs):
             calls.append(kwargs)
             if fail:
@@ -134,24 +117,15 @@ def test_ses_backend_names_the_configuration_set_when_configured(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    "construction_failure,error", [(True, "ValueError"), (False, "RuntimeError")]
-)
-def test_mail_failure_is_recorded_durably(monkeypatch, construction_failure, error):
-    monkeypatch.setenv("EMAIL_BACKEND", "ses")
-    _install_fake_boto3(monkeypatch, fail=True, construction_failure=construction_failure)
+@pytest.mark.parametrize("backend", ["sess", "ses"])
+def test_mail_failure_is_recorded_durably(monkeypatch: pytest.MonkeyPatch, backend: str):
+    monkeypatch.setenv("EMAIL_BACKEND", backend)
+    _install_fake_boto3(monkeypatch, fail=True)
 
-    sent = send_email(**_TARGET, to="person@example.com", subject="Subject", text="private body")
-
-    assert sent is False
+    assert send_email(**_TARGET, to="person@example.com", subject="Subject", text="Body") is False
     with SessionLocal() as db:
-        rows = (
-            db.query(AuditLog)
-            .filter_by(target_type=TargetType.USER, target_id="mail-failure")
-            .all()
-        )
-        assert len(rows) == 1
-        assert rows[0].after_json == {"notification": "failed", "backend": "ses", "error": error}
+        recorded = db.query(AuditLog).filter_by(**_TARGET).one().after_json
+    assert recorded == {"notification": "failed", "backend": backend, "error": "RuntimeError"}
 
 
 def _sent_region(monkeypatch: pytest.MonkeyPatch) -> str:

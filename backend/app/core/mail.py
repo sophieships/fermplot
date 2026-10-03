@@ -1,8 +1,8 @@
 """Outbound email: the access-request notification, the invite link, and the reset link.
 
 ``EMAIL_BACKEND`` selects ``console`` (default: logged, never sent), ``ses`` (boto3,
-default credential chain) or ``disabled``. ``send_email`` records backend failures
-durably and returns ``False``; a failure to write the audit record propagates.
+default credential chain) or ``disabled``. ``send_email`` reports failure rather than
+raising, so a recorded request never turns into a 500 because the mail hop failed.
 """
 
 from __future__ import annotations
@@ -128,16 +128,16 @@ def send_email(
     """Send one plain-text message through the configured backend.
 
     Returns:
-        ``True`` if accepted; ``False`` after durably recording a backend failure.
-
-    Raises:
-        Exception: If recording the backend failure fails.
+        ``True`` if the backend accepted the message, ``False`` if it raised. Never
+        raises for a delivery failure: the record the caller made must stand either way.
     """
+    # The backend lookup is inside the guard: this runs as a background task after the
+    # response, so a fault raised here would surface nowhere.
     backend = os.getenv(BACKEND_ENV) or DEFAULT_BACKEND
     try:
         backend = email_backend()
         return _SENDERS[backend](to=to, subject=subject, text=text)
-    except Exception as exc:  # noqa: BLE001 - backend failure is recorded durably
+    except Exception as exc:  # noqa: BLE001 - every backend failure is reported the same way
         logger.exception(
             "Email delivery failed (backend=%s) to=%s subject=%r", backend, to, subject
         )

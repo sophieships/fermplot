@@ -126,8 +126,6 @@ No audit-chain redesign or production cancellation is included here.
 
 ```sql
 SELECT * FROM audit_logs
-WHERE target_type = 'upload' AND after_json->>'outcome' = 'cleanup_failed';
-
-SELECT * FROM audit_logs
-WHERE after_json->>'notification' = 'failed';
+WHERE (target_type = 'upload' AND after_json->>'outcome' = 'cleanup_failed')
+   OR after_json->>'notification' = 'failed';
 ```
