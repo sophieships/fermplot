@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import DateTime, String, cast, literal, or_, and_, case, func, false, tuple_
+from sqlalchemy import DateTime, String, cast, or_, and_, case, func, false, tuple_
 from sqlalchemy.orm import Session, aliased
 
 from app.core.authorization import WORKSPACE_ROLE_LEVEL, scope_workspace_query
@@ -655,10 +655,7 @@ def _keyset_rows(query, *keys):
             yield row[0] if single else row[: -len(keys)]
         if len(rows) < ROW_BATCH:
             return
-        cursor = [
-            cast(value, key.type) if isinstance(key.type, DateTime) else value
-            for key, value in zip(keys, rows[-1][-len(keys):], strict=True)
-        ]
+        cursor = [cast(value, key.type) for key, value in zip(keys, rows[-1][-len(keys):])]
 
 
 def _assay_projection():
@@ -739,13 +736,15 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
 
 def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     """Stream the run's events in chronological order."""
-    query = db.query(RunEvent).filter(RunEvent.run_id == run.id)
+    query = (
+        db.query(RunEvent)
+        .filter(RunEvent.run_id == run.id)
+    )
     for event in _keyset_rows(
         query,
-        func.coalesce(
-            RunEvent.event_ts_utc, cast(literal("-infinity"), RunEvent.event_ts_utc.type)
-        ),
-        RunEvent.created_at, RunEvent.id,
+        func.coalesce(RunEvent.event_ts_utc, cast("-infinity", RunEvent.event_ts_utc.type)),
+        RunEvent.created_at,
+        RunEvent.id,
     ):
         yield (
             event.id,
@@ -762,13 +761,16 @@ def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
 
 def _phase_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     """Stream the run's process phases with their interval anchors."""
-    query = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id)
+    query = (
+        db.query(ProcessPhase)
+        .filter(ProcessPhase.run_id == run.id)
+    )
     for phase in _keyset_rows(
-        query, func.coalesce(ProcessPhase.start_time_hours, literal(float("-inf"))),
-        func.coalesce(
-            ProcessPhase.start_ts_utc, cast(literal("-infinity"), ProcessPhase.start_ts_utc.type)
-        ),
-        ProcessPhase.created_at, ProcessPhase.id,
+        query,
+        func.coalesce(ProcessPhase.start_time_hours, float("-inf")),
+        func.coalesce(ProcessPhase.start_ts_utc, cast("-infinity", ProcessPhase.start_ts_utc.type)),
+        ProcessPhase.created_at,
+        ProcessPhase.id,
     ):
         yield (
             phase.id,

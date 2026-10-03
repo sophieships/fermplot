@@ -39,16 +39,12 @@ class FakeQuery:
 
     def all(self):
         rows = list(islice(self._rows, self._limit)) if self._limit else list(self._rows)
-
-        class QueryRow(tuple):
-            _mapping = {}
-
         if self._columns:
             return [
                 (*(row if isinstance(row, tuple) else (row,)), *([None] * len(self._columns)))
                 for row in rows
             ]
-        return [QueryRow(row) if isinstance(row, tuple) else row for row in rows]
+        return rows
 
     def __iter__(self):
         return iter(self._rows)
