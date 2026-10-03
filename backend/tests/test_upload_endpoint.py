@@ -427,3 +427,24 @@ def test_upload_stream_ceiling_applies_without_size_hint(monkeypatch):
         upload_endpoint._stream_upload_to_disk(_upload(b"12345"), destination)
     assert failure.value.status_code == 413
     assert destination.getvalue() == b""
+
+
+@pytest.mark.parametrize("size_hint", [True, False])
+@pytest.mark.parametrize("length", [8, 9])
+def test_upload_stream_boundary(monkeypatch, tmp_path, size_hint, length):
+    _prepare(monkeypatch, tmp_path)
+    monkeypatch.setattr(upload_endpoint, "MAX_FILE_SIZE", 8)
+    monkeypatch.setattr(upload_endpoint, "STREAM_CHUNK_SIZE", 3)
+    file = _upload(b"123456789"[:length])
+    if not size_hint:
+        file.size = None
+    if length == 8:
+        result = _call_upload(file, _FakeDB())
+        assert result.status == "pending"
+    else:
+        with pytest.raises(HTTPException) as failure:
+            _call_upload(file, _FakeDB())
+        assert failure.value.status_code == 413
+        assert not list(tmp_path.rglob("*.csv.tmp"))
+        assert not list(tmp_path.rglob("*.csv"))
+        assert failure.value.detail == {"code": "upload_too_large"}

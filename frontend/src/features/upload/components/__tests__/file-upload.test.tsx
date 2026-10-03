@@ -139,6 +139,18 @@ describe('FileUpload durable ingestion progress', () => {
     vi.useRealTimers();
   });
 
+  it('explains server storage exhaustion on a plain upload', async () => {
+    vi.mocked(apiClient.upload).mockRejectedValue(new APIError(409, 'Conflict', {
+      detail: { code: 'retained_capacity_exhausted' },
+    }));
+    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    selectFile();
+    await act(async () => {});
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
+    expect(screen.getByText('Failed to upload data.csv: The server is out of storage for uploads.'))
+      .toBeInTheDocument();
+  });
+
   it('queues the selected file kind without claiming completion', async () => {
     await submitUpload();
 

@@ -91,6 +91,12 @@ describe('destination upload failure classification', () => {
     ).toEqual({ kind: 'busy' });
   });
 
+  it('explains retained capacity exhaustion', () => {
+    expect(classifyDestinationUploadFailure(
+      new APIError(409, 'Conflict', { detail: { code: 'retained_capacity_exhausted' } })
+    )).toEqual({ kind: 'rejected', message: 'The server is out of storage for uploads.' });
+  });
+
   it('reads the current revision out of a 412', () => {
     expect(
       classifyDestinationUploadFailure(
