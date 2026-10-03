@@ -2203,6 +2203,14 @@ class MeasurementNormalized(Base):
             no_infinity_check("value_numeric", nullable=True),
             name="chk_measurements_normalized_value_numeric_not_infinite",
         ),
+        Index(
+            "idx_measurements_normalized_catalogue_fingerprint",
+            text("((norm_metadata -> 'scientific_unit_evidence') ->> 'catalogue_fingerprint')"),
+            postgresql_where=text(
+                "((norm_metadata -> 'scientific_unit_evidence') ->> 'catalogue_fingerprint') "
+                "IS NOT NULL"
+            ),
+        ),
         Index("idx_norm_job_id", "job_id"),
         Index("idx_norm_data_source_id", "data_source_id"),
         Index("idx_norm_raw_id", "raw_measurement_id"),

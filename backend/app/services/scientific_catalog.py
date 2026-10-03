@@ -1,10 +1,21 @@
 """Stable identity for mutable catalog inputs to scientific representations."""
 
-from sqlalchemy import select
+from uuid import UUID
+
+from sqlalchemy import bindparam, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, ScientificCatalogEpoch, Unit
+from app.models.domain import (
+    Measurement, MeasurementNormalized, MeasurementType, ScientificCatalogEpoch, Unit,
+)
 from app.services.catalogue_json import canonical_digest
+from app.services.scientific_eligibility import EVIDENCE_KEY
+
+_FINGERPRINT = MeasurementNormalized.norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"].astext
+_STALE_NORMALIZED = or_(
+    _FINGERPRINT < bindparam("catalogue_fingerprint"),
+    _FINGERPRINT > bindparam("catalogue_fingerprint"),
+)
 
 
 class CatalogueEpochChanged(RuntimeError):
@@ -58,6 +69,29 @@ def scientific_catalog_fingerprint(db: Session) -> str:
         rows = db.execute(select(table).order_by(table.c.id)).mappings().all()
         catalog[table.name] = [dict(row) for row in rows]
     return canonical_digest(catalog, default=str)
+
+
+def stale_normalized_count(db: Session) -> int:
+    """Count normalized rows with an outdated, non-null catalogue fingerprint."""
+    return db.execute(
+        select(func.count()).select_from(MeasurementNormalized).where(_STALE_NORMALIZED),
+        {"catalogue_fingerprint": scientific_catalog_fingerprint(db)},
+    ).scalar_one()
+
+
+def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
+    """Report whether a workspace has curated measurements with stale evidence."""
+    # OFFSET 0 prevents EXISTS from choosing a full scan for its low startup cost.
+    stale = select(MeasurementNormalized.id).where(_STALE_NORMALIZED).offset(0).subquery()
+    return db.execute(
+        select(select(stale.c.id).where(
+            select(Measurement.id).where(
+                Measurement.normalized_measurement_id == stale.c.id,
+                Measurement.workspace_id == workspace_id,
+            ).exists(),
+        ).exists()),
+        {"catalogue_fingerprint": scientific_catalog_fingerprint(db)},
+    ).scalar_one()
 
 
 def scientific_metric_definitions(db: Session) -> list[dict]:

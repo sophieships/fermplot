@@ -48,6 +48,7 @@ function principal(): Principal {
     platform_roles: [],
     workspaces: [workspace],
     active_workspace: workspace,
+    catalogue_stale: false,
     context_required: false,
   };
 }

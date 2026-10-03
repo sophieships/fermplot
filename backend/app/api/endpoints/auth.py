@@ -86,6 +86,7 @@ from app.services.password_reset import (
     resolve_password_reset,
     redeem_password_reset,
 )
+from app.services.scientific_catalog import workspace_has_stale_catalogue
 from app.services.sessions import (
     REASON_LOGOUT,
     REASON_PASSWORD_CHANGED,
@@ -226,14 +227,22 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
         )
 
 
+def _with_catalogue_stale(db: Session, principal: Principal) -> Principal:
+    """Attach the active workspace's catalogue signal to browser identity responses."""
+    workspace = principal.active_workspace
+    stale = workspace is not None and workspace_has_stale_catalogue(db, workspace.id)
+    return principal.model_copy(update={"catalogue_stale": stale})
+
+
 @router.get("/auth/me", response_model=Principal)
 @limiter.limit(AUTH_LIMIT)
 def get_current_principal(
     request: Request,
     current_principal: Principal = Depends(get_principal_context),
+    db: Session = Depends(get_db),
 ) -> Principal:
     """Return the resolved principal for the current request."""
-    return current_principal
+    return _with_catalogue_stale(db, current_principal)
 
 
 @router.post(
@@ -301,7 +310,7 @@ def login(
         ) from None
     _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
     logger.info("Signed in user %s (session %s)", user.id, session.id)
-    return resolve_workspace_context(db, principal, None)
+    return _with_catalogue_stale(db, resolve_workspace_context(db, principal, None))
 
 
 @router.post(
@@ -394,7 +403,7 @@ def refresh_session(
     principal = _resolve_user_principal(db, user)
     assert claims.session_id is not None
     _set_session_cookies(response, user.id, refresh_token, session_id=claims.session_id)
-    return resolve_workspace_context(db, principal, None)
+    return _with_catalogue_stale(db, resolve_workspace_context(db, principal, None))
 
 
 @router.post(
@@ -525,7 +534,7 @@ def accept_invite(
     principal = _resolve_user_principal(db, user)
     _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
     logger.info("Accepted invite and signed in user %s (session %s)", user.id, session.id)
-    return resolve_workspace_context(db, principal, None)
+    return _with_catalogue_stale(db, resolve_workspace_context(db, principal, None))
 
 
 @router.post(
@@ -646,4 +655,4 @@ def reset_password(
     principal = _resolve_user_principal(db, user)
     _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
     logger.info("Reset the password and signed in user %s (session %s)", user.id, session.id)
-    return resolve_workspace_context(db, principal, None)
+    return _with_catalogue_stale(db, resolve_workspace_context(db, principal, None))

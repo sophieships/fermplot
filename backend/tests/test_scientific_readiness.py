@@ -337,3 +337,30 @@ def test_historical_metric_version_disagreement_remains_excluded(historical):
         db.commit()
         assert db.get(Measurement, ids[0]).value_numeric == 9.25
         assert db.get(Measurement, ids[0]).measurement_metadata[REVIEW_KEY]["decision"] == "withheld"
+
+
+def test_auth_me_reports_stale_catalogue_until_evidence_is_current(
+    historical, client, api_client, principal_factory,
+):
+    from app.core.auth import get_principal_context
+    from app.services.scientific_catalog import scientific_catalog_fingerprint
+
+    _, workspace_id, _, ids = historical
+    principal = principal_factory("viewer", workspace_id=workspace_id)
+    api_client(client=client, overrides={get_principal_context: lambda: principal})
+    with SessionLocal() as db:
+        measurement = db.get(Measurement, ids[0])
+        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        normalized.norm_metadata = {
+            **normalized.norm_metadata, EVIDENCE_KEY: {"catalogue_fingerprint": "old-catalogue"},
+        }
+        db.commit()
+        response = client.get("/api/auth/me")
+        assert response.json()["catalogue_stale"] is True
+        normalized.norm_metadata = {
+            **normalized.norm_metadata,
+            EVIDENCE_KEY: {"catalogue_fingerprint": scientific_catalog_fingerprint(db)},
+        }
+        db.commit()
+        response = client.get("/api/auth/me")
+        assert response.json()["catalogue_stale"] is False

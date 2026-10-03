@@ -16,6 +16,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
+from app.services.scientific_catalog import stale_normalized_count
 
 
 @click.group()
@@ -32,6 +33,13 @@ def metrics(dry_run: bool) -> None:
     db = SessionLocal()
     try:
         seed_metrics(db, dry_run)
+        if not dry_run:
+            stale_count = stale_normalized_count(db)
+            if stale_count:
+                click.echo(
+                    f"{stale_count} stale normalized rows: see docs/ops/scientific-readiness.md "
+                    '"Reviewed apply and optional repair".'
+                )
     except Exception as e:  # noqa: BLE001 - CLI boundary: roll back, report, exit 1
         db.rollback()
         click.echo(f"Error seeding metrics: {e}", err=True)
