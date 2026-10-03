@@ -91,6 +91,17 @@ describe('RunsViewContent', () => {
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
+  it('shows a filters failure and retries the request', async () => {
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+    vi.mocked(runsAPI.facets).mockRejectedValue(new Error('filters unavailable'));
+    renderWithProviders(<RunsView />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load filters: filters unavailable');
+    const before = vi.mocked(runsAPI.facets).mock.calls.length;
+    await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(vi.mocked(runsAPI.facets).mock.calls.length).toBeGreaterThan(before));
+  });
+
   it('shows loading skeleton initially', () => {
     vi.mocked(runsAPI.list).mockReturnValue(new Promise(() => {}));
     renderWithProviders(<RunsView />);

@@ -1,6 +1,7 @@
+import userEvent from '@testing-library/user-event';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type RenderResult, render, screen, waitFor } from '@testing-library/react';
+import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { RunStatus } from '@/features/runs/types';
@@ -111,11 +112,11 @@ describe('RunDetailPage request ownership', () => {
     renderPage();
 
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        'The run events could not be read, so the charts carry no markers.'
-      )
-    );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load events: Events unavailable');
+    const before = state.getEvents.mock.calls.length;
+    await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(state.getEvents.mock.calls.length).toBeGreaterThan(before));
     expect(screen.getByRole('tab', { name: /^Events$/ })).toBeInTheDocument();
   });
 

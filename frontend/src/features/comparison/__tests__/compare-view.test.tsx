@@ -169,6 +169,16 @@ beforeEach(() => {
 });
 
 describe('CompareView', () => {
+  it('shows a metrics failure and retries the catalog request', async () => {
+    vi.mocked(runsAPI.compare).mockRejectedValue(new Error('metrics unavailable'));
+    renderView(<CompareView />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load metrics: metrics unavailable');
+    const before = vi.mocked(runsAPI.compare).mock.calls.length;
+    await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(vi.mocked(runsAPI.compare).mock.calls.length).toBeGreaterThan(before));
+  });
+
   it('refetches the diagnostic quality set and explains exclusions', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.compare).mockResolvedValue({
