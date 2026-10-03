@@ -21,7 +21,7 @@ export interface UseRunDetailResult {
   notFound: boolean;
   error: string | null;
   reload: () => void;
-  installRunDetail: (incoming: RunDetail, etag?: string) => void;
+  installRunDetail: (incoming: RunDetail, etag?: string | null) => void;
   /** Install the exact mutation revision, or conditionally revalidate when absent. */
   refreshData: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
 }
@@ -71,12 +71,12 @@ export function useRunDetail(runId: string): UseRunDetailResult {
     [discardOlderRunData, replaceRun, runId, scopeKey]
   );
 
-  const installRunDetail = useCallback((incoming: RunDetail, etag?: string) => {
+  const installRunDetail = useCallback((incoming: RunDetail, etag?: string | null) => {
     const previous = runRef.current;
     if (previous?.id === incoming.id && isNewerDataRevision(previous.data_revision, incoming.data_revision)) return;
     if (previous?.id === incoming.id && isNewerDataRevision(incoming.data_revision, previous.data_revision)) discardOlderRunData(incoming.data_revision);
     replaceRun(incoming);
-    if (etag !== undefined) etagRef.current = { runId: incoming.id, value: etag };
+    etagRef.current = etag == null ? null : { runId: incoming.id, value: etag };
   }, [discardOlderRunData, replaceRun]);
 
   const load = useCallback(
@@ -95,7 +95,7 @@ export function useRunDetail(runId: string): UseRunDetailResult {
           signal: controller.signal,
         });
         if (controller.signal.aborted || result.notModified) return;
-        installRunDetail(result.data, result.etag ?? undefined);
+        installRunDetail(result.data, result.etag);
       } catch (caught) {
         if (controller.signal.aborted) return;
         logError(caught, { runId, operation: background ? 'revalidateRun' : 'fetchRun' });

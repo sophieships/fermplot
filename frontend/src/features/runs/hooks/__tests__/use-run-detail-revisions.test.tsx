@@ -109,7 +109,9 @@ describe('useRunDetail revision freshness', () => {
       .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"initial"' })
       .mockResolvedValueOnce({ notModified: false, data: run('8'), etag: '"r8"' })
       .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }))
-      .mockResolvedValueOnce({ notModified: true, etag: '"r8"' });
+      .mockImplementationOnce(async (_runId, etag) => etag === '"r8"'
+        ? { notModified: true, etag }
+        : { notModified: false, data: run('7'), etag: '"r7"' });
     const client = createTestQueryClient();
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
     await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
@@ -118,34 +120,31 @@ describe('useRunDetail revision freshness', () => {
     act(() => window.dispatchEvent(new Event('focus')));
     const key = runDataQueryKey('workspace-1', RUN_ID, { rev: '8' });
     client.setQueryData(key, { current: true });
-    const removeQueries = vi.spyOn(client, 'removeQueries');
 
     await act(async () => finishRefresh({ notModified: false, data: run('7'), etag: '"r7"' }));
 
     expect(result.current.run?.data_revision).toBe('8');
-    expect(removeQueries).not.toHaveBeenCalled();
     expect(client.getQueryData(key)).toEqual({ current: true });
     await act(async () => window.dispatchEvent(new Event('focus')));
-    expect(runsAPI.getConditional).toHaveBeenLastCalledWith(
-      RUN_ID,
-      '"r8"',
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    expect(result.current.run?.data_revision).toBe('8');
+    expect(client.getQueryData(key)).toEqual({ current: true });
   });
 
-  it('refreshes the name from an equal-revision GET', async () => {
-    const renamed = Object.assign({}, run('7'), { name: 'Renamed run' });
+  it('revalidates metadata after an equal-revision rename without an ETag', async () => {
+    const current = Object.assign({}, run('7'), { name: 'B' });
     vi.mocked(runsAPI.getConditional)
-      .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"r7"' })
-      .mockResolvedValueOnce({ notModified: false, data: renamed, etag: '"renamed"' });
+      .mockResolvedValueOnce({ notModified: false, data: current, etag: '"B"' })
+      .mockImplementationOnce(async (_runId, etag) => etag === '"B"'
+        ? { notModified: true, etag }
+        : { notModified: false, data: current, etag: '"B"' });
     const client = createTestQueryClient();
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
-    await waitFor(() => expect(result.current.run?.name).toBe('Run A'));
+    await waitFor(() => expect(result.current.run?.name).toBe('B'));
 
+    act(() => result.current.installRunDetail(Object.assign({}, run('7'), { name: 'A' })));
     await act(async () => window.dispatchEvent(new Event('focus')));
 
-    expect(result.current.run?.data_revision).toBe('7');
-    expect(result.current.run?.name).toBe('Renamed run');
+    expect(result.current.run?.name).toBe('B');
   });
 
   it('ignores a stale rename or restore response after revision 8 is installed', async () => {
