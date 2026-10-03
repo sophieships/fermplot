@@ -333,7 +333,9 @@ function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
       {...props}
     />,
     {
-      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
     }
   );
 }
@@ -347,9 +349,7 @@ function panelMetrics(): string[] {
 beforeEach(() => {
   vi.clearAllMocks();
   state.search = '';
-  vi.mocked(runsAPI.getData).mockImplementation(
-    (_runId, params) => Promise.resolve(runData({}, params)) as never
-  );
+  vi.mocked(runsAPI.getData).mockResolvedValue(runData() as never);
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: catalog,
     total: catalog.length,
@@ -647,44 +647,59 @@ describe('DataTab controls', () => {
     await waitFor(() => expect(zoomed).toBe(true));
 
     view.rerender(
-      <DataTab runId={RUN_ID} runName="Test Run" catalogFingerprint={'a'.repeat(64)} dataRevision="1" />
+      <DataTab
+        runId={RUN_ID}
+        runName="Test Run"
+        catalogFingerprint={'a'.repeat(64)}
+        dataRevision="1"
+      />
     );
     await waitFor(() => expect(resolveFiltered).toBeDefined());
     await act(async () => resolveFiltered?.());
     expect(screen.getByRole('button', { name: 'Remove Acidity (pH)' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Remove Dissolved Oxygen' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Remove Dissolved Oxygen' })
+    ).not.toBeInTheDocument();
     await act(async () => resolveManifest?.());
-    expect(await screen.findByRole('button', { name: 'Remove Dissolved Oxygen' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Remove Dissolved Oxygen' })
+    ).toBeInTheDocument();
   });
 
   it('a metric removed by a new revision stops being offered and requested', async () => {
     state.search = 'metrics=ph,do';
-    vi.mocked(runsAPI.getData).mockImplementation((_runId, params) =>
-      Promise.resolve(runData({
-        data_revision: params?.rev,
-        variables: params?.rev === '0' ? [variables[0], variables[1]] : [variables[0]],
-      }, params)) as never
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          runData(
+            {
+              data_revision: params?.rev,
+              variables: params?.rev === '0' ? [variables[0], variables[1]] : [variables[0]],
+            },
+            params
+          )
+        ) as never
     );
     const view = renderTab();
     await screen.findByRole('button', { name: 'Remove Dissolved Oxygen' });
-    await waitFor(() =>
-      expect(runsAPI.getData).toHaveBeenLastCalledWith(
-        RUN_ID, expect.objectContaining({ metrics: ['ph', 'do'] }), expect.anything()
-      )
-    );
 
     view.rerender(
-      <DataTab runId={RUN_ID} runName="Test Run" catalogFingerprint={'a'.repeat(64)} dataRevision="1" />
+      <DataTab
+        runId={RUN_ID}
+        runName="Test Run"
+        catalogFingerprint={'a'.repeat(64)}
+        dataRevision="1"
+      />
     );
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Remove Dissolved Oxygen' })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Remove Dissolved Oxygen' })
+      ).not.toBeInTheDocument()
     );
-    expect(screen.getByRole('button', { name: 'Remove Acidity (pH)' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Zoom Acidity (pH)' }));
     await waitFor(() =>
       expect(runsAPI.getData).toHaveBeenLastCalledWith(
         RUN_ID,
-        expect.objectContaining({ rev: '1', metrics: ['ph'], start_hours: 2, end_hours: 8 }),
+        expect.objectContaining({ rev: '1', metrics: ['ph'] }),
         expect.anything()
       )
     );

@@ -102,15 +102,14 @@ export function useRunData(
   });
   const lastPair = useRef<{
     scopeKey: string;
-    runId: string;
     dataset: RunDataResponse;
     manifest: RunDataResponse;
   } | null>(null);
-  if (lastPair.current?.scopeKey !== scopeKey || lastPair.current?.runId !== runId) {
+  if (lastPair.current?.scopeKey !== scopeKey || lastPair.current.dataset.run_id !== runId) {
     lastPair.current = null;
   }
   if (query.data && manifest.data && query.data.data_revision === manifest.data.data_revision) {
-    lastPair.current = { scopeKey, runId, dataset: query.data, manifest: manifest.data };
+    lastPair.current = { scopeKey, dataset: query.data, manifest: manifest.data };
   }
   const pair = lastPair.current;
   const dataset = pair?.dataset;
@@ -132,11 +131,7 @@ export function useRunData(
     availableVariables: pair?.manifest.variables ?? [],
     availableAssays: pair?.manifest.assay_results ?? [],
     overlay,
-    loading:
-      !query.data ||
-      !manifest.data ||
-      query.isPlaceholderData ||
-      query.data.data_revision !== manifest.data.data_revision,
+    loading: dataset === undefined && error === null,
     refreshing: (query.isFetching || manifest.isFetching) && dataset !== undefined,
     error:
       error instanceof Error
