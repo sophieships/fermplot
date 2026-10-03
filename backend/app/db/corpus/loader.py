@@ -1007,6 +1007,8 @@ def _marked_orphan_source(directory: Path, workspace_id, warnings: list[str]) ->
         raw = (directory / SOURCE_IDENTITY_MARKER).read_text()
         identity = json.loads(raw)
         identity_workspace_id = UUID(identity["workspace_id"])
+        if identity_workspace_id != workspace_id:
+            return None
         data_source_id = UUID(identity["data_source_id"])
     except FileNotFoundError:
         return None
@@ -1018,9 +1020,11 @@ def _marked_orphan_source(directory: Path, workspace_id, warnings: list[str]) ->
         json.JSONDecodeError,
     ) as exc:
         content = f" {raw[:200]!r}" if raw is not None else ""
-        warnings.append(f"{directory}: rejected source marker{content}: {exc}")
+        message = f"{directory}: rejected source marker{content}: {exc}"
+        if message not in warnings:
+            warnings.append(message)
         return None
-    if identity_workspace_id != workspace_id or directory.name != str(data_source_id):
+    if directory.name != str(data_source_id):
         return None
     return data_source_id
 

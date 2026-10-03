@@ -187,7 +187,9 @@ def test_a_duplicate_short_circuit_counts_as_success(tmp_path):
 
 
 @pytest.mark.parametrize(("header", "wait"), [("7", 7.0), ("tomorrow", 60.0)])
-def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(tmp_path, capsys, header, wait):
+def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(
+    tmp_path, capsys, header, wait
+):
     paths = _corpus(tmp_path, names=("run_1001_clean.csv",))
     api, _ = _api(
         [
