@@ -267,7 +267,7 @@ export function DataTab({
     ]
   );
 
-  if (loading) return <DataTabSkeleton />;
+  if (loading && !data && !error) return <DataTabSkeleton />;
   if (error && !data) {
     return (
       <div className="flex flex-col items-center justify-center py-8 text-center">
