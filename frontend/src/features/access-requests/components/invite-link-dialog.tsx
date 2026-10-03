@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { logError } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
 
 export interface IssuedInvite {
@@ -37,7 +38,8 @@ export function InviteLinkDialog({
     try {
       await navigator.clipboard.writeText(invite.inviteUrl);
       setCopied(true);
-    } catch {
+    } catch (error) {
+      logError(error);
       setCopied(false);
       toast.error('The invite link could not be copied. Copy it from the field instead.');
     }

@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/sidebar';
 import { sessionAuthEnabled } from '@/lib/api/auth-session';
 import { devPersonas } from '@/lib/dev-auth';
+import { logError } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function initials(displayName: string): string {
@@ -210,7 +211,8 @@ export function NavUser(): React.ReactElement {
                 <DropdownMenuRadioGroup
                   value={principal.active_workspace?.id ?? ''}
                   onValueChange={(workspaceId) => {
-                    void selectWorkspace(workspaceId).catch(() => {
+                    void selectWorkspace(workspaceId).catch((error) => {
+                      logError(error);
                       toast.error('Could not switch workspace. Try again.');
                     });
                   }}
@@ -240,7 +242,8 @@ export function NavUser(): React.ReactElement {
                   value={activeDevPersona}
                   onValueChange={(personaKey) => {
                     void selectDevPersona(personaKey as (typeof devPersonas)[number]['key']).catch(
-                      () => {
+                      (error) => {
+                        logError(error);
                         toast.error('Could not switch development profile. Try again.');
                       }
                     );

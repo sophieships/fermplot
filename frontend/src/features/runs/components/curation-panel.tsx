@@ -33,7 +33,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { curationAPI } from '@/lib/api/endpoints/curation';
-import { getApiErrorMessage } from '@/lib/error-utils';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type {
   CurationAction,
@@ -196,7 +196,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       try {
         await load();
         if (dataRevision) onRunDataChanged(dataRevision);
-      } catch {
+      } catch (error) {
+        logError(error);
         setError('Data may be stale; please refresh.');
       }
     },

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { logError } from '@/lib/error-utils';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { useArtifactKinds } from '../hooks/use-artifacts';
@@ -100,7 +101,8 @@ export function SaveViewForm({
     try {
       const request = await artifactsAPI.request(receipt.result.id);
       onSaved({ artifactId: request.artifact_id, requestId: request.id });
-    } catch {
+    } catch (error) {
+      logError(error);
       setSaveLinkFailed(true);
     }
   };

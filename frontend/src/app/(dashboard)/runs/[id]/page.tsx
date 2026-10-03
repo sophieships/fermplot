@@ -2,6 +2,9 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import { Suspense } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
 import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banner';
@@ -77,11 +80,22 @@ function RunDetailContent() {
         <ArchivedRunBanner run={run} onRestored={setRun} workspaceRole={workspaceRole} />
       )}
 
+      {chartEvents.error && (
+        <Alert variant="error" className="flex items-center gap-3">
+          <AlertDescription className="flex-1">
+            {`Could not load events: ${getApiErrorMessage(chartEvents.error)}`}
+          </AlertDescription>
+          <Button variant="outline" size="sm" onClick={() => void chartEvents.refetch()}>
+            Retry
+          </Button>
+        </Alert>
+      )}
+
       <RunTabs
         run={run}
         activeTab={activeTab}
         onTabChange={selectTab}
-        events={chartEvents}
+        events={chartEvents.data}
         onRunDataChanged={refreshData}
       />
     </PageContainer>

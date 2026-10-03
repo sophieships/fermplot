@@ -73,6 +73,8 @@ export interface CohortPanelsResult {
   seriesFrame: Pick<RunComparisonSeries, 'frame' | 'anchor_event_type'> | null;
   axisMode: 'relative' | 'clock';
   metricsLoading: boolean;
+  metricsError: Error | null;
+  reloadMetrics: () => void;
 }
 
 export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
@@ -266,5 +268,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     seriesFrame,
     axisMode,
     metricsLoading: metricCatalog.loading,
+    metricsError: metricCatalog.error,
+    reloadMetrics: metricCatalog.reload,
   };
 }
