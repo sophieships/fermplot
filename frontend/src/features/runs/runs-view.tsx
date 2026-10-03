@@ -105,6 +105,7 @@ function storeDensity(density: RunsDensity): void {
 function RunsViewContent() {
   const [runs, setRuns] = useState<RunView[]>([]);
   const [facets, setFacets] = useState<RunFacets>();
+  const [facetsError, setFacetsError] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   const [workspaceTotal, setWorkspaceTotal] = useState<number>();
   const [loading, setLoading] = useState(true);
@@ -185,6 +186,7 @@ function RunsViewContent() {
     try {
       setLoading(true);
       setError(null);
+      setFacetsError(null);
       const facetParams = { ...discoveryParams };
       delete facetParams.limit;
       delete facetParams.offset;
@@ -196,7 +198,7 @@ function RunsViewContent() {
         runsAPI.facets(facetParams, { signal: controller.signal }).catch((facetError) => {
           if (!controller.signal.aborted) {
             logError(facetError, { context: 'RunsView.loadFacets' });
-            toast.error('The filter options could not be read.');
+            setFacetsError(getApiErrorMessage(facetError));
           }
           return null;
         }),
@@ -519,6 +521,17 @@ function RunsViewContent() {
         <Alert variant="error" className="flex shrink-0 items-center gap-3">
           <AlertDescription className="flex-1">
             {hasLoaded ? `Could not refresh the list: ${error}` : `Could not load runs: ${error}`}
+          </AlertDescription>
+          <Button variant="outline" size="sm" onClick={loadData}>
+            Retry
+          </Button>
+        </Alert>
+      ) : null}
+
+      {facetsError ? (
+        <Alert variant="error" className="flex shrink-0 items-center gap-3">
+          <AlertDescription className="flex-1">
+            {`Could not load filters: ${facetsError}`}
           </AlertDescription>
           <Button variant="outline" size="sm" onClick={loadData}>
             Retry

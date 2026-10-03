@@ -10,6 +10,7 @@ import { IconRefresh } from '@tabler/icons-react';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -120,6 +121,8 @@ export default function CompareView() {
     seriesFrame,
     axisMode,
     metricsLoading,
+    metricsError,
+    reloadMetrics,
   } = cohortData;
 
   const summaryColumns = useMemo(
@@ -335,7 +338,16 @@ export default function CompareView() {
         )}
 
         <div className="mt-4">
-          {error ? (
+          {metricsError ? (
+            <Alert variant="error" className="flex items-center gap-3">
+              <AlertDescription className="flex-1">
+                {`Could not load metrics: ${getApiErrorMessage(metricsError)}`}
+              </AlertDescription>
+              <Button variant="outline" size="sm" onClick={reloadMetrics}>
+                Retry
+              </Button>
+            </Alert>
+          ) : error ? (
             <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed py-16 text-center">
               <p className="text-sm text-destructive">{withRunNames(error, runNames)}</p>
               <Button variant="outline" size="sm" onClick={reload}>
