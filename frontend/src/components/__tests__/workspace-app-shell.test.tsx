@@ -89,6 +89,35 @@ describe('WorkspaceAppShell', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it('reports a stale catalogue with the repair link', () => {
+    vi.mocked(useCurrentUser).mockReturnValue({
+      ...currentUser('principal:workspace-a'), principal: { catalogue_stale: true },
+    } as never);
+    render(<WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    expect(screen.getByRole('status', {
+      name: 'Observations withheld: metric catalogue changed',
+    })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Review and repair/ })).toHaveAttribute(
+      'href',
+      'https://github.com/sophieships/fermplot-redesign/blob/main/docs/ops/scientific-readiness.md#reviewed-apply-and-optional-repair'
+    );
+  });
+
+  it('hides the repair link when current or switching workspaces', () => {
+    const user = { ...currentUser('principal:workspace-a'), principal: { catalogue_stale: true } };
+    vi.mocked(useCurrentUser).mockReturnValue(user as never);
+    const rendered = render(<WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    expect(screen.getByRole('link', { name: /Review and repair/ })).toBeInTheDocument();
+    vi.mocked(useCurrentUser).mockReturnValue({
+      ...user, principal: { catalogue_stale: false },
+    } as never);
+    rendered.rerender(<WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    expect(screen.queryByRole('link', { name: /Review and repair/ })).not.toBeInTheDocument();
+    vi.mocked(useCurrentUser).mockReturnValue({ ...user, isSwitching: true } as never);
+    rendered.rerender(<WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    expect(screen.queryByRole('link', { name: /Review and repair/ })).not.toBeInTheDocument();
+  });
+
   it('resets the application error boundary when scope changes', () => {
     const rendered = render(
       <WorkspaceAppShell>
