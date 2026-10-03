@@ -627,6 +627,7 @@ class TestStepCurate:
         run.id = run_id
 
         db = MagicMock()
+        db.query.return_value.join.return_value = db.query.return_value
         db.query.return_value.filter.return_value.all.side_effect = [
             [norm],
             [raw],
@@ -694,6 +695,7 @@ class TestStepCurate:
         run.id = run_id
 
         db = MagicMock()
+        db.query.return_value.join.return_value = db.query.return_value
         db.query.return_value.filter.return_value.all.side_effect = [
             [norm],
             [raw],
