@@ -1239,6 +1239,8 @@ def upload_file(
             return response_payload
         except RetainedStorageError as exc:
             db.rollback()
+            if not committed:
+                _cleanup_upload_file(stored_file_path, workspace_id, file_id)
             raise HTTPException(409, detail={"code": exc.code}) from exc
         except HTTPException:
             db.rollback()
