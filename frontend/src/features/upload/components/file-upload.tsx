@@ -5,6 +5,8 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { apiClient } from '@/lib/api';
+import { isAPIError } from '@/lib/api/errors';
+import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import {
   type FileKind,
@@ -13,7 +15,7 @@ import {
   type FileUploadResponse,
 } from '@/lib/validation/file-upload.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
-import { classifyDestinationUploadFailure } from '../lib/upload-destination';
+import { REJECTION_MESSAGES } from '../lib/upload-destination';
 import { useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { DestinationBoundAlert } from './destination-outcome';
 import {
@@ -235,10 +237,11 @@ export default function FileUpload({
       }
     } catch (error: unknown) {
       logError(error, { operation: 'uploadFile', fileName: file.name });
-      const failure = classifyDestinationUploadFailure(error);
-      setUploadMessage(`Failed to upload ${file.name}: ${
-        failure.kind === 'rejected' ? failure.message : getApiErrorMessage(error)
-      }`);
+      const code = isAPIError(error) && error.status >= 400 && error.status < 500
+        ? problemCode(error.body) : null;
+      const message = code && Object.hasOwn(REJECTION_MESSAGES, code)
+        ? REJECTION_MESSAGES[code] : getApiErrorMessage(error);
+      setUploadMessage(`Failed to upload ${file.name}: ${message}`);
       onUploadComplete?.(false, file.name);
     } finally {
       setIsUploading(false);

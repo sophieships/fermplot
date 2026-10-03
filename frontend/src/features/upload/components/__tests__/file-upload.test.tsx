@@ -139,15 +139,20 @@ describe('FileUpload durable ingestion progress', () => {
     vi.useRealTimers();
   });
 
-  it('explains server storage exhaustion on a plain upload', async () => {
+  it.each([
+    [{ code: 'retained_capacity_exhausted' }, 'The server is out of storage for uploads.'],
+    ['Unsupported CSV format', 'Unsupported CSV format'],
+    [[{ loc: ['body', 'timezone'], msg: 'Field required', type: 'missing' }], 'Field required'],
+    [{ code: 'invalid_csv', message: 'Missing time column' }, 'Missing time column'],
+  ])('shows the plain-upload diagnostic for %j', async (detail, message) => {
     vi.mocked(apiClient.upload).mockRejectedValue(new APIError(409, 'Conflict', {
-      detail: { code: 'retained_capacity_exhausted' },
+      detail,
     }));
     renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile();
     await act(async () => {});
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
-    expect(screen.getByText('Failed to upload data.csv: The server is out of storage for uploads.'))
+    expect(screen.getByText(`Failed to upload data.csv: ${message}`))
       .toBeInTheDocument();
   });
 

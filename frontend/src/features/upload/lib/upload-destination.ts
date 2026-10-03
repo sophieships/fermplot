@@ -87,7 +87,7 @@ export type DestinationUploadFailure =
   | { kind: 'rejected'; message: string }
   | { kind: 'uncertain'; reason: 'network' | 'response' };
 
-const REJECTION_MESSAGES: Record<string, string> = {
+export const REJECTION_MESSAGES: Readonly<Record<string, string>> = {
   ...SHARED_REFUSALS,
   unit_bound: 'This planned unit already has an execution. Choose an empty unit.',
   unit_retired: 'This planned unit has been retired. Choose an active unit.',

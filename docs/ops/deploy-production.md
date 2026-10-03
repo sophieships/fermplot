@@ -515,8 +515,8 @@ sudo openssl rsa  -in /etc/ssl/cloudflare/fermplot.key -noout -modulus | md5sum 
 
 `docker/nginx/app-vhost.example.conf` is the server block; its header comment carries
 the install detail. It terminates TLS with the pair above, restores the visitor address
-from `CF-Connecting-IP` for Cloudflare's published ranges, allows a 51M body (the app’s 50 MiB file cap plus multipart framing)
-and a 300s read timeout, and does not cache `/api/`.
+from `CF-Connecting-IP` for Cloudflare's published ranges, allows a 51M body (the app’s
+50 MiB file cap plus multipart framing) and a 300s read timeout, and does not cache `/api/`.
 
 ```bash
 scp docker/nginx/app-vhost.example.conf fermplot-alpha:/tmp/
