@@ -229,9 +229,8 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
 
 def _with_catalogue_stale(db: Session, principal: Principal) -> Principal:
     """Attach the active workspace's catalogue signal to browser identity responses."""
-    stale = principal.active_workspace is not None and workspace_has_stale_catalogue(
-        db, principal.active_workspace.id,
-    )
+    workspace = principal.active_workspace
+    stale = workspace is not None and workspace_has_stale_catalogue(db, workspace.id)
     return principal.model_copy(update={"catalogue_stale": stale})
 
 

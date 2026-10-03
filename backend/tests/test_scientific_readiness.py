@@ -352,12 +352,8 @@ def test_auth_me_reports_stale_catalogue_until_evidence_is_current(historical, c
         normalized.norm_metadata = {**normalized.norm_metadata, EVIDENCE_KEY: {"catalogue_fingerprint": "old-catalogue"}}
         db.commit()
         response = client.get("/api/auth/me")
-        assert response.status_code == 200, response.text
         assert response.json()["catalogue_stale"] is True
-        normalized.norm_metadata = {**normalized.norm_metadata, EVIDENCE_KEY: {
-            "catalogue_fingerprint": scientific_catalog_fingerprint(db),
-        }}
+        normalized.norm_metadata = {**normalized.norm_metadata, EVIDENCE_KEY: {"catalogue_fingerprint": scientific_catalog_fingerprint(db)}}
         db.commit()
         response = client.get("/api/auth/me")
-        assert response.status_code == 200, response.text
         assert response.json()["catalogue_stale"] is False

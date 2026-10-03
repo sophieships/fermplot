@@ -93,7 +93,7 @@ def _make_db(
 
 @pytest.fixture
 def auth_client(api_client, monkeypatch):
-    monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda db, workspace_id: False)
+    monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda *_: False)
     return api_client()
 
 

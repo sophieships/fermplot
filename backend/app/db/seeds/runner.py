@@ -16,8 +16,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
-
-from app.services.scientific_catalog import scientific_catalog_fingerprint, stale_normalized_count
+from app.services.scientific_catalog import stale_normalized_count
 
 
 @click.group()
@@ -35,7 +34,7 @@ def metrics(dry_run: bool) -> None:
     try:
         seed_metrics(db, dry_run)
         if not dry_run:
-            stale_count = stale_normalized_count(db, scientific_catalog_fingerprint(db))
+            stale_count = stale_normalized_count(db)
             if stale_count:
                 click.echo(
                     f"{stale_count} stale normalized rows: see docs/ops/scientific-readiness.md "

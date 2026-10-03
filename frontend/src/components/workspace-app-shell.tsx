@@ -71,7 +71,7 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
               table scrolls the page sideways under the fixed sidebar. */}
           <SidebarInset className="min-w-0">
             <SiteHeader />
-            <StaleCatalogueBanner key={scopeKey} />
+            <StaleCatalogueBanner />
             {/* min-h-0: lets a page that scrolls its own body (the runs table) size against this
                 box instead of overflowing it. */}
             <FeatureErrorBoundary key={scopeKey} featureName="Application">

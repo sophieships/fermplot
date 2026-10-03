@@ -70,11 +70,11 @@ def scientific_catalog_fingerprint(db: Session) -> str:
     return canonical_digest(catalog, default=str)
 
 
-def stale_normalized_count(db: Session, catalogue_fingerprint: str) -> int:
+def stale_normalized_count(db: Session) -> int:
     """Count normalized rows with an outdated, non-null catalogue fingerprint."""
     return db.execute(
         select(func.count()).select_from(MeasurementNormalized).where(_STALE_NORMALIZED),
-        {"catalogue_fingerprint": catalogue_fingerprint},
+        {"catalogue_fingerprint": scientific_catalog_fingerprint(db)},
     ).scalar_one()
 
 
