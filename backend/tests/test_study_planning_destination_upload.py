@@ -1,5 +1,7 @@
 """Queued upload destinations publish binding and science atomically."""
 
+import errno
+import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Event
@@ -50,6 +52,28 @@ from tests.planning_fixtures import (
 )
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("sync", ["file", "destination_dir", "root"])
+def test_upload_sync_failure_removes_uncommitted_files(planning, monkeypatch, tmp_path, sync):
+    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
+    error = OSError(errno.EIO, "upload sync failed")
+    if sync == "file":
+        monkeypatch.setattr(os, "fsync", lambda fd: (_ for _ in ()).throw(error))
+    monkeypatch.setattr(
+        upload, "fsync_directory",
+        lambda path: (_ for _ in ()).throw(error)
+        if (sync == "root" and path == tmp_path)
+        or (sync == "destination_dir" and path.parent == tmp_path) else None,
+        raising=False,
+    )
+    response = _destination_upload(client, experiment_id, unit_id)
+    assert 500 <= response.status_code < 600, response.text
+    with Session(engine) as db:
+        for model in (IngestionJob, IngestionUploadDestination, UploadedFile):
+            assert db.query(model).count() == 0
+    assert not list(tmp_path.rglob("*.csv"))
+    assert not list(tmp_path.rglob("*.csv.tmp"))
 
 
 @pytest.mark.parametrize("file_kind", ["timeseries", "assay"])
