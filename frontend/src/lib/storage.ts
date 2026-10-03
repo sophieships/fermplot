@@ -8,7 +8,6 @@ function tolerating<T>(operation: string, fallback: T, read: () => T): T {
   if (typeof window === 'undefined') return fallback;
   try {
     return read();
-    // eslint-disable-next-line fermplot/no-swallowed-errors -- the single boundary the rule keeps singular
   } catch (error) {
     logError(error, { operation });
     return fallback;

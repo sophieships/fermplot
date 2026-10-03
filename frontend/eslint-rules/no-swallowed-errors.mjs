@@ -123,7 +123,9 @@ export default {
         }
         const readsError = context.sourceCode.getDeclaredVariables(handler).some(
           (variable) => variable.defs.some((definition) =>
-            definition.type === 'Parameter' && definition.index === 0
+            definition.type === 'Parameter' &&
+            definition.name.range[0] >= handler.params[0].range[0] &&
+            definition.name.range[1] <= handler.params[0].range[1]
           ) && variable.references.some((reference) => reference.isRead())
         );
         if (readsError && handlesFailure(handler.body)) return;

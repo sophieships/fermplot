@@ -1,4 +1,5 @@
 import { RuleTester } from 'eslint';
+import tsParser from '@typescript-eslint/parser';
 import rule from './no-swallowed-errors.mjs';
 
 const ruleTester = new RuleTester({
@@ -7,6 +8,10 @@ const ruleTester = new RuleTester({
 
 ruleTester.run('no-swallowed-errors', rule, {
   valid: [
+    {
+      code: 'read().catch((error: unknown) => logError(error));',
+      languageOptions: { parser: tsParser },
+    },
     'try { read(); } catch (error) { logError(error); }',
     'read().catch(function (error) { logError(error); });',
     'try { read(); } catch (error) { throw error; }',
