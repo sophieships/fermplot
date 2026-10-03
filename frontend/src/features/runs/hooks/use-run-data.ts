@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { z } from 'zod';
 import {
   DEFAULT_RUN_DATA_MAX_POINTS,
@@ -105,13 +105,15 @@ export function useRunData(
     dataset: RunDataResponse;
     manifest: RunDataResponse;
   } | null>(null);
-  if (lastPair.current?.scopeKey !== scopeKey || lastPair.current.dataset.run_id !== runId) {
-    lastPair.current = null;
-  }
-  if (query.data && manifest.data && query.data.data_revision === manifest.data.data_revision) {
-    lastPair.current = { scopeKey, dataset: query.data, manifest: manifest.data };
-  }
-  const pair = lastPair.current;
+  const pair =
+    query.data && manifest.data && query.data.data_revision === manifest.data.data_revision
+      ? { scopeKey, dataset: query.data, manifest: manifest.data }
+      : lastPair.current?.scopeKey === scopeKey && lastPair.current.dataset.run_id === runId
+        ? lastPair.current
+        : null;
+  useEffect(() => {
+    lastPair.current = pair;
+  });
   const dataset = pair?.dataset;
   const error = query.error ?? manifest.error;
   const overlay: RunOverlayState = dataset
