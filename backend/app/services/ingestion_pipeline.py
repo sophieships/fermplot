@@ -1454,12 +1454,12 @@ class IngestionPipeline:
             )
             .all()
         )
-
-        raw_ids = [n.raw_measurement_id for n in norm_rows]
         raw_rows = (
-            (self._db.query(MeasurementRaw).filter(MeasurementRaw.id.in_(raw_ids)).all())
-            if raw_ids
-            else []
+            self._db.query(MeasurementRaw.id, MeasurementRaw.row_index, MeasurementRaw.column_name)
+            .join(MeasurementNormalized,
+                  MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
+            .filter(MeasurementNormalized.job_id == job.id,
+                    MeasurementNormalized.unit_resolution.notin_(UNCURATABLE_UNIT_STATES)).all()
         )
         raw_map = {r.id: r for r in raw_rows}
 

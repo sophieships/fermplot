@@ -23,6 +23,8 @@ from app.models.domain import (
     ProcessPhase, Run, RunEvent, RunMetric, Sample, UploadedFile, Workspace,
 )
 
+from app.services.ingestion_pipeline import IngestionPipeline
+
 pytestmark = pytest.mark.core
 
 def _psycopg_url(database_url: str, **changes: str) -> str:
@@ -140,6 +142,34 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
                               result_type="scalar", measurement_type_id=metric))
         db.commit()
     return ids
+
+
+@pytest.mark.integration
+def test_curate_more_observations_than_bind_parameters(guarded_database):
+    engine = create_engine(guarded_database.migration_database_url)
+    ids = _seed_workspace_graph(engine)
+    with Session(engine) as db:
+        raw = [MeasurementRaw(
+            id=uuid4(), job_id=ids["job_a"], data_source_id=ids["source_a"],
+            row_index=i + 1, column_name="value",
+        ) for i in range(65_536)]
+        normalized = [MeasurementNormalized(
+            id=uuid4(), raw_measurement_id=row.id, job_id=ids["job_a"],
+            data_source_id=ids["source_a"], measurement_type_id=ids["measurement_type"],
+            time_hours=i, value_numeric=i, unit_resolution="resolved",
+        ) for i, row in enumerate(raw)]
+        insert_models_in_batches(db, raw)
+        insert_models_in_batches(db, normalized)
+        expected = {(row.id, row.value_numeric, ids["workspace_a"]) for row in normalized}
+        IngestionPipeline(db)._step_curate(
+            db.get(IngestionJob, ids["job_a"]), str(ids["run_a"]),
+            "UTC", str(ids["source_a"]), ids["workspace_a"],
+        )
+        actual = db.execute(select(
+            Measurement.normalized_measurement_id, Measurement.value_numeric,
+            Measurement.workspace_id,
+        ).where(Measurement.normalized_measurement_id.is_not(None))).all()
+        assert set(actual) == expected
 
 
 @pytest.mark.integration
