@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { z } from 'zod';
 import {
   DEFAULT_RUN_DATA_MAX_POINTS,
@@ -67,52 +67,55 @@ export function useRunData(
     ...params,
     rev: dataRevision,
   };
+  const queryFn = async (read: RunDataSelection, signal: AbortSignal) => {
+    try {
+      return await runsAPI.getData(runId, read, { signal });
+    } catch (error) {
+      if (isAPIError(error) && error.status === 409) {
+        const mismatch = problemDetail(error.body, RevisionMismatchDetailSchema);
+        if (mismatch !== null) {
+          onRevisionMismatch?.(
+            mismatch.current_data_revision as DataRevision,
+            mismatch.current_catalog_fingerprint
+          );
+        }
+      }
+      throw error;
+    }
+  };
   const query = useQuery({
     queryKey: runDataQueryKey(scopeKey, runId, selection),
-    queryFn: async ({ signal }) => {
-      try {
-        return await runsAPI.getData(runId, selection, { signal });
-      } catch (error) {
-        if (isAPIError(error) && error.status === 409) {
-          const mismatch = problemDetail(error.body, RevisionMismatchDetailSchema);
-          if (mismatch !== null) {
-            onRevisionMismatch?.(
-              mismatch.current_data_revision as DataRevision,
-              mismatch.current_catalog_fingerprint
-            );
-          }
-        }
-        throw error;
-      }
-    },
+    queryFn: ({ signal }) => queryFn(selection, signal),
     // A new revision or window must not blank a chart the reader is using.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === scopeKey && previous?.run_id === runId ? previous : undefined,
     staleTime: Number.POSITIVE_INFINITY,
   });
-
-  const [availableState, setAvailableState] = useState<{
-    runId: string;
-    variables: readonly RunDataVariable[];
-    assays: readonly AssayResultRead[];
-  }>({ runId, variables: [], assays: [] });
-
+  const manifestSelection = { ...selection };
+  delete manifestSelection.metrics;
+  delete manifestSelection.start_hours;
+  delete manifestSelection.end_hours;
+  const manifest = useQuery({
+    queryKey: runDataQueryKey(scopeKey, runId, manifestSelection),
+    queryFn: ({ signal }) => queryFn(manifestSelection, signal),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const lastPair = useRef<{
+    scopeKey: string;
+    dataset: RunDataResponse;
+    manifest: RunDataResponse;
+  } | null>(null);
+  const pair =
+    query.data && manifest.data && query.data.data_revision === manifest.data.data_revision
+      ? { scopeKey, dataset: query.data, manifest: manifest.data }
+      : lastPair.current?.scopeKey === scopeKey && lastPair.current.dataset.run_id === runId
+        ? lastPair.current
+        : null;
   useEffect(() => {
-    if (
-      query.data &&
-      selection.metrics === undefined &&
-      selection.start_hours === undefined &&
-      selection.end_hours === undefined
-    ) {
-      setAvailableState({
-        runId,
-        variables: query.data.variables,
-        assays: query.data.assay_results,
-      });
-    }
-  }, [query.data, runId, selection.end_hours, selection.metrics, selection.start_hours]);
-
-  const dataset = query.data;
+    lastPair.current = pair;
+  });
+  const dataset = pair?.dataset;
+  const error = query.error ?? manifest.error;
   const overlay: RunOverlayState = dataset
     ? {
         ...NO_OVERLAY,
@@ -126,18 +129,21 @@ export function useRunData(
     : NO_OVERLAY;
 
   return {
-    data: query.data ?? null,
-    availableVariables: availableState.runId === runId ? availableState.variables : [],
-    availableAssays: availableState.runId === runId ? availableState.assays : [],
+    data: dataset ?? null,
+    availableVariables: pair?.manifest.variables ?? [],
+    availableAssays: pair?.manifest.assay_results ?? [],
     overlay,
-    loading: query.isPending,
-    refreshing: query.isFetching && !query.isPending,
+    loading: dataset === undefined && error === null,
+    refreshing: (query.isFetching || manifest.isFetching) && dataset !== undefined,
     error:
-      query.error instanceof Error
-        ? query.error.message
-        : query.isError
+      error instanceof Error
+        ? error.message
+        : query.isError || manifest.isError
           ? 'Failed to load run data'
           : null,
-    reload: () => void query.refetch(),
+    reload: () => {
+      void query.refetch();
+      void manifest.refetch();
+    },
   };
 }

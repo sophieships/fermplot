@@ -6,7 +6,7 @@ import {
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -205,7 +205,10 @@ const assayResult = {
   quality: 'suspect',
 };
 
-function runData(overrides: Record<string, unknown> = {}) {
+function runData(
+  overrides: Record<string, unknown> = {},
+  params?: Parameters<typeof runsAPI.getData>[1]
+) {
   const result = {
     ...fixtureRunReadFields,
     run_id: RUN_ID,
@@ -267,6 +270,14 @@ function runData(overrides: Record<string, unknown> = {}) {
       },
     },
   }));
+  if (params?.metrics) {
+    result.variables = result.variables.filter((entry) =>
+      params.metrics?.includes(entry.variable_name)
+    );
+    result.assay_results = result.assay_results.filter((entry) =>
+      params.metrics?.includes(entry.metric_code)
+    );
+  }
   return result;
 }
 
@@ -314,15 +325,18 @@ function useWideRun(): string[] {
 function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
   const client = createTestQueryClient();
   return render(
-    <QueryClientProvider client={client}>
-      <DataTab
-        runName="Test Run"
-        catalogFingerprint={'a'.repeat(64)}
-        runId={RUN_ID}
-        dataRevision="0"
-        {...props}
-      />
-    </QueryClientProvider>
+    <DataTab
+      runName="Test Run"
+      catalogFingerprint={'a'.repeat(64)}
+      runId={RUN_ID}
+      dataRevision="0"
+      {...props}
+    />,
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    }
   );
 }
 
@@ -605,6 +619,92 @@ describe('DataTab diagnostic quality', () => {
 });
 
 describe('DataTab controls', () => {
+  it('a metric added by a new revision appears while a filtered and zoomed read is active', async () => {
+    state.search = 'all=1';
+    let resolveFiltered: (() => void) | undefined;
+    let resolveManifest: (() => void) | undefined;
+    let zoomed = false;
+    vi.mocked(runsAPI.getData).mockImplementation((_runId, params) => {
+      const response = runData(
+        {
+          data_revision: params?.rev,
+          variables: params?.rev === '0' ? [variables[0]] : [variables[0], variables[1]],
+        },
+        params
+      );
+      if (params?.rev === '0') {
+        zoomed = params.start_hours === 2;
+        return Promise.resolve(response) as never;
+      }
+      return new Promise((resolve) => {
+        if (params?.metrics) resolveFiltered = () => resolve(response as never);
+        else resolveManifest = () => resolve(response as never);
+      });
+    });
+    const view = renderTab();
+    await screen.findByRole('button', { name: 'Remove Acidity (pH)' });
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom Acidity (pH)' }));
+    await waitFor(() => expect(zoomed).toBe(true));
+
+    view.rerender(
+      <DataTab
+        runId={RUN_ID}
+        runName="Test Run"
+        catalogFingerprint={'a'.repeat(64)}
+        dataRevision="1"
+      />
+    );
+    await waitFor(() => expect(resolveFiltered).toBeDefined());
+    await act(async () => resolveFiltered?.());
+    expect(screen.getByRole('button', { name: 'Remove Acidity (pH)' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Remove Dissolved Oxygen' })
+    ).not.toBeInTheDocument();
+    await act(async () => resolveManifest?.());
+    expect(
+      await screen.findByRole('button', { name: 'Remove Dissolved Oxygen' })
+    ).toBeInTheDocument();
+  });
+
+  it('a metric removed by a new revision stops being offered and requested', async () => {
+    state.search = 'metrics=ph,do';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          runData(
+            {
+              data_revision: params?.rev,
+              variables: params?.rev === '0' ? [variables[0], variables[1]] : [variables[0]],
+            },
+            params
+          )
+        ) as never
+    );
+    const view = renderTab();
+    await screen.findByRole('button', { name: 'Remove Dissolved Oxygen' });
+
+    view.rerender(
+      <DataTab
+        runId={RUN_ID}
+        runName="Test Run"
+        catalogFingerprint={'a'.repeat(64)}
+        dataRevision="1"
+      />
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Remove Dissolved Oxygen' })
+      ).not.toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(runsAPI.getData).toHaveBeenLastCalledWith(
+        RUN_ID,
+        expect.objectContaining({ rev: '1', metrics: ['ph'] }),
+        expect.anything()
+      )
+    );
+  });
+
   it('debounces a bounded selected-metric read and keeps the last chart visible', async () => {
     state.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation((_runId, params) => {
