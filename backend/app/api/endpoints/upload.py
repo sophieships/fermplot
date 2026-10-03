@@ -125,7 +125,6 @@ def resolve_upload_path(relative_path: str) -> Path:
 
 
 def _publish_staged_upload(staged: Path, destination: Path) -> None:
-    """Make uploaded bytes and their final directory entries durable before commit."""
     with staged.open("rb") as handle:
         os.fsync(handle.fileno())
     os.rename(staged, destination)

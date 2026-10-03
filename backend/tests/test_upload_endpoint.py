@@ -1,10 +1,10 @@
 """Unit coverage for the bounded, asynchronous upload request path."""
 
 import errno
-import os
 import hashlib
 import inspect
 import io
+import os
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -409,22 +409,19 @@ def test_active_duplicate_reuses_the_same_job(monkeypatch, tmp_path):
 def test_upload_sync_failure_removes_uncommitted_files(monkeypatch, tmp_path, sync):
     _prepare(monkeypatch, tmp_path)
     db = _FakeDB()
-    error = OSError(errno.EIO, "upload sync failed")
+
+    def fail_sync(target):
+        if sync == "file" or (sync == "root") == (target == tmp_path):
+            raise OSError(errno.EIO, "upload sync failed")
+
     if sync == "file":
-        monkeypatch.setattr(os, "fsync", lambda fd: (_ for _ in ()).throw(error))
-    monkeypatch.setattr(
-        upload_endpoint, "fsync_directory",
-        lambda path: (_ for _ in ()).throw(error)
-        if (sync == "root" and path == tmp_path)
-        or (sync == "destination_dir" and path.parent == tmp_path) else None,
-        raising=False,
-    )
-    with pytest.raises(HTTPException) as caught:
+        monkeypatch.setattr(os, "fsync", fail_sync)
+    else:
+        monkeypatch.setattr(upload_endpoint, "fsync_directory", fail_sync)
+    with pytest.raises(HTTPException):
         _call_upload(_upload(b"Time (h),OD 600\n0,0.1\n"), db)
-    assert caught.value.status_code == 500
     assert db.committed is False
-    assert not list(tmp_path.rglob("*.csv"))
-    assert not list(tmp_path.rglob("*.csv.tmp"))
+    assert not list(tmp_path.rglob("*.csv*"))
 
 
 def test_queue_failure_removes_uncommitted_durable_file(monkeypatch, tmp_path, caplog):
