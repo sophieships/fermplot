@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import multiprocessing
+import os
 import hashlib
 import time
 from datetime import datetime, timedelta, timezone
 from multiprocessing.connection import Connection
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
@@ -68,7 +71,9 @@ def _run_worker_at_pipeline_barrier(
         result = original(pipeline, *args, **kwargs)
         pipeline._db.flush()
         control.send({"event": method_name})
-        control.recv()
+        if control.recv() == "fail_heartbeat":
+            IngestionWorker.heartbeat = Mock(side_effect=SQLAlchemyError("renewal boom"))
+            control.recv()
         return result
 
     setattr(owner, method_name, barrier)
@@ -1166,5 +1171,38 @@ def test_postcommit_kill_does_not_republish(guarded_database, tmp_path, kind, re
             assert db.scalars(select(result_model.id).where(result_model.run_id == run_id)).all() == results
             assert len(samples) == (1 if kind == "assay" else 0)
             assert len(results) == (1 if kind == "assay" else _EXPECTED_ROW_COUNT)
+    finally:
+        engine.dispose()
+
+
+def test_heartbeat_failure_stops_live_ingestion(guarded_database, tmp_path):
+    csv_path = tmp_path / "heartbeat-failure.csv"
+    _write_timeseries(csv_path)
+    _, _, job_id = _enqueue_timeseries_job(
+        guarded_database.database_url, csv_path, "heartbeat-failure"
+    )
+    process, control = _start_barrier_process(
+        _run_worker_at_pipeline_barrier,
+        (guarded_database.database_url, "heartbeat-failure", "_step_curate", 9),
+        expected_event="_step_curate",
+    )
+    try:
+        control.send("fail_heartbeat")
+        process.join(_PROCESS_TIMEOUT_SECONDS)
+        assert process.exitcode == os.EX_SOFTWARE
+    finally:
+        if process.is_alive():
+            process.kill()
+            process.join(_PROCESS_TIMEOUT_SECONDS)
+        control.close()
+    _wait_for_killed_backends(guarded_database.database_url)
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            assert _generation_counts(db, job_id) == (0, 0, 0)
+        recovered = _recover_expired_job(guarded_database.database_url, job_id)
+        assert recovered.status == "completed"
+        with Session(engine) as db:
+            assert _generation_counts(db, job_id) == (4, 4, 4)
     finally:
         engine.dispose()

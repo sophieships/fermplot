@@ -1,5 +1,8 @@
 """Tests for ingestion worker queue execution."""
 
+import os
+import subprocess
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -703,3 +706,25 @@ def test_empty_claim_ends_the_control_transaction():
     assert db.rollbacks == 1
     assert IngestionWorker(db).reap_expired_leases() == 0
     assert db.rollbacks == 2
+
+
+def test_worker_rollback_failure_stops_process():
+    child = subprocess.run([sys.executable, "-c", """
+from unittest.mock import Mock
+from sqlalchemy.exc import SQLAlchemyError
+from tests.test_worker import _FakeDB, _reset_pipeline
+from app.workers.ingestion import IngestionWorker
+
+_reset_pipeline.__wrapped__()
+db = _FakeDB()
+db.rollback = Mock(side_effect=SQLAlchemyError("rollback boom"))
+worker = IngestionWorker(db)
+def fail():
+    print("iteration", flush=True)
+    raise RuntimeError("attempt boom")
+worker.reap_expired_leases = fail
+stops = iter([False, False, True])
+worker.run_until_stopped(lambda: next(stops), poll_seconds=0)
+"""], capture_output=True, text=True, timeout=30)
+    assert child.returncode == os.EX_SOFTWARE, child.stderr
+    assert child.stdout.splitlines() == ["iteration"]
