@@ -851,12 +851,7 @@ def upload_file(
         raise HTTPException(400, "Only CSV files are supported")
 
     if file.size is not None and file.size > MAX_FILE_SIZE:
-        max_mb = MAX_FILE_SIZE // (1024 * 1024)
-        actual_mb = file.size / (1024 * 1024)
-        raise HTTPException(
-            413,
-            f"File too large: {actual_mb:.1f}MB exceeds {max_mb}MB limit",
-        )
+        raise HTTPException(413, detail={"code": "upload_too_large"})
 
     _validate_mime_type(file)
 
@@ -892,7 +887,7 @@ def upload_file(
                 db.get_bind(),
                 workspace_id=workspace_id,
                 request_id=uuid.UUID(file_id),
-                max_bytes=MAX_FILE_SIZE,
+                max_bytes=file.size if file.size is not None else MAX_FILE_SIZE,
                 storage_root=UPLOAD_STORAGE_DIR,
             )
             with tempfile.NamedTemporaryFile(

@@ -13,6 +13,7 @@ import {
   type FileUploadResponse,
 } from '@/lib/validation/file-upload.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
+import { classifyDestinationUploadFailure } from '../lib/upload-destination';
 import { useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { DestinationBoundAlert } from './destination-outcome';
 import {
@@ -234,7 +235,10 @@ export default function FileUpload({
       }
     } catch (error: unknown) {
       logError(error, { operation: 'uploadFile', fileName: file.name });
-      setUploadMessage(`Failed to upload ${file.name}: ${getApiErrorMessage(error)}`);
+      const failure = classifyDestinationUploadFailure(error);
+      setUploadMessage(`Failed to upload ${file.name}: ${
+        failure.kind === 'rejected' ? failure.message : getApiErrorMessage(error)
+      }`);
       onUploadComplete?.(false, file.name);
     } finally {
       setIsUploading(false);
