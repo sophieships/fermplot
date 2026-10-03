@@ -1,7 +1,5 @@
 'use client';
 
-import { logError } from '@/lib/error-utils';
-
 import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -16,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { logError } from '@/lib/error-utils';
 import type { DelegatedCredentialCreated } from '@/lib/validation/delegated-credentials.schema';
 
 /**
