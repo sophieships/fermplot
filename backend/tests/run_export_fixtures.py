@@ -13,6 +13,11 @@ class FakeQuery:
     def __init__(self, rows):
         self._rows = iter(rows)
         self._limit = None
+        self._columns = ()
+
+    def add_columns(self, *columns):
+        self._columns = columns
+        return self
 
     def limit(self, limit):
         self._limit = limit
@@ -34,11 +39,12 @@ class FakeQuery:
 
     def all(self):
         rows = list(islice(self._rows, self._limit)) if self._limit else list(self._rows)
-
-        class QueryRow(tuple):
-            _mapping = {}
-
-        return [QueryRow(row) if isinstance(row, tuple) else row for row in rows]
+        if self._columns:
+            return [
+                (*(row if isinstance(row, tuple) else (row,)), *([None] * len(self._columns)))
+                for row in rows
+            ]
+        return rows
 
     def __iter__(self):
         return iter(self._rows)
@@ -82,7 +88,9 @@ class FakeExportDB:
         )
         if name is None:
             raise AssertionError(f"unexpected export query for {signature}")
-        return FakeQuery(self.rows.get(name, []))
+        query = FakeQuery(self.rows.get(name, []))
+        query.is_single_entity = len(entities) == 1
+        return query
 
 
 def _measurement_row(time_hours, value_numeric=1.0, *, code="od600", display=None, value_text=None):

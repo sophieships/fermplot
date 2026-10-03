@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import or_, and_, case, func, false
+from sqlalchemy import DateTime, String, cast, or_, and_, case, func, false, tuple_
 from sqlalchemy.orm import Session, aliased
 
 from app.core.authorization import WORKSPACE_ROLE_LEVEL, scope_workspace_query
@@ -640,20 +640,22 @@ def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[tuple[
         )
 
 
-def _keyset_rows(query, identity):
-    ordered = query.order_by(None).order_by(identity)
-    last_id = None
+def _keyset_rows(query, *keys):
+    single = query.is_single_entity
+    # Text transport preserves PostgreSQL timestamp infinities outside Python's datetime range.
+    columns = [cast(key, String) if isinstance(key.type, DateTime) else key for key in keys]
+    ordered = query.add_columns(*columns).order_by(None).order_by(*keys)
+    cursor = None
     while True:
-        page = ordered if last_id is None else ordered.filter(identity > last_id)
+        page = ordered if cursor is None else ordered.filter(tuple_(*keys) > tuple_(*cursor))
         rows = page.limit(ROW_BATCH).all()
         if not rows:
             return
         for row in rows:
-            yield row
+            yield row[0] if single else row[: -len(keys)]
         if len(rows) < ROW_BATCH:
             return
-        last = rows[-1][0] if hasattr(rows[-1], "_mapping") else rows[-1]
-        last_id = last.id
+        cursor = [cast(value, key.type) for key, value in zip(keys, rows[-1][-len(keys):])]
 
 
 def _assay_projection():
@@ -737,9 +739,13 @@ def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     query = (
         db.query(RunEvent)
         .filter(RunEvent.run_id == run.id)
-        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at.asc())
     )
-    for event in _keyset_rows(query, RunEvent.id):
+    for event in _keyset_rows(
+        query,
+        func.coalesce(RunEvent.event_ts_utc, cast("-infinity", RunEvent.event_ts_utc.type)),
+        RunEvent.created_at,
+        RunEvent.id,
+    ):
         yield (
             event.id,
             event.event_type,
@@ -758,13 +764,14 @@ def _phase_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     query = (
         db.query(ProcessPhase)
         .filter(ProcessPhase.run_id == run.id)
-        .order_by(
-            ProcessPhase.start_time_hours.asc().nullsfirst(),
-            ProcessPhase.start_ts_utc.asc().nullsfirst(),
-            ProcessPhase.created_at.asc(),
-        )
     )
-    for phase in _keyset_rows(query, ProcessPhase.id):
+    for phase in _keyset_rows(
+        query,
+        func.coalesce(ProcessPhase.start_time_hours, float("-inf")),
+        func.coalesce(ProcessPhase.start_ts_utc, cast("-infinity", ProcessPhase.start_ts_utc.type)),
+        ProcessPhase.created_at,
+        ProcessPhase.id,
+    ):
         yield (
             phase.id,
             phase.phase_type,
@@ -786,9 +793,8 @@ def _curation_actions(db: Session, run: Run) -> Iterator[dict[str, Any]]:
             CurationAction.workspace_id == run.workspace_id,
             CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
         )
-        .order_by(CurationAction.created_at, CurationAction.id)
     )
-    for action in _keyset_rows(query, CurationAction.id):
+    for action in _keyset_rows(query, CurationAction.created_at, CurationAction.id):
         yield {field: getattr(action, field) for field in CURATION_ACTION_FIELDS}
 
 
@@ -805,9 +811,8 @@ def _audit_rows(db: Session, run: Run) -> Iterator[dict[str, Any]]:
                 AuditLog.after_json["run_id"].astext == run_id,
             ),
         )
-        .order_by(AuditLog.event_time, AuditLog.id)
     )
-    for log in _keyset_rows(query, AuditLog.id):
+    for log in _keyset_rows(query, AuditLog.event_time, AuditLog.id):
         payload = audit_log_export_payload(log)
         yield {field: payload[field] for field in AUDIT_EXPORT_FIELDS}
 
