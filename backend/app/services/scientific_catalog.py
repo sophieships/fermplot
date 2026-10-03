@@ -1,10 +1,20 @@
 """Stable identity for mutable catalog inputs to scientific representations."""
 
-from sqlalchemy import select
+from uuid import UUID
+
+from sqlalchemy import bindparam, func, select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, ScientificCatalogEpoch, Unit
+from app.models.domain import (
+    Measurement, MeasurementNormalized, MeasurementType, ScientificCatalogEpoch, Unit,
+)
 from app.services.catalogue_json import canonical_digest
+from app.services.scientific_eligibility import EVIDENCE_KEY
+
+_STALE_NORMALIZED = (
+    MeasurementNormalized.norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"].astext
+    != bindparam("catalogue_fingerprint")
+)
 
 
 class CatalogueEpochChanged(RuntimeError):
@@ -58,6 +68,25 @@ def scientific_catalog_fingerprint(db: Session) -> str:
         rows = db.execute(select(table).order_by(table.c.id)).mappings().all()
         catalog[table.name] = [dict(row) for row in rows]
     return canonical_digest(catalog, default=str)
+
+
+def stale_normalized_count(db: Session, catalogue_fingerprint: str) -> int:
+    """Count normalized rows with an outdated, non-null catalogue fingerprint."""
+    return db.execute(
+        select(func.count()).select_from(MeasurementNormalized).where(_STALE_NORMALIZED),
+        {"catalogue_fingerprint": catalogue_fingerprint},
+    ).scalar_one()
+
+
+def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
+    """Report whether a workspace has curated measurements with stale evidence."""
+    return db.execute(
+        select(select(Measurement.id).join(
+            MeasurementNormalized,
+            Measurement.normalized_measurement_id == MeasurementNormalized.id,
+        ).where(Measurement.workspace_id == workspace_id, _STALE_NORMALIZED).exists()),
+        {"catalogue_fingerprint": scientific_catalog_fingerprint(db)},
+    ).scalar_one()
 
 
 def scientific_metric_definitions(db: Session) -> list[dict]:
