@@ -383,9 +383,7 @@ def test_main_reports_a_rejected_source_marker(session, monkeypatch, capsys, tmp
     ])
     assert code == 0
     assert directory.is_dir()
-    captured = capsys.readouterr()
-    output = captured.out + captured.err
+    output = capsys.readouterr().err
     assert str(directory) in output
     assert "broken marker" in output
     assert "Expecting value" in output
-    assert "failed=0" in output

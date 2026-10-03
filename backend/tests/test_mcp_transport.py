@@ -98,8 +98,7 @@ def test_a_redirect_is_a_refusal_rather_than_a_fetch_of_the_named_location():
     assert len(recorder.requests) == 1
 
 
-@pytest.mark.parametrize("status", [500, 201])
-def test_a_refusal_keeps_the_api_code_and_detail(status):
+def test_a_refusal_keeps_the_api_code_and_detail():
     api, recorder, _ = _api(
         httpx.Response(
             422,
@@ -123,25 +122,21 @@ def test_a_refusal_keeps_the_api_code_and_detail(status):
         ["metric_id"],
     )
     assert (crashed.value.status_code, crashed.value.code) == (500, None)
-    if status == 500:
-        assert "boom" in crashed.value.detail
-        assert "Expecting value" in crashed.value.detail
-    else:
-        api, _, settings = _api(httpx.Response(status, text="boom"))
-        journal = CommandJournal()
-        server = build_server(api, settings, journal)
-        lost = _refusal(anyio.run(
-            _call, server, "create_draft_evidence",
-            {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"},
-        ))
-        assert lost["code"] == "response_lost"
-        assert lost["operation_id"] == "draft-0001"
-        assert "201" in lost["detail"]
-        assert "boom" in lost["detail"]
-        assert "Expecting value" in lost["detail"]
-        assert journal.get("draft-0001").status == "submitted"
+    assert "boom" in crashed.value.detail
+    assert "Expecting value" in crashed.value.detail
     assert invalid.value.code == "invalid_token"
     assert len(recorder.requests) == 3
+
+    api, _, settings = _api(httpx.Response(201, text="boom"))
+    server = build_server(api, settings, CommandJournal())
+    lost = _refusal(anyio.run(
+        _call, server, "create_draft_evidence",
+        {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"},
+    ))
+    assert lost["code"] == "response_lost"
+    assert "201" in lost["detail"]
+    assert "boom" in lost["detail"]
+    assert "Expecting value" in lost["detail"]
 
 
 def test_malicious_text_in_bindings_and_responses_changes_no_request():

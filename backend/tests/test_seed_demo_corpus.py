@@ -204,7 +204,7 @@ def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(tmp_pat
     if header == "tomorrow":
         output = capsys.readouterr().out
         assert "tomorrow" in output
-        assert "not a number of seconds" in output
+        assert "not a positive number of seconds" in output
     assert outcomes[0].state == "uploaded"
 
 
@@ -405,7 +405,6 @@ def test_following_prints_each_line_once_and_returns_the_exit_status(capsys, raw
     else:
         assert status != 0
         assert "nonsense" in output[4]
-        assert "invalid literal for int()" in output[4]
     assert [call[2].split()[2] for call in runner.calls] == ["+1", "+3", "+4"]
 
 

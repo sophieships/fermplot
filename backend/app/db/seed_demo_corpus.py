@@ -204,7 +204,6 @@ def retry_after_seconds(response: Response, default: float = DEFAULT_RETRY_AFTER
     try:
         seconds = float(raw.strip())
     except ValueError:
-        print(f"Retry-After {raw!r} is not a number of seconds", end="; ")
         return default
     return seconds if seconds > 0 else default
 
@@ -342,8 +341,13 @@ def _upload_with_retry(
         if response.status == 429:
             if attempt == MAX_RATE_LIMIT_RETRIES:
                 return UploadOutcome(name, "failed", "rate limited after repeated retries")
-            wait = retry_after_seconds(response)
-            print(f"  {name:<34} rate limited; waiting {wait:.0f}s")
+            seconds = retry_after_seconds(response, default=0)
+            wait = seconds or DEFAULT_RETRY_AFTER_SECONDS
+            raw = response.header("Retry-After")
+            note = ""
+            if raw is not None and not seconds:
+                note = f" (Retry-After {raw!r} is not a positive number of seconds)"
+            print(f"  {name:<34} rate limited; waiting {wait:.0f}s{note}")
             sleep(wait)
             continue
         if response.status not in (200, 201):
@@ -580,7 +584,7 @@ def _split_poll_output(stdout: str) -> tuple[list[str], int | None]:
     lines = stdout.splitlines()
     status: int | None = None
     if lines and lines[-1].startswith(STATUS_MARKER):
-        raw = lines.pop().removeprefix(STATUS_MARKER)
+        raw = lines.pop().removeprefix(STATUS_MARKER).strip()
         try:
             status = int(raw)
         except ValueError as exc:
