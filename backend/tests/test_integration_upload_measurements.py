@@ -4,7 +4,7 @@ import io
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -794,28 +794,30 @@ def test_failed_upload_cleanup_is_recorded_durably(requires_postgres, client, mo
     api_key = "cleanup-failure-key"
     _set_api_key(monkeypatch, api_key)
     monkeypatch.setattr(
-        upload_endpoint, "_stream_upload_to_disk", Mock(side_effect=ValueError("bad upload"))
+        upload_endpoint, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload"))
     )
+    filename = "upload-with-a-filename-longer-than-twenty-seven-characters.csv"
     unlink = Path.unlink
     failed_paths = []
 
     def refuse_temp(path, *args, **kwargs):
-        if path.name.endswith(".csv.tmp"):
+        if path.name == filename:
             failed_paths.append(path)
             raise PermissionError(errno.EACCES, "Permission denied")
         return unlink(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "unlink", refuse_temp)
 
-    response = _post_upload(client, api_key, "failure.csv", "Time (h),OD 600\n0,0.1\n")
+    response = _post_upload(client, api_key, filename, "Time (h),OD 600\n0,0.1\n")
 
     assert response.status_code == 500
     with SessionLocal() as db:
         row = db.query(AuditLog).filter_by(target_type=TargetType.UPLOAD).one()
-        assert row.target_id == failed_paths[0].name
+        assert UUID(row.target_id).version == 4
         assert row.workspace_id == LEGACY_QUARANTINE_ID
         assert row.after_json == {
             "outcome": "cleanup_failed",
+            "path": f"{failed_paths[0].parent.name}/{filename}",
             "errno": errno.EACCES,
             "error": "PermissionError",
         }
