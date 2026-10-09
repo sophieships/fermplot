@@ -32,6 +32,8 @@ services:
       - EMAIL_FROM=${EMAIL_FROM:-FermPlot <noreply@fermplot.com>}
       - ACCESS_REQUEST_NOTIFY_TO=${ACCESS_REQUEST_NOTIFY_TO:-sophie@fermplot.com}
       - PUBLIC_APP_URL=${PUBLIC_APP_URL:-https://alpha.fermplot.com}
+      - RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=${RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES:-}
+      - DEMO_WORKSPACE_SLUG=${DEMO_WORKSPACE_SLUG:-demo-lab}
       # On, unlike elsewhere: docker/db/init-app-role.sql is mounted only by docker-compose.dev.yml,
       # so here `fermplot_app` does not exist until the entrypoint runs `python -m app.db.app_role`.
       # Without it the first `up -d` fails readiness with a password error. Needs both DSNs.

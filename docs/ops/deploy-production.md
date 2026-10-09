@@ -295,6 +295,8 @@ DATABASE_URL=postgresql+psycopg://fermplot_app:<app password>@db:5432/fermplot
 MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:<owner password>@db:5432/fermplot
 
 UPLOAD_STORAGE_DIR=/app/storage/uploads
+RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592
+DEMO_WORKSPACE_SLUG=alpha-studies
 ```
 
 `IMAGE_TAG` is never blank. `make publish-images` moves `:latest` and the backend
@@ -816,9 +818,18 @@ The public sign-up form (`/request-access`, `POST /api/auth/request-access`) wri
 Approval happens signed in, on `/admin/access-requests`
 (`POST /api/access-requests/{id}/approve`), never from a link in the mail: a link that
 approves on GET is one prefetcher or forwarded message away from approving by accident.
-Approval creates the account, a workspace it administers, optional Demo Lab access and
-optional platform admin, then emails the requester a single-use invite link
-(`/invite/accept?token=...`) that sets their password and signs them in.
+Approval creates the account, a workspace it administers, optional viewer access to the
+shared example workspace and optional platform admin, then emails the requester a
+single-use invite link (`/invite/accept?token=...`) that sets their password and signs
+them in. Two settings shape what approval grants:
+
+- `DEMO_WORKSPACE_SLUG` (default `demo-lab`) names the example workspace. Approval admits
+  the new account to it as a `viewer`, so it can read the shared runs and change nothing;
+  when no workspace has that slug the option grants nothing.
+- `RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES` (unset by default) gives the new workspace
+  that retained-storage allowance with an audit row, once the capacity row exists
+  (`docs/ops/retained-storage.md`). Unset, the workspace's response jobs fail
+  `storage_refused` until an operator applies a plan for it.
 
 **Alpha sends no mail.** With `EMAIL_BACKEND=console` the notification and every
 invite and reset message are written to the backend log (`docker logs fermplot-backend`)
@@ -857,26 +868,23 @@ aws iam get-role-policy --role-name fermplot-alpha-backup --policy-name <ses pol
 The role policy must list the configuration-set ARN: SES authorises `SendEmail` against
 every resource the call names, and a send routed through a set the role may not use is
 refused with `AccessDeniedException`, which the mail module logs and swallows like any
-other delivery failure. Sandbox sends to verified recipients go through the set too, so
-the bounce topic can be exercised with `bounce@simulator.amazonses.com` as an approved
+other delivery failure. Every send goes through the set, so the bounce topic can be
+exercised with `bounce@simulator.amazonses.com` as an approved
 request's address.
 
-**While the SES account is in the sandbox, only recipients on a verified identity
-receive mail.** `fermplot.com` is verified, so the notification to `sophie@fermplot.com`
-is delivered; an invite to any other domain is accepted by SES and then dropped, so the
-link is forwarded by hand until production access is granted.
-`aws sesv2 put-account-details --production-access-enabled` submits the request and
-`aws sesv2 get-account --query Details.ReviewDetails.Status` reports it.
-The first request (case 178746847800447, 2026-08-23) was `DENIED`; a re-application
-must describe the sending use case, the volume, and the bounce/complaint handling above.
+**SES production access is granted in us-east-1** (case 178746847800447, review status
+`GRANTED`, 50,000 messages a day), so invites and resets reach any address. `fermplot.com`
+is verified there with DKIM, and the configuration set above lives there.
+`aws sesv2 get-account --region us-east-1` reports `ProductionAccessEnabled` and
+`Details.ReviewDetails.Status`. us-west-1 is still in the sandbox and sends nothing:
+`AWS_REGION` stays `us-east-1` even though the box runs in us-west-1.
 
 To re-send an invite, or give any existing account a set-password link, call
 `POST /api/users/{user_id}/invite` as a platform admin; it returns the link and emails
 it. Self-service reset: `/forgot-password` (`POST /api/auth/forgot-password`, always 202)
 mails a one-hour, single-use link to `/reset-password?token=...`, which sets the
 password and signs them in. Both links are bound to the password hash at issue time, so
-issuing a new one does not retire an older unused one; setting the password does. In the
-SES sandbox the reset mail, like the invite, only reaches `@fermplot.com` addresses.
+issuing a new one does not retire an older unused one; setting the password does.
 
 A backup restore (i) discards every account created after the backup, and with it the
 user ID named by each outstanding invite and password-reset token, so those links stop
@@ -1195,6 +1203,11 @@ application role, pass `-e DATABASE_URL="$MIGRATION_DATABASE_URL"` to `exec`.
 
 With responses enabled, every upload and every corpus load refuses with
 `retained_capacity_unconfigured` until a capacity plan is applied for the workspace.
+Apply the first plan for `alpha-studies`: it creates the deployment capacity row. Every
+workspace approved after that gets `RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592`
+(8 GiB) automatically, with an audit row, and `DEMO_WORKSPACE_SLUG=alpha-studies` admits
+each new account to the example studies as a viewer (m). A workspace approved before the
+capacity row existed has no budget; apply a plan for it the same way.
 
 ```bash
 fp exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> --output /tmp/retained-measure
