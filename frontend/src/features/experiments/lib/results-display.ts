@@ -66,6 +66,16 @@ export const JOB_STATE_LABELS: Record<ResponseJobState, string> = {
   cancelled: 'Cancelled',
 };
 
+const JOB_FAILURE_TEXT: Readonly<Record<string, string>> = {
+  storage_refused:
+    'This workspace has no storage allowance left for results. Ask your administrator to raise it.',
+};
+
+/** Plain text for a response job's `failure_code`; a code with no wording is shown as sent. */
+export function jobFailureText(code: string): string {
+  return JOB_FAILURE_TEXT[code] ?? code;
+}
+
 export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
   reference: 'Reference runs',
   archived: 'Archived runs',

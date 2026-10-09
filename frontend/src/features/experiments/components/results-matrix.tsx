@@ -38,6 +38,7 @@ import {
   JOB_STATE_LABELS,
   SAMPLE_ROLE_LABELS,
   blockLabel,
+  jobFailureText,
 } from '../lib/results-display';
 
 const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;
@@ -77,7 +78,7 @@ function MatrixCell({
             text={JOB_STATE_LABELS[cell.latest_job.state]}
             title={
               cell.latest_job.failure_code
-                ? `Latest job ${cell.latest_job.state}: ${cell.latest_job.failure_code}`
+                ? `Latest job ${cell.latest_job.state}: ${jobFailureText(cell.latest_job.failure_code)}`
                 : `Latest job ${cell.latest_job.state}`
             }
           />

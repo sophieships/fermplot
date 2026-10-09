@@ -14,7 +14,7 @@ import {
   useResponseJob,
   useResponseJobs,
 } from '../hooks/use-response-jobs';
-import { JOB_STATE_LABELS } from '../lib/results-display';
+import { JOB_STATE_LABELS, jobFailureText } from '../lib/results-display';
 
 const STATE_FILTERS: readonly ResponseJobState[] = [
   'queued',
@@ -58,7 +58,7 @@ function JobRow({
         {JOB_STATE_LABELS[job.state]}
         {job.failure_code && (
           <span className="text-muted-foreground block text-xs break-words">
-            {job.failure_code}
+            {jobFailureText(job.failure_code)}
           </span>
         )}
         {job.cancel_requested_at && job.state === 'running' && (
@@ -140,7 +140,7 @@ function JobDetail({ jobId, enabled }: { jobId: string; enabled: boolean }) {
       </div>
       <div>
         <dt className="text-muted-foreground text-xs">Failure</dt>
-        <dd className="text-xs break-words">{job.failure_code ?? 'None'}</dd>
+        <dd className="text-xs break-words">{job.failure_code ? jobFailureText(job.failure_code) : 'None'}</dd>
       </div>
       {job.result && (
         <div className="col-span-2 sm:col-span-3">

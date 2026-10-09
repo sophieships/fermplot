@@ -130,6 +130,23 @@ describe('Response job control', () => {
     const detail = await screen.findByLabelText('Job detail');
     expect(detail).toHaveTextContent(ids.analysisResult);
   });
+
+  it('explains a storage refusal in plain words in the list and the detail', async () => {
+    const refused = job({
+      state: 'failed',
+      failure_code: 'storage_refused',
+      failure_detail: { refusal: 'retained_capacity_unconfigured' },
+      finished_at: '2026-09-05T01:00:00Z',
+    });
+    jobs.mockResolvedValue(page([refused]));
+    vi.mocked(experimentResponsesAPI.job).mockResolvedValue(refused);
+    const user = await openJobs();
+    const message = /no storage allowance left for results\. Ask your administrator to raise it\./;
+    expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent(message);
+    await user.click(screen.getByRole('button', { name: 'Inspect job for Run A' }));
+    expect(await screen.findByLabelText('Job detail')).toHaveTextContent(message);
+    expect(screen.queryByText('storage_refused')).toBeNull();
+  });
 });
 
 describe('Response job polling', () => {
