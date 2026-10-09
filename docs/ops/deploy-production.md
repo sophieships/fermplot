@@ -276,6 +276,7 @@ PUBLIC_APP_URL=https://alpha.fermplot.com
 ALLOWED_ORIGINS=https://alpha.fermplot.com
 WORKSPACE_ENFORCEMENT_ENABLED=true
 IMAGE_TAG=sha-<short>
+DEMO_USER_EMAIL=demo@fermplot.com
 EMAIL_BACKEND=console
 JWT_ACCESS_TTL_SECONDS=3600
 RATE_LIMIT_ACCESS_REQUEST=1/minute
@@ -446,6 +447,31 @@ synthetic.
 
 That is the `--profile qa` default: ten runs, a few MB. The 1,000-run company-history
 corpus is section (o) and needs the metric catalog of section (n) first.
+
+**Demo entry.** `/demo` signs a visitor in, without credentials, as the account
+`DEMO_USER_EMAIL` names (`demo@fermplot.com` on alpha), and the login page offers
+"Try the demo" while that works. `POST /api/users` cannot create it, because that
+endpoint always sets a password, so create it from the container once the demo
+workspace exists:
+
+```bash
+ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec backend python -m app.db.ensure_demo_user --workspace-slug demo-lab'
+```
+
+It reads the address from `DEMO_USER_EMAIL` (or `--email`), creates the account with
+no password, and makes it a `viewer` of the named workspace (default `demo-lab`). It
+is idempotent, and it refuses, writing nothing, when the address belongs to an
+account with a password, a platform role or another membership. The backend applies
+the same check on every demo request: if anyone later grants the account more than
+`viewer` on one workspace, `/api/auth/demo` answers `503` and the login page hides
+the button. `GET https://alpha.fermplot.com/api/auth/demo` answering
+`{"available":true}` is the check that the entry works.
+
+Demo sessions cannot be renewed after `DEMO_SESSION_HOURS` (default 4), each visitor
+address has its own rate budget, and `/forgot-password` never mails the demo address.
+To close the demo, unset `DEMO_USER_EMAIL` and recreate the backend, or deactivate the
+account with `PATCH /api/users/{id}` `{"is_active": false}`, which also ends its
+sessions.
 
 ---
 
