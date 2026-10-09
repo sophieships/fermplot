@@ -69,6 +69,15 @@ variable "dns_cutover" {
   default     = false
 }
 
+variable "ses_region" {
+  description = "SES region with production access and the verified fermplot.com identity; alpha sends cross-region."
+  default     = "us-east-1"
+}
+
+variable "ses_configuration_set" {
+  default = "fermplot-beta"
+}
+
 variable "backup_bucket" {
   type    = string
   default = "fermplot-backups-695259538164"
@@ -155,6 +164,28 @@ resource "aws_iam_role_policy" "backups" {
         Resource = "arn:aws:s3:::${var.backup_bucket}/alpha/*"
       },
     ]
+  })
+}
+
+data "aws_caller_identity" "current" {}
+
+# Invites, password resets and access-request notices: EMAIL_BACKEND=ses in .env.prod.
+resource "aws_iam_role_policy" "ses_send" {
+  name = "fermplot-ses-send"
+  role = aws_iam_role.alpha.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "SendAsNoreply"
+      Effect = "Allow"
+      Action = ["ses:SendEmail"]
+      Resource = [
+        "arn:aws:ses:${var.ses_region}:${data.aws_caller_identity.current.account_id}:identity/fermplot.com",
+        "arn:aws:ses:${var.ses_region}:${data.aws_caller_identity.current.account_id}:configuration-set/${var.ses_configuration_set}",
+      ]
+      Condition = { StringEquals = { "ses:FromAddress" = "noreply@fermplot.com" } }
+    }]
   })
 }
 
