@@ -25,7 +25,7 @@ const principal: Principal = {
   display_name: 'Demo visitor',
   principal_type: 'user',
   roles: [],
-  email: 'demo@fermplot.com',
+  email: null,
   platform_roles: [],
   workspaces: [],
   active_workspace: null,

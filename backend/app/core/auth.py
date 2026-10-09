@@ -337,6 +337,8 @@ def _resolve_user_principal(db: Session, user: User) -> Principal:
         ) from None
     principal = Principal.from_user(user, [role_name for (role_name,) in role_rows])
     principal.demo = is_demo_address(user.email)
+    if principal.demo:
+        principal.email = None
     return principal
 
 

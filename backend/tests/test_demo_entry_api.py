@@ -93,13 +93,16 @@ def test_a_visitor_gets_a_viewer_session_on_the_demo_workspace(demo):
 
     assert answered.status_code == 200, answered.text
     body = answered.json()
-    assert body["email"] == DEMO_EMAIL
+    assert DEMO_EMAIL not in answered.text
     assert body["demo"] is True
     assert body["platform_roles"] == []
     assert body["active_workspace"]["id"] == str(DEMO_WORKSPACE)
     assert body["active_workspace"]["role"] == "viewer"
     assert {"fermplot_access", "fermplot_refresh"} <= set(client.cookies.keys())
-    assert client.get("/api/auth/me").json()["demo"] is True
+    me = client.get("/api/auth/me")
+    assert me.json()["demo"] is True
+    assert DEMO_EMAIL not in me.text
+    assert DEMO_EMAIL not in client.post("/api/auth/refresh").text
 
 
 @pytest.mark.parametrize(
