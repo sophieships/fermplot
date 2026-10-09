@@ -34,6 +34,9 @@ services:
       - PUBLIC_APP_URL=${PUBLIC_APP_URL:-https://alpha.fermplot.com}
       - RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=${RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES:-}
       - DEMO_WORKSPACE_SLUG=${DEMO_WORKSPACE_SLUG:-demo-lab}
+      # Unset means no demo entry: POST /api/auth/demo answers 404.
+      - DEMO_USER_EMAIL=${DEMO_USER_EMAIL:-}
+      - DEMO_SESSION_HOURS=${DEMO_SESSION_HOURS:-4}
       # On, unlike elsewhere: docker/db/init-app-role.sql is mounted only by docker-compose.dev.yml,
       # so here `fermplot_app` does not exist until the entrypoint runs `python -m app.db.app_role`.
       # Without it the first `up -d` fails readiness with a password error. Needs both DSNs.

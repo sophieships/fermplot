@@ -705,7 +705,7 @@ def test_owner_discovery_is_bounded_workspace_local_and_active_human_only(planni
         str(membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)),
         str(membership_id(WORKSPACE_ADMIN_USER_ID, DEVELOPMENT_SANDBOX_ID)),
     }
-    assert all(row["is_active"] is True and row["email"] for row in options)
+    assert all(row["is_active"] is True for row in options)
     assert response.headers["Cache-Control"] == "private, no-store"
     page = client.get("/api/experiments/owners?limit=1&offset=1")
     assert page.json()["total"] == 2

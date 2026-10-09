@@ -12,9 +12,11 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.rate_limit import budget_identity
+from app.core.demo_access import is_demo_address
+from app.core.rate_limit import _get_client_ip, budget_identity
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
+from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.models.domain import (
     Role,
@@ -205,9 +207,16 @@ def _resolve_dev_persona(db: Session, request: Request) -> Principal:
 
 
 def charge_to_principal(request: Request, principal: Principal) -> Principal:
-    """Key this request's shared rate budget to the principal rather than its credential."""
+    """Key this request's shared rate budget to the principal rather than its credential.
+
+    Every demo visitor signs in as the same account, so the demo principal's budget is
+    also keyed by client address: one visitor cannot exhaust it for the rest.
+    """
     if principal.registered:
-        request.state.budget_identity = budget_identity(principal.id)
+        identity = budget_identity(principal.id)
+        if principal.demo:
+            identity = f"{identity}:{_get_client_ip(request)}"
+        request.state.budget_identity = identity
     return principal
 
 
@@ -326,7 +335,11 @@ def _resolve_user_principal(db: Session, user: User) -> Principal:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
         ) from None
-    return Principal.from_user(user, [role_name for (role_name,) in role_rows])
+    principal = Principal.from_user(user, [role_name for (role_name,) in role_rows])
+    principal.demo = is_demo_address(user.email)
+    if principal.demo:
+        principal.email = None
+    return principal
 
 
 def _parse_workspace_id(raw_workspace_id: str | None) -> UUID | None:
@@ -438,9 +451,13 @@ def resolve_workspace_context(
     if principal.delegated is not None and active_workspace is not None:
         active_workspace = _delegated_workspace(principal, active_workspace)
 
+    example_slug = demo_workspace_slug()
+    example = next((workspace for workspace in workspaces if workspace.slug == example_slug), None)
+
     return principal.model_copy(
         update={
             "workspaces": workspaces,
+            "example_workspace_id": example.id if example is not None else None,
             "active_workspace": active_workspace,
             "context_required": context_required,
         }

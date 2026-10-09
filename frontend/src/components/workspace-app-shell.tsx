@@ -2,6 +2,7 @@
 
 import { AppSidebar } from '@/components/app-sidebar';
 import { BreadcrumbTitleProvider } from '@/components/breadcrumb-title-provider';
+import { DemoBanner } from '@/components/demo-banner';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provider';
 import { HelpModal } from '@/components/modals/help-modal';
@@ -71,6 +72,7 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
               table scrolls the page sideways under the fixed sidebar. */}
           <SidebarInset className="min-w-0">
             <SiteHeader />
+            <DemoBanner />
             <StaleCatalogueBanner />
             {/* min-h-0: lets a page that scrolls its own body (the runs table) size against this
                 box instead of overflowing it. */}

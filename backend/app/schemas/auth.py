@@ -40,6 +40,12 @@ class DelegatedGrant(BaseModel):
     expires_at: datetime
 
 
+class DemoAvailability(BaseModel):
+    """Whether this deployment can start a demo session right now."""
+
+    available: bool
+
+
 class Principal(BaseModel):
     """Authenticated principal shared across human and service actors."""
 
@@ -53,8 +59,10 @@ class Principal(BaseModel):
     platform_roles: list[str] = Field(default_factory=list)
     workspaces: list[WorkspaceAccess] = Field(default_factory=list)
     active_workspace: WorkspaceAccess | None = None
+    example_workspace_id: UUID | None = None
     context_required: bool = False
     catalogue_stale: bool = False
+    demo: bool = False
     registered: bool = Field(default=True, exclude=True)
     credential_type: Literal["session", "api_key", "delegated"] | None = Field(
         default=None, exclude=True

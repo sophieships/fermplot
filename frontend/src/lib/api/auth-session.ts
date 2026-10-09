@@ -9,6 +9,7 @@ const AUTH_ROUTE_PREFIXES = [
   '/invite',
   '/forgot-password',
   '/reset-password',
+  '/demo',
 ] as const;
 
 // Endpoints whose 401 is an answer, not an expired session: refreshing on a refused login
@@ -22,6 +23,7 @@ const NO_REFRESH_ENDPOINTS = [
   '/auth/invite',
   '/auth/forgot-password',
   '/auth/password-reset',
+  '/auth/demo',
 ] as const;
 
 const PLACEHOLDER_ORIGIN = 'http://placeholder.invalid';

@@ -8,7 +8,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { LoginForm } from '../components/login-form';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
-  authAPI: { login: vi.fn() },
+  authAPI: { login: vi.fn(), demoAvailability: vi.fn() },
 }));
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -35,6 +35,8 @@ const principal: Principal = {
   workspaces: [],
   active_workspace: null,
   catalogue_stale: false,
+  demo: false,
+  example_workspace_id: null,
   context_required: false,
 };
 
@@ -50,6 +52,7 @@ describe('LoginForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     navigation.search = '';
+    vi.mocked(authAPI.demoAvailability).mockResolvedValue({ available: false });
     vi.mocked(useCurrentUser).mockReturnValue({
       signIn,
       isAuthenticated: false,
@@ -72,6 +75,28 @@ describe('LoginForm', () => {
     });
     expect(signIn).toHaveBeenCalledWith(principal);
     expect(navigation.replace).toHaveBeenCalledWith('/runs');
+  });
+
+  it('offers the demo only when the server says it is available', async () => {
+    vi.mocked(authAPI.demoAvailability).mockResolvedValue({ available: true });
+    render(<LoginForm />);
+
+    expect(await screen.findByRole('link', { name: 'Try the demo' })).toHaveAttribute(
+      'href',
+      '/demo'
+    );
+  });
+
+  it.each([
+    ['unavailable', () => Promise.resolve({ available: false })],
+    ['unreachable', () => Promise.reject(new APIError(503, 'Service Unavailable'))],
+  ])('hides the demo when the server reports it %s', async (_case, answer) => {
+    vi.mocked(authAPI.demoAvailability).mockImplementation(answer);
+    render(<LoginForm />);
+
+    await waitFor(() => expect(authAPI.demoAvailability).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.queryByRole('link', { name: 'Try the demo' })).not.toBeInTheDocument();
   });
 
   it('shows one generic message on 401 and keeps the field values', async () => {

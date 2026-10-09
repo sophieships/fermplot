@@ -1,0 +1,474 @@
+"""The read-only demo entry on PostgreSQL: who it serves, what it can do, how it ends."""
+
+from __future__ import annotations
+
+import re
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+from app.core import mail
+from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
+from app.db.ensure_demo_user import DemoUserError, deactivate_demo_user, ensure_demo_user
+from app.main import app
+from app.models.domain import (
+    Experiment,
+    Role,
+    Run,
+    User,
+    UserRole,
+    Workspace,
+    WorkspaceMembership,
+)
+from tests.password_fixtures import suite_password_hash
+
+pytestmark = pytest.mark.integration
+
+DEMO_EMAIL = "demo@fermplot.test"
+OTHER_EMAIL = "scientist@fermplot.test"
+DEMO_WORKSPACE = UUID("00000000-0000-0000-0000-00000000de01")
+OTHER_WORKSPACE = UUID("00000000-0000-0000-0000-00000000de02")
+DEMO_RUN = UUID("00000000-0000-0000-0000-00000000de11")
+DEMO_STUDY = UUID("00000000-0000-0000-0000-00000000de21")
+
+
+def _role_id(db: Session, name: str) -> UUID:
+    return db.query(Role.id).filter(Role.name == name).scalar()
+
+
+@pytest.fixture
+def demo(guarded_database, monkeypatch):
+    """Seed a demo workspace with one run and study, and its password-less viewer."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
+    monkeypatch.setenv("JWT_SECRET", "demo-entry-suite-secret-of-sufficient-length")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
+    monkeypatch.setenv("DEMO_USER_EMAIL", DEMO_EMAIL)
+    monkeypatch.delenv("DEMO_SESSION_HOURS", raising=False)
+    monkeypatch.setenv("DEMO_WORKSPACE_SLUG", "demo-lab")
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        db.add_all(
+            [
+                Workspace(id=DEMO_WORKSPACE, slug="demo-lab", name="Demo Lab", status="active"),
+                Workspace(id=OTHER_WORKSPACE, slug="private", name="Private", status="active"),
+            ]
+        )
+        db.flush()
+        db.add(Run(id=DEMO_RUN, workspace_id=DEMO_WORKSPACE, name="demo run", status="completed"))
+        db.add(Experiment(id=DEMO_STUDY, workspace_id=DEMO_WORKSPACE, name="Demo study"))
+        db.add(User(email=OTHER_EMAIL, display_name="Scientist", is_active=True))
+        db.commit()
+        ensure_demo_user(db, email=DEMO_EMAIL)
+    with TestClient(app) as client:
+        yield client, engine
+    engine.dispose()
+
+
+def _demo_user(db: Session) -> User:
+    return db.query(User).filter(User.email == DEMO_EMAIL).one()
+
+
+def _start(client: TestClient, ip: str = "198.51.100.1"):
+    return client.post("/api/auth/demo", headers={"X-Real-IP": ip})
+
+
+def _available(client: TestClient) -> bool:
+    answered = client.get("/api/auth/demo")
+    assert answered.status_code == 200
+    return answered.json()["available"]
+
+
+def test_a_visitor_gets_a_viewer_session_on_the_demo_workspace(demo):
+    client, _ = demo
+
+    assert _available(client) is True
+    answered = _start(client)
+
+    assert answered.status_code == 200, answered.text
+    body = answered.json()
+    assert DEMO_EMAIL not in answered.text
+    assert body["demo"] is True
+    assert body["platform_roles"] == []
+    assert body["active_workspace"]["id"] == str(DEMO_WORKSPACE)
+    assert body["active_workspace"]["role"] == "viewer"
+    assert {"fermplot_access", "fermplot_refresh"} <= set(client.cookies.keys())
+    me = client.get("/api/auth/me")
+    assert me.json()["demo"] is True
+    assert DEMO_EMAIL not in me.text
+    assert DEMO_EMAIL not in client.post("/api/auth/refresh").text
+
+
+@pytest.mark.parametrize(
+    ("slug", "expected"), [("demo-lab", str(DEMO_WORKSPACE)), ("private", None)]
+)
+def test_the_principal_names_the_example_workspace_only_to_its_members(
+    demo, monkeypatch, slug, expected
+):
+    client, _ = demo
+    assert _start(client).status_code == 200
+    monkeypatch.setenv("DEMO_WORKSPACE_SLUG", slug)
+
+    assert client.get("/api/auth/me").json()["example_workspace_id"] == expected
+
+
+def test_the_demo_session_reads_the_workspace_and_writes_nothing(demo):
+    client, _ = demo
+    assert _start(client).status_code == 200
+
+    runs = client.get("/api/runs")
+    experiments = client.get("/api/experiments")
+    assert runs.status_code == 200
+    assert str(DEMO_RUN) in runs.text
+    assert experiments.status_code == 200
+    assert str(DEMO_STUDY) in experiments.text
+
+    upload = client.post(
+        "/api/upload", files={"file": ("probe.csv", b"time,od\n0,1\n", "text/csv")}
+    )
+    board = client.post(
+        "/api/boards",
+        json={"title": "Draft", "mode": "document", "items": []},
+        headers={"Idempotency-Key": f"demo-board-{uuid4().hex}"},
+    )
+    export = client.post(
+        f"/api/report-publications/{uuid4()}/exports",
+        json={"format": "html"},
+        headers={"Idempotency-Key": f"demo-export-{uuid4().hex}"},
+    )
+    assert [upload.status_code, board.status_code, export.status_code] == [403, 403, 403]
+
+
+def test_the_demo_session_reads_no_other_members_address(demo):
+    client, engine = demo
+    with Session(engine) as db:
+        scientist = db.query(User).filter(User.email == OTHER_EMAIL).one()
+        membership = WorkspaceMembership(
+            workspace_id=DEMO_WORKSPACE,
+            user_id=scientist.id,
+            role_id=_role_id(db, "scientist"),
+            is_active=True,
+        )
+        db.add(membership)
+        db.flush()
+        db.get(Experiment, DEMO_STUDY).owner_membership_id = membership.id
+        db.commit()
+    assert _start(client).status_code == 200
+
+    owners = client.get("/api/experiments/owners")
+    by_address = client.get("/api/experiments/owners", params={"search": "scientist@"})
+    reads = [
+        owners,
+        by_address,
+        client.get("/api/experiments"),
+        client.get(f"/api/experiments/{DEMO_STUDY}"),
+        client.get(f"/api/experiments/{DEMO_STUDY}/activity"),
+        client.get("/api/runs"),
+        client.get(f"/api/runs/{DEMO_RUN}"),
+    ]
+
+    assert [read.status_code for read in reads] == [200] * len(reads)
+    assert "Scientist" in {row["display_name"] for row in owners.json()["owners"]}
+    assert by_address.json()["total"] == 0
+    assert all(OTHER_EMAIL not in read.text for read in reads)
+
+
+def test_the_demo_session_cannot_select_another_workspace(demo):
+    client, _ = demo
+    assert _start(client).status_code == 200
+
+    answered = client.get("/api/runs", headers={"X-Workspace-ID": str(OTHER_WORKSPACE)})
+
+    assert answered.status_code == 404
+    assert answered.json()["detail"] == {"code": "workspace_not_found"}
+
+
+def test_starting_demo_sessions_is_rate_limited_per_address(demo, monkeypatch):
+    client, _ = demo
+    burst = int(re.match(r"\s*(\d+)", LOGIN_LIMIT).group(1))
+    monkeypatch.setattr(limiter, "enabled", True)
+    limiter.reset()
+
+    first = [_start(client, ip="203.0.113.9").status_code for _ in range(burst + 1)]
+    second = _start(TestClient(app), ip="203.0.113.10")
+    limiter.reset()
+
+    assert first[:burst] == [200] * burst
+    assert first[-1] == 429
+    assert second.status_code == 200
+
+
+def test_another_users_session_is_unaffected_by_the_demo_flag(demo):
+    client, engine = demo
+    with Session(engine) as db:
+        db.execute(
+            text("UPDATE users SET password_hash = :hash WHERE email = :email"),
+            {"hash": suite_password_hash("scientist-suite-password"), "email": OTHER_EMAIL},
+        )
+        db.commit()
+
+    answered = client.post(
+        "/api/auth/login", json={"email": OTHER_EMAIL, "password": "scientist-suite-password"}
+    )
+
+    assert answered.status_code == 200
+    assert answered.json()["demo"] is False
+
+
+def test_a_signed_in_user_keeps_their_session_when_asking_for_the_demo(demo):
+    client, engine = demo
+    with Session(engine) as db:
+        db.execute(
+            text("UPDATE users SET password_hash = :hash WHERE email = :email"),
+            {"hash": suite_password_hash("scientist-suite-password"), "email": OTHER_EMAIL},
+        )
+        db.commit()
+    signed_in = client.post(
+        "/api/auth/login", json={"email": OTHER_EMAIL, "password": "scientist-suite-password"}
+    )
+    assert signed_in.status_code == 200
+    client.cookies.delete("fermplot_access")
+
+    answered = _start(client)
+
+    assert answered.status_code == 409
+    assert answered.json()["detail"] == {"code": "signed_in"}
+    assert answered.headers.get_list("set-cookie") == []
+    assert client.post("/api/auth/refresh").json()["email"] == OTHER_EMAIL
+
+
+def test_a_demo_visitor_can_open_the_demo_again(demo):
+    client, _ = demo
+    assert _start(client).status_code == 200
+
+    assert _start(client).status_code == 200
+
+
+def test_without_the_setting_there_is_no_demo(demo, monkeypatch):
+    client, _ = demo
+    monkeypatch.delenv("DEMO_USER_EMAIL")
+
+    answered = _start(client)
+
+    assert answered.status_code == 404
+    assert answered.headers.get_list("set-cookie") == []
+    assert _available(client) is False
+
+
+def _grant_admin_role(db: Session, user: User) -> None:
+    db.query(WorkspaceMembership).filter(WorkspaceMembership.user_id == user.id).update(
+        {WorkspaceMembership.role_id: _role_id(db, "admin")}
+    )
+
+
+def _set_password(db: Session, user: User) -> None:
+    user.password_hash = suite_password_hash("demo-suite-password")
+
+
+def _add_second_membership(db: Session, user: User) -> None:
+    db.add(
+        WorkspaceMembership(
+            workspace_id=OTHER_WORKSPACE,
+            user_id=user.id,
+            role_id=_role_id(db, "viewer"),
+            is_active=True,
+        )
+    )
+
+
+def _grant_platform_role(db: Session, user: User) -> None:
+    db.add(UserRole(user_id=user.id, role_id=_role_id(db, "admin")))
+
+
+def _deactivate(db: Session, user: User) -> None:
+    user.is_active = False
+
+
+def _point_at_missing_account(db: Session, user: User) -> None:
+    user.email = "renamed@fermplot.test"
+
+
+@pytest.mark.parametrize(
+    "misconfigure",
+    [
+        _grant_admin_role,
+        _set_password,
+        _add_second_membership,
+        _grant_platform_role,
+        _deactivate,
+        _point_at_missing_account,
+    ],
+)
+def test_a_misconfigured_demo_account_is_never_served(demo, misconfigure):
+    client, engine = demo
+    with Session(engine) as db:
+        misconfigure(db, _demo_user(db))
+        db.commit()
+
+    answered = _start(client)
+
+    assert answered.status_code == 503
+    assert answered.json()["detail"] == {"code": "demo_unavailable"}
+    assert answered.headers.get_list("set-cookie") == []
+    assert _available(client) is False
+
+
+@pytest.mark.parametrize(
+    "misconfigure",
+    [_grant_admin_role, _set_password, _add_second_membership, _grant_platform_role],
+)
+def test_an_open_demo_session_stops_refreshing_once_the_account_is_misconfigured(
+    demo, misconfigure
+):
+    client, engine = demo
+    assert _start(client).status_code == 200
+    with Session(engine) as db:
+        misconfigure(db, _demo_user(db))
+        db.commit()
+
+    refused = client.post("/api/auth/refresh")
+
+    assert refused.status_code == 401
+    assert refused.json()["detail"] == {"code": "invalid_refresh_token"}
+    with Session(engine) as db:
+        live = db.execute(
+            text("SELECT count(*) FROM user_sessions WHERE user_id = :id AND revoked_at IS NULL"),
+            {"id": _demo_user(db).id},
+        ).scalar()
+    assert live == 0
+
+
+def test_a_cross_origin_page_cannot_start_a_demo_session(demo):
+    client, _ = demo
+
+    answered = client.post("/api/auth/demo", headers={"Origin": "https://evil.example"})
+
+    assert answered.status_code == 403
+    assert answered.headers.get_list("set-cookie") == []
+
+
+def test_one_visitor_signing_out_leaves_another_signed_in(demo):
+    first, _ = demo
+    second = TestClient(app)
+    assert _start(first).status_code == 200
+    assert _start(second, ip="198.51.100.2").status_code == 200
+
+    assert first.post("/api/auth/logout").status_code == 204
+
+    assert second.post("/api/auth/refresh").status_code == 200
+    assert first.post("/api/auth/refresh").status_code == 401
+
+
+def test_a_demo_session_is_not_refreshed_past_its_cap(demo, monkeypatch):
+    client, engine = demo
+    monkeypatch.setenv("DEMO_SESSION_HOURS", "2")
+    assert _start(client).status_code == 200
+    with Session(engine) as db:
+        db.execute(
+            text("UPDATE user_sessions SET created_at = created_at - :age"),
+            {"age": timedelta(hours=2, minutes=1)},
+        )
+        db.commit()
+
+    refused = client.post("/api/auth/refresh")
+
+    assert refused.status_code == 401
+    assert refused.json()["detail"] == {"code": "invalid_refresh_token"}
+
+
+def test_a_demo_session_inside_its_cap_refreshes(demo, monkeypatch):
+    client, engine = demo
+    monkeypatch.setenv("DEMO_SESSION_HOURS", "2")
+    assert _start(client).status_code == 200
+    with Session(engine) as db:
+        db.execute(
+            text("UPDATE user_sessions SET created_at = created_at - :age"),
+            {"age": timedelta(hours=1, minutes=59)},
+        )
+        db.commit()
+
+    assert client.post("/api/auth/refresh").status_code == 200
+
+
+def test_each_demo_visitor_has_their_own_rate_budget(demo, monkeypatch):
+    client, _ = demo
+    assert _start(client).status_code == 200
+    burst = int(re.match(r"\s*(\d+)", AUTH_LIMIT).group(1))
+    monkeypatch.setattr(limiter, "enabled", True)
+    limiter.reset()
+
+    first = [
+        client.get("/api/auth/me", headers={"X-Real-IP": "203.0.113.1"}).status_code
+        for _ in range(burst + 1)
+    ]
+    second = client.get("/api/auth/me", headers={"X-Real-IP": "203.0.113.2"})
+    limiter.reset()
+
+    assert first[:burst] == [200] * burst
+    assert first[-1] == 429
+    assert second.status_code == 200
+
+
+def test_deactivating_the_demo_account_ends_its_sessions_at_once(demo):
+    client, engine = demo
+    assert _start(client).status_code == 200
+    with Session(engine) as db:
+        _demo_user(db).is_active = False
+        db.commit()
+
+    assert client.get("/api/runs").status_code == 401
+
+
+def test_closing_the_demo_ends_open_sessions_even_after_the_setting_is_gone(
+    demo, monkeypatch
+):
+    client, engine = demo
+    assert _start(client).status_code == 200
+    with Session(engine) as db:
+        assert deactivate_demo_user(db, email=DEMO_EMAIL) == 1
+    monkeypatch.delenv("DEMO_USER_EMAIL")
+
+    assert client.get("/api/runs").status_code == 401
+    assert client.post("/api/auth/refresh").status_code == 401
+
+
+def test_forgot_password_never_mails_the_demo_address(demo, monkeypatch):
+    client, _ = demo
+    sent: list[str] = []
+    monkeypatch.setattr(mail, "send_email", lambda *, to, **_: sent.append(to) or True)
+
+    demo_answer = client.post("/api/auth/forgot-password", json={"email": DEMO_EMAIL})
+    other_answer = client.post("/api/auth/forgot-password", json={"email": OTHER_EMAIL})
+
+    assert demo_answer.status_code == other_answer.status_code == 202
+    assert demo_answer.json() == other_answer.json()
+    assert sent == [OTHER_EMAIL]
+
+
+def test_provisioning_refuses_to_turn_a_real_account_into_the_demo(demo):
+    _, engine = demo
+    with Session(engine) as db:
+        db.query(User).filter(User.email == OTHER_EMAIL).one().password_hash = suite_password_hash(
+            "scientist-suite-password"
+        )
+        db.commit()
+
+        with pytest.raises(DemoUserError, match="has a password"):
+            ensure_demo_user(db, email=OTHER_EMAIL)
+
+        other = db.query(User).filter(User.email == OTHER_EMAIL).one()
+        assert db.query(WorkspaceMembership).filter_by(user_id=other.id).count() == 0
+
+
+def test_provisioning_twice_changes_nothing(demo):
+    _, engine = demo
+    with Session(engine) as db:
+        result = ensure_demo_user(db, email=DEMO_EMAIL)
+
+    assert result.changes == ()

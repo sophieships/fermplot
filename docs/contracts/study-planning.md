@@ -111,3 +111,10 @@ the same unit/run/experiment/workspace, and the Run home must agree. Existing da
 validated before enforcement; migration never invents binding timestamps or evidence.
 Commands flush Run home before binding a unit and clear unit pointers before unhoming
 a Run, preserving the original immediate home guards and their demonstrated lock order.
+
+## Owner directory without addresses (2026-10-08)
+
+GET /api/experiments/owners returns membership ID and display name only, and its search
+matches display names only. Viewer authority covers every approved alpha user and the
+anonymous demo session on the shared example workspace, so the directory never carries
+or matches another member's email address.

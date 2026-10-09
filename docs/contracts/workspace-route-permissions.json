@@ -9,6 +9,8 @@
   "POST /api/auth/request-access": "public",
   "GET /api/auth/invite": "public",
   "POST /api/auth/accept-invite": "public",
+  "GET /api/auth/demo": "public",
+  "POST /api/auth/demo": "public",
   "POST /api/auth/forgot-password": "public",
   "GET /api/auth/password-reset": "public",
   "POST /api/auth/password-reset": "public",

@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { safeNextPath } from '@/lib/api/auth-session';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
+import { logError } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 // One string for every credential failure: the backend answers 401 identically so sign-in
@@ -42,6 +43,23 @@ export function LoginForm(): React.ReactElement {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [demoAvailable, setDemoAvailable] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    authAPI
+      .demoAvailability()
+      .then(({ available }) => {
+        if (current) setDemoAvailable(available);
+      })
+      // No answer is not an offer: the button stays hidden.
+      .catch((error: unknown) =>
+        logError(error, { context: 'auth', operation: 'demoAvailability' })
+      );
+    return () => {
+      current = false;
+    };
+  }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -115,6 +133,11 @@ export function LoginForm(): React.ReactElement {
               Request access
             </Link>
           </p>
+          {demoAvailable && (
+            <Button asChild variant="outline" className="w-full">
+              <Link href="/demo">Try the demo</Link>
+            </Button>
+          )}
         </CardFooter>
       </form>
     </Card>

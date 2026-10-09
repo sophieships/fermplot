@@ -16,8 +16,10 @@ export const PrincipalSchema = z.object({
   platform_roles: z.array(z.string().min(1)),
   workspaces: z.array(WorkspaceAccessSchema),
   active_workspace: WorkspaceAccessSchema.nullable(),
+  example_workspace_id: z.string().uuid().nullable(),
   context_required: z.boolean(),
   catalogue_stale: z.boolean(),
+  demo: z.boolean(),
 });
 
 export type WorkspaceAccess = z.infer<typeof WorkspaceAccessSchema>;
@@ -64,6 +66,10 @@ export const ForgotPasswordResponseSchema = z.object({
   status: z.literal('received'),
 });
 
+export const DemoAvailabilitySchema = z.object({
+  available: z.boolean(),
+});
+
 export const PasswordResetPreviewSchema = z.object({
   email: z.string().email(),
   display_name: z.string().min(1),
@@ -74,6 +80,7 @@ export const PasswordResetRequestSchema = z.object({
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
 });
 
+export type DemoAvailability = z.infer<typeof DemoAvailabilitySchema>;
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 export type ForgotPassword = z.infer<typeof ForgotPasswordSchema>;
 export type PasswordResetPreview = z.infer<typeof PasswordResetPreviewSchema>;

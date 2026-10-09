@@ -21,6 +21,7 @@ const toastMocks = vi.hoisted(() => ({
 const authMocks = vi.hoisted(() => ({
   role: 'admin' as string | undefined,
   workspaces: [] as { id: string; slug: string; name: string; role: string }[],
+  exampleWorkspaceId: null as string | null,
   selectWorkspace: vi.fn(async () => {}),
 }));
 
@@ -60,6 +61,7 @@ vi.mock('@/providers/auth-provider', () => ({
     principal: {
       active_workspace: { id: 'active-workspace', role: authMocks.role },
       workspaces: authMocks.workspaces,
+      example_workspace_id: authMocks.exampleWorkspaceId,
     },
   }),
 }));
@@ -269,6 +271,7 @@ describe('RunsViewContent filtered export', () => {
     navigationMocks.searchParams = new URLSearchParams('status=completed');
     authMocks.role = 'admin';
     authMocks.workspaces = [];
+    authMocks.exampleWorkspaceId = null;
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
@@ -404,6 +407,7 @@ describe('RunsViewContent bulk archive', () => {
     vi.clearAllMocks();
     authMocks.role = 'admin';
     authMocks.workspaces = [];
+    authMocks.exampleWorkspaceId = null;
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
@@ -608,6 +612,7 @@ describe('RunsView empty and failed states', () => {
     navigationMocks.searchParams = new URLSearchParams();
     authMocks.role = 'admin';
     authMocks.workspaces = [];
+    authMocks.exampleWorkspaceId = null;
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
@@ -627,8 +632,9 @@ describe('RunsView empty and failed states', () => {
     const user = userEvent.setup();
     authMocks.workspaces = [
       { id: 'active-workspace', slug: 'acme-bio', name: 'Acme Bio', role: 'admin' },
-      { id: 'demo-workspace', slug: 'demo-lab', name: 'Demo Lab', role: 'viewer' },
+      { id: 'demo-workspace', slug: 'alpha-studies', name: 'Alpha Studies', role: 'viewer' },
     ];
+    authMocks.exampleWorkspaceId = 'demo-workspace';
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
     renderWithProviders(<RunsView />);
@@ -655,6 +661,7 @@ describe('RunsView empty and failed states', () => {
     authMocks.workspaces = [
       { id: 'active-workspace', slug: 'demo-lab', name: 'Demo Lab', role: 'viewer' },
     ];
+    authMocks.exampleWorkspaceId = 'active-workspace';
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
     renderWithProviders(<RunsView />);

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import (
@@ -32,6 +33,15 @@ from app.core.auth import (
     get_auth_mode,
     get_principal_context,
     resolve_workspace_context,
+)
+from app.core.demo_access import (
+    DemoAccountUnsafeError,
+    DemoNotConfiguredError,
+    demo_account_problem,
+    demo_configured,
+    demo_session_lifetime,
+    is_demo_address,
+    resolve_demo_account,
 )
 from app.core.passwords import (
     MIN_PASSWORD_LENGTH,
@@ -64,7 +74,7 @@ from app.schemas.access_requests import (
     AccessRequestSubmit,
     InvitePreview,
 )
-from app.schemas.auth import Principal
+from app.schemas.auth import DemoAvailability, Principal
 from app.schemas.auth_credentials import LoginRequest
 from app.schemas.password_reset import (
     ForgotPasswordReceived,
@@ -88,9 +98,11 @@ from app.services.password_reset import (
 )
 from app.services.scientific_catalog import workspace_has_stale_catalogue
 from app.services.sessions import (
+    REASON_DEMO_UNSAFE,
     REASON_LOGOUT,
     REASON_PASSWORD_CHANGED,
     SessionError,
+    live_session_user,
     revoke_all_sessions_for_user,
     revoke_session,
     rotate_session,
@@ -112,6 +124,8 @@ INVALID_REFRESH_DETAIL = {"code": "invalid_refresh_token"}
 SESSION_LOGIN_UNAVAILABLE_DETAIL = {"code": "session_login_unavailable"}
 INVALID_INVITE_DETAIL = {"code": "invalid_invite"}
 INVALID_PASSWORD_RESET_DETAIL = {"code": "invalid_password_reset"}
+DEMO_UNAVAILABLE_DETAIL = {"code": "demo_unavailable"}
+SIGNED_IN_DETAIL = {"code": "signed_in"}
 
 
 def _cookies_require_https() -> bool:
@@ -225,6 +239,22 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
             MIN_PASSWORD_LENGTH,
             user.id,
         )
+
+
+def _session_cap(db: Session, user_id: UUID) -> timedelta | None:
+    """Return how long a session of this account may be refreshed, or ``None`` for no cap.
+
+    Raises:
+        DemoAccountUnsafeError: If this is the demo account and it no longer passes the
+            check ``POST /api/auth/demo`` makes before serving it.
+    """
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None or not is_demo_address(user.email):
+        return None
+    problem = demo_account_problem(db, user)
+    if problem is not None:
+        raise DemoAccountUnsafeError(problem)
+    return demo_session_lifetime()
 
 
 def _with_catalogue_stale(db: Session, principal: Principal) -> Principal:
@@ -375,13 +405,19 @@ def refresh_session(
         return _refused_refresh()
 
     try:
-        refresh_token = rotate_session(db, claims)
+        refresh_token = rotate_session(db, claims, max_age=_session_cap(db, claims.subject))
         # Committed before the user lookup below can fail: a detected reuse must stay
         # revoked and a rotation must stay rotated.
         db.commit()
     except SessionError as exc:
         db.commit()
         logger.warning("Refresh refused for user %s: %s", claims.subject, exc)
+        return _refused_refresh()
+    except DemoAccountUnsafeError as exc:
+        db.rollback()
+        revoke_all_sessions_for_user(db, claims.subject, reason=REASON_DEMO_UNSAFE)
+        db.commit()
+        logger.warning("Refresh refused for demo user %s: %s", claims.subject, exc)
         return _refused_refresh()
     except SQLAlchemyError:
         db.rollback()
@@ -403,6 +439,76 @@ def refresh_session(
     principal = _resolve_user_principal(db, user)
     assert claims.session_id is not None
     _set_session_cookies(response, user.id, refresh_token, session_id=claims.session_id)
+    return _with_catalogue_stale(db, resolve_workspace_context(db, principal, None))
+
+
+@router.get("/auth/demo", response_model=DemoAvailability)
+@limiter.limit(AUTH_LIMIT)
+def get_demo_availability(request: Request, db: Session = Depends(get_db)) -> DemoAvailability:
+    """Say whether ``POST /api/auth/demo`` would start a session right now.
+
+    Raises:
+        HTTPException: 503 if the identity store cannot be read.
+    """
+    if get_auth_mode() != AuthMode.JWT:
+        return DemoAvailability(available=False)
+    try:
+        resolve_demo_account(db)
+    except (DemoNotConfiguredError, DemoAccountUnsafeError):
+        return DemoAvailability(available=False)
+    except SQLAlchemyError:
+        logger.exception("Failed to resolve the demo account")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
+    return DemoAvailability(available=True)
+
+
+@router.post("/auth/demo", response_model=Principal)
+@limiter.limit(LOGIN_LIMIT)
+def start_demo_session(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> Principal:
+    """Start a session for the read-only demo account, without credentials.
+
+    Raises:
+        HTTPException: 404 when ``DEMO_USER_EMAIL`` is unset; 409 ``signed_in`` when the
+            request carries a live session of another account, which a link to ``/demo``
+            must not replace; 503 ``demo_unavailable``, with no cookies, when the account
+            could do more than view one workspace; 503 when session sign-in is not
+            configured or the identity store fails.
+    """
+    if not demo_configured():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    _require_session_mode()
+    try:
+        holder = live_session_user(db, request.cookies.get(JWT_REFRESH_COOKIE))
+        user = resolve_demo_account(db, lock=True)
+        if holder is not None and holder != user.id:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=SIGNED_IN_DETAIL)
+        principal = _resolve_user_principal(db, user)
+        session, refresh_token = start_session(db, user, request=request)
+        db.commit()
+    except DemoAccountUnsafeError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DEMO_UNAVAILABLE_DETAIL
+        ) from None
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to persist a demo session")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
+    _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
+    logger.info(
+        "Started demo session %s from %s", session.id, _get_client_ip(request)
+    )
     return _with_catalogue_stale(db, resolve_workspace_context(db, principal, None))
 
 
@@ -562,13 +668,15 @@ def forgot_password(
     """
     _require_session_mode()
     user = _find_user_by_email(db, payload.email)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or is_demo_address(user.email):
         logger.info(
-            "Password reset requested from %s for %s (account_found=%s, active=%s); nothing sent",
+            "Password reset requested from %s for %s (account_found=%s, active=%s, demo=%s); "
+            "nothing sent",
             _get_client_ip(request),
             user.id if user is not None else payload.email,
             user is not None,
             user.is_active if user is not None else None,
+            user is not None and is_demo_address(user.email),
         )
         return ForgotPasswordReceived()
 

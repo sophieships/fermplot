@@ -103,6 +103,31 @@ describe('WorkspaceAppShell', () => {
     );
   });
 
+  it('marks a demo session as read-only and links to the access request form', () => {
+    vi.mocked(useCurrentUser).mockReturnValue({
+      ...currentUser('principal:workspace-a'),
+      principal: { demo: true },
+    } as never);
+    render(<WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    expect(
+      screen.getByRole('status', { name: 'Demo workspace: read-only, simulated data.' })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Request access' })).toHaveAttribute(
+      'href',
+      '/request-access'
+    );
+  });
+
+  it('shows no demo banner to an ordinary session', () => {
+    vi.mocked(useCurrentUser).mockReturnValue({
+      ...currentUser('principal:workspace-a'),
+      principal: { demo: false },
+    } as never);
+    render(<WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    expect(screen.queryByText(/Demo workspace/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Request access' })).not.toBeInTheDocument();
+  });
+
   it('hides the repair link when current or switching workspaces', () => {
     const user = { ...currentUser('principal:workspace-a'), principal: { catalogue_stale: true } };
     vi.mocked(useCurrentUser).mockReturnValue(user as never);

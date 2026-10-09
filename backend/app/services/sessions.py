@@ -38,6 +38,8 @@ REASON_LOGOUT = "logout"
 REASON_REUSE = "reuse_detected"
 REASON_PASSWORD_CHANGED = "password_changed"
 REASON_DEACTIVATED = "deactivated"
+REASON_LIFETIME_EXCEEDED = "lifetime_exceeded"
+REASON_DEMO_UNSAFE = "demo_unsafe"
 
 
 class SessionError(Exception):
@@ -50,6 +52,10 @@ class SessionUnknownError(SessionError):
 
 class SessionRevokedError(SessionError):
     """The family was revoked earlier — by logout, a password change, or a detected reuse."""
+
+
+class SessionLifetimeExceededError(SessionError):
+    """The family is older than the account's session cap; presenting it revoked it."""
 
 
 class SessionReuseError(SessionError):
@@ -107,8 +113,12 @@ def _load_session(db: Session, session_id: UUID) -> UserSession | None:
     )
 
 
-def rotate_session(db: Session, claims: TokenClaims) -> str:
+def rotate_session(
+    db: Session, claims: TokenClaims, *, max_age: timedelta | None = None
+) -> str:
     """Exchange a presented refresh token for the family's next one.
+
+    ``max_age`` caps how long after it started the family may still be refreshed.
 
     Returns:
         The next encoded refresh token, or the current one without rotating
@@ -117,6 +127,8 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
     Raises:
         SessionUnknownError: If no row matches ``claims.session_id`` and subject.
         SessionRevokedError: If the family was already revoked.
+        SessionLifetimeExceededError: If the family is older than ``max_age``; the
+            family is revoked before this is raised.
         SessionReuseError: If the ``jti`` is neither current nor inside the
             grace; the family is revoked before this is raised.
     """
@@ -126,6 +138,13 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
     if session.revoked_at is not None:
         raise SessionRevokedError(
             f"Session {session.id} was revoked ({session.revoked_reason})"
+        )
+    if max_age is not None and utc_now() - session.created_at > max_age:
+        session.revoked_at = utc_now()
+        session.revoked_reason = REASON_LIFETIME_EXCEEDED
+        db.flush()
+        raise SessionLifetimeExceededError(
+            f"Session {session.id} is older than its {max_age} cap; revoked"
         )
     if (
         claims.token_id != session.current_token_id
@@ -178,6 +197,22 @@ def revoke_all_sessions_for_user(db: Session, user_id: UUID, *, reason: str) -> 
     if revoked:
         db.flush()
     return revoked
+
+
+def live_session_user(db: Session, raw_token: str | None) -> UUID | None:
+    """Return the account whose unrevoked session this refresh cookie names, if any."""
+    claims = session_from_refresh_cookie(raw_token)
+    if claims is None or claims.session_id is None:
+        return None
+    return (
+        db.query(UserSession.user_id)
+        .filter(
+            UserSession.id == claims.session_id,
+            UserSession.user_id == claims.subject,
+            UserSession.revoked_at.is_(None),
+        )
+        .scalar()
+    )
 
 
 def session_from_refresh_cookie(raw_token: str | None) -> TokenClaims | None:

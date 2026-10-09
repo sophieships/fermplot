@@ -9,6 +9,7 @@ const PUBLIC_PREFIXES = [
   '/invite',
   '/forgot-password',
   '/reset-password',
+  '/demo',
   '/api',
   '/_next',
 ] as const;

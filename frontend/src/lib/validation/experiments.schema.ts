@@ -68,7 +68,6 @@ export const ExperimentOwnersSchema = PageSchema.extend({
     z.object({
       membership_id: UuidSchema,
       display_name: z.string(),
-      email: z.string(),
       is_active: z.literal(true),
     })
   ),
