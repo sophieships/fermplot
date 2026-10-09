@@ -3,6 +3,7 @@
 ``POST /api/users`` always sets a password, so the account ``DEMO_USER_EMAIL`` names is
 provisioned here, from inside the container. The run refuses, and writes nothing, when
 the result would not pass the check ``POST /api/auth/demo`` makes before serving it.
+``--deactivate`` closes the demo: it deactivates the account and revokes its sessions.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from app.core.demo_access import DEMO_ROLE, DEMO_USER_EMAIL_ENV, demo_account_pr
 from app.core.emails import normalize_email
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.models.domain import Role, User, Workspace, WorkspaceMembership
+from app.services.sessions import REASON_DEACTIVATED, revoke_all_sessions_for_user
+from app.services.users import lock_user
 
 DEMO_DISPLAY_NAME = "Demo visitor"
 
@@ -110,6 +113,29 @@ def ensure_demo_user(
     )
 
 
+def deactivate_demo_user(db: Session, *, email: str) -> int:
+    """Deactivate the demo account, revoke every session it holds, and commit.
+
+    Returns:
+        How many live sessions were revoked.
+
+    Raises:
+        DemoUserError: If the address is unusable or no account holds it.
+    """
+    try:
+        normalized = normalize_email(email)
+    except ValueError as exc:
+        raise DemoUserError(str(exc)) from None
+    found = db.query(User.id).filter(User.email == normalized).scalar()
+    user = lock_user(db, found) if found is not None else None
+    if user is None:
+        raise DemoUserError(f"No account holds {normalized}.")
+    user.is_active = False
+    revoked = revoke_all_sessions_for_user(db, user.id, reason=REASON_DEACTIVATED)
+    db.commit()
+    return revoked
+
+
 def main() -> int:
     """Ensure the demo account from the command line."""
     parser = argparse.ArgumentParser(
@@ -117,6 +143,11 @@ def main() -> int:
     )
     parser.add_argument("--email", help=f"Demo address; defaults to {DEMO_USER_EMAIL_ENV}")
     parser.add_argument("--workspace-slug", default=demo_workspace_slug())
+    parser.add_argument(
+        "--deactivate",
+        action="store_true",
+        help="Close the demo: deactivate the account and revoke its sessions.",
+    )
     args = parser.parse_args()
     email = args.email or os.getenv(DEMO_USER_EMAIL_ENV)
     if not email:
@@ -126,11 +157,18 @@ def main() -> int:
 
     db = SessionLocal()
     try:
-        result = ensure_demo_user(db, email=email, workspace_slug=args.workspace_slug)
+        if args.deactivate:
+            revoked = deactivate_demo_user(db, email=email)
+        else:
+            result = ensure_demo_user(db, email=email, workspace_slug=args.workspace_slug)
     except DemoUserError as exc:
         parser.error(str(exc))
     finally:
         db.close()
+
+    if args.deactivate:
+        print(f"Deactivated {email}; revoked {revoked} live session(s).")
+        return 0
 
     wrote = f"Wrote: {', '.join(result.changes)}. " if result.changes else "Nothing to do. "
     print(

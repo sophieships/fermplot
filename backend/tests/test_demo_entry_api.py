@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core import mail
 from app.core.rate_limit import AUTH_LIMIT, limiter
-from app.db.ensure_demo_user import DemoUserError, ensure_demo_user
+from app.db.ensure_demo_user import DemoUserError, deactivate_demo_user, ensure_demo_user
 from app.main import app
 from app.models.domain import (
     Experiment,
@@ -366,6 +366,19 @@ def test_deactivating_the_demo_account_ends_its_sessions_at_once(demo):
         db.commit()
 
     assert client.get("/api/runs").status_code == 401
+
+
+def test_closing_the_demo_ends_open_sessions_even_after_the_setting_is_gone(
+    demo, monkeypatch
+):
+    client, engine = demo
+    assert _start(client).status_code == 200
+    with Session(engine) as db:
+        assert deactivate_demo_user(db, email=DEMO_EMAIL) == 1
+    monkeypatch.delenv("DEMO_USER_EMAIL")
+
+    assert client.get("/api/runs").status_code == 401
+    assert client.post("/api/auth/refresh").status_code == 401
 
 
 def test_forgot_password_never_mails_the_demo_address(demo, monkeypatch):

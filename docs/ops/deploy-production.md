@@ -471,9 +471,17 @@ the button. `GET https://alpha.fermplot.com/api/auth/demo` answering
 
 Demo sessions cannot be renewed after `DEMO_SESSION_HOURS` (default 4), each visitor
 address has its own rate budget, and `/forgot-password` never mails the demo address.
-To close the demo, unset `DEMO_USER_EMAIL` and recreate the backend, or deactivate the
-account with `PATCH /api/users/{id}` `{"is_active": false}`, which also ends its
-sessions.
+To close the demo, deactivate the account first, which also revokes every open demo
+session:
+
+```bash
+ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec backend python -m app.db.ensure_demo_user --deactivate'
+```
+
+(`PATCH /api/users/{id}` `{"is_active": false}` does the same.) Only then unset
+`DEMO_USER_EMAIL` and recreate the backend. Unsetting it first leaves open demo sessions
+without the session cap or the per-address budget, renewable for the full refresh
+lifetime.
 
 ---
 
