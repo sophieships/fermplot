@@ -46,7 +46,7 @@ export function ExperimentReferencePicker({
           options: page.owners.map((owner) => ({
             id: owner.membership_id,
             label: owner.display_name,
-            secondary: owner.email,
+            secondary: '',
           })),
         };
       }

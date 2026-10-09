@@ -168,7 +168,6 @@ class ExperimentOwnerOption(BaseModel):
 
     membership_id: UUID
     display_name: str
-    email: str
     is_active: Literal[True] = True
 
 

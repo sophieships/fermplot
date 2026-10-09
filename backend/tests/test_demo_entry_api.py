@@ -142,6 +142,40 @@ def test_the_demo_session_reads_the_workspace_and_writes_nothing(demo):
     assert [upload.status_code, board.status_code, export.status_code] == [403, 403, 403]
 
 
+def test_the_demo_session_reads_no_other_members_address(demo):
+    client, engine = demo
+    with Session(engine) as db:
+        scientist = db.query(User).filter(User.email == OTHER_EMAIL).one()
+        membership = WorkspaceMembership(
+            workspace_id=DEMO_WORKSPACE,
+            user_id=scientist.id,
+            role_id=_role_id(db, "scientist"),
+            is_active=True,
+        )
+        db.add(membership)
+        db.flush()
+        db.get(Experiment, DEMO_STUDY).owner_membership_id = membership.id
+        db.commit()
+    assert _start(client).status_code == 200
+
+    owners = client.get("/api/experiments/owners")
+    by_address = client.get("/api/experiments/owners", params={"search": "scientist@"})
+    reads = [
+        owners,
+        by_address,
+        client.get("/api/experiments"),
+        client.get(f"/api/experiments/{DEMO_STUDY}"),
+        client.get(f"/api/experiments/{DEMO_STUDY}/activity"),
+        client.get("/api/runs"),
+        client.get(f"/api/runs/{DEMO_RUN}"),
+    ]
+
+    assert [read.status_code for read in reads] == [200] * len(reads)
+    assert "Scientist" in {row["display_name"] for row in owners.json()["owners"]}
+    assert by_address.json()["total"] == 0
+    assert all(OTHER_EMAIL not in read.text for read in reads)
+
+
 def test_another_users_session_is_unaffected_by_the_demo_flag(demo):
     client, engine = demo
     with Session(engine) as db:

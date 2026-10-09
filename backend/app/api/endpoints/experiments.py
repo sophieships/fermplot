@@ -202,7 +202,7 @@ def list_experiment_owners(
     """List active human owner candidates in the selected workspace."""
     search = _trimmed_discovery_search(search)
     query = (
-        db.query(WorkspaceMembership.id, User.display_name, User.email)
+        db.query(WorkspaceMembership.id, User.display_name)
         .join(User, User.id == WorkspaceMembership.user_id)
         .filter(
             WorkspaceMembership.workspace_id == active_workspace(actor).id,
@@ -212,12 +212,7 @@ def list_experiment_owners(
     )
     if search is not None:
         escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        query = query.filter(
-            or_(
-                User.display_name.ilike(f"%{escaped}%", escape="\\"),
-                User.email.ilike(f"%{escaped}%", escape="\\"),
-            )
-        )
+        query = query.filter(User.display_name.ilike(f"%{escaped}%", escape="\\"))
     total = query.count()
     rows = (
         query.order_by(User.display_name, WorkspaceMembership.id).offset(offset).limit(limit).all()
@@ -225,9 +220,7 @@ def list_experiment_owners(
     response.headers.update(NO_STORE)
     return ExperimentOwnersResponse(
         owners=[
-            ExperimentOwnerOption(
-                membership_id=row.id, display_name=row.display_name, email=row.email
-            )
+            ExperimentOwnerOption(membership_id=row.id, display_name=row.display_name)
             for row in rows
         ],
         total=total,
