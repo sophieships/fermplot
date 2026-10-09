@@ -70,6 +70,7 @@ function adminPrincipal(activeWorkspaceId: string | null): Principal {
     workspaces: [sandbox, company],
     active_workspace: activeWorkspace,
     catalogue_stale: false,
+    demo: false,
     context_required: activeWorkspace === null,
   };
 }
@@ -85,6 +86,7 @@ function companyScientistPrincipal(): Principal {
     workspaces: [{ ...company, role: 'scientist' }],
     active_workspace: { ...company, role: 'scientist' },
     catalogue_stale: false,
+    demo: false,
     context_required: false,
   };
 }

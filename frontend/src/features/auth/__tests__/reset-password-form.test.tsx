@@ -35,6 +35,7 @@ const principal: Principal = {
   workspaces: [],
   active_workspace: null,
   catalogue_stale: false,
+  demo: false,
   context_required: false,
 };
 

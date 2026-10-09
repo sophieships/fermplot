@@ -1,6 +1,8 @@
 import {
   type AcceptInviteRequest,
   AcceptInviteRequestSchema,
+  type DemoAvailability,
+  DemoAvailabilitySchema,
   type ForgotPassword,
   ForgotPasswordResponseSchema,
   ForgotPasswordSchema,
@@ -47,6 +49,18 @@ export const authAPI = {
 
   login: (credentials: LoginRequest) =>
     apiClient.post<Principal>('/auth/login', parseRequest(LoginRequestSchema, credentials), {
+      ...noWorkspace,
+      schema: PrincipalSchema,
+    }),
+
+  demoAvailability: () =>
+    apiClient.get<DemoAvailability>('/auth/demo', {
+      ...noWorkspace,
+      schema: DemoAvailabilitySchema,
+    }),
+
+  startDemo: () =>
+    apiClient.post<Principal>('/auth/demo', undefined, {
       ...noWorkspace,
       schema: PrincipalSchema,
     }),

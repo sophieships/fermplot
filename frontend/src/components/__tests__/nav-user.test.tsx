@@ -38,6 +38,7 @@ function principal(email: string | null): Principal {
     workspaces: [workspace],
     active_workspace: workspace,
     catalogue_stale: false,
+    demo: false,
     context_required: false,
   };
 }
