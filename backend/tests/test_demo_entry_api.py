@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.core import mail
-from app.core.rate_limit import AUTH_LIMIT, limiter
+from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
 from app.db.ensure_demo_user import DemoUserError, deactivate_demo_user, ensure_demo_user
 from app.main import app
 from app.models.domain import (
@@ -177,6 +177,31 @@ def test_the_demo_session_reads_no_other_members_address(demo):
     assert "Scientist" in {row["display_name"] for row in owners.json()["owners"]}
     assert by_address.json()["total"] == 0
     assert all(OTHER_EMAIL not in read.text for read in reads)
+
+
+def test_the_demo_session_cannot_select_another_workspace(demo):
+    client, _ = demo
+    assert _start(client).status_code == 200
+
+    answered = client.get("/api/runs", headers={"X-Workspace-ID": str(OTHER_WORKSPACE)})
+
+    assert answered.status_code == 404
+    assert answered.json()["detail"] == {"code": "workspace_not_found"}
+
+
+def test_starting_demo_sessions_is_rate_limited_per_address(demo, monkeypatch):
+    client, _ = demo
+    burst = int(re.match(r"\s*(\d+)", LOGIN_LIMIT).group(1))
+    monkeypatch.setattr(limiter, "enabled", True)
+    limiter.reset()
+
+    first = [_start(client, ip="203.0.113.9").status_code for _ in range(burst + 1)]
+    second = _start(TestClient(app), ip="203.0.113.10")
+    limiter.reset()
+
+    assert first[:burst] == [200] * burst
+    assert first[-1] == 429
+    assert second.status_code == 200
 
 
 def test_another_users_session_is_unaffected_by_the_demo_flag(demo):
