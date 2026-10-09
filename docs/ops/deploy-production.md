@@ -277,7 +277,8 @@ ALLOWED_ORIGINS=https://alpha.fermplot.com
 WORKSPACE_ENFORCEMENT_ENABLED=true
 IMAGE_TAG=sha-<short>
 DEMO_USER_EMAIL=demo@fermplot.com
-EMAIL_BACKEND=console
+EMAIL_BACKEND=ses
+AWS_REGION=us-east-1
 JWT_ACCESS_TTL_SECONDS=3600
 RATE_LIMIT_ACCESS_REQUEST=1/minute
 
@@ -308,7 +309,7 @@ Alpha enables all six workbench capabilities (`docs/ops/workbench-capabilities.m
 Artifacts, boards, templates and screening run inside the default six containers.
 Reports publish with the flag alone; PDF and HTML export needs the `exports` profile,
 which is off, so export requests stay queued. Mint agent credentials with short
-lifetimes. `EMAIL_BACKEND=console` logs mail and sends none (m).
+lifetimes. `EMAIL_BACKEND=ses` sends mail through SES in us-east-1 (m).
 
 Five values fail without naming themselves when wrong:
 
@@ -455,11 +456,12 @@ endpoint always sets a password, so create it from the container once the demo
 workspace exists:
 
 ```bash
-ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec backend python -m app.db.ensure_demo_user --workspace-slug demo-lab'
+ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec backend python -m app.db.ensure_demo_user'
 ```
 
 It reads the address from `DEMO_USER_EMAIL` (or `--email`), creates the account with
-no password, and makes it a `viewer` of the named workspace (default `demo-lab`). It
+no password, and makes it a `viewer` of the example workspace `DEMO_WORKSPACE_SLUG`
+names (`alpha-studies` on alpha; `--workspace-slug` overrides it). It
 is idempotent, and it refuses, writing nothing, when the address belongs to an
 account with a password, a platform role or another membership. The backend applies
 the same check on every demo request: if anyone later grants the account more than
@@ -857,19 +859,19 @@ them in. Two settings shape what approval grants:
   (`docs/ops/retained-storage.md`). Unset, the workspace's response jobs fail
   `storage_refused` until an operator applies a plan for it.
 
-**Alpha sends no mail.** With `EMAIL_BACKEND=console` the notification and every
-invite and reset message are written to the backend log (`docker logs fermplot-backend`)
-and never sent. The approve response always carries `invite_url` and
-`invite_expires_at`, and the review page shows the link after approving; forward it by
-hand.
+**Alpha sends mail through SES.** Since 2026-10-09 alpha runs `EMAIL_BACKEND=ses` in
+us-east-1, so the notification and every invite and reset message are sent. Sending is
+best effort: the approve response still carries `invite_url` and `invite_expires_at`,
+and the review page shows the link after approving, to forward by hand when a message
+does not arrive. `EMAIL_BACKEND=console` writes messages to the backend log
+(`docker logs fermplot-backend`) instead of sending them.
 
 ### Sending through SES
 
 `EMAIL_BACKEND=ses` sends through Amazon SES with the instance profile's credentials, no
-AWS keys on the box. `fermplot-alpha-backup` holds only the backup permissions, so
-switching needs a role policy granting `ses:SendEmail` on the `fermplot.com` identity
-**and** on the configuration set below, and a sender (`EMAIL_FROM`) on that verified
-domain.
+AWS keys on the box. The instance role carries a policy granting `ses:SendEmail` on the
+`fermplot.com` identity **and** on the configuration set below (Terraform, PR #866), and
+the sender (`EMAIL_FROM`) must be on that verified domain.
 
 **Bounces and complaints are reported, not dropped.** Every send goes through the SES
 configuration set `fermplot-beta`: the `fermplot.com` identity has it as its default, and
