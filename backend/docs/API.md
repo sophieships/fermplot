@@ -57,11 +57,13 @@ every request and which also revokes the account's sessions.
 session for it, with the same cookies as `/login` and no credentials. It answers `404`
 when `DEMO_USER_EMAIL` is unset, and `503 {"code": "demo_unavailable"}` with no cookies
 unless the account is active, has no password and no platform role, and has exactly one
-active membership, `viewer`, in an active workspace. `GET /api/auth/demo` answers
-`{"available": bool}` from the same check. The principal carries `demo: true`. A demo
-session cannot be refreshed once it is older than `DEMO_SESSION_HOURS` (default 4), its
-rate budget is keyed by principal and client address, and `/forgot-password` never mails
-the demo address.
+active membership, `viewer`, in an active workspace. It answers
+`409 {"code": "signed_in"}` with no cookies when the request carries a live session of
+another account. `GET /api/auth/demo` answers `{"available": bool}` from the same check.
+The principal carries `demo: true` and `email: null`. A demo session cannot be refreshed
+once it is older than `DEMO_SESSION_HOURS` (default 4) or once the account fails the
+check above, which also revokes its sessions; its rate budget is keyed by principal and
+client address, and `/forgot-password` never mails the demo address.
 
 ### Invites and password reset
 
