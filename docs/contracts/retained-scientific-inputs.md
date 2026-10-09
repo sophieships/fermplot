@@ -181,3 +181,14 @@ Absent extension fields stay absent when historical specs, plans, units, account
 results are reserialized. Historical missing fit evidence means unavailable/not recorded,
 never zero n or zero R². No manifest backfill, global exclude-defaults policy or plan-digest
 rewrite is permitted. Non-rate context gains no rate block or nonpositive count.
+
+## Default workspace allowance amendment (2026-10-08)
+
+A deployment may configure one default workspace allowance in bytes. Approving an access
+request then grants it to the workspace that approval creates: an explicit budget row with
+zero accounted and reserved bytes, a measurement digest naming the configured policy, and a
+strict audit event in the approval's transaction. Approval grants nothing when no default is
+configured or no capacity row exists, and it never changes an existing budget. The grant
+takes no volume measurement; every reservation still checks the measured floor and
+outstanding reserve. An operator plan reviews a granted budget like any other and may raise
+it. Without a configured default, the original rule stands: no allowance is implicit.

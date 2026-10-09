@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
 from app.db.seed_demo_corpus import (
     CORPUS_FILES,
-    DEMO_WORKSPACE_SLUG,
     DemoCorpusError,
     DemoSeedApi,
     RemoteTarget,

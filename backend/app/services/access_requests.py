@@ -23,7 +23,7 @@ from app.core.tokens import (
     issue_invite_token,
     password_fingerprint,
 )
-from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
+from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.models.domain import (
     AccessRequest,
     Role,
@@ -43,7 +43,7 @@ STATUSES: frozenset[str] = frozenset({PENDING, APPROVED, DECLINED})
 
 PLATFORM_ADMIN_ROLE = "admin"
 WORKSPACE_ADMIN_ROLE = "admin"
-DEMO_WORKSPACE_ROLE = "scientist"
+DEMO_WORKSPACE_ROLE = "viewer"
 ACTIVE_STATUS = "active"
 MAX_WORKSPACE_NAME_LENGTH = 255
 MAX_SLUG_LENGTH = 80
@@ -251,7 +251,8 @@ def approve_access_request(
 
     demo_workspace: Workspace | None = None
     if grant_demo_workspace:
-        demo_workspace = db.query(Workspace).filter(Workspace.slug == DEMO_WORKSPACE_SLUG).first()
+        demo_slug = demo_workspace_slug()
+        demo_workspace = db.query(Workspace).filter(Workspace.slug == demo_slug).first()
         if demo_workspace is not None:
             db.add(
                 WorkspaceMembership(
@@ -262,7 +263,7 @@ def approve_access_request(
                 )
             )
         else:
-            logger.info("No %s workspace to admit %s to", DEMO_WORKSPACE_SLUG, user.id)
+            logger.info("No %s workspace to admit %s to", demo_slug, user.id)
 
     if platform_role is not None:
         db.add(UserRole(user_id=user.id, role_id=platform_role.id))

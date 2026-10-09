@@ -82,9 +82,9 @@ export function ApproveDialog({
                 disabled={submitting}
               />
               <Label htmlFor="approve-grant-demo" className="leading-tight">
-                Add to Demo Lab workspace
+                Add to the example workspace
                 <span className="text-muted-foreground block text-xs font-normal">
-                  Scientist access to the seeded demo runs.
+                  View-only access to the shared example runs.
                 </span>
               </Label>
             </div>

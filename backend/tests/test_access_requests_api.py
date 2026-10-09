@@ -27,6 +27,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
+from app.schemas.auth import Principal
 from app.services.access_requests import (
     AccessRequestNotPendingError,
     InvalidInviteError,
@@ -310,7 +311,7 @@ def test_approve_creates_the_account_its_workspace_and_an_invite(api_client):
 
     memberships = {m.workspace_id: m for m in db.tables[WorkspaceMembership]}
     assert memberships[workspace.id].role_id == ROLE_IDS["admin"]
-    assert memberships[demo.id].role_id == ROLE_IDS["scientist"]
+    assert memberships[demo.id].role_id == ROLE_IDS["viewer"]
     assert all(m.user_id == user.id and m.is_active for m in memberships.values())
     assert db.tables[UserRole] == []
 
@@ -382,6 +383,39 @@ def test_approve_options_grant_platform_admin_and_skip_the_demo(api_client):
     assert workspace.name == "Babbage Works"
     assert workspace.slug == "babbage-works"
     assert response.json()["user"]["platform_roles"] == ["admin"]
+
+
+def test_approve_admits_a_viewer_to_the_configured_example_workspace(
+    api_client, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("DEMO_WORKSPACE_SLUG", "alpha-studies")
+    example = _workspace("alpha-studies", "Alpha studies")
+    unconfigured = _workspace(DEMO_WORKSPACE_SLUG)
+    pending = _request()
+    db = FakeIdentityDB(workspaces=[example, unconfigured], access_requests=[pending])
+    client = api_client(db=db, principal=_principal(["admin"]))
+
+    with patch(SENT, return_value=True):
+        approved = client.post(f"/api/access-requests/{pending.id}/approve", json={})
+
+    assert approved.status_code == 200, approved.text
+    roles = {m["workspace_slug"]: m["role"] for m in approved.json()["user"]["memberships"]}
+    assert roles == {"analytical-engines": "admin", "alpha-studies": "viewer"}
+
+    [user] = db.tables[User]
+    api_client(
+        db=db,
+        principal=Principal(
+            id=user.id, display_name=user.display_name, principal_type="user", roles=[]
+        ),
+    )
+    upload = client.post(
+        "/api/upload",
+        headers={"X-Workspace-ID": str(example.id)},
+        files={"file": ("run.csv", b"time,value\n0,1\n", "text/csv")},
+    )
+    assert upload.status_code == 403, upload.text
+    assert upload.json()["detail"] == {"code": "workspace_permission_denied"}
 
 
 def test_approve_without_an_organization_names_the_workspace_after_the_person():

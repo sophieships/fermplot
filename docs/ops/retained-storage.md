@@ -36,8 +36,8 @@ The command reports arithmetic, not policy:
 - volume headroom for new reservations = available bytes − floor − outstanding reserve;
 - workspace committed = accounted blob bytes + scalar reserve;
 - the allowance must be at least the committed bytes and its additional allowance must
-  fit the measured headroom. Other allowances are reported for review; nothing shares
-  the volume automatically.
+  fit the measured headroom. Other allowances are reported for review; only the default
+  allowance below is granted without a plan.
 
 If the database or backups live on the retained filesystem, their peak and growth
 belong in the chosen floor. Used bytes are already excluded from available bytes and
@@ -70,6 +70,22 @@ new floor, allowance and measurement digest. Two strict audit events (`retained_
 target `capacity:1` globally and `budget:<workspace>` in the workspace) are staged last
 and commit with the rows. Re-running an applied plan reports the committed result without
 writing.
+
+## Default allowance at approval
+
+`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES` (a positive integer, unset by default) is
+the allowance approving an access request gives the new workspace. Approval inserts that
+workspace's budget row with the configured limit, zero accounted and reserved bytes and a
+measurement digest that names the setting and value, and stages a strict `retained_storage`
+audit event for `budget:<workspace>` in the same transaction. It writes nothing when the
+setting is unset or the capacity row does not exist yet, so a budget never precedes the
+first capacity apply. No volume measurement is taken: every reservation still checks the
+volume's floor and outstanding reserve at admission.
+
+An operator plan for such a workspace measures and applies like any other; it reviews the
+granted row as the existing budget and can raise or replace the allowance. Alpha sets
+`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592` (8 GiB): four 2 GiB scalar
+reservations, two of which a response job holds at once.
 
 ## Backup bundle
 
