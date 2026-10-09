@@ -35,6 +35,7 @@ from app.services.access_requests import (
     list_access_requests,
 )
 from app.services.audit_context import AuditContext
+from app.services.retained_storage_operations import grant_default_workspace_budget
 from app.services.identity_audit import (
     record_access_request_decided,
     record_invite_issued,
@@ -100,7 +101,7 @@ def approve_request(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_platform_admin_strict),
 ) -> AccessRequestApproved:
-    """Create the account and its workspace, then email an invite.
+    """Create the account, its workspace and any default storage allowance, then email an invite.
 
     The invite URL is also in the response: the mail hop is best effort.
 
@@ -158,6 +159,7 @@ def approve_request(
         platform_roles=[PLATFORM_ADMIN_ROLE] if options.platform_admin else [],
         via="access_request_approval",
     )
+    budget = grant_default_workspace_budget(db, ctx, result.workspace.id)
     record_access_request_decided(
         db,
         ctx,
@@ -168,6 +170,7 @@ def approve_request(
             "workspace_slug": result.workspace.slug,
             "platform_admin": options.platform_admin,
             "demo_workspace": result.demo_workspace is not None,
+            "retained_limit_bytes": budget.retained_limit_bytes if budget else None,
         },
     )
     record_invite_issued(db, ctx, result.user, expires_at=invite.expires_at)

@@ -4,6 +4,7 @@ The measurement reports arithmetic over what the host and database actually hold
 invents no policy. Apply re-reads the same state under row locks, refuses when it differs
 from what the operator reviewed or from the ledger it must describe, never releases or
 relabels a reservation, and stages the strict audit last (docs/ops/retained-storage.md).
+Approval grants a new workspace the deployment's configured default allowance, if any.
 """
 
 from __future__ import annotations
@@ -56,6 +57,7 @@ CHUNK_TREE = ".scientific-inputs"
 MAX_OTHER_BUDGETS = 1000
 MAX_CHUNK_TREE_FILES = 200_000
 MEMBERSHIP_BATCH = 500
+DEFAULT_ALLOWANCE_ENV = "RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES"
 
 
 def document_digest(document) -> str:
@@ -598,3 +600,60 @@ def apply_plan(
         strict=True,
     )
     return result
+
+
+def default_workspace_allowance_bytes() -> int | None:
+    """Return ``RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES``, or ``None`` when unset.
+
+    Raises:
+        RuntimeError: If the variable is set to something other than a positive
+            whole number of bytes.
+    """
+    raw_value = os.getenv(DEFAULT_ALLOWANCE_ENV)
+    if raw_value in (None, ""):
+        return None
+    try:
+        limit = int(raw_value)
+    except ValueError:
+        raise RuntimeError(f"{DEFAULT_ALLOWANCE_ENV} must be a whole number of bytes") from None
+    if limit <= 0:
+        raise RuntimeError(f"{DEFAULT_ALLOWANCE_ENV} must be a positive number of bytes")
+    return limit
+
+
+def grant_default_workspace_budget(
+    db: Session, ctx: AuditContext, workspace_id: UUID
+) -> BudgetRecord | None:
+    """Give a workspace created in this transaction the deployment's default allowance.
+
+    Nothing is written when the allowance is unset or no capacity row exists: a budget
+    created before the capacity row would block the first capacity apply. The caller
+    commits; the strict audit is staged with the budget.
+    """
+    limit = default_workspace_allowance_bytes()
+    if limit is None or db.get(RetainedStorageCapacity, 1) is None:
+        return None
+    budget = ScientificStorageBudget(
+        workspace_id=workspace_id,
+        retained_limit_bytes=limit,
+        accounted_bytes=0,
+        reserved_bytes=0,
+        measurement_digest=readiness_digest(
+            {"policy": DEFAULT_ALLOWANCE_ENV, "retained_limit_bytes": limit}
+        ),
+        configured_at=datetime.now(timezone.utc),
+    )
+    db.add(budget)
+    db.flush()
+    record = _budget_record(budget)
+    log_event(
+        db,
+        ctx=ctx,
+        action=AuditAction.CREATE,
+        target_type=TargetType.RETAINED_STORAGE,
+        target_id=f"budget:{workspace_id}",
+        after=record.model_dump(mode="json") | {"policy": DEFAULT_ALLOWANCE_ENV},
+        workspace_id=workspace_id,
+        strict=True,
+    )
+    return record
