@@ -1,4 +1,4 @@
-# alpha.fermplot.com host: docs/ops/deploy-alpha.md steps 1-2.
+# alpha.fermplot.com host: the "Alpha host" table in docs/ops/deploy-production.md.
 #
 # Credentials come from the environment (AWS_* and CLOUDFLARE_API_TOKEN). State is
 # local and outside the repository; it holds no secrets, but losing it orphans the
