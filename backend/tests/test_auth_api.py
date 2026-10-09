@@ -306,6 +306,7 @@ def test_get_auth_me_returns_resolved_principal(
         "context_required": False,
         "catalogue_stale": False,
         "demo": False,
+        "example_workspace_id": None,
     }
 
 
@@ -333,6 +334,7 @@ def test_get_auth_me_returns_dev_principal_when_disabled(
         "context_required": False,
         "catalogue_stale": False,
         "demo": False,
+        "example_workspace_id": None,
     }
 
 

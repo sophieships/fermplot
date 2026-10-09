@@ -101,6 +101,8 @@ hidden objects a generic `404`; insufficient role on a visible object
 `403 workspace_permission_denied`. Roles: viewer < technician < scientist < admin. The
 route classification is `docs/contracts/workspace-route-permissions.json`; the boundary
 is `docs/contracts/workspace-ownership.md`.
+The principal's `example_workspace_id` is the workspace `DEMO_WORKSPACE_SLUG` names when
+the principal is a member of it, and `null` otherwise.
 
 ## Rate limits
 

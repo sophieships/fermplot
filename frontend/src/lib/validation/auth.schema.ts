@@ -16,6 +16,7 @@ export const PrincipalSchema = z.object({
   platform_roles: z.array(z.string().min(1)),
   workspaces: z.array(WorkspaceAccessSchema),
   active_workspace: WorkspaceAccessSchema.nullable(),
+  example_workspace_id: z.string().uuid().nullable(),
   context_required: z.boolean(),
   catalogue_stale: z.boolean(),
   demo: z.boolean(),

@@ -59,6 +59,7 @@ class Principal(BaseModel):
     platform_roles: list[str] = Field(default_factory=list)
     workspaces: list[WorkspaceAccess] = Field(default_factory=list)
     active_workspace: WorkspaceAccess | None = None
+    example_workspace_id: UUID | None = None
     context_required: bool = False
     catalogue_stale: bool = False
     demo: bool = False

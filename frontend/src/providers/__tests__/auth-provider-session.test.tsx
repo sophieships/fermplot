@@ -50,6 +50,7 @@ function principal(): Principal {
     active_workspace: workspace,
     catalogue_stale: false,
     demo: false,
+    example_workspace_id: null,
     context_required: false,
   };
 }

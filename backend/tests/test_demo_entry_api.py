@@ -51,6 +51,7 @@ def demo(guarded_database, monkeypatch):
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
     monkeypatch.setenv("DEMO_USER_EMAIL", DEMO_EMAIL)
     monkeypatch.delenv("DEMO_SESSION_HOURS", raising=False)
+    monkeypatch.setenv("DEMO_WORKSPACE_SLUG", "demo-lab")
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
         db.add_all(
@@ -99,6 +100,19 @@ def test_a_visitor_gets_a_viewer_session_on_the_demo_workspace(demo):
     assert body["active_workspace"]["role"] == "viewer"
     assert {"fermplot_access", "fermplot_refresh"} <= set(client.cookies.keys())
     assert client.get("/api/auth/me").json()["demo"] is True
+
+
+@pytest.mark.parametrize(
+    ("slug", "expected"), [("demo-lab", str(DEMO_WORKSPACE)), ("private", None)]
+)
+def test_the_principal_names_the_example_workspace_only_to_its_members(
+    demo, monkeypatch, slug, expected
+):
+    client, _ = demo
+    assert _start(client).status_code == 200
+    monkeypatch.setenv("DEMO_WORKSPACE_SLUG", slug)
+
+    assert client.get("/api/auth/me").json()["example_workspace_id"] == expected
 
 
 def test_the_demo_session_reads_the_workspace_and_writes_nothing(demo):

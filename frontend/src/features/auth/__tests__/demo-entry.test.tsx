@@ -32,6 +32,7 @@ const principal: Principal = {
   catalogue_stale: false,
   context_required: false,
   demo: true,
+  example_workspace_id: null,
 };
 
 const signIn = vi.fn();

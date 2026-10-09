@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.demo_access import DEMO_ROLE, DEMO_USER_EMAIL_ENV, demo_account_problem
 from app.core.emails import normalize_email
-from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
+from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.models.domain import Role, User, Workspace, WorkspaceMembership
 
 DEMO_DISPLAY_NAME = "Demo visitor"
@@ -41,7 +41,7 @@ def ensure_demo_user(
     db: Session,
     *,
     email: str,
-    workspace_slug: str = DEMO_WORKSPACE_SLUG,
+    workspace_slug: str | None = None,
     display_name: str = DEMO_DISPLAY_NAME,
 ) -> DemoUserResult:
     """Create the demo account if needed, grant it ``viewer`` on one workspace, and commit.
@@ -54,6 +54,7 @@ def ensure_demo_user(
         DemoUserError: If the address is unusable, the workspace is missing or not
             active, or the account would not be served as the demo account.
     """
+    workspace_slug = workspace_slug or demo_workspace_slug()
     try:
         normalized = normalize_email(email)
     except ValueError as exc:
@@ -115,7 +116,7 @@ def main() -> int:
         description="Create the password-less demo account and make it a workspace viewer."
     )
     parser.add_argument("--email", help=f"Demo address; defaults to {DEMO_USER_EMAIL_ENV}")
-    parser.add_argument("--workspace-slug", default=DEMO_WORKSPACE_SLUG)
+    parser.add_argument("--workspace-slug", default=demo_workspace_slug())
     args = parser.parse_args()
     email = args.email or os.getenv(DEMO_USER_EMAIL_ENV)
     if not email:

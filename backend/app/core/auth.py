@@ -16,6 +16,7 @@ from app.core.demo_access import is_demo_address
 from app.core.rate_limit import _get_client_ip, budget_identity
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
+from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.models.domain import (
     Role,
@@ -448,9 +449,13 @@ def resolve_workspace_context(
     if principal.delegated is not None and active_workspace is not None:
         active_workspace = _delegated_workspace(principal, active_workspace)
 
+    example_slug = demo_workspace_slug()
+    example = next((workspace for workspace in workspaces if workspace.slug == example_slug), None)
+
     return principal.model_copy(
         update={
             "workspaces": workspaces,
+            "example_workspace_id": example.id if example is not None else None,
             "active_workspace": active_workspace,
             "context_required": context_required,
         }
