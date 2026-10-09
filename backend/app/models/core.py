@@ -756,7 +756,7 @@ class UserSession(Base):
         last_rotated_at: When the refresh token was last rotated.
         revoked_at: When the family was revoked; NULL while live.
         revoked_reason: ``logout``, ``reuse_detected``, ``password_changed``,
-            or ``deactivated``; NULL while live.
+            ``deactivated``, ``lifetime_exceeded`` or ``demo_unsafe``; NULL while live.
         user_agent: The browser that started the session.
         ip_address: The address that started the session, as the proxy reported it.
     """

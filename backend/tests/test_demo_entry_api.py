@@ -262,6 +262,31 @@ def test_a_misconfigured_demo_account_is_never_served(demo, misconfigure):
     assert _available(client) is False
 
 
+@pytest.mark.parametrize(
+    "misconfigure",
+    [_grant_admin_role, _set_password, _add_second_membership, _grant_platform_role],
+)
+def test_an_open_demo_session_stops_refreshing_once_the_account_is_misconfigured(
+    demo, misconfigure
+):
+    client, engine = demo
+    assert _start(client).status_code == 200
+    with Session(engine) as db:
+        misconfigure(db, _demo_user(db))
+        db.commit()
+
+    refused = client.post("/api/auth/refresh")
+
+    assert refused.status_code == 401
+    assert refused.json()["detail"] == {"code": "invalid_refresh_token"}
+    with Session(engine) as db:
+        live = db.execute(
+            text("SELECT count(*) FROM user_sessions WHERE user_id = :id AND revoked_at IS NULL"),
+            {"id": _demo_user(db).id},
+        ).scalar()
+    assert live == 0
+
+
 def test_a_cross_origin_page_cannot_start_a_demo_session(demo):
     client, _ = demo
 

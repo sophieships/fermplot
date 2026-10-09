@@ -37,6 +37,7 @@ from app.core.auth import (
 from app.core.demo_access import (
     DemoAccountUnsafeError,
     DemoNotConfiguredError,
+    demo_account_problem,
     demo_configured,
     demo_session_lifetime,
     is_demo_address,
@@ -97,6 +98,7 @@ from app.services.password_reset import (
 )
 from app.services.scientific_catalog import workspace_has_stale_catalogue
 from app.services.sessions import (
+    REASON_DEMO_UNSAFE,
     REASON_LOGOUT,
     REASON_PASSWORD_CHANGED,
     SessionError,
@@ -238,9 +240,19 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
 
 
 def _session_cap(db: Session, user_id: UUID) -> timedelta | None:
-    """Return how long a session of this account may be refreshed, or ``None`` for no cap."""
+    """Return how long a session of this account may be refreshed, or ``None`` for no cap.
+
+    Raises:
+        DemoAccountUnsafeError: If this is the demo account and it no longer passes the
+            check ``POST /api/auth/demo`` makes before serving it.
+    """
     user = db.query(User).filter(User.id == user_id).first()
-    return demo_session_lifetime() if user is not None and is_demo_address(user.email) else None
+    if user is None or not is_demo_address(user.email):
+        return None
+    problem = demo_account_problem(db, user)
+    if problem is not None:
+        raise DemoAccountUnsafeError(problem)
+    return demo_session_lifetime()
 
 
 def _with_catalogue_stale(db: Session, principal: Principal) -> Principal:
@@ -398,6 +410,12 @@ def refresh_session(
     except SessionError as exc:
         db.commit()
         logger.warning("Refresh refused for user %s: %s", claims.subject, exc)
+        return _refused_refresh()
+    except DemoAccountUnsafeError as exc:
+        db.rollback()
+        revoke_all_sessions_for_user(db, claims.subject, reason=REASON_DEMO_UNSAFE)
+        db.commit()
+        logger.warning("Refresh refused for demo user %s: %s", claims.subject, exc)
         return _refused_refresh()
     except SQLAlchemyError:
         db.rollback()

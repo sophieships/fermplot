@@ -39,6 +39,7 @@ REASON_REUSE = "reuse_detected"
 REASON_PASSWORD_CHANGED = "password_changed"
 REASON_DEACTIVATED = "deactivated"
 REASON_LIFETIME_EXCEEDED = "lifetime_exceeded"
+REASON_DEMO_UNSAFE = "demo_unsafe"
 
 
 class SessionError(Exception):
