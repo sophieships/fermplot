@@ -12,9 +12,9 @@ native uvicorn. Examples below use 8100.
 
 Every `/api/*` route requires an authenticated principal resolved by `require_auth`
 (`backend/app/core/auth.py`) except `POST /api/auth/login`, `/logout`, `/refresh`,
-`/request-access`, `/forgot-password`, `/password-reset`, `/accept-invite` and the two
-`GET` token previews (`/api/auth/invite`, `/api/auth/password-reset`), which authenticate a
-credential rather than requiring one. `GET /` and `GET /health` are public. The principal
+`/request-access`, `/forgot-password`, `/password-reset`, `/accept-invite`, `/demo`, the two
+`GET` token previews (`/api/auth/invite`, `/api/auth/password-reset`) and `GET /api/auth/demo`,
+which authenticate a credential, or start the demo session, rather than requiring one. `GET /` and `GET /health` are public. The principal
 (`backend/app/schemas/auth.py`, `Principal`) is a user or a service principal and is
 recorded on every audited write.
 
@@ -50,6 +50,18 @@ clears both cookies. `/logout` clears the cookies and revokes the family its ref
 names. Access tokens stay stateless for their TTL; to cut an account off at once,
 `PATCH /api/users/{id}` with `is_active: false`, which principal resolution re-reads on
 every request and which also revokes the account's sessions.
+
+### Demo session
+
+`DEMO_USER_EMAIL` names a read-only demo account. `POST /api/auth/demo` starts an ordinary
+session for it, with the same cookies as `/login` and no credentials. It answers `404`
+when `DEMO_USER_EMAIL` is unset, and `503 {"code": "demo_unavailable"}` with no cookies
+unless the account is active, has no password and no platform role, and has exactly one
+active membership, `viewer`, in an active workspace. `GET /api/auth/demo` answers
+`{"available": bool}` from the same check. The principal carries `demo: true`. A demo
+session cannot be refreshed once it is older than `DEMO_SESSION_HOURS` (default 4), its
+rate budget is keyed by principal and client address, and `/forgot-password` never mails
+the demo address.
 
 ### Invites and password reset
 
@@ -103,8 +115,8 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | `RATE_LIMIT_UPLOAD` | `5/minute` | `POST /api/upload` |
 | `RATE_LIMIT_DATA` | `100/minute` | Ordinary authenticated reads across access requests, activity, analysis, assays, audit, curation, data, docs, experiments, ingestions, mappings, metrics, runs, samples, settings, units, upload limits and users; also `POST /api/runs/compare` and the typed scientific queries |
 | `RATE_LIMIT_WRITE` | `30/minute` | Access-request decisions; curation; ingestion retry/reprocess; mapping, metric, unit and settings writes; run, event and phase writes; sample and assay writes; user, invite and membership writes; `POST /api/docs/build` |
-| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, invite and password-reset token previews; `POST /api/auth/logout`, `/refresh` |
-| `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/accept-invite`, `/password-reset` |
+| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, `/demo`, invite and password-reset token previews; `POST /api/auth/logout`, `/refresh` |
+| `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/demo`, `/accept-invite`, `/password-reset` |
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
 | `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |
 | `RATE_LIMIT_QUERY` | `20/minute` | `POST /api/analysis-runs`, `/derived-metrics/recompute`, `/metrics/resolve` |

@@ -12,7 +12,8 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.rate_limit import budget_identity
+from app.core.demo_access import is_demo_address
+from app.core.rate_limit import _get_client_ip, budget_identity
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
@@ -205,9 +206,16 @@ def _resolve_dev_persona(db: Session, request: Request) -> Principal:
 
 
 def charge_to_principal(request: Request, principal: Principal) -> Principal:
-    """Key this request's shared rate budget to the principal rather than its credential."""
+    """Key this request's shared rate budget to the principal rather than its credential.
+
+    Every demo visitor signs in as the same account, so the demo principal's budget is
+    also keyed by client address: one visitor cannot exhaust it for the rest.
+    """
     if principal.registered:
-        request.state.budget_identity = budget_identity(principal.id)
+        identity = budget_identity(principal.id)
+        if principal.demo:
+            identity = f"{identity}:{_get_client_ip(request)}"
+        request.state.budget_identity = identity
     return principal
 
 
@@ -326,7 +334,9 @@ def _resolve_user_principal(db: Session, user: User) -> Principal:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
         ) from None
-    return Principal.from_user(user, [role_name for (role_name,) in role_rows])
+    principal = Principal.from_user(user, [role_name for (role_name,) in role_rows])
+    principal.demo = is_demo_address(user.email)
+    return principal
 
 
 def _parse_workspace_id(raw_workspace_id: str | None) -> UUID | None:

@@ -38,6 +38,7 @@ REASON_LOGOUT = "logout"
 REASON_REUSE = "reuse_detected"
 REASON_PASSWORD_CHANGED = "password_changed"
 REASON_DEACTIVATED = "deactivated"
+REASON_LIFETIME_EXCEEDED = "lifetime_exceeded"
 
 
 class SessionError(Exception):
@@ -50,6 +51,10 @@ class SessionUnknownError(SessionError):
 
 class SessionRevokedError(SessionError):
     """The family was revoked earlier — by logout, a password change, or a detected reuse."""
+
+
+class SessionLifetimeExceededError(SessionError):
+    """The family is older than the account's session cap; presenting it revoked it."""
 
 
 class SessionReuseError(SessionError):
@@ -107,8 +112,12 @@ def _load_session(db: Session, session_id: UUID) -> UserSession | None:
     )
 
 
-def rotate_session(db: Session, claims: TokenClaims) -> str:
+def rotate_session(
+    db: Session, claims: TokenClaims, *, max_age: timedelta | None = None
+) -> str:
     """Exchange a presented refresh token for the family's next one.
+
+    ``max_age`` caps how long after it started the family may still be refreshed.
 
     Returns:
         The next encoded refresh token, or the current one without rotating
@@ -117,6 +126,8 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
     Raises:
         SessionUnknownError: If no row matches ``claims.session_id`` and subject.
         SessionRevokedError: If the family was already revoked.
+        SessionLifetimeExceededError: If the family is older than ``max_age``; the
+            family is revoked before this is raised.
         SessionReuseError: If the ``jti`` is neither current nor inside the
             grace; the family is revoked before this is raised.
     """
@@ -126,6 +137,13 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
     if session.revoked_at is not None:
         raise SessionRevokedError(
             f"Session {session.id} was revoked ({session.revoked_reason})"
+        )
+    if max_age is not None and utc_now() - session.created_at > max_age:
+        session.revoked_at = utc_now()
+        session.revoked_reason = REASON_LIFETIME_EXCEEDED
+        db.flush()
+        raise SessionLifetimeExceededError(
+            f"Session {session.id} is older than its {max_age} cap; revoked"
         )
     if (
         claims.token_id != session.current_token_id
