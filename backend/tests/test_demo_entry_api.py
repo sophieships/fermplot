@@ -196,6 +196,35 @@ def test_another_users_session_is_unaffected_by_the_demo_flag(demo):
     assert answered.json()["demo"] is False
 
 
+def test_a_signed_in_user_keeps_their_session_when_asking_for_the_demo(demo):
+    client, engine = demo
+    with Session(engine) as db:
+        db.execute(
+            text("UPDATE users SET password_hash = :hash WHERE email = :email"),
+            {"hash": suite_password_hash("scientist-suite-password"), "email": OTHER_EMAIL},
+        )
+        db.commit()
+    signed_in = client.post(
+        "/api/auth/login", json={"email": OTHER_EMAIL, "password": "scientist-suite-password"}
+    )
+    assert signed_in.status_code == 200
+    client.cookies.delete("fermplot_access")
+
+    answered = _start(client)
+
+    assert answered.status_code == 409
+    assert answered.json()["detail"] == {"code": "signed_in"}
+    assert answered.headers.get_list("set-cookie") == []
+    assert client.post("/api/auth/refresh").json()["email"] == OTHER_EMAIL
+
+
+def test_a_demo_visitor_can_open_the_demo_again(demo):
+    client, _ = demo
+    assert _start(client).status_code == 200
+
+    assert _start(client).status_code == 200
+
+
 def test_without_the_setting_there_is_no_demo(demo, monkeypatch):
     client, _ = demo
     monkeypatch.delenv("DEMO_USER_EMAIL")

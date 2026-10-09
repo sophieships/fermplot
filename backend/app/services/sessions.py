@@ -199,6 +199,22 @@ def revoke_all_sessions_for_user(db: Session, user_id: UUID, *, reason: str) -> 
     return revoked
 
 
+def live_session_user(db: Session, raw_token: str | None) -> UUID | None:
+    """Return the account whose unrevoked session this refresh cookie names, if any."""
+    claims = session_from_refresh_cookie(raw_token)
+    if claims is None or claims.session_id is None:
+        return None
+    return (
+        db.query(UserSession.user_id)
+        .filter(
+            UserSession.id == claims.session_id,
+            UserSession.user_id == claims.subject,
+            UserSession.revoked_at.is_(None),
+        )
+        .scalar()
+    )
+
+
 def session_from_refresh_cookie(raw_token: str | None) -> TokenClaims | None:
     """Decode a refresh cookie for a best-effort revoke, returning ``None`` for any dud."""
     if not raw_token:

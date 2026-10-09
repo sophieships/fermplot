@@ -102,6 +102,7 @@ from app.services.sessions import (
     REASON_LOGOUT,
     REASON_PASSWORD_CHANGED,
     SessionError,
+    live_session_user,
     revoke_all_sessions_for_user,
     revoke_session,
     rotate_session,
@@ -124,6 +125,7 @@ SESSION_LOGIN_UNAVAILABLE_DETAIL = {"code": "session_login_unavailable"}
 INVALID_INVITE_DETAIL = {"code": "invalid_invite"}
 INVALID_PASSWORD_RESET_DETAIL = {"code": "invalid_password_reset"}
 DEMO_UNAVAILABLE_DETAIL = {"code": "demo_unavailable"}
+SIGNED_IN_DETAIL = {"code": "signed_in"}
 
 
 def _cookies_require_https() -> bool:
@@ -473,15 +475,21 @@ def start_demo_session(
     """Start a session for the read-only demo account, without credentials.
 
     Raises:
-        HTTPException: 404 when ``DEMO_USER_EMAIL`` is unset; 503 ``demo_unavailable``,
-            with no cookies, when the account could do more than view one workspace;
-            503 when session sign-in is not configured or the identity store fails.
+        HTTPException: 404 when ``DEMO_USER_EMAIL`` is unset; 409 ``signed_in`` when the
+            request carries a live session of another account, which a link to ``/demo``
+            must not replace; 503 ``demo_unavailable``, with no cookies, when the account
+            could do more than view one workspace; 503 when session sign-in is not
+            configured or the identity store fails.
     """
     if not demo_configured():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     _require_session_mode()
     try:
+        holder = live_session_user(db, request.cookies.get(JWT_REFRESH_COOKIE))
         user = resolve_demo_account(db, lock=True)
+        if holder is not None and holder != user.id:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=SIGNED_IN_DETAIL)
         principal = _resolve_user_principal(db, user)
         session, refresh_token = start_session(db, user, request=request)
         db.commit()

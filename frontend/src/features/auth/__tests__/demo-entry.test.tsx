@@ -37,12 +37,18 @@ const principal: Principal = {
 
 const signIn = vi.fn();
 
+function signedIn(current: Principal | null, isLoading = false): void {
+  vi.mocked(useCurrentUser).mockReturnValue({
+    principal: current,
+    isLoading,
+    signIn,
+  } as unknown as ReturnType<typeof useCurrentUser>);
+}
+
 describe('DemoEntry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(useCurrentUser).mockReturnValue({
-      signIn,
-    } as unknown as ReturnType<typeof useCurrentUser>);
+    signedIn(null);
   });
 
   afterEach(() => {
@@ -56,6 +62,37 @@ describe('DemoEntry', () => {
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
     expect(signIn).toHaveBeenCalledWith(principal);
     expect(authAPI.startDemo).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a signed-in user to the app without starting a demo session', async () => {
+    signedIn({ ...principal, demo: false, email: 'scientist@fermplot.com' });
+    render(<DemoEntry />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    expect(authAPI.startDemo).not.toHaveBeenCalled();
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it('waits for the current identity before starting the demo', async () => {
+    vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
+    signedIn(null, true);
+    const { rerender } = render(<DemoEntry />);
+    expect(authAPI.startDemo).not.toHaveBeenCalled();
+
+    signedIn(null);
+    rerender(<DemoEntry />);
+
+    await waitFor(() => expect(signIn).toHaveBeenCalledWith(principal));
+    expect(authAPI.startDemo).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a user the server reports as signed in to the app', async () => {
+    vi.mocked(authAPI.startDemo).mockRejectedValue(new APIError(409, 'Conflict'));
+    render(<DemoEntry />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    expect(signIn).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it.each([

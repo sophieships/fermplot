@@ -13,27 +13,35 @@ const TOO_MANY_MESSAGE = 'Too many attempts from this connection. Wait a minute 
 
 export function DemoEntry(): React.ReactElement {
   const router = useRouter();
-  const { signIn } = useCurrentUser();
+  const { principal, isLoading, signIn } = useCurrentUser();
   const [failure, setFailure] = useState<string | null>(null);
   // One request per visit: development's double-mounted effect would otherwise open two
   // sessions and leave the first one's cookies overwritten.
   const started = useRef(false);
 
   useEffect(() => {
-    if (started.current) return;
+    if (isLoading || started.current) return;
     started.current = true;
+    if (principal) {
+      router.replace('/runs');
+      return;
+    }
     authAPI
       .startDemo()
-      .then((principal) => {
-        signIn(principal);
+      .then((demoPrincipal) => {
+        signIn(demoPrincipal);
         router.replace('/runs');
       })
       .catch((error: unknown) => {
+        if (isAPIError(error) && error.status === 409) {
+          router.replace('/runs');
+          return;
+        }
         setFailure(
           isAPIError(error) && error.status === 429 ? TOO_MANY_MESSAGE : DEMO_UNAVAILABLE_MESSAGE
         );
       });
-  }, [router, signIn]);
+  }, [isLoading, principal, router, signIn]);
 
   return (
     <Card>
