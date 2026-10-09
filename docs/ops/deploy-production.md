@@ -90,11 +90,30 @@ Already on the box; do not redo:
 | Root volume | gp3 20 GB |
 | Data volume | gp3 40 GB, ext4, in `/etc/fstab` by UUID with `nofail`, mounted at `/srv/fermplot` |
 | S3 bucket | `s3://fermplot-backups-695259538164`, us-east-1, versioning on, SSE-S3, block public access, lifecycle: current 35d / noncurrent 7d |
-| IAM | role `fermplot-alpha-backup` (`s3:PutObject`, `s3:ListBucket` on that bucket only), attached as the instance profile; no AWS keys on the box |
+| IAM | role `fermplot-alpha-backup`, attached as the instance profile; no AWS keys on the box. Inline policies: `s3:PutObject` and `s3:ListBucket` on that bucket's `alpha/` prefix; `ses:SendEmail` as `noreply@fermplot.com` on the us-east-1 `fermplot.com` identity and `fermplot-beta` configuration set; `cloudwatch:PutMetricData` in namespace `fermplot/capacity` (added by hand, not in Terraform) |
 | DNS | `alpha.fermplot.com` A -> `<origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
 `nofail` is required: without it a detached data volume stops the box booting into
 anything reachable over SSH.
+
+The instance, volumes, EIP, security group, role, SES and backup policies and the DNS
+record are Terraform in `infra/alpha/`. State is local and outside the repository at
+`~/.local/state/fermplot-alpha-infra/terraform.tfstate`; losing it orphans the resources.
+`terraform.tfvars` is git-ignored and lives beside the state:
+
+```bash
+cd infra/alpha
+cat > ~/.local/state/fermplot-alpha-infra/terraform.tfvars <<EOF
+operator_cidr  = "<your address>/32"
+ssh_public_key = "$(ssh-keygen -y -f ~/Documents/Credentials/fermPlot.pem)"
+dns_cutover    = true
+EOF
+terraform init -backend-config="path=$HOME/.local/state/fermplot-alpha-infra/terraform.tfstate"
+terraform plan -var-file=$HOME/.local/state/fermplot-alpha-infra/terraform.tfvars
+```
+
+AWS credentials and `CLOUDFLARE_API_TOKEN` come from the environment. Read the plan
+before any apply: for an existing host it should list only the change you made.
 
 ### Data directory ownership
 
