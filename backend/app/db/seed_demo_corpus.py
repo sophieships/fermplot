@@ -28,7 +28,7 @@ from http.cookiejar import CookieJar
 from pathlib import Path
 from typing import Any, Protocol
 
-from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
+from app.db.ensure_demo_workspace import demo_workspace_slug
 
 DEFAULT_BASE_URL = "https://alpha.fermplot.com"
 DEFAULT_SSH_HOST = "fermplot-alpha"
@@ -785,7 +785,7 @@ def _parse_args(argv: Sequence[str] | None) -> _Arguments:
     )
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
     parser.add_argument("--email", help=f"Administrator address; also read from {EMAIL_ENV}")
-    parser.add_argument("--workspace-slug", default=DEMO_WORKSPACE_SLUG)
+    parser.add_argument("--workspace-slug", default=demo_workspace_slug())
     parser.add_argument("--sample-data", type=Path, default=default_sample_data_root())
     parser.add_argument(
         "--skip-workspace",

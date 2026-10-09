@@ -19,6 +19,7 @@ from app.db.bootstrap_admin import ADMIN_ROLE_NAME, EMAIL_ENV
 from app.models.domain import Role, User, Workspace, WorkspaceMembership
 
 DEMO_WORKSPACE_SLUG = "demo-lab"
+DEMO_WORKSPACE_SLUG_ENV = "DEMO_WORKSPACE_SLUG"
 DEMO_WORKSPACE_NAME = "Demo Lab"
 ACTIVE_STATUS = "active"
 
@@ -36,6 +37,11 @@ class DemoWorkspaceResult:
     user_id: UUID
     email: str
     changes: tuple[str, ...]
+
+
+def demo_workspace_slug() -> str:
+    """Return the shared example workspace's slug: ``DEMO_WORKSPACE_SLUG`` or ``demo-lab``."""
+    return (os.getenv(DEMO_WORKSPACE_SLUG_ENV) or "").strip() or DEMO_WORKSPACE_SLUG
 
 
 def _account_email(raw: str) -> str:
@@ -86,7 +92,7 @@ def ensure_demo_workspace(
     db: Session,
     *,
     email: str,
-    workspace_slug: str = DEMO_WORKSPACE_SLUG,
+    workspace_slug: str | None = None,
     workspace_name: str = DEMO_WORKSPACE_NAME,
 ) -> DemoWorkspaceResult:
     """Create the demo workspace, make one existing account its administrator, and commit.
@@ -99,6 +105,7 @@ def ensure_demo_workspace(
             or deactivated, the role vocabulary is absent, or a workspace
             already holds the slug in a state the demo cannot be served from.
     """
+    workspace_slug = workspace_slug or demo_workspace_slug()
     normalized = _account_email(email)
     role = _admin_role(db)
     user = _operator_account(db, normalized)
@@ -176,7 +183,7 @@ def main() -> int:
         description="Create the demo workspace and grant an existing account admin on it."
     )
     parser.add_argument("--email", help=f"Operator address; also read from {EMAIL_ENV}")
-    parser.add_argument("--workspace-slug", default=DEMO_WORKSPACE_SLUG)
+    parser.add_argument("--workspace-slug", default=demo_workspace_slug())
     parser.add_argument("--workspace-name", default=DEMO_WORKSPACE_NAME)
     args = parser.parse_args()
 

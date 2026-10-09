@@ -111,7 +111,7 @@ describe('AccessRequestsView', () => {
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Workspace name')).toHaveValue('Acme Bio');
-    expect(within(dialog).getByLabelText(/Add to Demo Lab workspace/)).toBeChecked();
+    expect(within(dialog).getByLabelText(/Add to the example workspace/)).toBeChecked();
     expect(within(dialog).getByLabelText(/Also grant platform admin/)).not.toBeChecked();
 
     await user.click(within(dialog).getByLabelText(/Also grant platform admin/));
