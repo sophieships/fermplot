@@ -332,7 +332,7 @@ jobs:
         with:
           name: fermplot-docs-${{ github.sha }}
           path: backend/docs/sphinx/_build/minimal-docs/
-          retention-days: 30
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
       # --- Integration tests --------------------------------------------------------
       - name: Export integration database environment
