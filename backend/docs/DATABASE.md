@@ -10,9 +10,11 @@ PostgreSQL 16, SQLAlchemy 2 declarative models in `app/models/`, Alembic migrati
 
 ```bash
 cd backend/docs/sphinx
-make html                 # generates _static/schema-diagram.png (eralchemy2), then sphinx-build
+make html                 # generates _static/schema-diagram.svg (eralchemy2), then sphinx-build
 open _build/html/index.html
 ```
+
+The schema diagram is a zoomable SVG; its generator rejects output above 2 MiB.
 
 The running backend serves the built HTML at `GET /api/docs/database` and the live schema at
 `GET /api/docs/schema` and `GET /api/docs/schema/tables`.

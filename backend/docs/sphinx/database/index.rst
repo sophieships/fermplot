@@ -4,8 +4,9 @@ Database Schema Overview
 PostgreSQL 16 with SQLAlchemy 2 models. The diagram below is generated from the models by
 ``generate_diagram.py`` (eralchemy2) at build time.
 
-.. image:: ../_static/schema-diagram.png
+.. image:: ../_static/schema-diagram.svg
    :alt: Database Schema Diagram
+   :target: ../_static/schema-diagram.svg
    :align: center
    :class: schema-diagram
 

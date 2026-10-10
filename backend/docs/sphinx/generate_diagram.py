@@ -27,11 +27,13 @@ def generate_er_diagram():
     _ = (Unit, MeasurementType, UploadedFile, Measurement)
 
     # Ensure _static directory exists
-    output_file = Path(__file__).parent / "_static" / "schema-diagram.png"
+    output_file = Path(__file__).parent / "_static" / "schema-diagram.svg"
     output_file.parent.mkdir(exist_ok=True)
 
-    # Generate the diagram from SQLAlchemy metadata
     render_er(Base, str(output_file))
+    size = output_file.stat().st_size
+    if size > 2 * 1024 * 1024:
+        raise ValueError(f"Schema diagram is {size:,} bytes; maximum is 2 MiB")
 
     print(f"✅ Generated ER diagram using eralchemy2: {output_file}")
     return True

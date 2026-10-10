@@ -69,7 +69,7 @@ backend/venv/
 # Sphinx documentation builds  
 backend/docs/sphinx/_build/
 backend/docs/sphinx/_static/doctree/
-backend/docs/sphinx/_static/schema-diagram.png
+backend/docs/sphinx/_static/schema-diagram.svg
 
 # ignore agent TODO and settings files
 .claude/TODO.md
