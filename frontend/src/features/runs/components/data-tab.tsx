@@ -1,5 +1,6 @@
 'use client';
 
+import { UnitlessReviewNotice } from '@/features/runs/components/unitless-review-notice';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
 import {
   seriesCanUseRunAnnotations,
@@ -82,8 +83,10 @@ export function DataTab({
     }),
     [selection, showInvalidated, catalogFingerprint]
   );
-  const { data, availableVariables, availableAssays, overlay, loading, refreshing, error, reload } =
-    useRunData(runId, dataRevision, read, onDataRevisionObserved);
+  const {
+    data, availableVariables, availableExclusions, availableAssays,
+    overlay, loading, refreshing, error, reload,
+  } = useRunData(runId, dataRevision, read, onDataRevisionObserved);
   const phases = data?.phases;
   const events = data?.events;
   const plot = useRunPlotParams(runId);
@@ -379,7 +382,16 @@ export function DataTab({
           </div>
         )}
 
-        <EligibilityExclusionNotice exclusions={data.eligibility_exclusions} />
+        <UnitlessReviewNotice
+          key={runId}
+          runId={runId}
+          exclusions={availableExclusions}
+          onReviewed={(revision) => {
+            onDataRevisionObserved?.(revision);
+            reload();
+          }}
+        />
+        <EligibilityExclusionNotice exclusions={availableExclusions} />
         <EligibilityExclusionNotice
           exclusions={data.assay_eligibility_exclusions}
           noun="assay observations"

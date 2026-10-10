@@ -1,4 +1,5 @@
 {
+  "GET /api/runs/{run_id}/dimensionless-review/{metric_id}": {"scope": "workspace", "owner": "Run.workspace_id -> Measurement.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_admin", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/capabilities": {"scope": "identity", "owner": "principal memberships and server feature state", "access_path": "principal_context", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_principal"}},
   "GET /": {"scope": "public", "owner": "none", "access_path": "public", "permission": "public", "hidden_behavior": {"semantics": "public"}},
   "GET /health": {"scope": "public", "owner": "none", "access_path": "public", "permission": "public", "hidden_behavior": {"semantics": "public"}},

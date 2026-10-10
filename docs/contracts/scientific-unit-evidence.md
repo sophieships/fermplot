@@ -105,3 +105,14 @@ unchanged in scope. Linear numerator must equal the explicit basis unit (null on
 explicit dimensionless basis); log requires null numerator. Source conversion approval
 and generation-pinned provenance remain independent prerequisites. Legacy absent fields
 remain absent and authorize no rate calculation.
+
+## Workspace-admin unitless review (2026-10-10)
+
+A workspace admin may explicitly confirm a displayed batch of at most 1,000
+curated observations for a metric already approved as dimensionless by the active
+operator-registered catalogue plan. A missing unit is never consent. The public
+preview pins the existing readiness manifest; confirmation rebuilds it and uses
+the same bounded operator apply, source-before-run locks, generation and catalogue
+checks, revision advance and required audit. Values, quality, mappings and global
+catalogue approvals remain unchanged. Reprocessing creates a new generation that
+requires its own evidence. Stale previews must be reviewed again.

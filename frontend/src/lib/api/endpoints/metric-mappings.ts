@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { DataRevisionSchema } from '@/lib/validation/common.schema';
 import {
   type MappingConfirmationState,
   type MappingResolutionMethod,
@@ -23,7 +25,25 @@ interface MetricMappingListParams {
   offset?: number;
 }
 
+export const UnitReviewPreviewSchema = z.object({
+  manifest_digest: z.string().regex(/^[0-9a-f]{64}$/),
+  observation_count: z.number().int().min(1).max(1000),
+  sources: z.array(z.string()).min(1).max(1000),
+});
+
 export const metricMappingsAPI = {
+  previewUnitless: (runId: string, metricId: string) =>
+    apiClient.get<z.infer<typeof UnitReviewPreviewSchema>>(`/runs/${encodeURIComponent(runId)}/dimensionless-review/${encodeURIComponent(metricId)}`, {
+      schema: UnitReviewPreviewSchema,
+    }),
+
+  confirmUnitless: (runId: string, metricId: string, manifestDigest: string) =>
+    apiClient.post<{ data_revision: z.infer<typeof DataRevisionSchema>; changed_observations: number }>(`/runs/${encodeURIComponent(runId)}/dimensionless-review/${encodeURIComponent(metricId)}`,
+      { manifest_digest: manifestDigest, dimensionless: true }, {
+        retry: { times: 1 },
+        schema: z.object({ data_revision: DataRevisionSchema, changed_observations: z.number().int().positive() }),
+      }),
+
   listForRun: (runId: string, params?: MetricMappingListParams) =>
     apiClient.get<MetricMappingListResponse>(`/runs/${encodeURIComponent(runId)}/metric-mappings`, {
       params: params as Record<string, string | number | boolean>,
