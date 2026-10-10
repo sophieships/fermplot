@@ -280,7 +280,7 @@ jobs:
         run: |
           cd docs/sphinx/_build/html
           if [ -f database/index.html ]; then
-            sed -i.bak 's|src="../_images/schema-diagram.png"|src="../_static/schema-diagram.png"|g' database/index.html
+            sed -i.bak 's|src="../_images/schema-diagram.svg"|src="../_static/schema-diagram.svg"|g' database/index.html
             rm database/index.html.bak
           fi
 
@@ -290,9 +290,9 @@ jobs:
           test -f docs/sphinx/_build/html/index.html
           test -f docs/sphinx/_build/html/database/models.html
           test -f docs/sphinx/_build/html/database/index.html
-          test -f docs/sphinx/_build/html/_static/schema-diagram.png
+          test -f docs/sphinx/_build/html/_static/schema-diagram.svg
 
-          if ! grep -q 'src="../_static/schema-diagram.png"' docs/sphinx/_build/html/database/index.html; then
+          if ! grep -q 'src="../_static/schema-diagram.svg"' docs/sphinx/_build/html/database/index.html; then
             echo "::error::Schema diagram path not fixed in database/index.html"
             exit 1
           fi
@@ -321,9 +321,8 @@ jobs:
           cp html/searchindex.js minimal-docs/
           cp html/_static/searchtools.js minimal-docs/_static/
 
-          cp html/_static/*.png minimal-docs/_static/
-
-          [ -f html/_static/schema-diagram.png ] && cp html/_static/schema-diagram.png minimal-docs/_static/
+          cp html/_static/{file,minus,plus}.png minimal-docs/_static/
+          cp html/_static/schema-diagram.svg minimal-docs/_static/
 
           echo "Original size: $(du -sh html | cut -f1); minimal size: $(du -sh minimal-docs | cut -f1); $(find minimal-docs -type f | wc -l) files"
 
@@ -333,7 +332,7 @@ jobs:
         with:
           name: fermplot-docs-${{ github.sha }}
           path: backend/docs/sphinx/_build/minimal-docs/
-          retention-days: 30
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
       # --- Integration tests --------------------------------------------------------
       - name: Export integration database environment

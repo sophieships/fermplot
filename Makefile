@@ -219,7 +219,7 @@ ci-docs:
 	test -f backend/docs/sphinx/_build/html/index.html
 	test -f backend/docs/sphinx/_build/html/database/models.html
 	test -f backend/docs/sphinx/_build/html/database/index.html
-	test -f backend/docs/sphinx/_build/html/_static/schema-diagram.png
+	test -f backend/docs/sphinx/_build/html/_static/schema-diagram.svg
 
 CHECKOUT_TAG := $(shell python3 -c 'import hashlib, pathlib; print(hashlib.sha256(str(pathlib.Path.cwd().resolve()).encode()).hexdigest()[:8])')
 TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_$(CHECKOUT_TAG)
