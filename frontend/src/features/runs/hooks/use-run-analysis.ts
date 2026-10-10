@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { analysisAPI } from '@/lib/api/endpoints/analysis';
 import { isAPIError, isNetworkError, isTimeoutError, isValidationError } from '@/lib/api/errors';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { qualityParam } from '@/lib/quality';
+import { DEFAULT_QUALITY_FILTER, qualityParam } from '@/lib/quality';
 import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -51,17 +51,21 @@ export function useRunAnalysisRuns(runId: string, limit: number = ANALYSIS_RUN_H
   });
 }
 
-export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
+export function useRunAnalysis(runId: string, quality: readonly Quality[] | null) {
   const { principal, scopeKey } = useCurrentUser();
   const queryClient = useQueryClient();
-  const qualityFilter = qualityParam(quality);
+  const analysisRuns = useRunAnalysisRuns(runId);
+  const latestCompleted = analysisRuns.data?.analysis_runs.find(
+    (run) => run.status === 'completed' && run.quality_filter?.length
+  );
+  const effectiveQuality = quality ?? latestCompleted?.quality_filter ?? DEFAULT_QUALITY_FILTER;
+  const qualityFilter = qualityParam(effectiveQuality);
 
   const derivedMetrics = useQuery({
     queryKey: ['analysis', scopeKey, runId, 'derived', qualityFilter],
     queryFn: () => analysisAPI.derivedMetrics(runId, { quality: qualityFilter }),
+    enabled: quality !== null || !analysisRuns.isPending,
   });
-
-  const analysisRuns = useRunAnalysisRuns(runId);
 
   const invalidateRunAnalysis = () => {
     // The whole run prefix: the quality selection can change between a write starting and
@@ -81,25 +85,6 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
         : message
     );
   };
-
-  const runAnalysis = useMutation({
-    mutationFn: () => analysisAPI.create({ run_id: runId, quality: qualityFilter }),
-    // onSettled, not onSuccess: the write commits before it serializes, so a failed response
-    // can still have changed the server.
-    onSettled: invalidateRunAnalysis,
-    onSuccess: (analysisRun) => {
-      const warnings = analysisRun.warnings ?? [];
-      if (warnings.length > 0) {
-        // A run with no mappable measurement roles returns 200 "completed" and produces nothing.
-        toast.warning(
-          `Analysis run recorded with ${countLabel(warnings.length, 'warning')}.${firstWarningMessage(warnings)}`
-        );
-        return;
-      }
-      toast.success('Analysis run recorded.');
-    },
-    onError: onWriteError('runAnalysis'),
-  });
 
   const recompute = useMutation({
     mutationFn: () => analysisAPI.recompute(runId, { quality: qualityFilter }),
@@ -125,6 +110,7 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
   });
 
   return {
+    quality: effectiveQuality,
     metrics: derivedMetrics.data?.metrics ?? [],
     requestedQualityFilter: derivedMetrics.data?.requested_quality_filter,
     analysisRuns: analysisRuns.data?.analysis_runs ?? [],
@@ -143,7 +129,6 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
     // The active workspace's role, not principal.roles: that is what
     // require_workspace_scientist compares against.
     canRunAnalysis: permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist'),
-    runAnalysis,
     recompute,
   };
 }
