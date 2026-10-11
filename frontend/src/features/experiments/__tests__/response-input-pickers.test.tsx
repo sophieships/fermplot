@@ -133,7 +133,7 @@ describe('Response binding discovery', () => {
     );
     await user.click(screen.getByLabelText('Include current reference runs'));
     await user.selectOptions(await screen.findByLabelText('Run'), run.id);
-    await screen.findByRole('option', { name: /Probe/ });
+    await screen.findByRole('option', { name: 'Probe · A' });
     expect(screen.getByRole('option', { name: /Fermenter A/ })).toHaveTextContent(
       'Reference: Baseline · Archived'
     );
