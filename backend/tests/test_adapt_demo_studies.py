@@ -149,6 +149,7 @@ from app.db.adapt_demo_studies import (  # noqa: E402
     build_study_plan,
     load_sidecar,
     resolve_corpus_runs,
+    verify_studies,
 )
 from app.db.corpus.studies import StudiesSidecar  # noqa: E402
 
@@ -302,6 +303,7 @@ class FakeStudyApi:
         self.existing_names = list(existing_names)
         self.archived_names = list(archived_names)
         self.status = {}
+        self.created = {}
         self.base_url = "http://fake"
         self.workspace_id = "ws"
         self.principal_id = "me"
@@ -313,9 +315,14 @@ class FakeStudyApi:
         if path == "/api/experiments":
             experiment_id = "exp-" + body["name"].lower().replace(" ", "-")
             self.status[experiment_id] = "planned"
+            self.created[body["name"]] = experiment_id
             return {"result": {"id": experiment_id}}
         if path.endswith("/runs"):
-            self.status[path.split("/")[3]] = "active"
+            experiment_id = path.split("/")[3]
+            self.status[experiment_id] = "active"
+            for binding in body["bindings"]:
+                key = next(k for k, v in RUN_IDS.items() if v == binding["run_id"])
+                self.homes[key] = experiment_id
         if path.endswith("/transitions"):
             self.status[path.split("/")[3]] = (
                 "completed" if body["action"] == "complete" else "active"
@@ -355,6 +362,10 @@ class FakeStudyApi:
             ]
             rows += [
                 {"name": name, "id": "gone", "status": "archived"} for name in self.archived_names
+            ]
+            rows += [
+                {"name": name, "id": experiment_id, "status": self.status[experiment_id]}
+                for name, experiment_id in self.created.items()
             ]
             return {"experiments": rows, "total": len(rows)}
         experiment_id = path.split("/")[3]
@@ -595,3 +606,23 @@ def test_apply_study_plan_lets_studies_share_a_reference_run(tmp_path):
     )
     results = apply_study_plan(api, plan, Journal(tmp_path / "j.json", {"plan_digest": "d"}))
     assert [r["references"] for r in results] == [1, 1]
+
+
+def test_verify_studies_refuses_a_workspace_without_the_declared_experiments():
+    with pytest.raises(RuntimeError, match="no experiments; the sidecar declares 2"):
+        verify_studies(FakeStudyApi(), _sidecar())
+    with pytest.raises(RuntimeError, match="camp: no study named 'Campaign'"):
+        verify_studies(FakeStudyApi(existing_names=["Demo DoE"]), _sidecar())
+
+
+def test_verify_studies_accepts_an_applied_plan_and_counts_its_bound_runs(tmp_path):
+    api = FakeStudyApi()
+    sidecar = _sidecar()
+    plan = build_study_plan(
+        sidecar, resolve_corpus_runs(api, sidecar), {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    )
+    apply_study_plan(api, plan, Journal(tmp_path / "j.json", {"plan_digest": "d"}))
+    assert verify_studies(api, sidecar) == {"demo": 2, "camp": 1}
+    del api.homes["demo:U02"]
+    with pytest.raises(RuntimeError, match="demo: 1 runs bound, the sidecar binds 2"):
+        verify_studies(api, sidecar)
