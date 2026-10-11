@@ -5,7 +5,13 @@ import uuid
 
 import pytest
 
-from app.db.adapt_demo_studies import COMPARISON_NAMES, QA_NAMES, Journal, build_plan
+from app.db.adapt_demo_studies import (
+    COMPARISON_NAMES,
+    QA_NAMES,
+    Journal,
+    StudyApi,
+    build_plan,
+)
 from scripts.synth_data.select_demo_corpus import select_entries
 
 
@@ -97,6 +103,41 @@ def test_journal_replays_original_precondition_after_ambiguous_commit(tmp_path):
     assert len(api.calls) == count
     with pytest.raises(ValueError, match="different deployment"):
         Journal(path, {**identity, "workspace_id": "other"})
+
+
+def _job_pages(total: int) -> tuple[StudyApi, list[str]]:
+    api = object.__new__(StudyApi)
+    api.pending_jobs = True
+    seen = []
+
+    def request(method, path, *, body=None, headers=None):
+        seen.append(path)
+        offset = int(path.rsplit("offset=", 1)[1])
+        jobs = [
+            {"id": f"job-{i}", "state": "succeeded", "failure_code": None}
+            for i in range(offset, min(offset + 200, total))
+        ]
+        return {"jobs": jobs, "total": total}
+
+    api.request = request
+    return api, seen
+
+
+def test_wait_batch_reads_every_page_of_an_admitted_batch_above_one_page():
+    api, seen = _job_pages(250)
+    jobs = api.wait_batch("exp", "batch", 250)
+    assert len(jobs) == 250
+    assert len({job["id"] for job in jobs}) == 250
+    assert api.pending_jobs is False
+    assert [path.rsplit("offset=", 1)[1] for path in seen] == ["0", "200"]
+    assert all("batch_id=batch" in path for path in seen)
+
+
+def test_wait_batch_refuses_a_batch_whose_jobs_differ_from_the_admitted_count():
+    api, _ = _job_pages(250)
+    with pytest.raises(RuntimeError, match="cardinality"):
+        api.wait_batch("exp", "batch", 251)
+    assert api.pending_jobs is True
 
 
 # ---------------------------------------------------------------------------------------

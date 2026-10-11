@@ -90,13 +90,11 @@ class StudyApi:
         deadline = time.monotonic() + 600
         delay = 2
         while True:
-            page = self.request(
-                "GET",
-                f"/api/experiments/{experiment_id}/response-jobs?batch_id={batch_id}&limit=200",
+            jobs = self.page(
+                f"/api/experiments/{experiment_id}/response-jobs?batch_id={batch_id}", "jobs"
             )
-            if page["total"] != expected or len(page["jobs"]) != expected:
+            if len(jobs) != expected:
                 raise RuntimeError("Response batch cardinality differs from the admitted selection")
-            jobs = page["jobs"]
             if all(job["state"] in {"succeeded", "failed", "cancelled"} for job in jobs):
                 self.pending_jobs = False
                 return jobs
