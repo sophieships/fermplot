@@ -452,7 +452,7 @@ describe('CompareView', () => {
     expect(within(table).getAllByText('reduced chart · withheld')).toHaveLength(2);
     expect(within(table).queryByText('4')).not.toBeInTheDocument();
     expect(screen.getByTestId('metric-panel')).toHaveTextContent(
-      'showing 4 of 10,394 points across 2 runs · extrema preserved'
+      '4 of 10,394 points shown'
     );
   });
 
@@ -656,7 +656,7 @@ describe('CompareView', () => {
     renderView(<CompareView />);
 
     const panel = await screen.findByTestId('metric-panel');
-    await waitFor(() => expect(panel).toHaveTextContent('1 run'));
+    await waitFor(() => expect(panel).toHaveTextContent('1 of 2 runs'));
     expect(panel).toHaveTextContent('1 series excluded from this axis: run_b reports mg/L');
   });
 
