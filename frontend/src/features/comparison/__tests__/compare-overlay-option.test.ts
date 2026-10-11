@@ -318,8 +318,8 @@ describe('buildCompareOverlayOption', () => {
     const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
 
     expect(axes).toHaveLength(2);
-    expect(axes[0]).toMatchObject({ min: 0, max: 6, interval: 2, splitLine: { show: true } });
-    expect(axes[1]).toMatchObject({ min: 6.5, max: 8, interval: 0.5, splitLine: { show: false } });
+    expect(axes[0]).toMatchObject({ min: 0, max: 5, interval: 1, splitLine: { show: true } });
+    expect(axes[1]).toMatchObject({ min: 6.4, max: 7.4, interval: 0.2, splitLine: { show: false } });
   });
 
   it('names the x axis after the frame and each y axis after its unit', () => {

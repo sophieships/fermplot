@@ -33,11 +33,16 @@ describe('niceExtent', () => {
   });
 
   it('keeps a narrow band narrow, on decimal steps', () => {
-    expect(niceExtent([6.88, 7.05])).toEqual({ min: 6.8, max: 7.1, interval: 0.1 });
+    expect(niceExtent([6.88, 7.05])).toEqual({ min: 6.85, max: 7.1, interval: 0.05 });
   });
 
   it('gives a flat series a band it is visible in', () => {
-    expect(niceExtent([37, 37])).toEqual({ min: 30, max: 45, interval: 5 });
+    expect(niceExtent([37, 37])).toEqual({ min: 32, max: 42, interval: 2 });
+  });
+
+  // Rounding the rough step of 26 up to 50 would draw 0–150 for a percentage that ends at 104.
+  it('takes the round step nearest the rough one, so the top of the axis is not left empty', () => {
+    expect(niceExtent([0, 99], 4)).toEqual({ min: 0, max: 120, interval: 20 });
   });
 
   it('has no extent for nothing', () => {

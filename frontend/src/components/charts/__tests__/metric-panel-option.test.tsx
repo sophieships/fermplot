@@ -186,7 +186,7 @@ describe('buildMetricPanelOption', () => {
       })
     );
 
-    expect(option.yAxis).toMatchObject({ min: 0, max: 1500, interval: 500 });
+    expect(option.yAxis).toMatchObject({ min: 200, max: 1400, interval: 200 });
   });
 
   it('fits the y axis to the readings inside the x window only', () => {

@@ -26,9 +26,25 @@ export interface NiceAxisExtent {
 // and padding the minimum would push a zero baseline below zero.
 const NICE_HEADROOM = 0.05;
 
+const NICE_FACTORS = [1, 2, 5, 10];
+
+// The nearest round step on a log scale: rounding up instead can leave the top half of
+// the axis empty (a 0–104 extent on four ticks becomes 0–150).
 function niceStep(rough: number): number {
   const magnitude = 10 ** Math.floor(Math.log10(rough));
-  return [1, 2, 5].map((factor) => factor * magnitude).find((step) => step >= rough) ?? 10 * magnitude;
+  const nearest = NICE_FACTORS.reduce((best, factor) =>
+    Math.abs(Math.log(factor * magnitude) - Math.log(rough)) <
+    Math.abs(Math.log(best * magnitude) - Math.log(rough))
+      ? factor
+      : best
+  );
+  return snap(nearest * magnitude);
+}
+
+function nextStep(step: number): number {
+  const magnitude = 10 ** Math.floor(Math.log10(step));
+  const factor = Math.round(step / magnitude);
+  return snap((NICE_FACTORS.find((candidate) => candidate > factor) ?? 10) * magnitude);
 }
 
 // `0.1 * 3` is `0.30000000000000004`; an axis bound that long prints as a tick label.
@@ -72,6 +88,6 @@ export function alignedNiceExtent(
     if (min + intervals * interval >= high) {
       return { min: snap(min), max: snap(min + intervals * interval), interval };
     }
-    interval = niceStep(interval * 1.5);
+    interval = nextStep(interval);
   }
 }
