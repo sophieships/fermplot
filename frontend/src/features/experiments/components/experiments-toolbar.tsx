@@ -16,7 +16,7 @@ const STATUS_OPTIONS: readonly {
   { value: 'planned', label: 'Planned' },
   { value: 'active', label: 'Active' },
   { value: 'completed', label: 'Completed' },
-  { value: 'legacy', label: 'Legacy' },
+  { value: 'legacy', label: 'Unclassified' },
   { value: 'archived', label: 'Archived' },
 ];
 

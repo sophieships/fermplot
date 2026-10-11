@@ -74,3 +74,12 @@ it.each(['loading', 'error', 'off'] as const)('closes Reports while discovery is
   if (state === 'loading') expect(view.container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
   else expect(screen.getByTestId('capability-unavailable')).toHaveTextContent('Reports are not available in this workspace');
 });
+
+it.each([
+  ['planning', 'Experiments are not available in this workspace'],
+  ['responses', 'Experiment responses are not available in this workspace'],
+  ['screening', 'Screening imports are not available in this workspace'],
+] as const)('names the %s surface in a sentence that agrees with it', (capability, title) => {
+  render(<CapabilityGate capability={capability}><p>Private page</p></CapabilityGate>);
+  expect(screen.getByTestId('capability-unavailable')).toHaveTextContent(title);
+});

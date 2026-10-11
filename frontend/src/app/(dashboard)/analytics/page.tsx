@@ -8,8 +8,7 @@ export default function AnalyticsPage() {
       fallback={
         <PageContainer>
           <div className="animate-pulse">
-            <div className="h-8 bg-muted rounded w-1/3 mb-4" />
-            <div className="h-4 bg-muted rounded w-2/3 mb-8" />
+            <div className="h-8 bg-muted rounded w-1/3 mb-8" />
             <div className="h-64 bg-muted rounded mb-6" />
           </div>
         </PageContainer>

@@ -40,6 +40,7 @@ import {
   blockLabel,
   jobFailureText,
 } from '../lib/results-display';
+import { countLabel } from '@/lib/count-label';
 
 const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;
 
@@ -356,7 +357,7 @@ export function MatrixControls({
         }}
       >
         <fieldset disabled={disabled || !targets.length} className="flex flex-wrap items-end gap-2">
-          <legend className="mb-2 text-sm font-medium">Value filter · Table only</legend>
+          <legend className="mb-2 text-sm font-medium">Value filter</legend>
           <label className="space-y-1 text-xs">
             Column
             <select
@@ -445,9 +446,10 @@ export function TotalsSummary({ study }: { study: PreparedStudy }) {
   return (
     <section aria-label="Cohort totals" className="text-muted-foreground space-y-2 text-sm">
       <p>
-        {study.totals.home_runs} experiment runs, {study.totals.references} references,{' '}
-        {study.totals.runs} in scope · {study.totals.active_responses} active responses ·{' '}
-        {study.totals.unexecuted_units} planned units with no execution
+        {countLabel(study.totals.home_runs, 'experiment run')},{' '}
+        {countLabel(study.totals.references, 'reference')}, {study.totals.runs} in scope ·{' '}
+        {countLabel(study.totals.active_responses, 'active response')} ·{' '}
+        {countLabel(study.totals.unexecuted_units, 'planned unit')} with no execution
       </p>
       {study.totals.groups.length > 0 && (
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -679,7 +681,7 @@ export function MatrixTable({
                   Treatment
                   {rows[0]?.unit?.replicate_group ? ` · ${rows[0].unit.replicate_group}` : ''}
                   {rows[0]?.unit?.block_label ? ` · ${rows[0].unit.block_label}` : ''} ·{' '}
-                  {group.total_runs} runs
+                  {countLabel(group.total_runs, 'run')}
                   {group.continued_before ? ' · continued from previous page' : ''}
                   {group.continued_after ? ' · continues on next page' : ''}
                 </th>
@@ -785,7 +787,7 @@ export function MatrixPageControls({
         Previous
       </Button>
       <span className="text-muted-foreground text-xs">
-        Page {page} of {pages} · {study.rows.length} of {matching} runs shown
+        Page {page} of {pages} · {study.rows.length} of {countLabel(matching, 'run')} shown
         {study.filtered_runs != null && study.filtered_runs !== study.totals.runs
           ? ` · ${study.totals.runs} in scope`
           : ''}
@@ -813,7 +815,8 @@ export function CohortRefusal({ study }: { study: PreparedStudy }) {
           operations are refused until the selection is narrowed.
         </p>
         <p className="mt-2">
-          {study.totals.home_runs} experiment runs and {study.totals.references} references are in scope;
+          {countLabel(study.totals.home_runs, 'experiment run')} and{' '}
+          {countLabel(study.totals.references, 'reference')} are in scope;
           the rows below are a bounded page, not the whole cohort.
         </p>
       </AlertDescription>

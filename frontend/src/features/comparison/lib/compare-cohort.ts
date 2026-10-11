@@ -4,7 +4,7 @@ import type {
 } from '@/components/charts/metric-panel-option';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
-import { countLabel } from '@/lib/count-label';
+import { countLabel, pluralize } from '@/lib/count-label';
 import { numericExtent } from '@/lib/numeric-extent';
 import {
   acquisitionDetailLabel,
@@ -326,7 +326,7 @@ export function cohortPanelFootnote(panel: CohortPanel): string {
   }
   if (panel.offline) {
     const points = panel.series.reduce((total, entry) => total + entry.pointCount, 0);
-    return `showing ${points.toLocaleString()} assay points across ${runs.toLocaleString()} runs · offline, no downsampling`;
+    return `showing ${points.toLocaleString()} assay points across ${runs.toLocaleString()} ${pluralize(runs, 'run')} · offline, no downsampling`;
   }
 
   const shown = panel.series.map((entry) => entry.pointCount);
@@ -337,11 +337,11 @@ export function cohortPanelFootnote(panel: CohortPanel): string {
   if (!decimated) {
     return uniform
       ? `showing ${shown[0].toLocaleString()} points per run`
-      : `showing ${shown.reduce((a, b) => a + b, 0).toLocaleString()} points across ${runs.toLocaleString()} runs`;
+      : `showing ${shown.reduce((a, b) => a + b, 0).toLocaleString()} points across ${runs.toLocaleString()} ${pluralize(runs, 'run')}`;
   }
   return uniform
     ? `showing ${shown[0].toLocaleString()} of ${original[0].toLocaleString()} points per run · extrema preserved`
-    : `showing ${shown.reduce((a, b) => a + b, 0).toLocaleString()} of ${original.reduce((a, b) => a + b, 0).toLocaleString()} points across ${runs.toLocaleString()} runs · extrema preserved`;
+    : `showing ${shown.reduce((a, b) => a + b, 0).toLocaleString()} of ${original.reduce((a, b) => a + b, 0).toLocaleString()} points across ${runs.toLocaleString()} ${pluralize(runs, 'run')} · extrema preserved`;
 }
 
 export function cohortUnitNote(panel: CohortPanel, units: UnitReconciliation): string | null {

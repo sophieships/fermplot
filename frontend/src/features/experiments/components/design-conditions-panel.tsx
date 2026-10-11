@@ -34,6 +34,7 @@ import {
   DesignSaveActions,
   DesignUnavailable,
 } from './design-controls';
+import { countLabel } from '@/lib/count-label';
 
 function ConditionTable({
   assignments,
@@ -220,7 +221,7 @@ export function DesignConditionsPanel({
                 </option>
               ))}
             </select>
-            <p className="text-muted-foreground text-xs">{units.data.data.total} units</p>
+            <p className="text-muted-foreground text-xs">{countLabel(units.data.data.total, 'unit')}</p>
           </div>
           <DesignPageNav
             offset={unitOffset}

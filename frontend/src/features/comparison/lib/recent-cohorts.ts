@@ -66,5 +66,5 @@ export function cohortLabel(runNames: readonly string[]): string {
   const label = /[^a-z0-9]$/i.test(shared)
     ? shared.replace(/[^a-z0-9]+$/i, '')
     : shared.replace(/[a-z0-9]+$/i, '').replace(/[^a-z0-9]+$/i, '');
-  return label.length >= 4 ? label : `${runNames.length} runs`;
+  return label.length >= 4 ? label : countLabel(runNames.length, 'run');
 }

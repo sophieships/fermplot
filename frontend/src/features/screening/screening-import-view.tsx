@@ -154,7 +154,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
         {!importer.preview && !batchId && (
           <section aria-labelledby="screening-compose-heading" className="space-y-5">
             <h2 id="screening-compose-heading" className="text-sm font-medium">
-              The file and what it declares
+              File and mapping
             </h2>
             <ScreeningMappingForm
               draft={draft}

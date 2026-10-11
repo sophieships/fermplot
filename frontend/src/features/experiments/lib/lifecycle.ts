@@ -8,7 +8,7 @@ export const transitionLabels: Record<TransitionAction, string> = {
   reopen: 'Reopen experiment',
   archive: 'Archive experiment',
   restore: 'Restore experiment',
-  classify_legacy: 'Classify legacy experiment',
+  classify_legacy: 'Classify experiment',
 };
 export const transitionOperations: Record<TransitionAction, PlanningOperation> = {
   start: 'experiments.start',

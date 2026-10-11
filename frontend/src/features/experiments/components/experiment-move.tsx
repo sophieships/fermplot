@@ -201,8 +201,13 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                   disabled={rows.length >= 500}
                   onClick={() => setChooseRuns(true)}
                 >
-                  Add another run ({rows.length}/500 selected)
+                  Add another run
                 </Button>
+              )}
+              {!chooseRuns && (
+                <p role="status" className="text-muted-foreground text-xs">
+                  {rows.length} of 500 runs selected
+                </p>
               )}
               {rows.length > 0 && (
                 <ul className="divide-y rounded-md border">

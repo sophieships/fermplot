@@ -24,6 +24,7 @@ import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
 import { StudyUnitSelection } from './study-unit-selection';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
+import { countLabel } from '@/lib/count-label';
 
 function ExportSession({
   experimentId,
@@ -107,7 +108,7 @@ function ExportSession({
           `experiment-${experimentId}${snapshot ? `-completion-${snapshot.id}` : ''}.json`
         );
         setMessage(
-          `Downloaded ${manifest.selection.selected_units} of ${manifest.selection.total_units} units from revision ${manifest.source.record_revision}.${manifest.selection.has_more ? ' More units remain outside this selection.' : ''}`
+          `Downloaded ${manifest.selection.selected_units} of ${countLabel(manifest.selection.total_units, 'unit')} from revision ${manifest.source.record_revision}.${manifest.selection.has_more ? ' More units remain outside this selection.' : ''}`
         );
       } else {
         const file = await experimentActionsAPI.exportCsv(experimentId, params, {
@@ -177,8 +178,8 @@ function ExportSession({
                   value={format}
                   onChange={(event) => setFormat(event.target.value as 'json' | 'csv')}
                 >
-                  <option value="json">JSON · full selected design and provenance</option>
-                  <option value="csv">CSV · typed conditions and unit context</option>
+                  <option value="json">JSON</option>
+                  <option value="csv">CSV</option>
                 </select>
               </div>
               <fieldset className="space-y-2">

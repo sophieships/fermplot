@@ -8,12 +8,12 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { CapabilityName } from '@/lib/validation/capabilities.schema';
 
 export const CAPABILITY_SURFACES: Record<CapabilityName, string> = {
-  planning: 'Experiment planning',
+  planning: 'Experiments',
   responses: 'Experiment responses',
   artifacts: 'Artifacts, boards and templates',
   reports: 'Reports',
   agent_access: 'Agent credentials',
-  screening: 'Screening',
+  screening: 'Screening imports',
 };
 
 /** The page shown in place of a surface whose capability this workspace does not run. */

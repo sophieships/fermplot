@@ -12,6 +12,7 @@ import type {
 } from '@/lib/validation/study-summary.schema';
 import { factorUnitLabel, type FactorUnitLabels } from './factor-unit-label';
 import { blockLabel, SAMPLE_ROLE_LABELS } from './results-display';
+import { countLabel } from '@/lib/count-label';
 
 const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'roundRect', 'pin'] as const;
 const MISSING = 'missing';
@@ -306,7 +307,7 @@ export function summaryPlotOption(
           return [
             meanLabel,
             conditionText(group, model.source, model.units),
-            `${formatMeasurement(group.statistics.mean, response.output_unit?.symbol)} · ${group.statistics.run_count} runs`,
+            `${formatMeasurement(group.statistics.mean, response.output_unit?.symbol)} · ${countLabel(group.statistics.run_count, 'run')}`,
             blockLabel(group.block_label),
           ]
             .map(escapeHtml)
