@@ -814,14 +814,16 @@ it('opens immutable history, compares exact science separately from metadata, an
   expect(
     await within(dialog).findByText('Scientific result or evidence changed')
   ).toBeInTheDocument();
-  expect(within(dialog).getByText('/science/scalar/value').closest('li')).toHaveTextContent(
-    'Before13.5After0'
-  );
+  const change = (label: string) =>
+    within(dialog).getByText(label, { selector: 'li > p' }).closest('li');
+  expect(change('Value')).toHaveTextContent('Before13.5After0');
   expect(within(dialog).getAllByText(/0 · dimensionless/).length).toBeGreaterThan(0);
   expect(within(dialog).getByText('Retained input evidence changed')).toBeVisible();
-  expect(within(dialog).getByText('/science/output_unit').closest('li')).toHaveTextContent('null');
+  expect(change('Output unit')).toHaveTextContent(/After--$/);
+  expect(change('Input exclusions › Observation withheld')).toHaveTextContent('Before1After2');
+  expect(change('Observation origins › #1')).toHaveTextContent('Beforeorigin-4Afterorigin-5');
   await user.click(within(dialog).getByText('Execution metadata (1 changes)'));
-  expect(within(dialog).getByText('/dependencies/resolver_implementation_digest')).toBeVisible();
+  expect(within(dialog).getByText('Input resolver implementation')).toBeVisible();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(trigger).toHaveFocus());
 });
