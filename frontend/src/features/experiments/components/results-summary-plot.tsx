@@ -21,6 +21,7 @@ import {
   summaryPlotModel,
   summaryPlotOption,
 } from '../lib/summary-plot-option';
+import { countLabel, pluralize } from '@/lib/count-label';
 
 echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, CanvasRenderer]);
 
@@ -51,7 +52,8 @@ export function ResultsSummaryPlot({
       <header className="space-y-1">
         <h4 className="text-sm font-medium">Run values by {model.source} factor</h4>
         <p className="text-muted-foreground text-xs">
-          {count} run points · {response.members.length} runs on the table page. Coincident points
+          {countLabel(count, 'run point')} · {countLabel(response.members.length, 'run')} on the
+          table page. Coincident points
           are offset horizontally; values are unchanged.
         </p>
         <p className="text-muted-foreground text-xs">
@@ -59,7 +61,7 @@ export function ResultsSummaryPlot({
           {response.output_unit ? ` (${response.output_unit.symbol})` : ''}. All panels share the
           response scale.
           {options.second_factor_id
-            ? ` ${model.missingSecondary} runs have no ${model.source} second-factor value.`
+            ? ` ${countLabel(model.missingSecondary, 'run')} ${pluralize(model.missingSecondary, 'has', 'have')} no ${model.source} second-factor value.`
             : ''}
         </p>
       </header>

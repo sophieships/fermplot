@@ -38,6 +38,7 @@ import {
   MatrixControls,
 } from './results-matrix';
 import { SummaryFactorControls, SummaryView } from './results-summary';
+import { countLabel } from '@/lib/count-label';
 
 function CommandFeedback({ command }: { command: ReturnType<typeof useResponseJobCommand> }) {
   return (
@@ -342,7 +343,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                       ? 'Requesting…'
                       : command.pendingRetry
                         ? 'Retry the saved request'
-                        : `Recompute ${selectedRunIds.length} runs`}
+                        : `Recompute ${countLabel(selectedRunIds.length, 'run')}`}
                   </Button>
                   {command.conflict && (
                     <Button

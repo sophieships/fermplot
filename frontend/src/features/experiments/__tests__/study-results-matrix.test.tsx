@@ -385,7 +385,7 @@ describe('Prepared results matrix', () => {
     render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
-    await user.click(screen.getByRole('button', { name: 'Recompute 1 runs' }));
+    await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
     await screen.findByText(/Queued batch/);
     const [experimentId, body, key, etag] = vi.mocked(experimentResponsesAPI.recompute).mock
       .calls[0];
@@ -406,7 +406,7 @@ describe('Prepared results matrix', () => {
     render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
-    await user.click(screen.getByRole('button', { name: 'Recompute 1 runs' }));
+    await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
     await screen.findByText(/This experiment changed/);
     expect(screen.getByRole('checkbox', { name: 'Select run Run A' })).toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Reload results' }));
@@ -427,7 +427,7 @@ describe('Prepared results matrix', () => {
     render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
-    await user.click(screen.getByRole('button', { name: 'Recompute 1 runs' }));
+    await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
     expect(await screen.findByText(/Nothing was queued/)).toBeInTheDocument();
     expect(screen.getByText('/run_ids/0: Archived runs cannot be recomputed.')).toBeInTheDocument();
   });
@@ -954,7 +954,7 @@ describe('typed table controls', () => {
         })
       )
     );
-    await screen.findByText('Page 1 of 1 · 1 of 1 runs shown · 120 in scope');
+    await screen.findByText('Page 1 of 1 · 1 of 1 run shown · 120 in scope');
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     await user.click(screen.getByRole('checkbox', { name: 'Group by treatment' }));
     await waitFor(() => expect(lastParams().group_by).toBe('treatment'));

@@ -38,6 +38,7 @@ import {
 } from './design-controls';
 import { ResponseEditor } from './response-editor';
 import { ResponseDefinitionDetails } from './response-definition-details';
+import { countLabel } from '@/lib/count-label';
 
 function windowSummary(spec: ScientificSpecV1): string {
   const window = spec.selection.window;
@@ -46,10 +47,10 @@ function windowSummary(spec: ScientificSpecV1): string {
   if (window.kind === 'phase')
     return window.phase.policy === 'unique_phase_type:v1'
       ? `phase ${window.phase.phase_type}`
-      : `phase bound in ${window.phase.bindings.length} runs`;
+      : `phase bound in ${countLabel(window.phase.bindings.length, 'run')}`;
   return window.event.policy === 'unique_event_type:v1'
     ? `event ${window.event.event_type}`
-    : `event bound in ${window.event.bindings.length} runs`;
+    : `event bound in ${countLabel(window.event.bindings.length, 'run')}`;
 }
 
 function objectiveSummary(row: ResponseDefinition): string {

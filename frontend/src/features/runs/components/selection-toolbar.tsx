@@ -5,7 +5,7 @@ import { IconArchive, IconArrowsLeftRight, IconDownload } from '@tabler/icons-re
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
-import { pluralize } from '@/lib/count-label';
+import { countLabel, pluralize } from '@/lib/count-label';
 
 interface SelectionToolbarProps {
   selectedCount: number;
@@ -37,7 +37,7 @@ export function SelectionToolbar({
   if (selectedCount === 0) return null;
 
   const overCap = selectedCount > compareLimit;
-  const capSentence = `Compare takes at most ${compareLimit} runs.`;
+  const capSentence = `Compare takes at most ${countLabel(compareLimit, 'run')}.`;
   const compareReason = overCap
     ? `${capSentence} ${selectedCount} are selected.`
     : undefined;

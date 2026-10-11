@@ -213,7 +213,7 @@ describe('Descriptive study summary', () => {
     });
     const user = await openSummary();
     const plot = await screen.findByRole('region', { name: 'Factor plot for Peak titer' });
-    expect(plot).toHaveTextContent('2 run points · 1 runs on the table page');
+    expect(plot).toHaveTextContent('2 run points · 1 run on the table page');
     expect(plot).toHaveTextContent('No recorded primary factor value');
     expect(within(plot).getByRole('list', { name: 'Plot legend' })).toHaveTextContent(
       'No recorded value for second factor'

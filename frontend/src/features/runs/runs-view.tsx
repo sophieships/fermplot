@@ -352,7 +352,7 @@ function RunsViewContent() {
         const clauses = [...byReason].map(
           ([failureReason, names]) => `${failureReason} (${nameList(names)})`
         );
-        toast.error(`Archived ${archived} of ${selectedRuns.length} runs. ${clauses.join(' ')}`);
+        toast.error(`Archived ${archived} of ${countLabel(selectedRuns.length, 'run')}. ${clauses.join(' ')}`);
       } else {
         toast.success(`Archived ${countLabel(archived, 'run')}.`);
       }

@@ -24,7 +24,7 @@ import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatUnitSymbol } from '@/lib/units';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
-import { pluralize } from '@/lib/count-label';
+import { countLabel, pluralize } from '@/lib/count-label';
 
 echarts.use([
   TooltipComponent,
@@ -173,7 +173,7 @@ export function CompareOverlay({
       <div
         className="mt-1"
         role="img"
-        aria-label={`${plotted.length} metrics for ${runCount} runs on one axis group`}
+        aria-label={`${plotted.length} metrics for ${countLabel(runCount, 'run')} on one axis group`}
         style={{ height: OVERLAY_CHART_HEIGHT_PX }}
       >
         <ReactEChartsCore
