@@ -7,7 +7,7 @@ import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { APIError, ValidationError } from '@/lib/api/errors';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { moveParentIds, type MoveDraft, type MoveReview } from '../lib/move-drafts';
 

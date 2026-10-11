@@ -15,7 +15,7 @@ import { RunTabs } from '@/features/runs/components/run-tabs';
 import { useRunDetail } from '@/features/runs/hooks/use-run-detail';
 import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { useRunTab } from '@/features/runs/hooks/use-run-tab';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function RunDetailContent() {

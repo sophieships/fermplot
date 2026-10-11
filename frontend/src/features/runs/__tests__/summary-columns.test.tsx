@@ -4,7 +4,8 @@ import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.
 import { RunsTable } from '../components/runs-table';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { buildSummaryColumns } from '../lib/summary-columns';
-import { RunStatus, type RunView } from '../types';
+import { RunStatus } from '@/lib/run-status';
+import { type RunView } from '../types';
 import { dataRows, renderWithProviders } from './test-utils';
 
 function run(index: number, overrides: Partial<RunView> = {}): RunView {

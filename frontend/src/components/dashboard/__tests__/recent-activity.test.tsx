@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';

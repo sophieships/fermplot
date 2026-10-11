@@ -18,7 +18,8 @@ import {
   STATUS_OPTIONS,
 } from '../lib/run-filters';
 import { experimentIdLabel } from '../lib/run-utils';
-import type { RunStatus, RunsFilterState } from '../types';
+import type { RunStatus } from '@/lib/run-status';
+import type { RunsFilterState } from '../types';
 import { type PickerItem, PickerList } from './picker-list';
 
 interface FilterChipBarProps {

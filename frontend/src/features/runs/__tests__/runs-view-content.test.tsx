@@ -5,7 +5,7 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { groupByExperiment } from '../lib/grouping';
 import RunsView from '../runs-view';
-import { RunStatus } from '../types';
+import { RunStatus } from '@/lib/run-status';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';

@@ -4,7 +4,8 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
-import { RunStatus, type RunView } from '../types';
+import { RunStatus } from '@/lib/run-status';
+import { type RunView } from '../types';
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,

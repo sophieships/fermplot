@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';

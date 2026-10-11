@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
-import { RunStatus } from '../types';
+import { RunStatus } from '@/lib/run-status';
 import { dataRows, generateTestRun, generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('RunsTable pages', () => {
