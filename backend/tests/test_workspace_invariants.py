@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from threading import Barrier
 from uuid import UUID, uuid4
 
@@ -192,7 +193,9 @@ def test_replace_generation_with_more_prior_rows_than_bind_parameters(guarded_da
     ids = _seed_workspace_graph(engine)
     new_job = uuid4()
     with Session(engine) as db:
-        db.get(IngestionJob, ids["job_a"]).status = "completed"
+        previous_job = db.get(IngestionJob, ids["job_a"])
+        previous_job.status = "completed"
+        previous_job.completed_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         db.flush()
         db.add(IngestionJob(id=new_job, data_source_id=ids["source_a"]))
         db.flush()
