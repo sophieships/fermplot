@@ -47,7 +47,7 @@ export function serializeError(error: unknown): Record<string, unknown> {
   };
 }
 
-const MAX_LOGGED_DETAIL_LENGTH = 500;
+const MAX_DETAIL_LENGTH = 500;
 
 export function detailEntryText(entry: unknown): string | null {
   if (typeof entry === 'string') return entry || null;
@@ -66,8 +66,8 @@ export function detailEntryText(entry: unknown): string | null {
 }
 
 function truncate(text: string): string {
-  return text.length > MAX_LOGGED_DETAIL_LENGTH
-    ? `${text.slice(0, MAX_LOGGED_DETAIL_LENGTH)}…`
+  return text.length > MAX_DETAIL_LENGTH
+    ? `${text.slice(0, MAX_DETAIL_LENGTH)}…`
     : text;
 }
 
