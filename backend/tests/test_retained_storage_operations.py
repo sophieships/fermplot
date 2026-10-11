@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.db import retained_storage as cli
+from app.db import retained_reconcile as reconcile_cli, retained_storage as cli
 from app.models.domain import (
     AuditAction,
     RetainedStorageCapacity,
@@ -708,6 +708,19 @@ def test_cleanup_acquires_file_exclusion_before_accounting(upload_capacity):
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
     storage.abandon_retained_upload(engine, reservation, cleaned_paths=(), storage_root=root)
     assert _upload_state(upload_capacity, reservation) == (0, 0, "abandoned")
+
+
+def test_reconcile_cli_refuses_a_cutoff_that_could_reach_open_writers(monkeypatch, capsys):
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://x")
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", "/private/retained")
+    monkeypatch.setattr(sys, "argv", ["retained_reconcile", "--apply", "--older-than-hours", "0"])
+    monkeypatch.setattr(reconcile_cli, "create_engine", lambda url: pytest.fail("connected"))
+
+    with pytest.raises(SystemExit) as exit_info:
+        reconcile_cli.main()
+
+    assert exit_info.value.code == 2
+    assert "--older-than-hours must be at least 1" in capsys.readouterr().err
 
 
 def _reconcile(fixture, *, apply, older_than=timedelta(0)):
