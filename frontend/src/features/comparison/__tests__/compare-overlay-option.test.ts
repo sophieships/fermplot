@@ -5,7 +5,7 @@ import {
 } from '@/lib/validation/__tests__/series-fixtures';
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { describe, expect, it } from 'vitest';
-import { panelSlotColor } from '@/components/charts/metric-panel-option';
+import { type MetricPanelEventBand, panelSlotColor } from '@/components/charts/metric-panel-option';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { GAP_SPAN_ALPHA } from '@/lib/chart-rules';
 import { withAlpha } from '@/lib/chart-theme';
@@ -69,15 +69,25 @@ function panel(overrides: Partial<CohortPanel> = {}): CohortPanel {
   };
 }
 
-function optionFor(panels: CohortPanel[], theme = TEST_CHART_THEME) {
+function optionFor(
+  panels: CohortPanel[],
+  theme = TEST_CHART_THEME,
+  eventBands: MetricPanelEventBand[] = []
+) {
   return buildCompareOverlayOption({
     panels,
     xDomain: [0, 48],
     xMode: 'relative',
     clockOriginMs: null,
-    eventBands: [],
+    eventBands,
     theme,
   });
+}
+
+function eventMarkLinesOf(option: ReturnType<typeof optionFor>) {
+  const series = Array.isArray(option.series) ? option.series : [];
+  const events = series.find((entry) => entry.id === '__fermplot_compare_events__');
+  return (events as LineSeriesOption | undefined)?.markLine?.data ?? [];
 }
 
 function seriesOf(option: ReturnType<typeof optionFor>) {
@@ -297,6 +307,26 @@ describe('buildCompareOverlayOption', () => {
 
     expect(axes).toHaveLength(1);
     expect(axes[0]).toMatchObject({ min: -2, max: 30 });
+  });
+});
+
+describe('overlay event bands', () => {
+  const induction: MetricPanelEventBand[] = [{ label: 'Induction', from: 10, to: 14 }];
+
+  it('draws the bands when one plotted metric cannot carry run annotations', () => {
+    const option = optionFor(
+      [panel(), panel({ code: 'od', name: 'OD600', unit: null, canUseRunAnnotations: false })],
+      TEST_CHART_THEME,
+      induction
+    );
+
+    expect(eventMarkLinesOf(option)).toEqual([{ xAxis: 10, name: 'Induction' }]);
+  });
+
+  it('draws no bands when no plotted metric can carry run annotations', () => {
+    const option = optionFor([panel({ canUseRunAnnotations: false })], TEST_CHART_THEME, induction);
+
+    expect(eventMarkLinesOf(option)).toEqual([]);
   });
 });
 
