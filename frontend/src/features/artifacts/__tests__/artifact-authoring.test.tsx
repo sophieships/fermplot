@@ -14,9 +14,11 @@ import { emptyDraft } from '../lib/artifact-drafts';
 import { ids, kindsRead } from './artifact-test-fixtures';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: { preview: vi.fn(), create: vi.fn(), kinds: vi.fn() },
+  artifactsAPI: { preview: vi.fn(), create: vi.fn(), kinds: vi.fn(), list: vi.fn() },
 }));
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/runs', () => ({
+  runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
+}));
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
@@ -37,6 +39,22 @@ vi.mock('../components/artifact-chart-canvas', () => ({
 
 const RUN_NAME = 'Fed-batch 12';
 const METRIC_ID = '88888888-8888-4888-8888-888888888888';
+const PROBE_ACQUISITION = '99999999-9999-4999-8999-999999999991';
+const UNLABELED_ACQUISITION = '99999999-9999-4999-8999-999999999992';
+const CITED_MATERIALIZATION = '77777777-7777-4777-8777-777777777777';
+
+function acquisition(id: string, instrumentLabel: string | null) {
+  return {
+    id,
+    run_id: ids.run,
+    source_kind: 'timeseries',
+    identity_status: 'recorded',
+    native_origin: { schema_version: 1, kind: 'absolute_utc' },
+    instrument_label: instrumentLabel,
+    channel_label: null,
+    technical_replicate_label: null,
+  };
+}
 
 async function pickRun(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('checkbox', { name: RUN_NAME }));
@@ -67,6 +85,21 @@ beforeEach(() => {
   vi.mocked(runsAPI.list).mockResolvedValue({
     runs: [{ id: ids.run, name: RUN_NAME }],
     total: 1,
+  } as never);
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue({
+    run_id: ids.run,
+    acquisitions: [
+      acquisition(PROBE_ACQUISITION, 'pH probe'),
+      acquisition(UNLABELED_ACQUISITION, null),
+    ],
+  } as never);
+  vi.mocked(artifactsAPI.list).mockResolvedValue({
+    schema_version: 1,
+    items: [
+      { id: ids.artifact, title: 'Growth curve', head_materialization_id: CITED_MATERIALIZATION },
+      { id: ids.version, title: 'Never prepared', head_materialization_id: null },
+    ],
+    next_cursor: null,
   } as never);
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: [{ id: METRIC_ID, display_name: 'Titer' }],
@@ -298,6 +331,76 @@ describe('artifact authoring', () => {
       kind: 'markdown:v1',
       blocks: [
         { type: 'paragraph', content: [{ type: 'text', value: '<script>alert(1)</script>' }] },
+      ],
+    });
+  });
+
+  it("picks acquisitions by name from the selected runs' time-series acquisitions", async () => {
+    preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
+    const user = userEvent.setup();
+    editor();
+    await user.type(screen.getByLabelText('Title'), 'Titer');
+    await pickRun(user);
+    await screen.findByRole('checkbox', { name: `${RUN_NAME} · Acquisition 2` });
+    await user.click(screen.getByRole('checkbox', { name: `${RUN_NAME} · pH probe` }));
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+
+    await waitFor(() => expect(preview).toHaveBeenCalled());
+    expect(vi.mocked(runsAPI.acquisitions).mock.calls[0].slice(0, 2)).toEqual([
+      ids.run,
+      { source_kind: 'timeseries', limit: 200 },
+    ]);
+    expect(preview.mock.calls[0][0]).toMatchObject({
+      query: { run_ids: [ids.run], acquisition_ids: [PROBE_ACQUISITION] },
+    });
+  });
+
+  it('drops a chosen acquisition when its run is no longer selected', async () => {
+    const user = userEvent.setup();
+    editor();
+    await pickRun(user);
+    await user.click(await screen.findByRole('checkbox', { name: `${RUN_NAME} · pH probe` }));
+    await user.click(screen.getByRole('checkbox', { name: RUN_NAME }));
+    await waitFor(() =>
+      expect(screen.queryAllByRole('checkbox', { name: /pH probe/ })).toHaveLength(0)
+    );
+    await pickRun(user);
+
+    expect(
+      await screen.findByRole('checkbox', { name: `${RUN_NAME} · pH probe` })
+    ).not.toBeChecked();
+  });
+
+  it("cites a workspace artifact by title and sends its saved evidence", async () => {
+    preview.mockResolvedValue(previewRead(artifactFixture('markdown-v1')));
+    const user = userEvent.setup();
+    editor('markdown:v1');
+    await user.type(screen.getByLabelText('Title'), 'Findings');
+    await user.type(screen.getByLabelText('Paragraph'), 'Titer rose ');
+    const cited = screen.getByRole('combobox', { name: 'Cited artifacts' });
+    await screen.findByRole('option', { name: 'Growth curve' });
+    expect(within(cited).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'No citation',
+      'Growth curve',
+    ]);
+    await user.selectOptions(cited, 'Growth curve');
+    await user.type(screen.getByLabelText('Citation label'), 'Fig 1');
+    await user.click(screen.getByRole('button', { name: 'Add citation' }));
+
+    expect(screen.getByLabelText('Paragraph')).toHaveValue('Titer rose [Fig 1](cite:1)');
+    expect(within(screen.getByRole('region', { name: 'Citations' })).getByRole('listitem'))
+      .toHaveTextContent('[1] Growth curve');
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    await waitFor(() => expect(preview).toHaveBeenCalled());
+    expect(preview.mock.calls[0][0]).toMatchObject({
+      blocks: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', value: 'Titer rose ' },
+            { type: 'citation', materialization_id: CITED_MATERIALIZATION, label: 'Fig 1' },
+          ],
+        },
       ],
     });
   });

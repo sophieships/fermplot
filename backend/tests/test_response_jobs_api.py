@@ -456,6 +456,39 @@ def test_response_discovery_scopes_current_members_references_and_selected_ids(r
     assert client.get(reference_path, params={"as_reference": True}).status_code == 404
 
 
+def test_run_acquisitions_list_one_runs_streams_without_a_study(responses):
+    from app.models.domain import Acquisition
+
+    client, engine, _, _ = responses
+    _, run_ids, outside_run_id = _experiment_with_runs(client, engine, runs=1)
+    with Session(engine) as db:
+        acquisitions = [Acquisition(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=run_id,
+                                    source_kind=kind, identity_status="recorded",
+                                    native_origin={"schema_version": 1, "kind": "absolute_utc"},
+                                    instrument_label=label)
+                        for run_id, kind, label in [(outside_run_id, "timeseries", "Probe A"),
+                                                    (outside_run_id, "assay", None),
+                                                    (run_ids[0], "timeseries", "Probe B")]]
+        db.add_all(acquisitions)
+        db.commit()
+        probe_a, assay, probe_b = (row.id for row in acquisitions)
+    path = f"/api/runs/{outside_run_id}/acquisitions"
+    listed = client.get(path)
+    assert listed.status_code == 200, listed.text
+    assert listed.headers["Cache-Control"] == "private, no-store"
+    assert listed.json()["run_id"] == str(outside_run_id) and listed.json()["total"] == 2
+    timeseries = client.get(path, params={"source_kind": "timeseries"}).json()
+    assert [(row["id"], row["instrument_label"]) for row in timeseries["acquisitions"]] == [
+        (str(probe_a), "Probe A")
+    ]
+    selected = client.get(path, params=[("ids", str(assay)), ("ids", str(probe_a))]).json()
+    assert [row["id"] for row in selected["acquisitions"]] == [str(assay), str(probe_a)]
+    for hidden in (client.get(path, params={"ids": str(probe_b)}),
+                   client.get(f"/api/runs/{uuid4()}/acquisitions")):
+        assert hidden.status_code == 404 and hidden.json()["detail"] == {"code": "not_found"}
+        assert hidden.headers["Cache-Control"] == "private, no-store"
+
+
 def test_response_discovery_metadata_pages_omit_large_blobs_and_refuse_bytes_before_hydration(
     responses, monkeypatch,
 ):

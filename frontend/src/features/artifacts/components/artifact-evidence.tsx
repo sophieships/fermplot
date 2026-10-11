@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
 import { Badge } from '@/components/ui/badge';
@@ -205,7 +206,16 @@ function EvidenceChart({ chart, render }: { chart: RenderChart; render: Evidence
   );
 }
 
-function InlineNodes({ nodes }: { nodes: readonly NarrativeInline[] }) {
+/** A citation without a label shows its position in the narrative's citation list. */
+type CitationNumbers = ReadonlyMap<string, number>;
+
+function InlineNodes({
+  nodes,
+  numbers,
+}: {
+  nodes: readonly NarrativeInline[];
+  numbers: CitationNumbers;
+}) {
   return (
     <>
       {nodes.map((node, index) => {
@@ -223,7 +233,7 @@ function InlineNodes({ nodes }: { nodes: readonly NarrativeInline[] }) {
         }
         return (
           <sup key={key} className="text-muted-foreground ml-0.5">
-            [{node.label ?? node.materialization_id}]
+            [{node.label ?? numbers.get(node.materialization_id)}]
           </sup>
         );
       })}
@@ -231,19 +241,25 @@ function InlineNodes({ nodes }: { nodes: readonly NarrativeInline[] }) {
   );
 }
 
-function NarrativeBlockView({ block }: { block: NarrativeBlock }) {
+function NarrativeBlockView({
+  block,
+  numbers,
+}: {
+  block: NarrativeBlock;
+  numbers: CitationNumbers;
+}) {
   if (block.type === 'heading') {
     const Heading = (['h2', 'h3', 'h4', 'h5'] as const)[block.level - 1];
     return (
       <Heading className="font-medium">
-        <InlineNodes nodes={block.content} />
+        <InlineNodes nodes={block.content} numbers={numbers} />
       </Heading>
     );
   }
   if (block.type === 'paragraph') {
     return (
       <p>
-        <InlineNodes nodes={block.content} />
+        <InlineNodes nodes={block.content} numbers={numbers} />
       </p>
     );
   }
@@ -252,7 +268,7 @@ function NarrativeBlockView({ block }: { block: NarrativeBlock }) {
     <List className={cn('ml-5', block.ordered ? 'list-decimal' : 'list-disc')}>
       {block.items.map((item, index) => (
         <li key={`item:${index}`}>
-          <InlineNodes nodes={item} />
+          <InlineNodes nodes={item} numbers={numbers} />
         </li>
       ))}
     </List>
@@ -266,6 +282,12 @@ export function ArtifactEvidence({
   rendering: ArtifactRendering;
   render: EvidenceRenderOptions;
 }) {
+  const citationNumbers = new Map(
+    (rendering.narrative?.citations ?? []).map((citation, index) => [
+      citation.materialization_id,
+      index + 1,
+    ])
+  );
   return (
     <div className="space-y-6">
       <EvidenceNotices notices={rendering.notices} />
@@ -300,17 +322,18 @@ export function ArtifactEvidence({
       {rendering.narrative ? (
         <section aria-label="Narrative" className="space-y-3 text-sm leading-relaxed">
           {rendering.narrative.blocks.map((block, index) => (
-            <NarrativeBlockView key={`block:${index}`} block={block} />
+            <NarrativeBlockView key={`block:${index}`} block={block} numbers={citationNumbers} />
           ))}
           {rendering.narrative.citations.length > 0 ? (
             <div>
               <h3 className="text-muted-foreground text-xs">Cited artifacts</h3>
               <ul className="text-xs">
-                {rendering.narrative.citations.map((citation) => (
-                  <li key={citation.materialization_id} className="break-all">
-                    [{citation.label ?? citation.materialization_id}] materialization{' '}
-                    {citation.materialization_id} of artifact {citation.artifact_id}, payload{' '}
-                    {citation.payload_hash}
+                {rendering.narrative.citations.map((citation, index) => (
+                  <li key={citation.materialization_id}>
+                    [{citation.label ?? index + 1}]{' '}
+                    <Link href={`/artifacts/${citation.artifact_id}`} className="underline">
+                      Open artifact
+                    </Link>
                   </li>
                 ))}
               </ul>

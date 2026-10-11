@@ -230,6 +230,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/runs/compare",
         "DELETE /api/runs/{run_id}",
         "PATCH /api/runs/{run_id}",
+        "GET /api/runs/{run_id}/acquisitions",
         "GET /api/runs/{run_id}/assay-results",
         "GET /api/runs/{run_id}/curation-actions",
         "GET /api/runs/{run_id}/data",

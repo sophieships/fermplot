@@ -50,9 +50,9 @@ describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) 
       '4.5'
     );
     const narrative = screen.getByRole('region', { name: 'markdown-v1 1' });
-    expect(narrative).toHaveTextContent('65233dd0-dc78-4c75-80c9-ea700a55d59c');
-    expect(narrative).toHaveTextContent(
-      '22cbe48e68807a9cf24c1cd116d5f721e4e3f75ba0b956542c2f687e6a852535'
+    expect(within(narrative).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
+      'href',
+      '/artifacts/ea55f98a-6f22-424d-b224-df6ed205cf3b'
     );
     expect(artifactsAPI.get).not.toHaveBeenCalled();
     expect(artifactsAPI.materialization).not.toHaveBeenCalled();

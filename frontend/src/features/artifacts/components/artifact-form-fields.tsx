@@ -10,7 +10,9 @@ import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
 import { KPI_STATISTIC_LABELS } from '@/lib/render/kpi-rendering';
 import {
   type ArtifactDraft,
-  citationMarkup,
+  type CitableEvidence,
+  citeEvidence,
+  type CitedEvidence,
   draftBlockId,
   type KpiDraft,
   type MarkdownDraft,
@@ -20,11 +22,13 @@ import {
   type TimeseriesDraft,
 } from '../lib/artifact-drafts';
 import {
+  AcquisitionChecklist,
   ExperimentSelect,
   MetricChecklist,
   ResponseChecklist,
   ResponseSelect,
   RunChecklist,
+  useCitableArtifacts,
   useExperimentResponses,
 } from './artifact-pickers';
 
@@ -61,13 +65,11 @@ export function TimeseriesFields({
     <div className="grid gap-3 sm:grid-cols-2">
       <RunChecklist legend="Runs" value={draft.runIds} onChange={(runIds) => set({ runIds })} />
       <MetricChecklist value={draft.metricIds} onChange={(metricIds) => set({ metricIds })} />
-      <Field label="Acquisition IDs">
-        <textarea
-          className={designTextareaClass}
-          value={draft.acquisitionIds}
-          onChange={(event) => set({ acquisitionIds: event.target.value })}
-        />
-      </Field>
+      <AcquisitionChecklist
+        runIds={draft.runIds}
+        value={draft.acquisitionIds}
+        onChange={(acquisitionIds) => set({ acquisitionIds })}
+      />
       <Field label="Alignment">
         <select
           className={designSelectClass}
@@ -295,27 +297,23 @@ export function KpiFields({
   );
 }
 
-/** Evidence a citation may name by title instead of by raw materialization id. */
-export interface CitableEvidence {
-  materializationId: string;
-  title: string;
-}
-
 const INLINE_HINT =
-  'Inline markup: *emphasis*, **strong**, `code`, and [label](cite:materialization-id).';
+  'Inline markup: *emphasis*, **strong**, `code`, and [label](cite:1) for citation 1.';
 
 /** Name the evidence a citation pins, then place it where the cursor left off. */
 function CiteEvidence({
   evidence,
-  onInsert,
+  onCite,
 }: {
-  evidence: readonly CitableEvidence[] | null;
-  onInsert: (markup: string) => void;
+  evidence: readonly CitableEvidence[];
+  onCite: (evidence: CitableEvidence, label: string) => void;
 }) {
   const [materializationId, setMaterializationId] = useState('');
   const [label, setLabel] = useState('');
+  const chosen = evidence.find((entry) => entry.materializationId === materializationId);
   const insert = () => {
-    onInsert(citationMarkup(materializationId, label.trim()));
+    if (!chosen) return;
+    onCite(chosen, label.trim());
     setMaterializationId('');
     setLabel('');
   };
@@ -323,25 +321,18 @@ function CiteEvidence({
   return (
     <>
       <Field label="Cited artifacts">
-        {evidence === null ? (
-          <Input
-            value={materializationId}
-            onChange={(event) => setMaterializationId(event.target.value)}
-          />
-        ) : (
-          <select
-            className={designSelectClass}
-            value={materializationId}
-            onChange={(event) => setMaterializationId(event.target.value)}
-          >
-            <option value="">No citation</option>
-            {evidence.map((entry) => (
-              <option key={entry.materializationId} value={entry.materializationId}>
-                {entry.title}
-              </option>
-            ))}
-          </select>
-        )}
+        <select
+          className={designSelectClass}
+          value={materializationId}
+          onChange={(event) => setMaterializationId(event.target.value)}
+        >
+          <option value="">No citation</option>
+          {evidence.map((entry) => (
+            <option key={entry.materializationId} value={entry.materializationId}>
+              {entry.title}
+            </option>
+          ))}
+        </select>
       </Field>
       <Field
         label="Citation label"
@@ -350,13 +341,7 @@ function CiteEvidence({
         <Input value={label} onChange={(event) => setLabel(event.target.value)} />
       </Field>
       <div className="sm:col-span-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={materializationId.trim() === ''}
-          onClick={insert}
-        >
+        <Button type="button" size="sm" variant="outline" disabled={!chosen} onClick={insert}>
           Add citation
         </Button>
       </div>
@@ -364,14 +349,39 @@ function CiteEvidence({
   );
 }
 
+function Citations({
+  citations,
+  known,
+}: {
+  citations: readonly CitedEvidence[];
+  known: readonly CitableEvidence[];
+}) {
+  const titles = new Map(known.map((entry) => [entry.materializationId, entry.title]));
+  return (
+    <section aria-label="Citations">
+      <h3 className="mb-1 text-sm font-medium">Citations</h3>
+      <ol className="space-y-1 text-sm">
+        {citations.map((citation, index) => (
+          <li key={citation.materializationId}>
+            [{index + 1}]{' '}
+            {citation.title ?? titles.get(citation.materializationId) ?? 'Saved citation'}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 function BlockFields({
   block,
   evidence,
   onChange,
+  onCite,
 }: {
   block: NarrativeDraftBlock;
-  evidence: readonly CitableEvidence[] | null;
+  evidence: readonly CitableEvidence[];
   onChange: (block: NarrativeDraftBlock) => void;
+  onCite: (evidence: CitableEvidence, label: string) => void;
 }) {
   if (block.type === 'heading') {
     return (
@@ -427,10 +437,7 @@ function BlockFields({
           />
         </Field>
       </div>
-      <CiteEvidence
-        evidence={evidence}
-        onInsert={(markup) => onChange({ ...block, text: `${block.text}${markup}` })}
-      />
+      <CiteEvidence evidence={evidence} onCite={onCite} />
     </div>
   );
 }
@@ -445,6 +452,22 @@ export function MarkdownFields({
   onChange: (draft: ArtifactDraft) => void;
 }) {
   const setBlocks = (blocks: NarrativeDraftBlock[]) => onChange({ ...draft, blocks });
+  const workspace = useCitableArtifacts(
+    evidence === null || draft.citations.some((citation) => citation.title === null)
+  );
+  const citable = evidence ?? workspace;
+  const cite = (index: number, chosen: CitableEvidence, label: string) => {
+    const { citations, markup } = citeEvidence(draft.citations, chosen, label);
+    onChange({
+      ...draft,
+      citations,
+      blocks: draft.blocks.map((block, position) =>
+        position === index && block.type === 'paragraph'
+          ? { ...block, text: `${block.text}${markup}` }
+          : block
+      ),
+    });
+  };
   const controls = useRef(new Map<string, HTMLButtonElement | null>());
   const moved = useRef<{ id: string; direction: 'up' | 'down' } | null>(null);
 
@@ -478,10 +501,11 @@ export function MarkdownFields({
           </legend>
           <BlockFields
             block={block}
-            evidence={evidence}
+            evidence={citable}
             onChange={(next) =>
               setBlocks(draft.blocks.map((entry, position) => (position === index ? next : entry)))
             }
+            onCite={(chosen, label) => cite(index, chosen, label)}
           />
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
@@ -520,6 +544,9 @@ export function MarkdownFields({
           </div>
         </fieldset>
       ))}
+      {draft.citations.length > 0 ? (
+        <Citations citations={draft.citations} known={[...citable, ...workspace]} />
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"

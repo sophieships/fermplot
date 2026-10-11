@@ -1,4 +1,8 @@
 import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
+import {
+  type RunAcquisitionPage,
+  RunAcquisitionPageSchema,
+} from '@/lib/validation/response-input-discovery.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import {
   type ParsedRunComparisonRequest,
@@ -155,6 +159,18 @@ export const runsAPI = {
     apiClient.get<RunEventsResponse>(`/runs/${encodeURIComponent(runId)}/events`, {
       ...config,
       schema: RunEventsResponseSchema,
+    }),
+
+  acquisitions: (
+    runId: string,
+    params: { source_kind?: 'timeseries' | 'assay'; limit?: number } = {},
+    config: RequestConfig = {}
+  ) =>
+    apiClient.get<RunAcquisitionPage>(`/runs/${encodeURIComponent(runId)}/acquisitions`, {
+      ...config,
+      cache: 'no-store',
+      params,
+      schema: RunAcquisitionPageSchema,
     }),
 
   getPhases: (runId: string, config: RequestConfig = {}) =>

@@ -157,7 +157,7 @@ export function panelSeriesNames(
       names[indexes[0]] = runName;
       continue;
     }
-    const details = indexes.map((index) => acquisitionDetailLabel(members[index].descriptor));
+    const details = indexes.map((index) => acquisitionDetailLabel(members[index].descriptor.acquisition));
     const distinct =
       details.every((detail) => detail !== null) && new Set(details).size === details.length;
     indexes.forEach((index, position) => {

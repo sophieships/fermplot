@@ -72,10 +72,25 @@ export interface KpiDraft extends TableDraftFields {
   sampleRole: '' | 'treatment' | 'control';
 }
 
+/** Evidence a citation may name by title. */
+export interface CitableEvidence {
+  materializationId: string;
+  title: string;
+}
+
+/** Evidence a narrative cites. `title` is null for a citation loaded from a saved
+ *  definition, which records only the materialization. */
+export interface CitedEvidence {
+  materializationId: string;
+  title: string | null;
+}
+
+/** Block markup names a citation by its 1-based position in `citations`. */
 export interface MarkdownDraft {
   kind: 'markdown:v1';
   title: string;
   blocks: NarrativeDraftBlock[];
+  citations: CitedEvidence[];
 }
 
 export type ArtifactDraft = TimeseriesDraft | ResponseTableDraft | KpiDraft | MarkdownDraft;
@@ -126,6 +141,7 @@ export function emptyDraft(kind: ArtifactKindName): ArtifactDraft {
     kind,
     title: '',
     blocks: [{ id: draftBlockId(), type: 'paragraph', text: '' }],
+    citations: [],
   };
 }
 
@@ -169,8 +185,7 @@ function tableQuery(draft: TableDraftFields) {
   };
 }
 
-const CITATION =
-  /^\[((?:\\.|[^\]\\])*)\]\(cite:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)/;
+const CITATION = /^\[((?:\\.|[^\]\\])*)\]\(cite:([1-9][0-9]*)\)/;
 
 /** `lines`: a list item is one line of the items field, so its newlines are escaped too. */
 type Markup = { lines?: boolean };
@@ -197,26 +212,42 @@ function unescapedIndex(markup: string, token: string, from: number): number {
 }
 
 /** One inline node as the markup an author edits: `*emphasis*`, `**strong**`,
- *  `` `code` `` and `[label](cite:id)`. */
-function nodeMarkup(node: NarrativeInline, markup: Markup): string {
+ *  `` `code` `` and `[label](cite:n)`. A citation not yet in `citations` is appended. */
+function nodeMarkup(node: NarrativeInline, markup: Markup, citations: CitedEvidence[]): string {
   if (node.type === 'text') return escaped(node.value, markup);
   if (node.type === 'code') return `\`${escaped(node.value, markup)}\``;
   if (node.type === 'emphasis') {
     const fence = node.strong ? '**' : '*';
     return `${fence}${escaped(node.value, markup)}${fence}`;
   }
-  return `[${escaped(node.label ?? '', markup)}](cite:${node.materialization_id})`;
+  let position = citations.findIndex(
+    (citation) => citation.materializationId === node.materialization_id
+  );
+  if (position === -1) {
+    citations.push({ materializationId: node.materialization_id, title: null });
+    position = citations.length - 1;
+  }
+  return `[${escaped(node.label ?? '', markup)}](cite:${position + 1})`;
 }
 
-export function inlineMarkup(nodes: readonly NarrativeInline[], markup: Markup = {}): string {
-  return nodes.map((node) => nodeMarkup(node, markup)).join('');
+export function inlineMarkup(
+  nodes: readonly NarrativeInline[],
+  citations: CitedEvidence[],
+  markup: Markup = {}
+): string {
+  return nodes.map((node) => nodeMarkup(node, markup, citations)).join('');
 }
 
 /**
- * Read one edited line back as inline nodes. An unclosed fence is the text it looks like,
- * so an author who types a lone asterisk gets an asterisk rather than a refusal.
+ * Read one edited line back as inline nodes. An unclosed fence, or a citation number with
+ * no cited evidence behind it, is the text it looks like, so an author who types a lone
+ * asterisk gets an asterisk rather than a refusal.
  */
-export function inlineNodes(markup: string, options: Markup = {}): NarrativeInline[] {
+export function inlineNodes(
+  markup: string,
+  citations: readonly CitedEvidence[],
+  options: Markup = {}
+): NarrativeInline[] {
   const nodes: NarrativeInline[] = [];
   let text = '';
   const flush = () => {
@@ -248,12 +279,13 @@ export function inlineNodes(markup: string, options: Markup = {}): NarrativeInli
     }
     if (char === '[') {
       const cite = CITATION.exec(markup.slice(index));
-      if (cite) {
+      const cited = cite ? citations[Number(cite[2]) - 1] : undefined;
+      if (cite && cited) {
         flush();
         const label = unescaped(cite[1], options);
         nodes.push({
           type: 'citation',
-          materialization_id: cite[2],
+          materialization_id: cited.materializationId,
           label: label === '' ? null : label,
         });
         index += cite[0].length;
@@ -267,18 +299,38 @@ export function inlineNodes(markup: string, options: Markup = {}): NarrativeInli
   return nodes;
 }
 
-/** The markup that inserts one citation into the block an author is editing. */
-export function citationMarkup(materializationId: string, label: string): string {
-  return nodeMarkup(
-    { type: 'citation', materialization_id: materializationId, label: label || null },
-    {}
+/** Cite `evidence` from the block an author is editing: the draft's citations afterwards,
+ *  and the markup to insert. */
+export function citeEvidence(
+  citations: readonly CitedEvidence[],
+  evidence: CitableEvidence,
+  label: string
+): { citations: CitedEvidence[]; markup: string } {
+  const known = citations.some(
+    (citation) => citation.materializationId === evidence.materializationId
   );
+  const next = known
+    ? citations.map((citation) =>
+        citation.materializationId === evidence.materializationId
+          ? { ...citation, title: evidence.title }
+          : citation
+      )
+    : [...citations, { ...evidence }];
+  const markup = nodeMarkup(
+    { type: 'citation', materialization_id: evidence.materializationId, label: label || null },
+    {},
+    next
+  );
+  return { citations: next, markup };
 }
 
-function narrativeBlocks(blocks: readonly NarrativeDraftBlock[]): NarrativeBlock[] {
+function narrativeBlocks(
+  blocks: readonly NarrativeDraftBlock[],
+  citations: readonly CitedEvidence[]
+): NarrativeBlock[] {
   return blocks.map((block) => {
     if (block.type === 'heading') {
-      return { type: 'heading', level: block.level, content: inlineNodes(block.text) };
+      return { type: 'heading', level: block.level, content: inlineNodes(block.text, citations) };
     }
     if (block.type === 'list') {
       return {
@@ -287,10 +339,10 @@ function narrativeBlocks(blocks: readonly NarrativeDraftBlock[]): NarrativeBlock
         items: block.items
           .split('\n')
           .filter((item) => item.trim() !== '')
-          .map((item) => inlineNodes(item, { lines: true })),
+          .map((item) => inlineNodes(item, citations, { lines: true })),
       };
     }
-    return { type: 'paragraph', content: inlineNodes(block.text) };
+    return { type: 'paragraph', content: inlineNodes(block.text, citations) };
   }) as NarrativeBlock[];
 }
 
@@ -339,7 +391,7 @@ export function draftBody(draft: ArtifactDraft): unknown {
   return {
     kind: draft.kind,
     title: draft.title.trim(),
-    blocks: narrativeBlocks(draft.blocks),
+    blocks: narrativeBlocks(draft.blocks, draft.citations),
   };
 }
 
@@ -426,23 +478,28 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
       sampleRole: spec.sample_role ?? '',
     };
   }
-  return {
-    kind: spec.kind,
-    title: spec.title,
-    blocks: spec.blocks.map((block): NarrativeDraftBlock => {
-      const id = draftBlockId();
-      if (block.type === 'heading') {
-        return { id, type: 'heading', level: block.level, text: inlineMarkup(block.content) };
-      }
-      if (block.type === 'list') {
-        return {
-          id,
-          type: 'list',
-          ordered: block.ordered,
-          items: block.items.map((item) => inlineMarkup(item, { lines: true })).join('\n'),
-        };
-      }
-      return { id, type: 'paragraph', text: inlineMarkup(block.content) };
-    }),
-  };
+  const citations: CitedEvidence[] = [];
+  const blocks = spec.blocks.map((block): NarrativeDraftBlock => {
+    const id = draftBlockId();
+    if (block.type === 'heading') {
+      return {
+        id,
+        type: 'heading',
+        level: block.level,
+        text: inlineMarkup(block.content, citations),
+      };
+    }
+    if (block.type === 'list') {
+      return {
+        id,
+        type: 'list',
+        ordered: block.ordered,
+        items: block.items
+          .map((item) => inlineMarkup(item, citations, { lines: true }))
+          .join('\n'),
+      };
+    }
+    return { id, type: 'paragraph', text: inlineMarkup(block.content, citations) };
+  });
+  return { kind: spec.kind, title: spec.title, blocks, citations };
 }

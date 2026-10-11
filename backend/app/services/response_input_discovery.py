@@ -31,6 +31,7 @@ from app.schemas.response_input_discovery import (
     ResponsePhasePage,
     SelectedMetric,
     ResponseRateChoice,
+    RunAcquisitionPage,
     SelectedMetricsRead,
 )
 from app.services.scientific_catalog import read_catalog_epoch
@@ -120,7 +121,7 @@ def _bounded_records(db, statement, *, overhead, expected_count=None, missing_co
     return [dict(row) for row in db.execute(statement).mappings()]
 
 
-def _page(db, query, identity, selection, context):
+def _page(db, query, identity, selection, envelope):
     total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
     fields = dict(
         total=total, limit=selection.limit, offset=selection.offset, selection_mode="page"
@@ -131,11 +132,7 @@ def _page(db, query, identity, selection, context):
     else:
         query = query.offset(selection.offset).limit(selection.limit)
     # Reserve the actual envelope plus the longest concrete row-family key before hydration.
-    overhead = len(
-        json.dumps(
-            {**fields, "context": context.model_dump(mode="json"), "acquisitions": []}
-        ).encode()
-    )
+    overhead = len(json.dumps({**fields, **envelope, "acquisitions": []}).encode())
     rows = _bounded_records(
         db,
         query,
@@ -181,7 +178,7 @@ def list_input_runs(
     if not include_archived:
         query = query.where(Run.status != "archived")
     query = _search(query, search, (Run.name,)).order_by(Run.name, Run.id)
-    page, rows = _page(db, query, Run.id, selection, study)
+    page, rows = _page(db, query, Run.id, selection, {"study": study.model_dump(mode="json")})
     return _finish(
         ResponseInputRunPage(
             study=study,
@@ -191,19 +188,11 @@ def list_input_runs(
     )
 
 
-def list_input_acquisitions(
-    db: Session,
-    workspace_id: UUID,
-    experiment_id: UUID,
-    run_id: UUID,
-    selection: DiscoverySelection,
-    *,
-    as_reference: bool = False,
-    source_kind: str | None = None,
-    search: str | None = None,
-) -> ResponseAcquisitionPage:
-    """List recorded streams by source kind without inferring metric or quality eligibility."""
-    context = _context(db, workspace_id, experiment_id, run_id, as_reference)
+def _envelope(context):
+    return {"context": context.model_dump(mode="json")}
+
+
+def _acquisitions(workspace_id, run_id, source_kind, search):
     native = Acquisition.native_origin
     common = ("schema_version", native["schema_version"], "kind", native["kind"])
     origin = case(
@@ -229,7 +218,7 @@ def list_input_acquisitions(
     ).where(Acquisition.workspace_id == workspace_id, Acquisition.run_id == run_id)
     if source_kind is not None:
         query = query.where(Acquisition.source_kind == source_kind)
-    query = _search(
+    return _search(
         query,
         search,
         (
@@ -238,10 +227,50 @@ def list_input_acquisitions(
             Acquisition.technical_replicate_label,
         ),
     ).order_by(Acquisition.id)
-    page, rows = _page(db, query, Acquisition.id, selection, context)
+
+
+def list_input_acquisitions(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    run_id: UUID,
+    selection: DiscoverySelection,
+    *,
+    as_reference: bool = False,
+    source_kind: str | None = None,
+    search: str | None = None,
+) -> ResponseAcquisitionPage:
+    """List recorded streams by source kind without inferring metric or quality eligibility."""
+    context = _context(db, workspace_id, experiment_id, run_id, as_reference)
+    query = _acquisitions(workspace_id, run_id, source_kind, search)
+    page, rows = _page(db, query, Acquisition.id, selection, _envelope(context))
     return _finish(
         ResponseAcquisitionPage(
             context=context,
+            acquisitions=[ResponseAcquisition.model_validate(row) for row in rows],
+            **page,
+        )
+    )
+
+
+def list_run_acquisitions(
+    db: Session,
+    workspace_id: UUID,
+    run_id: UUID,
+    selection: DiscoverySelection,
+    *,
+    source_kind: str | None = None,
+    search: str | None = None,
+) -> RunAcquisitionPage:
+    """List one run's recorded streams without a study context."""
+    visible = db.scalar(select(Run.id).where(Run.workspace_id == workspace_id, Run.id == run_id))
+    if visible is None:
+        _refuse("not_found", 404)
+    query = _acquisitions(workspace_id, run_id, source_kind, search)
+    page, rows = _page(db, query, Acquisition.id, selection, {"run_id": str(run_id)})
+    return _finish(
+        RunAcquisitionPage(
+            run_id=run_id,
             acquisitions=[ResponseAcquisition.model_validate(row) for row in rows],
             **page,
         )
@@ -266,7 +295,7 @@ def list_input_events(
     if event_type is not None:
         query = query.where(RunEvent.event_type == event_type)
     query = query.order_by(RunEvent.event_ts_utc.asc().nullslast(), RunEvent.id)
-    page, rows = _page(db, query, RunEvent.id, selection, context)
+    page, rows = _page(db, query, RunEvent.id, selection, _envelope(context))
     return _finish(
         ResponseEventPage(
             context=context,
@@ -301,7 +330,7 @@ def list_input_phases(
     if phase_type is not None:
         query = query.where(ProcessPhase.phase_type == phase_type)
     query = query.order_by(ProcessPhase.id)
-    page, rows = _page(db, query, ProcessPhase.id, selection, context)
+    page, rows = _page(db, query, ProcessPhase.id, selection, _envelope(context))
     return _finish(
         ResponsePhasePage(
             context=context,

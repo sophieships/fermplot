@@ -12,13 +12,11 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import {
-  type CitableEvidence,
-  MarkdownFields,
-} from '@/features/artifacts/components/artifact-form-fields';
+import { MarkdownFields } from '@/features/artifacts/components/artifact-form-fields';
 import {
   buildArtifactSpec,
-  draftBlockId,
+  type CitableEvidence,
+  emptyDraft as emptyArtifactDraft,
   type MarkdownDraft,
 } from '@/features/artifacts/lib/artifact-drafts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
@@ -36,11 +34,7 @@ export interface ComposedNarrative {
 }
 
 function emptyDraft(): MarkdownDraft {
-  return {
-    kind: 'markdown:v1',
-    title: '',
-    blocks: [{ id: draftBlockId(), type: 'paragraph', text: '' }],
-  };
+  return emptyArtifactDraft('markdown:v1') as MarkdownDraft;
 }
 
 function boardEvidence(items: readonly DraftItem[]): CitableEvidence[] {

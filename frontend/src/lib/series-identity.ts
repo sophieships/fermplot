@@ -15,8 +15,11 @@ export function descriptorIdentity(descriptor: SeriesDescriptor): string {
 }
 
 /** The instrument, channel and replicate labels, or null when the acquisition carries none. */
-export function acquisitionDetailLabel(descriptor: SeriesDescriptor): string | null {
-  const acquisition = descriptor.acquisition;
+export function acquisitionDetailLabel(acquisition: {
+  instrument_label: string | null;
+  channel_label: string | null;
+  technical_replicate_label: string | null;
+}): string | null {
   const labels = [
     acquisition.instrument_label,
     acquisition.channel_label,
@@ -27,7 +30,7 @@ export function acquisitionDetailLabel(descriptor: SeriesDescriptor): string | n
 
 export function acquisitionLabel(descriptor: SeriesDescriptor): string {
   const acquisition = descriptor.acquisition;
-  return `${acquisitionDetailLabel(descriptor) ?? 'Acquisition'} · ${acquisition.id.slice(0, 8)}`;
+  return `${acquisitionDetailLabel(acquisition) ?? 'Acquisition'} · ${acquisition.id.slice(0, 8)}`;
 }
 
 export function observationOriginLabel(origin: ObservationOrigin): string {
