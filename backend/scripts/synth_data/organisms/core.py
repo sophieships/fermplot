@@ -24,6 +24,7 @@ CARBON_MOLAR_MASS_G_PER_MOL = 12.011
 GAS_MOL_PER_L_PER_H_PER_VVM = 60.0 / 22.4  # ideal gas at STP
 AIR_O2_FRACTION = 0.2095
 AIR_CO2_FRACTION = 0.0004
+O2_ENRICHMENT_START_U = 0.8
 
 
 @dataclass(frozen=True)
@@ -579,7 +580,11 @@ def run_reactor(
         delta = config.do_kp * (error - state.controller_error) + config.do_ki_per_h * error * dt
         max_delta_up = config.do_output_rate_per_h * dt
         down_rate = config.do_output_down_rate_per_h
-        max_delta_down = (config.do_output_rate_per_h if down_rate is None else down_rate) * dt
+        # The down-rate limit holds agitation and air through a starvation gap; enriched
+        # O2 is shed as fast as the PI asks, or DO would sit far above air saturation.
+        max_delta_down = (
+            config.do_output_rate_per_h if down_rate is None else down_rate
+        ) * dt + max(state.controller_u - O2_ENRICHMENT_START_U, 0.0)
         delta = max(-max_delta_down, min(max_delta_up, delta))
         state.controller_u = max(0.0, min(1.0, state.controller_u + delta))
         state.controller_error = error
@@ -664,7 +669,7 @@ def _apply_cascade(config: ReactorConfig, state: State) -> None:
     air_span = config.airflow_max_vvm - config.airflow_min_vvm
     air_u = max(0.0, min(u - 0.5, 0.3)) / 0.3
     state.airflow_vvm = round((config.airflow_min_vvm + air_span * air_u) / 0.01) * 0.01
-    o2_u = max(0.0, u - 0.8) / 0.2
+    o2_u = max(0.0, u - O2_ENRICHMENT_START_U) / (1.0 - O2_ENRICHMENT_START_U)
     enrichment = AIR_O2_FRACTION + (config.o2_enrichment_max_fraction - AIR_O2_FRACTION) * o2_u
     state.o2_fraction = round(enrichment / 0.002) * 0.002
 
