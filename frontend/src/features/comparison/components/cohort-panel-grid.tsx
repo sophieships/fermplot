@@ -228,7 +228,9 @@ export function CohortPanelGrid({
         )}
         <div className={COHORT_GRID_CLASS}>
           {panels.map((panel, index) => {
-            const unitNote = cohortUnitNote(panel, units);
+            const footnote = [cohortPanelFootnote(panel), cohortUnitNote(panel, units)]
+              .filter((note) => note !== null)
+              .join(' · ');
             const runCount = new Set(panel.series.map((entry) => entry.runId)).size;
             return (
               <MetricPanelBoundary
@@ -253,12 +255,7 @@ export function CohortPanelGrid({
                       )
                     }
                     plotLabel={`${panel.name}: ${panel.series.length} independent series in ${countLabel(runCount, 'run')} against ${panel.coordinateLabel}`}
-                    footnote={
-                      <>
-                        {cohortPanelFootnote(panel)} · {panel.coordinateLabel}
-                        {unitNote && <> · {unitNote}</>}
-                      </>
-                    }
+                    footnote={footnote}
                     onCursorChange={setCursorHours}
                     onExportPng={() => onExportPanel(panel.code)}
                     onExportCsv={() => onExportCsv(panel.code)}

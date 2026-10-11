@@ -1,20 +1,12 @@
 'use client';
 
-import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
-import type { CompareAlignment } from '../lib/compare-alignment';
-import { alignmentWindowLabel, seriesFrameAxisNote } from '../lib/compare-alignment';
 import type { ComparisonExclusionGroup } from '../lib/comparison-exclusions';
 import { exclusionSentence } from '../lib/comparison-exclusions';
 import type { ComparisonWarningGroup } from '../lib/comparison-warnings';
-import type { RunComparisonSeries } from '@/lib/validation/runs.schema';
 import { pluralize } from '@/lib/count-label';
 
 interface CompareAxisNoteProps {
-  alignment: CompareAlignment;
-  seriesFrame: Pick<RunComparisonSeries, 'frame' | 'anchor_event_type'> | null;
-  xDomain: readonly [number, number];
-  eventBands: readonly MetricPanelEventBand[];
   exclusions: readonly ComparisonExclusionGroup[];
   eventAnchor: string | null;
   runNames: ReadonlyMap<string, string>;
@@ -23,27 +15,15 @@ interface CompareAxisNoteProps {
 }
 
 export function CompareAxisNote({
-  alignment,
-  seriesFrame,
-  xDomain,
-  eventBands,
   exclusions,
   eventAnchor,
   runNames,
   diagnostics,
   cappedOut,
 }: CompareAxisNoteProps) {
+  if (exclusions.length === 0 && diagnostics.length === 0 && cappedOut === 0) return null;
   return (
     <p className="mt-3 flex flex-wrap gap-x-2 text-xs text-balance text-muted-foreground">
-      <span>
-        Time view: {seriesFrameAxisNote(seriesFrame, alignment)}{' '}
-        <span className="font-mono tabular-nums" data-testid="axis-window">
-          {alignmentWindowLabel(alignment, xDomain)}
-        </span>
-      </span>
-      {eventBands.some((band) => band.to > band.from) && (
-        <span>Event bands span the cohort’s earliest and latest.</span>
-      )}
       {exclusions.map((group) => (
         <span key={group.reason} data-testid={`compare-exclusion-${group.reason}`}>
           {exclusionSentence(group, runNames, eventAnchor)}

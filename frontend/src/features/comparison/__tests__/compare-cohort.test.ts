@@ -343,18 +343,16 @@ describe('cohortPanels — hover tolerance', () => {
 });
 
 describe('cohortPanelFootnote', () => {
-  it('uses the design’s per-run sentence when the cohort agrees on the counts', () => {
+  it('says how many points per run are drawn when the server thinned every run alike', () => {
     const [panel] = panelsOf([
       series(RUN_A, { original: 5214, downsampled: true }),
       series(RUN_B, { original: 5214, downsampled: true }),
     ]);
 
-    expect(cohortPanelFootnote(panel)).toBe(
-      'showing 2 of 5,214 points per run · extrema preserved'
-    );
+    expect(cohortPanelFootnote(panel)).toBe('2 of 5,214 points per run shown');
   });
 
-  it('states a cohort total when the runs disagree', () => {
+  it('states a cohort total when the thinned runs disagree', () => {
     const [panel] = panelsOf([
       series(RUN_A, { original: 5214, downsampled: true }),
       series(RUN_B, {
@@ -368,9 +366,13 @@ describe('cohortPanelFootnote', () => {
       }),
     ]);
 
-    expect(cohortPanelFootnote(panel)).toBe(
-      'showing 5 of 6,114 points across 2 runs · extrema preserved'
-    );
+    expect(cohortPanelFootnote(panel)).toBe('5 of 6,114 points shown');
+  });
+
+  it('has nothing to say when every point is drawn', () => {
+    const [panel] = panelsOf([series(RUN_A), series(RUN_B)]);
+
+    expect(cohortPanelFootnote(panel)).toBeNull();
   });
 });
 
