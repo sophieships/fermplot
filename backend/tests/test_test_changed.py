@@ -255,6 +255,13 @@ def test_an_ordinary_change_runs_the_fast_gate_with_the_core_set():
         assert lane in plan.split()
 
 
+def test_a_change_most_backend_tests_import_runs_its_full_lanes_before_merge():
+    result = _cli("--mode", paths=["backend/app/models/domain.py"])
+
+    assert result.stdout.strip() == "mode=full"
+    assert "selection covers" in result.stderr
+
+
 def test_the_core_set_holds_the_isolation_permission_and_data_path_tests():
     core = test_changed.core_backend_tests()
     for name in (
