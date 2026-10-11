@@ -24,13 +24,13 @@ export function DestinationUploadFailureAlert({
   if (failure.kind === 'precondition') {
     return (
       <Alert variant="warning" data-testid="destination-precondition">
-        <AlertTitle>The study changed before this upload was queued</AlertTitle>
+        <AlertTitle>The experiment changed before this upload was queued</AlertTitle>
         <AlertDescription className="block space-y-2">
           <p>
             Nothing was uploaded and the planned unit is unchanged
             {failure.currentRevision ? (
               <>
-                ; the study is now at record revision{' '}
+                ; the experiment is now at record revision{' '}
                 <span className="font-mono tabular-nums">{failure.currentRevision}</span>
               </>
             ) : null}
@@ -54,7 +54,7 @@ export function DestinationUploadFailureAlert({
       <Alert variant="warning" data-testid="destination-uncertain">
         <AlertTitle>
           {failure.kind === 'busy'
-            ? 'The study is busy'
+            ? 'The experiment is busy'
             : 'It is not known whether this file was accepted'}
         </AlertTitle>
         <AlertDescription className="block space-y-2">
@@ -118,7 +118,7 @@ export function DestinationBoundAlert({
           {job.result?.filename ?? job.filename} is now a run in {unitLabel} of {studyName}.
         </p>
         <p className="mt-1 text-current/80">
-          Study revision{' '}
+          Experiment revision{' '}
           <span className="font-mono tabular-nums">{destination.record_revision}</span>.
         </p>
         {children}
@@ -130,7 +130,7 @@ export function DestinationBoundAlert({
             href={`/experiments/${destination.experiment_id}`}
             className="font-medium underline"
           >
-            Open study
+            Open experiment
           </Link>
         </div>
       </AlertDescription>

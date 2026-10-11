@@ -12,7 +12,7 @@ export type SharedInput = 'run' | 'study' | 'response' | 'catalogue';
 
 const SHARED_INPUT_WORDS: Record<SharedInput, string> = {
   run: 'a run',
-  study: 'a study',
+  study: 'an experiment',
   response: 'a response specification',
   catalogue: 'the unit catalogue',
 };

@@ -308,7 +308,7 @@ describe('save evidence from the study results matrix', () => {
       title: 'Artifact study responses',
     });
     expect(refusals).toHaveLength(1);
-    expect(refusals[0]).toContain("study's own cohort");
+    expect(refusals[0]).toContain("experiment's own cohort");
     expect(refusals[0]).toContain('2 run IDs on screen');
     const built = buildArtifactSpec(draft);
     if (!built.valid || built.spec.kind !== 'response_table:v1') throw new Error('unreachable');

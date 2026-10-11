@@ -26,15 +26,15 @@ const REFUSAL_MESSAGES: Record<string, string> = {
   artifact_source_unverified:
     'A source this selection reads has no retained checksum, so the evidence could not be pinned to a verifiable file.',
   artifact_response_not_selected:
-    'The response this KPI names is not one the selected study page reports.',
-  artifact_kpi_block_not_present: 'The block this KPI names is not one this study reports.',
+    'The response this KPI names is not one the selected experiment page reports.',
+  artifact_kpi_block_not_present: 'The block this KPI names is not one this experiment reports.',
   artifact_kpi_range_unavailable:
     'This response declares no acceptable range, so it reports no range counts.',
   artifact_narrative_too_large: 'This narrative is larger than a saved definition may be.',
   artifact_payload_too_large:
     'The prepared evidence is larger than one artifact may hold. Narrow the selection.',
   prepared_cohort_incomplete:
-    'The selected study cohort is incomplete, so no matrix page could be prepared from it.',
+    'The selected experiment cohort is incomplete, so no matrix page could be prepared from it.',
   invalid_artifact_request: 'This definition is not one the server accepts.',
   invalid_cursor: 'This page cursor belongs to a different search. Start the listing again.',
   scientific_read_unavailable:
@@ -52,10 +52,10 @@ const REFUSAL_LIMITS: Record<string, string> = {
   series_discovered: 'discovered series',
   series_retained_points: 'retained points',
   eligible_observations: 'eligible observations',
-  prepared_home_runs: 'runs in a study page',
+  prepared_home_runs: 'runs in an experiment page',
   prepared_reference_runs: 'reference runs',
-  prepared_responses: 'responses in a study page',
-  prepared_page: 'rows per study page',
+  prepared_responses: 'responses in an experiment page',
+  prepared_page: 'rows per experiment page',
 };
 
 const RefusalDetailSchema = z.object({

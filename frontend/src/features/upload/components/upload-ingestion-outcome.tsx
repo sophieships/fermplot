@@ -32,7 +32,7 @@ export function UploadQueuedAlert({
               . The unit stays empty until ingestion succeeds.
             </p>
             <p className="mt-1 text-xs text-current/80" data-testid="destination-queued-revision">
-              Checked against study revision{' '}
+              Checked against experiment revision{' '}
               <span className="font-mono tabular-nums">
                 {acceptedUpload.destination.expected_record_revision}
               </span>
@@ -79,7 +79,7 @@ export function UploadIngestionFailureAlert({
           <p className="mt-2" data-testid="destination-not-bound">
             {jobDetail.error_code === 'upload_destination_unavailable'
               ? 'The planned unit was not bound. Choose the destination again, review its current context, and upload the file again.'
-              : 'The planned unit was not bound; nothing in the study changed.'}
+              : 'The planned unit was not bound; nothing in the experiment changed.'}
           </p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -114,7 +114,7 @@ export function DestinationUnconfirmedAlert({
       <AlertTitle className="mb-2">Ingestion finished without a reported binding</AlertTitle>
       <AlertDescription className="block">
         <p>
-          The job reports {jobDetail.status} but no planned-unit binding. Open the study to check
+          The job reports {jobDetail.status} but no planned-unit binding. Open the experiment to check
           the unit before uploading again.
         </p>
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
@@ -125,7 +125,7 @@ export function DestinationUnconfirmedAlert({
             href={`/experiments/${acceptedUpload.destination?.destination.experiment_id}`}
             className="font-medium underline"
           >
-            Open study
+            Open experiment
           </Link>
         </div>
       </AlertDescription>

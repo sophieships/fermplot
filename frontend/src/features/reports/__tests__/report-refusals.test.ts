@@ -13,7 +13,7 @@ describe('report refusals', () => {
     [
       409,
       'publication_items_incoherent',
-      'different revisions of a shared run, study, response specification or catalogue',
+      'different revisions of a shared run, experiment, response specification or catalogue',
     ],
     [409, 'publication_source_unverified', 'has no checksum'],
     [

@@ -60,7 +60,7 @@ export const SLOT_LABELS: Record<TemplateSlotType, string> = {
   run_ids: 'Runs',
   acquisition_ids: 'Acquisitions',
   metric_id: 'Metric',
-  experiment_id: 'Study',
+  experiment_id: 'Experiment',
   response_id: 'Response',
   title: 'Board title',
   text: 'Narrative',

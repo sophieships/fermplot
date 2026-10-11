@@ -320,7 +320,7 @@ function lineageHtml(manifest: PublicationManifest): string {
   return `<section class="lineage break-before"><h2>Lineage</h2>
 <h3>Cohort</h3><table><caption>Consumed runs and their scientific revisions</caption><thead><tr><th scope="col">Run</th><th scope="col" class="numeric">Revision</th></tr></thead><tbody>${runs}</tbody></table>
 <p>Catalogue epoch ${escapeHtml(evidence.catalogue_epoch)}, fingerprint ${escapeHtml(evidence.catalog_fingerprint)}.</p>
-<h3>Study context</h3>${list(experiments)}
+<h3>Experiment context</h3>${list(experiments)}
 <h3>Conditions</h3>${list(conditions)}
 <h3>Response specifications</h3>${list(specs)}
 <h3>Sources</h3>${list(sources)}

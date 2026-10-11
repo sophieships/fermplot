@@ -23,7 +23,7 @@ export async function readDestinationContext(
     { signal }
   );
   if (page.etag !== etag)
-    throw new ValidationError('The study changed while loading the destination. Refresh it.', null);
+    throw new ValidationError('The experiment changed while loading the destination. Refresh it.', null);
   const unit = page.data.units.find((row) => row.id === unitId);
   if (!unit || page.data.total !== 1) throw new APIError(404, 'Planned unit unavailable');
   return { experiment, unit, etag };

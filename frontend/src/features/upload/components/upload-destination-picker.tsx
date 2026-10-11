@@ -67,8 +67,8 @@ function ExperimentChoices({
         />
         <Input
           type="search"
-          aria-label="Search studies"
-          placeholder="Search studies by name or description"
+          aria-label="Search experiments"
+          placeholder="Search experiments by name or description"
           value={search}
           disabled={disabled}
           onChange={(event) => {
@@ -79,25 +79,25 @@ function ExperimentChoices({
         />
       </div>
       {selectedId && page && !onPage ? (
-        <p className="text-muted-foreground text-xs">The chosen study is on another page.</p>
+        <p className="text-muted-foreground text-xs">The chosen experiment is on another page.</p>
       ) : null}
       {query.error ? (
         <div role="alert" className="text-sm">
-          Could not load studies.{' '}
+          Could not load experiments.{' '}
           <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>
             Retry
           </Button>
         </div>
       ) : !page ? (
         <p role="status" className="text-sm">
-          Loading studies…
+          Loading experiments…
         </p>
       ) : page.experiments.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          {debouncedSearch ? 'No studies match this search.' : 'This workspace has no studies.'}
+          {debouncedSearch ? 'No experiments match this search.' : 'This workspace has no experiments.'}
         </p>
       ) : (
-        <ul className={LIST_CLASS} aria-label="Studies">
+        <ul className={LIST_CLASS} aria-label="Experiments">
           {page.experiments.map((experiment) => {
             const open = experimentAcceptsUploads(experiment.status);
             return (
@@ -140,7 +140,7 @@ function ExperimentChoices({
           offset={offset}
           total={page.total}
           disabled={disabled}
-          label="Study choice pages"
+          label="Experiment choice pages"
           onChange={setOffset}
         />
       ) : null}
@@ -187,7 +187,7 @@ function UnitChoices({
           Loading planned units…
         </p>
       ) : page.units.length === 0 ? (
-        <p className="text-muted-foreground text-sm">This study has no active planned units.</p>
+        <p className="text-muted-foreground text-sm">This experiment has no active planned units.</p>
       ) : (
         <ul className={LIST_CLASS} aria-label="Planned units">
           {page.units.map((unit) => {
@@ -245,7 +245,7 @@ export function UploadDestinationPicker({
   return (
     <div className="space-y-4">
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Study</legend>
+        <legend className="text-sm font-medium">Experiment</legend>
         <ExperimentChoices
           selectedId={selection.experimentId}
           disabled={disabled}

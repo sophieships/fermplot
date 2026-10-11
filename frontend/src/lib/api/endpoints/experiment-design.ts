@@ -42,7 +42,7 @@ export async function readVersionedPage<T>(
     !new RegExp(`^"experiment:${id}:(0|[1-9][0-9]*)"$`).test(response.etag)
   ) {
     throw new ValidationError(
-      'The design response did not include a current study revision.',
+      'The design response did not include a current experiment revision.',
       null
     );
   }

@@ -123,7 +123,7 @@ export function matrixCoverage(matrix: PreparedStudy): MatrixCoverage {
 export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverage): RenderFact[] {
   const matrix = payload.matrix;
   return [
-    { label: 'Study', value: `${matrix.experiment_name} (${matrix.experiment_id})` },
+    { label: 'Experiment', value: `${matrix.experiment_name} (${matrix.experiment_id})` },
     {
       label: 'Context',
       value: `record revision ${matrix.record_revision}, context revision ${matrix.context_revision}, catalogue epoch ${matrix.catalogue_epoch}`,

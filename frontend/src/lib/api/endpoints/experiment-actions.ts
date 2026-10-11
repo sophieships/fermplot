@@ -44,7 +44,7 @@ async function versioned<T>(
     !response.etag ||
     !new RegExp(`^"experiment:${id}:(0|[1-9][0-9]*)"$`).test(response.etag)
   )
-    throw new ValidationError('The study response did not include its current revision.', null);
+    throw new ValidationError('The experiment response did not include its current revision.', null);
   return { data: response.data, etag: response.etag };
 }
 function command(
