@@ -25,7 +25,7 @@ export interface WidgetConfig {
 
 /**
  * Widths for the wrapping flex row on the dashboard. Every class grows, so the last line
- * fills the row whatever order the widgets are in; a fixed column grid left holes there.
+ * fills the row whatever order the widgets are in.
  */
 export const WIDGET_WIDTH_CLASS: Record<WidgetWidth, string> = {
   full: 'grow basis-full',
