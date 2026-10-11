@@ -1,42 +1,47 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { experimentKeys } from '@/features/experiments/lib/query-keys';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { logError } from '@/lib/error-utils';
+import { retryUnlessRefused } from '@/lib/query-client';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { EXPERIMENT_PAGE_SIZE, useWorkspaceExperiments } from './use-workspace-experiments';
-
-const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 export function useExperimentNames(
   enabled: boolean,
   neededIds: readonly string[]
 ): ReadonlyMap<string, string> {
+  const { scopeKey } = useCurrentUser();
   const { experiments, status } = useWorkspaceExperiments(enabled);
-  const [fetched, setFetched] = useState<ReadonlyMap<string, string>>(NO_NAMES);
-  const requested = useRef(new Set<string>());
 
   const listed = useMemo(
     () => new Map(experiments.map((experiment) => [experiment.id, experiment.name])),
     [experiments]
   );
 
-  useEffect(() => {
-    // A page shorter than the limit holds every experiment in the workspace, so an id missing
-    // from it would only read a 404.
-    if (!enabled || status !== 'ready' || experiments.length < EXPERIMENT_PAGE_SIZE) return;
-    const missing = [...new Set(neededIds)].filter(
-      (id) => !listed.has(id) && !requested.current.has(id)
-    );
-    for (const id of missing) {
-      requested.current.add(id);
-      experimentsAPI
-        .get(id)
-        .then((experiment) =>
-          setFetched((current) => new Map(current).set(experiment.id, experiment.name))
-        )
-        .catch((error) => logError(error, { context: 'useExperimentNames', experimentId: id }));
-    }
-  }, [enabled, status, experiments.length, listed, neededIds]);
+  // A page shorter than the limit holds every experiment in the workspace, so an id missing
+  // from it would only read a 404.
+  const pageIsFull = status === 'ready' && experiments.length >= EXPERIMENT_PAGE_SIZE;
+  const missing = useMemo(
+    () =>
+      enabled && pageIsFull
+        ? [...new Set(neededIds)].filter((id) => !listed.has(id)).sort()
+        : [],
+    [enabled, pageIsFull, neededIds, listed]
+  );
+
+  const fetched = useQueries({
+    queries: missing.map((id) => ({
+      queryKey: experimentKeys.detail(scopeKey, id),
+      queryFn: ({ signal }: { signal: AbortSignal }) => experimentsAPI.get(id, { signal }),
+      retry: retryUnlessRefused,
+    })),
+    combine: (results) =>
+      results.flatMap((result) =>
+        result.data ? [[result.data.id, result.data.name] as const] : []
+      ),
+  });
 
   return useMemo(
     () =>

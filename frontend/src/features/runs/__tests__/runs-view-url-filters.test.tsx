@@ -670,6 +670,20 @@ describe('RunsView in a workspace with more experiments than one names page', ()
     ).toBeInTheDocument();
   });
 
+  it('names the filter chip after one failed read of that experiment', async () => {
+    mocks.searchParams = new URLSearchParams(`experiment_id=${OLDER_ID}`);
+    vi.mocked(experimentsAPI.get).mockRejectedValueOnce(new Error('rate limited'));
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('Older seed train'),
+      { timeout: 3000 }
+    );
+    expect(experimentsAPI.get).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the id prefix when that experiment cannot be read', async () => {
     mocks.searchParams = new URLSearchParams(`experiment_id=${OLDER_ID}`);
     vi.mocked(experimentsAPI.get).mockRejectedValue(new Error('not found'));
