@@ -7,6 +7,7 @@ import json
 import math
 import os
 import shutil
+import traceback
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -33,6 +34,7 @@ from app.db.corpus.loader import (
     read_manifest as _read_manifest,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     AnalysisResult,
@@ -66,6 +68,7 @@ from app.services.retained_storage import RetainedStorageError, retained_file_ex
 from app.services.upload_storage import resolve_upload_path
 
 from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
+from tests.database_synchronization import wait_for_advisory_lock_waiter
 
 
 def _session_factory():
@@ -404,7 +407,7 @@ def test_concurrent_loaders_serialize_and_create_once(
             def pause_before_commit(stage: str, key: str) -> None:
                 if pause and stage == "before_entry_commit":
                     first_at_commit.set()
-                    if not release_first.wait(timeout=10):
+                    if not release_first.wait(timeout=60):
                         raise RuntimeError(f"timed out while pausing {key}")
 
             results.append(
@@ -437,15 +440,22 @@ def test_concurrent_loaders_serialize_and_create_once(
     first.start()
     assert first_at_commit.wait(timeout=60)
     second.start()
-    release_first.set()
-    first.join(timeout=15)
-    second.join(timeout=15)
+    observer = session_factory()
+    try:
+        wait_for_advisory_lock_waiter(observer, workspace_lock_key(workspace_id), timeout=30)
+    finally:
+        observer.close()
+        release_first.set()
+        first.join(timeout=15)
+        second.join(timeout=15)
 
     verify_db = session_factory()
     try:
         assert not first.is_alive()
         assert not second.is_alive()
-        assert errors == []
+        assert errors == [], "\n".join(
+            "".join(traceback.format_exception(error)) for error in errors
+        )
         assert len(results) == 2
         assert sum(result.created for result in results) == 1
         assert sum(result.adopted for result in results) == int(cross_corpus)

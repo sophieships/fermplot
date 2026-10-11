@@ -1,8 +1,9 @@
 """Observe PostgreSQL lock contention before releasing a test's blocking transaction."""
 
+from collections.abc import Mapping
 from time import monotonic, sleep
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
 
@@ -10,10 +11,49 @@ def wait_for_blocked_session(
     blocker: Session, *, minimum_waiters: int = 1, timeout: float = 10.0
 ) -> None:
     """Wait until the requested number of backends are blocked by this transaction."""
+    _wait_for_waiters(
+        blocker,
+        text(
+            "SELECT count(DISTINCT pid) FROM pg_locks"
+            " WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
+        ),
+        {},
+        minimum_waiters=minimum_waiters,
+        timeout=timeout,
+        failure=f"fewer than {minimum_waiters} sessions waited on the blocking transaction",
+    )
+
+
+def wait_for_advisory_lock_waiter(
+    observer: Session, lock_key: int, *, timeout: float = 10.0
+) -> None:
+    """Wait until a backend in this database waits for the session advisory lock ``lock_key``."""
+    # PostgreSQL reports a bigint advisory key as its high and low 32-bit halves.
+    _wait_for_waiters(
+        observer,
+        text(
+            "SELECT count(DISTINCT pid) FROM pg_locks"
+            " WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1"
+            " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            " AND classid::bigint = :classid AND objid::bigint = :objid"
+        ),
+        {"classid": (lock_key >> 32) & 0xFFFFFFFF, "objid": lock_key & 0xFFFFFFFF},
+        minimum_waiters=1,
+        timeout=timeout,
+        failure=f"no session waited on advisory lock {lock_key}",
+    )
+
+
+def _wait_for_waiters(
+    session: Session,
+    query: TextClause,
+    params: Mapping[str, int],
+    *,
+    minimum_waiters: int,
+    timeout: float,
+    failure: str,
+) -> None:
     deadline = monotonic() + timeout
-    while blocker.scalar(text(
-        "SELECT count(DISTINCT pid) FROM pg_locks"
-        " WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
-    )) < minimum_waiters:
-        assert monotonic() < deadline, f"fewer than {minimum_waiters} sessions waited on the blocking transaction"
+    while session.scalar(query, params) < minimum_waiters:
+        assert monotonic() < deadline, failure
         sleep(0.01)
