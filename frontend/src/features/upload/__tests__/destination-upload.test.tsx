@@ -277,7 +277,6 @@ describe('Upload into a planned unit', () => {
 
     const bound = screen.getByTestId('destination-bound');
     expect(bound).toHaveTextContent('data.csv is now a run in Reactor A of Glucose feed screen');
-    expect(bound).toHaveTextContent('Experiment revision 4');
     expect(bound).toHaveTextContent('Rows Processed:3');
     expect(bound).toHaveTextContent('Columns Detected:2');
     expect(screen.queryByTestId('upload-destination-review')).toBeNull();
@@ -331,7 +330,7 @@ describe('Upload into a planned unit', () => {
     });
 
     const notice = screen.getByTestId('destination-precondition');
-    expect(notice).toHaveTextContent('now at record revision 5');
+    expect(notice).toHaveTextContent('Nothing was uploaded and the planned unit is unchanged.');
     expect(screen.getByText('data.csv')).toBeInTheDocument();
     expect(mocks.toDestination).toHaveBeenCalledTimes(1);
     const first = lastUploadCall();

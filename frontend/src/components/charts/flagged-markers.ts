@@ -26,14 +26,20 @@ export const FLAGGED_MARKER_SERIES_ID = '__fermplot_flagged__';
 
 export type FlaggedMarkerSeries = ScatterSeriesOption & { id: string; name: string };
 
+/** The marker series id for one quality label of the series `seriesId`. */
+export function flaggedMarkerSeriesId(seriesId: string, label: string): string {
+  return `${FLAGGED_MARKER_SERIES_ID}${seriesId} (${label})`;
+}
+
 function flaggedMarkers(
+  id: string,
   name: string,
   data: readonly (readonly [number, number])[],
   color: string,
   symbol: string
 ): FlaggedMarkerSeries {
   return {
-    id: `${FLAGGED_MARKER_SERIES_ID}${name}`,
+    id,
     name,
     type: 'scatter',
     data: data.map((point) => [point[0], point[1]]),
@@ -51,13 +57,15 @@ function flaggedMarkers(
 export function flaggedPointSeries(
   name: string,
   points: readonly FlaggedPoint[],
-  color: string
+  color: string,
+  seriesId: string = name
 ): FlaggedMarkerSeries[] {
   return FLAGGED_MARKER_SYMBOLS.flatMap(({ quality, symbol, label }) => {
     const matching = points.filter((point) => point.quality === quality);
     if (matching.length === 0) return [];
     return [
       flaggedMarkers(
+        flaggedMarkerSeriesId(seriesId, label),
         `${name} (${label})`,
         matching.map((point) => [point.hours, point.value] as const),
         color,

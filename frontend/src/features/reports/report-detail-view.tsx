@@ -78,8 +78,7 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
             Board{' '}
             <Link className="text-primary underline" href={`/boards/${manifest.board_id}`}>
               {manifest.title}
-            </Link>{' '}
-            · revision {manifest.board_revision}
+            </Link>
           </p>
           <SourceStatus status={publication.source_status} />
         </div>

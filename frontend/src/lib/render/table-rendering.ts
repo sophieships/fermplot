@@ -28,10 +28,14 @@ function cellStatus(cell: PreparedCell): RenderStatus {
   return blockedStatus('Unavailable', detail);
 }
 
+function membershipLabel(membership: PreparedRun['membership']): string {
+  return membership === 'reference' ? 'Reference' : 'Experiment run';
+}
+
 function runHeading(row: PreparedRun): RenderCell {
   const unit = row.unit;
   const parts = [
-    row.membership === 'reference' ? 'Reference' : 'Home',
+    membershipLabel(row.membership),
     row.archived ? 'archived' : null,
     unit ? SAMPLE_ROLE_LABELS[unit.sample_role] : 'No planned unit',
     unit ? blockLabel(unit.block_label) : null,
@@ -135,7 +139,7 @@ export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverag
         matrix.totals.groups
           .map(
             (group) =>
-              `${group.membership}/${group.sample_role ?? 'unassigned'}/${blockLabel(group.block_label)}: ${group.count}`
+              `${membershipLabel(group.membership)}/${group.sample_role ?? 'unassigned'}/${blockLabel(group.block_label)}: ${group.count}`
           )
           .join('; ') || NO_VALUE,
     },

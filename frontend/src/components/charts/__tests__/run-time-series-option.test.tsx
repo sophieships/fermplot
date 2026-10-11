@@ -131,16 +131,16 @@ describe('buildRunTimeSeriesOption axes', () => {
 
   it('names each axis after the unit it carries', () => {
     expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.name)).toEqual([
-      'Dissolved Oxygen · Acquisition · 123e4567 (%)',
-      'pH · Acquisition · 123e4567 (pH)',
-      'OD600 · Acquisition · 123e4567 (AU)',
-      'Temperature · Acquisition · 123e4567 (°C)',
+      'Dissolved Oxygen (%)',
+      'pH (pH)',
+      'OD600 (AU)',
+      'Temperature (°C)',
     ]);
   });
 
   it('falls back to variable names on the axis that absorbed the overflow', () => {
     expect(yAxes(optionFor(sixUnitRun))[3].name).toBe(
-      'Temperature · Acquisition · 123e4567, Glucose · Acquisition · 123e4567, Agitation · Acquisition · 123e4567'
+      'Temperature, Glucose, Agitation'
     );
   });
 
@@ -380,9 +380,9 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     );
 
     expect(yAxes(option).map((axis) => axis.name)).toEqual([
-      'Dissolved Oxygen · Acquisition · 123e4567 (%)',
-      'OD600 · Acquisition · 123e4567 (AU)',
-      'Temperature · Acquisition · 123e4567 (°C)',
+      'Dissolved Oxygen (%)',
+      'OD600 (AU)',
+      'Temperature (°C)',
     ]);
     expect(lineSeries(option).map((entry) => entry.yAxisIndex)).toEqual([0, 1, 2]);
   });
@@ -412,7 +412,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     expect(yAxes(option)[0].axisLine).toMatchObject({
       lineStyle: { color: TEST_CHART_THEME.series[1] },
     });
-    expect(yAxes(option)[0].name).toBe('Off-gas CO2 · Acquisition · 123e4567 (%)');
+    expect(yAxes(option)[0].name).toBe('Off-gas CO2 (%)');
   });
 
   it('re-anchors the first surviving axis on the left', () => {
@@ -546,6 +546,50 @@ describe('buildRunTimeSeriesOption flagged points', () => {
   });
 });
 
+describe('buildRunTimeSeriesOption series names', () => {
+  const secondProbe = {
+    ...fourUnitRun.variables[0],
+    series_id: 'DO-2',
+    acquisition_id: '223e4567-e89b-42d3-a456-426614174001',
+    descriptor: fixtureDescriptor(undefined, {
+      unit_symbol: '%',
+      acquisition: {
+        ...fixtureDescriptor().acquisition,
+        id: '223e4567-e89b-42d3-a456-426614174001',
+      },
+    }),
+    values: [90, 60, 40, 20],
+  };
+  const twoProbes: RunDataResponse = {
+    ...fourUnitRun,
+    variables: [fourUnitRun.variables[0], secondProbe],
+  };
+
+  it('numbers two unlabelled acquisitions of one metric in the legend', () => {
+    const option = optionFor(twoProbes);
+
+    expect((option.legend as { data: string[] }).data).toEqual([
+      'Dissolved Oxygen (%) · acquisition 1',
+      'Dissolved Oxygen (%) · acquisition 2',
+    ]);
+  });
+
+  it('gives each acquisition its own unit in the tooltip', () => {
+    const option = optionFor(twoProbes);
+    const { formatter } = option.tooltip as { formatter: (params: unknown) => string };
+
+    const html = formatter([
+      {
+        axisValue: 1,
+        seriesId: 'DO-2',
+        seriesName: 'Dissolved Oxygen (%) · acquisition 2',
+        value: [1, 60],
+      },
+    ]);
+    expect(html).toContain('Dissolved Oxygen (%) · acquisition 2: 60 %');
+  });
+});
+
 describe('buildRunTimeSeriesOption axis colours', () => {
   it('takes each axis line colour from the first series drawn on it', () => {
     const option = optionFor(fourUnitRun, { width: RENDER_WIDTH });
@@ -625,11 +669,11 @@ describe('buildRunTimeSeriesOption honesty', () => {
 describe('formatRunTooltip', () => {
   it('shows canonical assay units and reported provenance', () => {
     const html = formatRunTooltip(
-      { axisValue: 1, seriesName: 'Titer (assay)', value: [1, 1] },
-      new Map([['Titer (assay)', 'g/L']]),
+      { axisValue: 1, seriesId: 'assay:titer', seriesName: 'Titer', value: [1, 1] },
+      new Map([['assay:titer', 'g/L']]),
       new Map([
         [
-          'Titer (assay)',
+          'assay:titer',
           [
             {
               hours: 1,
@@ -646,7 +690,7 @@ describe('formatRunTooltip', () => {
     expect(html).toContain('reported 1000 mg/L');
   });
 
-  const units = new Map([['Dissolved Oxygen · Acquisition · 123e4567 (%)', '%']]);
+  const units = new Map([['DO', '%']]);
 
   it('heads the tooltip with the elapsed time and gives every value its unit', () => {
     const html = formatRunTooltip(
@@ -654,7 +698,8 @@ describe('formatRunTooltip', () => {
         {
           axisValue: 18.46,
           marker: '<span></span>',
-          seriesName: 'Dissolved Oxygen · Acquisition · 123e4567 (%)',
+          seriesId: 'DO',
+          seriesName: 'Dissolved Oxygen (%)',
           value: [18.46, 18.420000000000002],
         },
       ],
@@ -668,11 +713,11 @@ describe('formatRunTooltip', () => {
 
   it('prints a series it has no unit for without one', () => {
     const html = formatRunTooltip(
-      [{ axisValue: 1, seriesName: 'Dissolved Oxygen (assay)', value: [1, 42] }],
+      [{ axisValue: 1, seriesId: 'assay:DO', seriesName: 'Dissolved Oxygen', value: [1, 42] }],
       units
     );
 
-    expect(html).toContain('Dissolved Oxygen (assay): 42');
+    expect(html).toContain('Dissolved Oxygen: 42');
   });
 
   it('prints a gap in the record as the no-value dash', () => {
@@ -680,14 +725,15 @@ describe('formatRunTooltip', () => {
       [
         {
           axisValue: 2,
-          seriesName: 'Dissolved Oxygen · Acquisition · 123e4567 (%)',
+          seriesId: 'DO',
+          seriesName: 'Dissolved Oxygen (%)',
           value: [2, null],
         },
       ],
       units
     );
 
-    expect(html).toContain(`Dissolved Oxygen · Acquisition · 123e4567 (%): ${NO_VALUE}`);
+    expect(html).toContain(`Dissolved Oxygen (%): ${NO_VALUE}`);
   });
 
   it('escapes a series name', () => {
@@ -774,7 +820,7 @@ describe('buildRunTimeSeriesOption event markers render', () => {
 });
 
 describe('buildRunTimeSeriesOption — a logarithmic axis (#803)', () => {
-  const PH_SERIES = 'pH (pH) · Acquisition · 123e4567';
+  const PH_SERIES = 'pH (pH)';
   const LOG_AXIS_2 = new Map<AxisId, YAxisScale>([[2, 'log']]);
 
   function twoAxisRun(phValues: (number | null)[]): RunDataResponse {
@@ -816,7 +862,9 @@ describe('buildRunTimeSeriesOption — a logarithmic axis (#803)', () => {
     const option = optionFor(mixedRun, { axisScales: LOG_AXIS_2 });
     const { formatter } = option.tooltip as { formatter: (params: unknown) => string };
 
-    const html = formatter([{ axisValue: 1, seriesName: PH_SERIES, value: [1, null] }]);
+    const html = formatter([
+      { axisValue: 1, seriesId: 'pH', seriesName: PH_SERIES, value: [1, null] },
+    ]);
     expect(html).toContain('0 pH · not drawn on log axis');
     expect(html).not.toContain(`${PH_SERIES}: ${NO_VALUE}`);
   });

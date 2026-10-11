@@ -18,7 +18,7 @@ function phaseBound(hours: number | null, timestamp: string | null, eventId: str
 }
 export const INPUT_PAGE_SIZE = 50;
 export const runLabel = (run: ResponseInputRun) =>
-  `${run.name} · ${run.membership === 'home' ? 'Home' : `Reference: ${run.reference_label}`}${run.status === 'archived' ? ' · Archived' : ''}`;
+  `${run.name} · ${run.membership === 'home' ? 'Experiment run' : `Reference: ${run.reference_label}`}${run.status === 'archived' ? ' · Archived' : ''}`;
 export function useResponseInputRuns(studyId: string, params: InputRunParams, enabled = true) {
   const { scopeKey } = useCurrentUser();
   return useQuery({

@@ -27,14 +27,8 @@ export function DestinationUploadFailureAlert({
         <AlertTitle>The experiment changed before this upload was queued</AlertTitle>
         <AlertDescription className="block space-y-2">
           <p>
-            Nothing was uploaded and the planned unit is unchanged
-            {failure.currentRevision ? (
-              <>
-                ; the experiment is now at record revision{' '}
-                <span className="font-mono tabular-nums">{failure.currentRevision}</span>
-              </>
-            ) : null}
-            . Load the latest context, review it, then upload again. Your file and choices are kept.
+            Nothing was uploaded and the planned unit is unchanged. Load the latest context, review
+            it, then upload again. Your file and choices are kept.
           </p>
           <Button
             type="button"
@@ -116,10 +110,6 @@ export function DestinationBoundAlert({
       <AlertDescription className="block text-xs">
         <p>
           {job.result?.filename ?? job.filename} is now a run in {unitLabel} of {studyName}.
-        </p>
-        <p className="mt-1 text-current/80">
-          Experiment revision{' '}
-          <span className="font-mono tabular-nums">{destination.record_revision}</span>.
         </p>
         {children}
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">

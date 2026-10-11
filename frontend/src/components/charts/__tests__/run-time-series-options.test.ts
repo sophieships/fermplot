@@ -141,7 +141,7 @@ describe('run time-series chart options', () => {
     };
     const [series] = buildRunTimeSeriesSeries(doubled, TEST_CHART_THEME, layoutFor(doubled));
 
-    expect(series.name).toBe('Agitation (RPM) · Acquisition · 123e4567');
+    expect(series.name).toBe('Agitation (RPM)');
   });
 
   it('breaks and shades a server-marked gap in the run overlay', () => {
