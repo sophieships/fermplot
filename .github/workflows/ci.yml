@@ -167,16 +167,6 @@ jobs:
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
 
-      - name: Upload gate timing evidence
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: ci-timings-${{ github.run_id }}-${{ github.run_attempt }}-pr-gate
-          path: .ci-timings/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 14
-
   backend:
     name: Backend (unit, integration, security, docs)
     needs: detect-changes
@@ -274,15 +264,6 @@ jobs:
           cd docs/sphinx
           uv run --project ../.. make html
 
-      - name: Fix schema diagram path
-        if: needs.detect-changes.outputs.docs_build == 'true'
-        run: |
-          cd docs/sphinx/_build/html
-          if [ -f database/index.html ]; then
-            sed -i.bak 's|src="../_images/schema-diagram.svg"|src="../_static/schema-diagram.svg"|g' database/index.html
-            rm database/index.html.bak
-          fi
-
       - name: Verify critical documentation files
         if: needs.detect-changes.outputs.docs_build == 'true'
         run: |
@@ -290,48 +271,6 @@ jobs:
           test -f docs/sphinx/_build/html/database/models.html
           test -f docs/sphinx/_build/html/database/index.html
           test -f docs/sphinx/_build/html/_static/schema-diagram.svg
-
-          if ! grep -q 'src="../_static/schema-diagram.svg"' docs/sphinx/_build/html/database/index.html; then
-            echo "::error::Schema diagram path not fixed in database/index.html"
-            exit 1
-          fi
-
-      - name: Prepare minimal documentation bundle
-        if: needs.detect-changes.outputs.docs_build == 'true'
-        run: |
-          cd docs/sphinx/_build
-
-          mkdir -p minimal-docs
-
-          cp -r html/*.html minimal-docs/
-          cp -r html/database minimal-docs/
-
-          mkdir -p minimal-docs/_static/css
-          mkdir -p minimal-docs/_static/js
-          cp html/_static/css/theme.css minimal-docs/_static/css/
-          cp html/_static/pygments.css minimal-docs/_static/
-          cp html/_static/jquery.js minimal-docs/_static/
-          cp html/_static/js/theme.js minimal-docs/_static/js/
-          cp html/_static/documentation_options.js minimal-docs/_static/
-          cp html/_static/doctools.js minimal-docs/_static/
-          cp html/_static/sphinx_highlight.js minimal-docs/_static/
-          cp html/_static/_sphinx_javascript_frameworks_compat.js minimal-docs/_static/
-
-          cp html/searchindex.js minimal-docs/
-          cp html/_static/searchtools.js minimal-docs/_static/
-
-          cp html/_static/{file,minus,plus}.png minimal-docs/_static/
-          cp html/_static/schema-diagram.svg minimal-docs/_static/
-
-          echo "Original size: $(du -sh html | cut -f1); minimal size: $(du -sh minimal-docs | cut -f1); $(find minimal-docs -type f | wc -l) files"
-
-      - name: Upload documentation artifact
-        if: needs.detect-changes.outputs.docs_build == 'true'
-        uses: actions/upload-artifact@v6
-        with:
-          name: fermplot-docs-${{ github.sha }}
-          path: backend/docs/sphinx/_build/minimal-docs/
-          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
       # --- Integration tests --------------------------------------------------------
       - name: Export integration database environment
