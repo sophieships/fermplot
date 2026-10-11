@@ -212,6 +212,16 @@ describe('archive from run detail', () => {
     expect(state.push).toHaveBeenCalledWith('/runs');
   });
 
+  it('is not offered for a run that is already archived', async () => {
+    state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
+    renderPage();
+    await screen.findByTestId('run-archived-banner');
+    await openActionsMenu();
+
+    expect(await screen.findByRole('menuitem', { name: 'Rename run' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Archive run…' })).not.toBeInTheDocument();
+  });
+
   it('refuses to archive without a reason', async () => {
     renderPage();
     const user = await openArchiveForm('');

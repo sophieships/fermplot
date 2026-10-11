@@ -26,6 +26,7 @@ import { logError } from '@/lib/error-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import { ARCHIVE_DENIED, RENAME_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
+import { RunStatus } from '../types';
 
 interface RunActionsMenuProps {
   run: RunDetail;
@@ -51,7 +52,8 @@ export function RunActionsMenu({
   const [submitting, setSubmitting] = useState(false);
 
   const canRename = permitsWorkspaceWrite(workspaceRole, 'scientist');
-  const canArchive = permitsWorkspaceWrite(workspaceRole, 'admin');
+  const canArchive =
+    permitsWorkspaceWrite(workspaceRole, 'admin') && run.status !== RunStatus.ARCHIVED;
 
   function closeMenu() {
     setMenuOpen(false);
