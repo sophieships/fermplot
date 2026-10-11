@@ -134,13 +134,18 @@ export function MetricPanel({
   zoomRef.current = onZoomChange;
   const domainRef = useRef(chart.xDomain);
   domainRef.current = chart.xDomain;
+  // Every panel in the connected group emits `updateAxisPointer`, and one with no curve
+  // emits it with no x value; only the panel under the pointer may move the shared
+  // cursor (#587). Leaving clears it from `pointerleave`, not ECharts' `globalout`, which
+  // arrives after `pointerleave` has already marked the panel as not hovered.
+  const hoveredRef = useRef(false);
   const events = useMemo(
     () => ({
       updateAxisPointer: (event: UpdateAxisPointerEvent) => {
+        if (!hoveredRef.current) return;
         const x = event.axesInfo?.find((axis) => axis.axisDim === 'x');
         cursorRef.current?.(x ? Number(x.value) : null);
       },
-      globalout: () => cursorRef.current?.(null),
       datazoom: (event: DataZoomEvent) =>
         zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
     }),
@@ -219,6 +224,13 @@ export function MetricPanel({
           role="img"
           aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}
           style={{ height: PANEL_CHART_HEIGHT_PX }}
+          onPointerEnter={() => {
+            hoveredRef.current = true;
+          }}
+          onPointerLeave={() => {
+            hoveredRef.current = false;
+            cursorRef.current?.(null);
+          }}
         >
           <ReactEChartsCore
             echarts={echarts}

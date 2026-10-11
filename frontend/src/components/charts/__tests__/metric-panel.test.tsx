@@ -1,10 +1,18 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-// Mocked: happy-dom cannot paint a canvas, and these tests read the panel chrome.
+type ChartEvents = Record<string, (event?: unknown) => void>;
+
+const chartEvents = vi.hoisted(() => ({ latest: null as ChartEvents | null }));
+
+// Mocked: happy-dom cannot paint a canvas, and these tests read the panel chrome and play
+// the instance's events by hand.
 vi.mock('echarts-for-react/lib/core', () => ({
-  default: () => <div data-testid="metric-panel-chart" />,
+  default: ({ onEvents }: { onEvents: ChartEvents }) => {
+    chartEvents.latest = onEvents;
+    return <div data-testid="metric-panel-chart" />;
+  },
 }));
 
 import { MetricPanel, type MetricPanelProps } from '../metric-panel';
@@ -104,5 +112,38 @@ describe('MetricPanel y axis scale (#803)', () => {
       screen.getByText('No positive values to draw on a log axis. Choose Linear from the panel menu.')
     ).toBeInTheDocument();
     expect(screen.getByTestId('metric-panel-chart')).toBeInTheDocument();
+  });
+});
+
+describe('MetricPanel shared cursor (#587)', () => {
+  function emit(name: string, event?: unknown) {
+    chartEvents.latest?.[name]?.(event);
+  }
+
+  const atSixHours = { axesInfo: [{ axisDim: 'x', value: 6 }] };
+
+  it('leaves the cursor alone while the pointer is over another panel', () => {
+    const onCursorChange = vi.fn();
+    renderPanel({ onCursorChange });
+
+    emit('updateAxisPointer', atSixHours);
+    emit('updateAxisPointer', { axesInfo: [] });
+    emit('globalout');
+
+    expect(onCursorChange).not.toHaveBeenCalled();
+  });
+
+  it('moves the cursor while the pointer is over this panel and clears it on leaving', () => {
+    const onCursorChange = vi.fn();
+    renderPanel({ onCursorChange });
+    const plot = screen.getByRole('img', { name: 'OD600 against elapsed hours' });
+
+    fireEvent.pointerEnter(plot);
+    emit('updateAxisPointer', atSixHours);
+    fireEvent.pointerLeave(plot);
+    emit('globalout');
+    emit('updateAxisPointer', atSixHours);
+
+    expect(onCursorChange.mock.calls).toEqual([[6], [null]]);
   });
 });
