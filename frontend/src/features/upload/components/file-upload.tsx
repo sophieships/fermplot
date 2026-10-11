@@ -443,10 +443,10 @@ export default function FileUpload({
             )}
           </div>
           <div className="text-center">
-            <button
+            <Button
               type="button"
+              size="lg"
               onClick={handleUpload}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-6 rounded-lg shadow-md transition-all duration-150 ease-in-out transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed"
               disabled={
                 isUploading ||
                 destinationUpload.busy ||
@@ -461,7 +461,7 @@ export default function FileUpload({
                 : destinationActive
                   ? 'Upload into planned unit'
                   : 'Upload'}
-            </button>
+            </Button>
           </div>
         </div>
       )}
