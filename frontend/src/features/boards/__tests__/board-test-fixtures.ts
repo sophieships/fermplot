@@ -224,6 +224,47 @@ export function runComparisonTemplate(overrides: Partial<TemplateRead> = {}): Te
   };
 }
 
+export function studyResponseTemplate(): TemplateRead {
+  return {
+    key: 'study-response-review:v1',
+    version: 1,
+    hash: TEMPLATE_HASH,
+    title: 'Study response table with one indicator',
+    description: 'The prepared response table for the selected cohort and one indicator.',
+    mode: 'document',
+    slots: [
+      { name: 'experiment_id', slot_type: 'experiment_id', required: true, minimum: null, maximum: null },
+      { name: 'run_ids', slot_type: 'run_ids', required: false, minimum: 1, maximum: 500 },
+      { name: 'response_id', slot_type: 'response_id', required: true, minimum: null, maximum: null },
+      { name: 'title', slot_type: 'title', required: true, minimum: null, maximum: null },
+      { name: 'narrative', slot_type: 'text', required: true, minimum: null, maximum: null },
+    ],
+    items: [
+      {
+        item_key: 'response_table',
+        kind: 'response_table:v1',
+        position: 1,
+        title: 'Response table',
+        cites: [],
+      },
+      {
+        item_key: 'indicator',
+        kind: 'kpi:v1',
+        position: 2,
+        title: 'Mean of the selected response',
+        cites: [],
+      },
+      {
+        item_key: 'narrative',
+        kind: 'markdown:v1',
+        position: 3,
+        title: 'Interpretation',
+        cites: ['response_table', 'indicator'],
+      },
+    ],
+  };
+}
+
 export function templatePreview() {
   return {
     schema_version: 1 as const,

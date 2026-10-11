@@ -3,13 +3,31 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
+import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import TemplatesView from '../templates-view';
-import { boardIds, boardReceipt, runComparisonTemplate, templatePreview } from './board-test-fixtures';
+import {
+  boardIds,
+  boardReceipt,
+  runComparisonTemplate,
+  studyResponseTemplate,
+  templatePreview,
+} from './board-test-fixtures';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({
   boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
   templatesAPI: { list: vi.fn(), get: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/runs', () => ({
+  runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
+  experimentResponsesAPI: { list: vi.fn() },
 }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -27,15 +45,33 @@ vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
 const list = vi.mocked(templatesAPI.list);
 const preview = vi.mocked(templatesAPI.preview);
 
-const RUNS = [
-  '64810e7e-e135-4bac-88bb-76d9e68a1663',
-  '7f2bcdaa-787f-49f6-8a05-9d44dd3f7699',
-].join('\n');
+const RUN_A = '64810e7e-e135-4bac-88bb-76d9e68a1663';
+const RUN_B = '7f2bcdaa-787f-49f6-8a05-9d44dd3f7699';
 const METRIC = '0e7c0c0b-d266-4b06-829d-9607ec6c5481';
+const EXPERIMENT = '3b0f6a52-5c1e-4c55-9a43-8e2f3d0b7a11';
+const RESPONSE = '5d7c1e2a-9f4b-4a63-8c1d-2e6f7a8b9c01';
 
 beforeEach(() => {
   vi.clearAllMocks();
   list.mockResolvedValue({ schema_version: 1, templates: [runComparisonTemplate()] });
+  vi.mocked(runsAPI.list).mockResolvedValue({
+    runs: [
+      { id: RUN_A, name: 'Fed-batch 12' },
+      { id: RUN_B, name: 'Fed-batch 13' },
+    ],
+    total: 2,
+  } as never);
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue({ acquisitions: [] } as never);
+  vi.mocked(metricsAPI.list).mockResolvedValue({
+    metrics: [{ id: METRIC, display_name: 'Titer' }],
+  } as never);
+  vi.mocked(experimentsAPI.list).mockResolvedValue({
+    experiments: [{ id: EXPERIMENT, name: 'Titer study' }],
+  } as never);
+  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+    data: { responses: [{ id: RESPONSE, label: 'Final titer' }] },
+    etag: '"experiment:1:1"',
+  } as never);
 });
 
 async function bind() {
@@ -43,10 +79,15 @@ async function bind() {
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
 }
 
+async function pickMetric() {
+  await screen.findByRole('option', { name: 'Titer' });
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: /^Metric/ }), 'Titer');
+}
+
 async function completeBinding() {
-  const textboxes = screen.getAllByRole('textbox');
-  await userEvent.type(textboxes[0], RUNS);
-  await userEvent.type(screen.getByRole('textbox', { name: /^Metric/ }), METRIC);
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Fed-batch 12' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Fed-batch 13' }));
+  await pickMetric();
   await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Aeration study');
   await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'The treated runs ran higher.');
 }
@@ -76,12 +117,23 @@ describe('starter template library', () => {
     const slots = await screen.findByRole('region', {
       name: 'Slots of Run comparison with interpretation',
     });
-    expect(within(slots).getByText(/2–12 entries/)).toBeInTheDocument();
-    expect(within(slots).getByText(/Optional\. One id per line\./)).toBeInTheDocument();
+    expect(within(slots).getByText(/Required\. 2–12 entries\./)).toBeInTheDocument();
 
     const items = screen.getByRole('region', { name: 'Items of Run comparison with interpretation' });
     expect(within(items).getByText(/1\. Run comparison/)).toBeInTheDocument();
-    expect(within(items).getByText(/cites comparison/)).toBeInTheDocument();
+    expect(within(items).getByText(/cites Run comparison/)).toBeInTheDocument();
+    expect(screen.queryByText(/run-comparison:v1/)).not.toBeInTheDocument();
+  });
+
+  it('names the items a narrative cites by their titles', async () => {
+    list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
+    renderWithProviders(<TemplatesView />);
+    const items = await screen.findByRole('region', {
+      name: 'Items of Study response table with one indicator',
+    });
+    expect(
+      within(items).getByText(', cites Response table and Mean of the selected response')
+    ).toBeInTheDocument();
   });
 });
 
@@ -112,8 +164,8 @@ describe('binding, preview and instantiation', () => {
 
   it('refuses a selection outside the size the template declares', async () => {
     await bind();
-    await userEvent.type(screen.getAllByRole('textbox')[0], RUNS.split('\n')[0]);
-    await userEvent.type(screen.getByRole('textbox', { name: /^Metric/ }), METRIC);
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Fed-batch 12' }));
+    await pickMetric();
     await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Aeration study');
     await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'Text.');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
@@ -130,7 +182,7 @@ describe('binding, preview and instantiation', () => {
 
     expect(await screen.findByRole('region', { name: 'Template preview' })).toBeInTheDocument();
     expect(preview).toHaveBeenCalledWith('run-comparison:v1', {
-      run_ids: RUNS.split('\n'),
+      run_ids: [RUN_A, RUN_B],
       acquisition_ids: null,
       metric_id: METRIC,
       experiment_id: null,
@@ -155,6 +207,50 @@ describe('binding, preview and instantiation', () => {
       within(item).getByText(/its citations resolve only once the template is instantiated/)
     ).toBeInTheDocument();
     expect(within(item).getByText(/It will cite Run comparison\./)).toBeInTheDocument();
+  });
+
+  it('picks a response from the chosen experiment and clears it when the experiment changes', async () => {
+    list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
+    preview.mockResolvedValue(templatePreview());
+    await bind();
+
+    await screen.findByRole('option', { name: 'Titer study' });
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: /^Experiment/ }),
+      'Titer study'
+    );
+    await screen.findByRole('option', { name: 'Final titer' });
+    const response = screen.getByRole('combobox', { name: /^Response/ });
+    await userEvent.selectOptions(response, 'Final titer');
+    expect(response).toHaveValue(RESPONSE);
+
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: /^Experiment/ }),
+      'Select experiment'
+    );
+    expect(screen.getByRole('combobox', { name: /^Response/ })).toHaveValue('');
+
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: /^Experiment/ }),
+      'Titer study'
+    );
+    await screen.findByRole('option', { name: 'Final titer' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /^Response/ }), 'Final titer');
+    await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Titer review');
+    await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'Titer held.');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+    await waitFor(() =>
+      expect(preview).toHaveBeenCalledWith('study-response-review:v1', {
+        run_ids: null,
+        acquisition_ids: null,
+        metric_id: null,
+        experiment_id: EXPERIMENT,
+        response_id: RESPONSE,
+        title: 'Titer review',
+        narrative: 'Titer held.',
+      })
+    );
   });
 
   it('names the aggregate budget that refused the whole template', async () => {
@@ -254,13 +350,13 @@ describe('binding, preview and instantiation', () => {
     );
     await bind();
 
-    await userEvent.type(screen.getAllByRole('textbox')[0], RUNS.split('\n')[0]);
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Fed-batch 12' }));
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(screen.getByText('Runs: at least 2 are needed; 1 given.')).toBeInTheDocument();
     expect(preview).not.toHaveBeenCalled();
 
-    await userEvent.type(screen.getAllByRole('textbox')[0], `\n${RUNS.split('\n')[1]}`);
-    await userEvent.type(screen.getByRole('textbox', { name: /^Metric/ }), METRIC);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Fed-batch 13' }));
+    await pickMetric();
     await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Aeration study');
     await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'The treated runs ran higher.');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));

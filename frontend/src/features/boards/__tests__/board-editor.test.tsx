@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { boardsAPI } from '@/lib/api/endpoints/boards';
+import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
 import { toast } from 'sonner';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
@@ -19,6 +19,7 @@ import {
   chartMaterialization,
   narrativeItem,
   narrativeMaterialization,
+  runComparisonTemplate,
   versionedBoard,
 } from './board-test-fixtures';
 import { freshness } from '@/features/artifacts/__tests__/artifact-test-fixtures';
@@ -66,6 +67,10 @@ beforeEach(() => {
     next_cursor: null,
   });
   serveMaterializations();
+  vi.mocked(templatesAPI.list).mockResolvedValue({
+    schema_version: 1,
+    templates: [runComparisonTemplate()],
+  });
 });
 
 async function open() {
@@ -86,6 +91,21 @@ describe('board editor states', () => {
     const alert = await screen.findByText('This board is not visible in this workspace.');
     expect(alert).toBeInTheDocument();
     expect(screen.queryByText(new RegExp(boardIds.board))).not.toBeInTheDocument();
+  });
+
+  it('names the starter template a board came from by its title', async () => {
+    get.mockResolvedValue(
+      versionedBoard(
+        boardDetail([chartItem(), narrativeItem()], {
+          template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: null },
+        })
+      )
+    );
+    await open();
+    expect(
+      await screen.findByText('From Run comparison with interpretation')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/run-comparison/)).not.toBeInTheDocument();
   });
 
   it('reports an empty board rather than an empty arrangement', async () => {

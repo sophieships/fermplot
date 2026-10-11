@@ -2,10 +2,16 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { boardsAPI } from '@/lib/api/endpoints/boards';
+import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
 import BoardsView from '../boards-view';
-import { boardIds, boardPage, boardRead, boardReceipt } from './board-test-fixtures';
+import {
+  boardIds,
+  boardPage,
+  boardRead,
+  boardReceipt,
+  runComparisonTemplate,
+} from './board-test-fixtures';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({
   boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
@@ -25,6 +31,10 @@ const list = vi.mocked(boardsAPI.list);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(templatesAPI.list).mockResolvedValue({
+    schema_version: 1,
+    templates: [runComparisonTemplate()],
+  });
 });
 
 describe('boards list', () => {
@@ -90,7 +100,10 @@ describe('boards list', () => {
       'title',
       'Drafted under an agent credential held by Developer. It stays a draft until a person has reviewed it; publishing or archiving it is that person\'s decision, never the agent\'s.'
     );
-    expect(within(row).getByText('run-comparison:v1 v1')).toBeInTheDocument();
+    expect(
+      await within(row).findByText('From Run comparison with interpretation')
+    ).toBeInTheDocument();
+    expect(within(row).queryByText(/run-comparison/)).not.toBeInTheDocument();
   });
 
   it('carries no handoff note on a board a person wrote', async () => {
