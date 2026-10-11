@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,6 +13,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import { useArtifactPages } from '@/features/artifacts/hooks/use-artifacts';
@@ -20,6 +23,11 @@ import { ArtifactPayloadSchema, type ArtifactRead } from '@/lib/validation/artif
 import type { BoardCitationWrite } from '@/lib/validation/boards.schema';
 import { refusalMessage } from '../lib/board-display';
 import { type DraftItem, NARRATIVE_KIND, rebindCitations } from '../lib/board-document';
+
+function createdOn(iso: string): string {
+  const moment = new Date(iso);
+  return Number.isNaN(moment.getTime()) ? iso : moment.toLocaleDateString();
+}
 
 export interface PlacedArtifact {
   artifactId: string;
@@ -46,8 +54,20 @@ export function BoardAddItem({
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
   const query = useArtifactPages({ state: 'active' });
-  const loaded = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const loaded = useMemo(
+    () => query.data?.pages.flatMap((page) => page.items) ?? [],
+    [query.data]
+  );
+  const needle = search.trim().toLowerCase();
+  const shown = useMemo(
+    () =>
+      needle === ''
+        ? loaded
+        : loaded.filter((artifact) => artifact.title.toLowerCase().includes(needle)),
+    [loaded, needle]
+  );
   const placed = new Set(items.map((item) => item.artifactId));
 
   const place = async (artifact: ArtifactRead) => {
@@ -100,7 +120,7 @@ export function BoardAddItem({
           Add artifact
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90svh] max-w-3xl overflow-y-auto">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Add a saved artifact</DialogTitle>
           <DialogDescription className="sr-only">
@@ -122,34 +142,72 @@ export function BoardAddItem({
           </p>
         ) : null}
 
+        {loaded.length > 0 ? (
+          <div className="space-y-1">
+            <Label htmlFor="board-artifact-search" className="text-xs">
+              Search
+            </Label>
+            <Input
+              id="board-artifact-search"
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {needle !== '' && query.hasNextPage ? (
+              <p className="text-muted-foreground text-xs">
+                This searches the {loaded.length} artifacts loaded so far; load more to search the
+                rest.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {loaded.length > 0 && shown.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No artifact matches that search.</p>
+        ) : null}
+
         <ul className="space-y-2">
-          {loaded.map((artifact) => {
+          {shown.map((artifact) => {
             const already = placed.has(artifact.id);
             const noEvidence = artifact.head_materialization_id === null;
             return (
-              <li
-                key={artifact.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border p-3"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{artifact.title}</span>
-                  <span className="text-muted-foreground text-xs">{KIND_LABELS[artifact.kind]}</span>
-                </span>
-                {artifact.freshness
-                  ? freshnessBadges(artifact.freshness).map((badge) => (
-                      <StatusMetaBadge key={badge.meta.label} meta={badge.meta} title={badge.title} />
-                    ))
-                  : null}
-                {noEvidence ? <Badge variant="outline">No saved evidence yet</Badge> : null}
-                {already ? <Badge variant="outline">Already on this board</Badge> : null}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={already || noEvidence || busy !== null}
-                  onClick={() => void place(artifact)}
+              <li key={artifact.id} className="rounded-md border p-3">
+                <Link
+                  href={`/artifacts/${artifact.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={artifact.title}
+                  className="block truncate font-medium hover:underline focus-visible:underline"
                 >
-                  {busy === artifact.id ? 'Reading…' : 'Add'}
-                </Button>
+                  {artifact.title}
+                </Link>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-muted-foreground text-xs">
+                    {KIND_LABELS[artifact.kind]} ·{' '}
+                    <time dateTime={artifact.created_at}>{createdOn(artifact.created_at)}</time> ·{' '}
+                    {artifact.creator.actor_name}
+                  </span>
+                  {artifact.freshness
+                    ? freshnessBadges(artifact.freshness).map((badge) => (
+                        <StatusMetaBadge
+                          key={badge.meta.label}
+                          meta={badge.meta}
+                          title={badge.title}
+                        />
+                      ))
+                    : null}
+                  {noEvidence ? <Badge variant="outline">No saved evidence yet</Badge> : null}
+                  {already ? <Badge variant="outline">Already on this board</Badge> : null}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto"
+                    disabled={already || noEvidence || busy !== null}
+                    onClick={() => void place(artifact)}
+                  >
+                    {busy === artifact.id ? 'Reading…' : 'Add'}
+                  </Button>
+                </div>
               </li>
             );
           })}

@@ -190,6 +190,36 @@ describe('placing a saved artifact', () => {
   });
 });
 
+describe('the artifact picker', () => {
+  it('identifies each artifact by kind, creation date and a link to it', async () => {
+    await openEditor();
+    const row = screen.getByText('Second chart').closest('li') as HTMLElement;
+
+    expect(within(row).getByRole('link', { name: 'Second chart' })).toHaveAttribute(
+      'href',
+      `/artifacts/${OTHER_CHART}`
+    );
+    expect(within(row).getByText('Time series', { exact: false })).toBeInTheDocument();
+    expect(row.querySelector('time')).toHaveAttribute('datetime', '2026-09-01T00:00:00Z');
+  });
+
+  it('narrows the list to the titles matching the search', async () => {
+    await openEditor();
+    await userEvent.type(screen.getByLabelText('Search'), 'second');
+
+    expect(screen.getByText('Second chart')).toBeInTheDocument();
+    expect(screen.queryByText('Never prepared')).not.toBeInTheDocument();
+    expect(screen.queryByText('Interpretation')).not.toBeInTheDocument();
+  });
+
+  it('says so when the search matches nothing rather than showing an empty list', async () => {
+    await openEditor();
+    await userEvent.type(screen.getByLabelText('Search'), 'nothing matches this');
+
+    expect(screen.getByText('No artifact matches that search.')).toBeInTheDocument();
+  });
+});
+
 describe('adding saved evidence to an existing board', () => {
   it('re-reads the board and submits its whole arrangement plus the new item', async () => {
     vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([boardRead()]));
