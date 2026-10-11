@@ -15,14 +15,11 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { formatFieldValue } from '@/lib/format-field';
 import { CompletionResponseEvidence } from './completion-evidence';
 import { ExperimentDesignExport } from './experiment-design-export';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 
-function evidenceText(value: unknown): string {
-  if (value === null || value === undefined) return '—';
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
-}
 function RetainedTable({
   label,
   rows,
@@ -57,7 +54,7 @@ function RetainedTable({
                   <tr key={String(row.id ?? offset + index)}>
                     {columns.map((column) => (
                       <td key={column.key} className="max-w-72 break-words border-b p-2 align-top">
-                        {evidenceText(row[column.key])}
+                        {formatFieldValue(row[column.key])}
                       </td>
                     ))}
                   </tr>
@@ -133,7 +130,7 @@ export function CompletionEvidence({
       )}
       <div className="space-y-2">
         <h3 className="text-sm font-medium">
-          Design retained as {evidenceText(snapshot.context.experiment.name)}
+          Design retained as {formatFieldValue(snapshot.context.experiment.name)}
         </h3>
         <RetainedTable
           label="Planned units"

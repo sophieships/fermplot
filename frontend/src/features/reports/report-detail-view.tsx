@@ -6,6 +6,9 @@ import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isAPIError } from '@/lib/api/errors';
+import { countLabel } from '@/lib/count-label';
+import { formatTimestamp } from '@/lib/format-timestamp';
+import { humanizeCode } from '@/lib/status';
 import type { PublicationManifest } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { FrozenItem } from './components/frozen-item';
@@ -102,17 +105,25 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
             Catalogue epoch {manifest.evidence.catalogue_epoch} · fingerprint{' '}
             <span className="break-all">{manifest.evidence.catalog_fingerprint}</span>
           </p>
-          <pre className="mt-3 whitespace-pre-wrap break-all text-xs">
-            {JSON.stringify(
-              {
-                evidence: manifest.evidence,
-                authors: manifest.authors,
-                acknowledgements: manifest.acknowledgements,
-              },
-              null,
-              2
-            )}
-          </pre>
+          <p>
+            Pinned {countLabel(manifest.evidence.runs.length, 'run')} ·{' '}
+            {countLabel(manifest.evidence.experiments.length, 'experiment')} ·{' '}
+            {countLabel(manifest.evidence.conditions.length, 'condition')} ·{' '}
+            {countLabel(manifest.evidence.specs.length, 'response')} ·{' '}
+            {countLabel(manifest.evidence.sources.length, 'source')}
+          </p>
+          {manifest.authors.length > 0 && (
+            <p>Authored by {manifest.authors.map((author) => author.actor_name).join(', ')}</p>
+          )}
+          <ul aria-label="Acknowledgements" className="mt-2 space-y-1">
+            {manifest.acknowledgements.map((acknowledgement) => (
+              <li key={acknowledgement.subject}>
+                {humanizeCode(acknowledgement.subject)} acknowledged by{' '}
+                {acknowledgement.acknowledged_by.actor_name} ·{' '}
+                {formatTimestamp(acknowledgement.acknowledged_at)}
+              </li>
+            ))}
+          </ul>
         </details>
       </div>
     </PageContainer>
