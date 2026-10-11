@@ -99,8 +99,9 @@ function BoardRow({
   templateTitle,
 }: {
   board: BoardRead;
-  templateTitle: (key: string) => string;
+  templateTitle: (key: string) => string | null;
 }) {
+  const template = board.template ? templateTitle(board.template.key) : null;
   return (
     <TableRow>
       <TableCell className="align-top">
@@ -118,15 +119,19 @@ function BoardRow({
           <Badge variant="outline" title={authorshipNote(board.creator)}>
               {authorshipLabel(board.authorship, board.creator)}
             </Badge>
-          {board.template ? (
-            <Badge variant="outline">From {templateTitle(board.template.key)}</Badge>
-          ) : null}
+          {template ? <Badge variant="outline">From {template}</Badge> : null}
         </span>
       </TableCell>
       <TableCell className="align-top">{board.creator.actor_name}</TableCell>
     </TableRow>
   );
 }
+
+const EMPTY_SENTENCES: Record<BoardState | '', string> = {
+  active: 'No active boards.',
+  archived: 'No archived boards.',
+  '': 'No board has been created in this workspace yet.',
+};
 
 export default function BoardsView() {
   const [state, setState] = useState<BoardState | ''>('active');
@@ -199,9 +204,7 @@ export default function BoardsView() {
             </Table>
             {boards.length === 0 && !query.error ? (
               <p className="text-muted-foreground py-6 text-sm">
-                {state === 'archived'
-                  ? 'No archived boards.'
-                  : 'No board has been created in this workspace yet.'}
+                {EMPTY_SENTENCES[state]}
               </p>
             ) : null}
           </div>

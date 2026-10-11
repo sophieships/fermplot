@@ -71,10 +71,14 @@ export function useTemplates(enabled = true) {
   });
 }
 
-/** The title of the starter template a board was made from, looked up by its key. The
- *  catalogue is read only when a shown board came from a template. */
-export function useTemplateTitle(needed: boolean): (key: string) => string {
-  const templates = useTemplates(needed).data?.templates;
+/** The title of the starter template a board was made from, looked up by its key, or null
+ *  while the catalogue is loading. The catalogue is read only when a shown board came from
+ *  a template. */
+export function useTemplateTitle(needed: boolean): (key: string) => string | null {
+  const query = useTemplates(needed);
+  const templates = query.data?.templates;
   return (key) =>
-    templates?.find((template) => template.key === key)?.title ?? 'a starter template';
+    query.isPending
+      ? null
+      : (templates?.find((template) => template.key === key)?.title ?? 'a starter template');
 }

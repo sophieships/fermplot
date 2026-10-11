@@ -41,9 +41,22 @@ describe('boards list', () => {
   it('reports an empty workspace rather than an empty table', async () => {
     list.mockResolvedValue(boardPage([]));
     renderWithProviders(<BoardsView />);
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'State' }), 'Any state');
+
     expect(
       await screen.findByText('No board has been created in this workspace yet.')
     ).toBeInTheDocument();
+  });
+
+  it('says no board is active rather than that none was ever created', async () => {
+    list.mockResolvedValue(boardPage([]));
+    renderWithProviders(<BoardsView />);
+
+    expect(await screen.findByText('No active boards.')).toBeInTheDocument();
+    expect(
+      screen.queryByText('No board has been created in this workspace yet.')
+    ).not.toBeInTheDocument();
   });
 
   it('holds a skeleton while the first page is in flight', () => {
@@ -104,6 +117,37 @@ describe('boards list', () => {
       await within(row).findByText('From Run comparison with interpretation')
     ).toBeInTheDocument();
     expect(within(row).queryByText(/run-comparison/)).not.toBeInTheDocument();
+  });
+
+  it('shows no template badge until the catalogue has loaded', async () => {
+    vi.mocked(templatesAPI.list).mockReturnValue(new Promise(() => undefined));
+    list.mockResolvedValue(
+      boardPage([
+        boardRead({
+          template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: null },
+        }),
+      ])
+    );
+    renderWithProviders(<BoardsView />);
+
+    const row = within(await screen.findByRole('table')).getAllByRole('row')[1];
+    await waitFor(() => expect(templatesAPI.list).toHaveBeenCalled());
+    expect(within(row).queryByText(/^From /)).not.toBeInTheDocument();
+  });
+
+  it('names a template missing from the catalogue without showing its key', async () => {
+    list.mockResolvedValue(
+      boardPage([
+        boardRead({
+          template: { key: 'retired-layout:v3', version: 3, hash: 'd'.repeat(64), slot: null },
+        }),
+      ])
+    );
+    renderWithProviders(<BoardsView />);
+
+    const row = within(await screen.findByRole('table')).getAllByRole('row')[1];
+    expect(await within(row).findByText('From a starter template')).toBeInTheDocument();
+    expect(within(row).queryByText(/retired-layout/)).not.toBeInTheDocument();
   });
 
   it('carries no handoff note on a board a person wrote', async () => {

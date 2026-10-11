@@ -161,6 +161,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   }
 
   const board = detail.board;
+  const template = board.template ? templateTitle(board.template.key) : null;
   const archived = board.state === 'archived';
   const dirty = saved !== null && draftChanged(saved, draft);
   const full = items.length >= BOARD_ITEM_LIMIT;
@@ -278,9 +279,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 {authorshipLabel(board.authorship, board.creator)}
               </Badge>
             ) : null}
-            {board.template ? (
-              <Badge variant="outline">From {templateTitle(board.template.key)}</Badge>
-            ) : null}
+            {template ? <Badge variant="outline">From {template}</Badge> : null}
           </div>
         </PageHeader>
 
