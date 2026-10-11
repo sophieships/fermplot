@@ -161,7 +161,7 @@ export function ScreeningPreviewReview({
             {failure.kind === 'rejected'
               ? failure.message
               : failure.kind === 'stale'
-                ? `The experiment changed since this preview${failure.currentRevision ? ` (it is now at revision ${failure.currentRevision})` : ''}. Preview the file again against the experiment as it stands.`
+                ? 'The experiment changed since this preview. Preview the file again against the experiment as it stands.'
                 : failure.kind === 'busy'
                   ? SHARED_REFUSALS.command_busy
                   : failure.kind === 'denied'

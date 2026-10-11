@@ -277,7 +277,11 @@ describe('screening import — commit', () => {
     await user.click(screen.getByTestId('screening-preview-submit'));
     await screen.findByTestId('screening-preview');
     await user.click(screen.getByTestId('screening-commit'));
-    expect(await screen.findByText(/it is now at revision 9/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'The experiment changed since this preview. Preview the file again against the experiment as it stands.'
+      )
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send the same commit again' })).toBeNull();
   });
 });
@@ -352,7 +356,7 @@ describe('screening import — recovery', () => {
     const heading = await screen.findByRole('heading', { name: 'What this import wrote' });
     const section = heading.closest('section') as HTMLElement;
     expect(within(section).getByText('Runs created').nextElementSibling).toHaveTextContent('2');
-    expect(within(section).getByText(/record revision/i)).toHaveTextContent('8');
+    expect(within(section).getByText('The batch was added to the experiment.')).toBeInTheDocument();
   });
 
   it('never counts an assay import as runs it did not create', async () => {

@@ -42,11 +42,7 @@ function ResultManifest({ result }: { result: ScreeningResult }) {
         <Fact label="Assay results" value={counts.assay_results.toLocaleString('en-GB')} />
       </dl>
       {study.record_revision && study.context_revision && (
-        <p className="text-muted-foreground text-sm">
-          The experiment advanced to record revision{' '}
-          <span className="font-mono tabular-nums">{study.record_revision}</span> and context
-          revision <span className="font-mono tabular-nums">{study.context_revision}</span>.
-        </p>
+        <p className="text-muted-foreground text-sm">The batch was added to the experiment.</p>
       )}
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full min-w-[36rem] text-sm">

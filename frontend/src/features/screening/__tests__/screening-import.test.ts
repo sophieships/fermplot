@@ -81,24 +81,24 @@ describe('previewFormData', () => {
 });
 
 describe('classifyScreeningFailure', () => {
-  it('reads a 412 as a stale study and keeps the revision the server named', () => {
+  it('reads a 412 as a stale study', () => {
     expect(
       classifyScreeningFailure(
         new APIError(412, 'Precondition Failed', {
           detail: { code: 'precondition_failed', current_record_revision: '9' },
         })
       )
-    ).toEqual({ kind: 'stale', currentRevision: '9' });
+    ).toEqual({ kind: 'stale' });
   });
 
-  it('reads a stale revision independently of the refusal code and other metadata', () => {
+  it('reads a 412 as stale independently of the refusal code and other metadata', () => {
     for (const detail of [
       { current_record_revision: '9' },
       { current_record_revision: '9', code: 42, etag: false },
     ]) {
       expect(
         classifyScreeningFailure(new APIError(412, 'Precondition Failed', { detail }))
-      ).toEqual({ kind: 'stale', currentRevision: '9' });
+      ).toEqual({ kind: 'stale' });
     }
     expect(
       classifyScreeningFailure(

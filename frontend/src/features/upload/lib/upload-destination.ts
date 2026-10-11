@@ -76,12 +76,11 @@ export function destinationFormData(request: DestinationUploadRequest): FormData
 
 const FailureDetailSchema = z.object({
   code: z.string(),
-  current_record_revision: z.string().optional(),
   etag: z.string().optional(),
 });
 
 export type DestinationUploadFailure =
-  | { kind: 'precondition'; currentRevision: string | null }
+  | { kind: 'precondition' }
   | { kind: 'denied' }
   | { kind: 'busy' }
   | { kind: 'rejected'; message: string }
@@ -113,11 +112,7 @@ export function classifyDestinationUploadFailure(error: unknown): DestinationUpl
   if (error.status >= 500) return { kind: 'uncertain', reason: 'network' };
   const detail = problemDetail(error.body, FailureDetailSchema);
   const code = detail?.code ?? null;
-  if (error.status === 412)
-    return {
-      kind: 'precondition',
-      currentRevision: detail?.current_record_revision ?? null,
-    };
+  if (error.status === 412) return { kind: 'precondition' };
   if (code === 'command_busy') return { kind: 'busy' };
   const message =
     (code && REJECTION_MESSAGES[code]) ??

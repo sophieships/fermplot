@@ -108,17 +108,17 @@ describe('destination upload failure classification', () => {
     });
   });
 
-  it('reads the current revision out of a 412', () => {
+  it('reads a 412 as a failed precondition', () => {
     expect(
       classifyDestinationUploadFailure(
         new APIError(412, 'Precondition Failed', {
           detail: { code: 'precondition_failed', current_record_revision: '5', etag: '"x"' },
         })
       )
-    ).toEqual({ kind: 'precondition', currentRevision: '5' });
+    ).toEqual({ kind: 'precondition' });
   });
 
-  it('rejects malformed optional metadata before classifying the code or revision', () => {
+  it('rejects malformed optional metadata before classifying the code', () => {
     for (const status of [409, 412]) {
       const failure = classifyDestinationUploadFailure(
         new APIError(status, 'Refused', {
@@ -127,7 +127,7 @@ describe('destination upload failure classification', () => {
       );
       expect(failure).toEqual(
         status === 412
-          ? { kind: 'precondition', currentRevision: null }
+          ? { kind: 'precondition' }
           : {
               kind: 'rejected',
               message: 'The upload was not accepted. Review the file and destination.',

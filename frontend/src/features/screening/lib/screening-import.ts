@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import {
   isAccessRefusal,
   isAPIError,
@@ -6,7 +5,7 @@ import {
   isTimeoutError,
   isValidationError,
 } from '@/lib/api/errors';
-import { problemCode, problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
+import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import type {
   ScreeningBatch,
   ScreeningMapping,
@@ -82,7 +81,7 @@ export function commitBlockMessage(block: NonNullable<CommitBlock>): string {
 
 export type ScreeningFailure =
   | { kind: 'denied' }
-  | { kind: 'stale'; currentRevision: string | null }
+  | { kind: 'stale' }
   | { kind: 'busy' }
   | { kind: 'rejected'; message: string }
   | { kind: 'uncertain'; reason: 'network' | 'response' };
@@ -130,8 +129,6 @@ export const SCREENING_FAILURE_CODE: Record<string, string> = {
   attempts_exhausted: 'Publication was attempted three times and stopped.',
 };
 
-const RevisionDetailSchema = z.object({ current_record_revision: z.string() });
-
 /**
  * Only a decoded 4xx is a decision. A transport failure or an undecodable response may sit on
  * top of an admitted commit, so the request and its key stay for an exact replay.
@@ -143,11 +140,7 @@ export function classifyScreeningFailure(error: unknown): ScreeningFailure {
   if (isAccessRefusal(error)) return { kind: 'denied' };
   if (error.status >= 500) return { kind: 'uncertain', reason: 'network' };
   const code = problemCode(error.body);
-  if (error.status === 412)
-    return {
-      kind: 'stale',
-      currentRevision: problemDetail(error.body, RevisionDetailSchema)?.current_record_revision ?? null,
-    };
+  if (error.status === 412) return { kind: 'stale' };
   if (code === 'command_busy') return { kind: 'busy' };
   if (error.status === 429)
     return { kind: 'rejected', message: 'Too many import requests. Wait, then retry.' };
