@@ -24,6 +24,9 @@
       {
         "status": "completed",
         "steps": {
+          "intake": {
+            "checksum": "0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257"
+          },
           "parse": {
             "variables": [
               {
