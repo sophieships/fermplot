@@ -408,17 +408,26 @@ def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning(
     ]
 
 
-def test_yield_pairs_each_series_with_its_own_sample_times():
+@pytest.mark.parametrize(
+    ("product_points", "substrate_points"),
+    [
+        (
+            [(0.0, 0.0), (24.0, 5.0), (48.0, 10.0)],
+            [(float(hour), 40.0 - 40.0 * hour / 48) for hour in range(49)],
+        ),
+        (
+            [(float(hour), 10.0 * hour / 48) for hour in range(49)],
+            [(0.0, 40.0), (48.0, 0.0)],
+        ),
+    ],
+    ids=["substrate-sampled-more-often", "product-sampled-more-often"],
+)
+def test_yield_pairs_each_series_with_its_own_sample_times(product_points, substrate_points):
     product = _metric("product", "Product", "product", basis="mass")
     substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
     run_id = uuid4()
-    rows = [
-        (_measurement(product, 0.0, 0.0), product),
-        (_measurement(product, 24.0, 5.0), product),
-        (_measurement(product, 48.0, 10.0), product),
-    ] + [
-        (_measurement(substrate, float(hour), 40.0 - 40.0 * hour / 48), substrate)
-        for hour in range(49)
+    rows = [(_measurement(product, time, value), product) for time, value in product_points] + [
+        (_measurement(substrate, time, value), substrate) for time, value in substrate_points
     ]
     for measurement, _ in rows:
         measurement.run_id = run_id
