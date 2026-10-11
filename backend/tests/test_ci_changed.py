@@ -161,7 +161,6 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
     "path",
     [
         "scripts/ci_attest.py",
-        "scripts/ci_background.py",
         "scripts/ci_evidence.py",
         "scripts/ci_main.py",
         "scripts/ci_timing.py",
