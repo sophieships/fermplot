@@ -406,8 +406,7 @@ describe('Response preview result', () => {
     expect(panel).toHaveTextContent('Observations selected41');
     expect(panel).toHaveTextContent('Phase, 2 h to 48 h');
     expect(panel).toHaveTextContent(`Time-series acquisition · Probe · A · ${ACQUISITION_ID}`);
-    expect(panel).toHaveTextContent('Original upload · 20,480 bytes · sha256 0123456789ab…');
-    expect(panel).toHaveTextContent(`File ${FILE_ID}`);
+    expect(panel).toHaveTextContent('Original upload · 20,480 bytes');
   });
 
   it('names the time interval a windowed evaluation used, not every observation', async () => {

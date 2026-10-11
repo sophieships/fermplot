@@ -73,8 +73,6 @@ export function ResponseDefinitionDetails({
             <dd className="break-all font-mono">{response.id}</dd>
             <dt className="text-muted-foreground">Active spec ID</dt>
             <dd className="break-all font-mono">{response.active_spec.id}</dd>
-            <dt className="text-muted-foreground">Spec digest</dt>
-            <dd className="break-all font-mono">{response.active_spec.spec_digest}</dd>
           </dl>
           {(
             [

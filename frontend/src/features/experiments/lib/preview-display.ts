@@ -91,12 +91,8 @@ export function previewWindowSummary(window: RetainedWindow): string {
   return WINDOW_SUMMARIES[window.kind](window);
 }
 
-export function checksumPrefix(sha256: string): string {
-  return sha256.slice(0, 12);
-}
-
 export function sourceSummary(source: ScalarSourceEvidence): string {
-  return `${SOURCE_ROLE_LABELS[source.role]} · ${source.byte_length.toLocaleString('en-GB')} bytes · sha256 ${checksumPrefix(source.sha256)}…`;
+  return `${SOURCE_ROLE_LABELS[source.role]} · ${source.byte_length.toLocaleString('en-GB')} bytes`;
 }
 
 export function elapsedLabel(elapsedMs: number): string {

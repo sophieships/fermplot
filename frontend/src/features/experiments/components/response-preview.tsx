@@ -84,9 +84,8 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
         {preview.sources.length ? (
           <ul className="divide-y text-xs">
             {preview.sources.map((source) => (
-              <li key={source.data_source_id} className="py-1 break-all">
+              <li key={source.data_source_id} className="py-1">
                 {sourceSummary(source)}
-                <span className="text-muted-foreground block">File {source.uploaded_file_id}</span>
               </li>
             ))}
           </ul>
@@ -287,12 +286,6 @@ export function ResponsePreviewControl({
           </div>
           <PreviewFacts preview={preview.preview} />
           <dl className="text-muted-foreground space-y-1 text-xs break-all">
-            <dt>Specification digest</dt>
-            <dd className="font-mono">{preview.preview.spec_digest}</dd>
-            <dt>Input digest</dt>
-            <dd className="font-mono">{preview.preview.input_digest}</dd>
-            <dt>Context digest</dt>
-            <dd className="font-mono">{preview.preview.context_digest}</dd>
             <dt>Approved plan registration</dt>
             <dd className="font-mono">{preview.preview.plan_registration_id}</dd>
           </dl>
