@@ -1,0 +1,43 @@
+'use client';
+
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import { pollingFailureDelay, TERMINAL_JOB_STATUSES } from '@/features/upload/ingestion-polling';
+import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { isAccessRefusal } from '@/lib/api/errors';
+import type { RunIngestionHistoryResponse } from '@/lib/validation/ingestion.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+
+const POLL_MS = 2000;
+
+function activeJob(history: RunIngestionHistoryResponse | undefined) {
+  return history?.jobs.find((job) => !TERMINAL_JOB_STATUSES.has(job.status)) ?? null;
+}
+
+/** The run's newest unfinished ingestion job; `onSettled` fires once it finishes. */
+export function useActiveRunIngestion(runId: string, onSettled: () => void) {
+  const { scopeKey } = useCurrentUser();
+  const query = useQuery({
+    queryKey: ['run-ingestions', scopeKey, runId],
+    queryFn: ({ signal }) => ingestionsAPI.listForRun(runId, { signal }),
+    retry: false,
+    refetchInterval: ({ state }) => {
+      if (activeJob(state.data) === null) return false;
+      if (state.status !== 'error') return POLL_MS;
+      return isAccessRefusal(state.error) ? false : pollingFailureDelay(state.fetchFailureCount);
+    },
+  });
+  const active = activeJob(query.data);
+
+  const activeRunId = useRef<string | null>(null);
+  const settled = useRef(onSettled);
+  useEffect(() => {
+    settled.current = onSettled;
+  });
+  useEffect(() => {
+    if (activeRunId.current === runId && active === null) settled.current();
+    activeRunId.current = active === null ? null : runId;
+  }, [active, runId]);
+
+  return active;
+}

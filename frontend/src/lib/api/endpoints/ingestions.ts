@@ -5,6 +5,8 @@ import {
   IngestionJobDetailSchema,
   type IngestionJobListResponse,
   IngestionJobListResponseSchema,
+  type RunIngestionHistoryResponse,
+  RunIngestionHistoryResponseSchema,
 } from '@/lib/validation/ingestion.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
@@ -22,6 +24,11 @@ export const ingestionsAPI = {
       ...config,
       params: params ? { ...params } : undefined,
       schema: IngestionJobListResponseSchema,
+    }),
+  listForRun: (runId: string, config: RequestConfig = {}) =>
+    apiClient.get<RunIngestionHistoryResponse>(`/runs/${runId}/ingestions`, {
+      ...config,
+      schema: RunIngestionHistoryResponseSchema,
     }),
   get: (jobId: string, config: RequestConfig = {}) =>
     apiClient.get<IngestionJobDetail>(`/ingestions/${jobId}`, {

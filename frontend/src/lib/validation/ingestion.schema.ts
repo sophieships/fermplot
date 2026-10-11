@@ -50,6 +50,20 @@ export const IngestionAcceptedResponseSchema = z.object({
   completed_at: z.string().nullable().optional(),
 });
 
+const RunIngestionJobSchema = z.object({
+  id: z.string().min(1),
+  data_source_id: z.string().min(1),
+  status: z.string().min(1),
+  current_step: z.string().nullable().optional(),
+  created_at: z.string(),
+  completed_at: z.string().nullable().optional(),
+});
+
+export const RunIngestionHistoryResponseSchema = z.object({
+  run_id: z.string().min(1),
+  jobs: z.array(RunIngestionJobSchema),
+});
+
 const IngestionJobListItemSchema = z.object({
   id: z.string().min(1),
   data_source_id: z.string().min(1),
@@ -80,5 +94,6 @@ export const IngestionJobListResponseSchema = z.object({
 
 export type IngestionJobListItem = z.infer<typeof IngestionJobListItemSchema>;
 export type IngestionJobListResponse = z.infer<typeof IngestionJobListResponseSchema>;
+export type RunIngestionHistoryResponse = z.infer<typeof RunIngestionHistoryResponseSchema>;
 export type IngestionJobDetail = z.infer<typeof IngestionJobDetailSchema>;
 export type IngestionAcceptedResponse = z.infer<typeof IngestionAcceptedResponseSchema>;
