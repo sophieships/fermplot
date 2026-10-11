@@ -88,7 +88,7 @@ describe('AppSidebar information architecture', () => {
       ['Compare', '/analytics/compare'],
       ['Analytics', '/analytics'],
       ['Upload', '/upload'],
-      ['Data Library', '/data-library'],
+      ['Data library', '/data-library'],
       ['Metrics', '/data-library/metrics'],
     ] as const) {
       expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
@@ -98,12 +98,12 @@ describe('AppSidebar information architecture', () => {
   it('shows the Admin group only to platform admins', () => {
     renderSidebar();
     expect(screen.queryByText('Admin')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Access Requests' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Access requests' })).not.toBeInTheDocument();
 
     authMocks.platformRoles = ['admin'];
     renderSidebar();
     expect(screen.getByText('Admin')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Access Requests' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Access requests' })).toHaveAttribute(
       'href',
       '/admin/access-requests'
     );
@@ -122,7 +122,7 @@ describe('AppSidebar information architecture', () => {
     });
   });
 
-  it('shows the pending count beside Access Requests, and nothing when it is unknown', () => {
+  it('shows the pending count beside Access requests, and nothing when it is unknown', () => {
     authMocks.platformRoles = ['admin'];
     accessRequestMocks.pendingCount = 3;
     const { unmount } = renderSidebar();
@@ -137,7 +137,7 @@ describe('AppSidebar information architecture', () => {
   it('opens the help dialog through the shared modal state', async () => {
     renderSidebar();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Get Help' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Get help' }));
 
     expect(shortcutMocks.openModal).toHaveBeenCalledWith('help');
   });
@@ -145,7 +145,7 @@ describe('AppSidebar information architecture', () => {
   it('routes no secondary item to a link', () => {
     renderSidebar();
 
-    for (const title of ['Settings', 'Get Help', 'Search']) {
+    for (const title of ['Settings', 'Get help', 'Search']) {
       expect(screen.queryByRole('link', { name: title })).not.toBeInTheDocument();
     }
   });
@@ -173,10 +173,10 @@ describe('AppSidebar active item', () => {
     ['/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Runs'],
     ['/analytics', 'Analytics'],
     ['/analytics/compare', 'Compare'],
-    ['/data-library', 'Data Library'],
+    ['/data-library', 'Data library'],
     ['/data-library/metrics', 'Metrics'],
     ['/upload', 'Upload'],
-    ['/admin/access-requests', 'Access Requests'],
+    ['/admin/access-requests', 'Access requests'],
   ])('marks exactly one item active on %s', (pathname, expected) => {
     routeMock.pathname = pathname;
     renderSidebar();

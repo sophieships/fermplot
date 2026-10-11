@@ -26,8 +26,8 @@ interface MetricFormProps {
 }
 
 const CATEGORY_OPTIONS = [
-  { value: 'process_variable', label: 'Process Variable' },
-  { value: 'offline_assay', label: 'Offline Assay' },
+  { value: 'process_variable', label: 'Process variable' },
+  { value: 'offline_assay', label: 'Offline assay' },
   { value: 'calculated', label: 'Calculated' },
   { value: 'derived', label: 'Derived' },
 ];
@@ -162,13 +162,13 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
         aria-describedby={undefined}
       >
         <DialogHeader>
-          <DialogTitle>{isEditing ? 'Edit Metric' : 'Create Metric'}</DialogTitle>
+          <DialogTitle>{isEditing ? 'Edit metric' : 'Create metric'}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-2">
             <Label htmlFor="displayName" className="required">
-              Display Name
+              Display name
             </Label>
             <Input
               id="displayName"
@@ -199,7 +199,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="category">Measurement Category</Label>
+              <Label htmlFor="category">Measurement category</Label>
               <Select
                 value={category}
                 onValueChange={(value) => setCategory(value as MeasurementCategory)}
@@ -244,7 +244,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
           </div>
 
           <div className="space-y-2">
-            <Label>Alternative Names</Label>
+            <Label>Alternative names</Label>
             <AlternativeNamesEditor value={alternativeNames} onChange={setAlternativeNames} />
           </div>
 
@@ -256,7 +256,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="validationMin">Validation Min</Label>
+              <Label htmlFor="validationMin">Validation min</Label>
               <Input
                 id="validationMin"
                 type="number"
@@ -272,7 +272,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="validationMax">Validation Max</Label>
+              <Label htmlFor="validationMax">Validation max</Label>
               <Input
                 id="validationMax"
                 type="number"
@@ -298,7 +298,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
               Cancel
             </Button>
             <Button type="submit" disabled={isLoading}>
-              {isLoading ? 'Saving...' : isEditing ? 'Save Changes' : 'Create Metric'}
+              {isLoading ? 'Saving...' : isEditing ? 'Save changes' : 'Create metric'}
             </Button>
           </div>
         </form>

@@ -44,7 +44,7 @@ export function HelpModal() {
     <Dialog open={isModalOpen('help')} onOpenChange={(open) => !open && closeModal('help')}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Get Help</DialogTitle>
+          <DialogTitle>Get help</DialogTitle>
           {/* sr-only, not removed: Radix warns when a Dialog has no Description. */}
           <DialogDescription className="sr-only">
             Getting started, shortcuts, and references.

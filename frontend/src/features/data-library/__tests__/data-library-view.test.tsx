@@ -81,7 +81,7 @@ describe('DataLibraryView', () => {
     listIngestions.mockResolvedValue(listing([job()]));
     renderView();
 
-    expect(screen.getByRole('heading', { name: 'Data Library' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Data library' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Metric library/ })).toHaveAttribute(
       'href',
       '/data-library/metrics'

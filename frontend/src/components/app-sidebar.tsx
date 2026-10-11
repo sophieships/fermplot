@@ -84,13 +84,13 @@ const artifactItems: NavItem[] = [
 
 const dataItems: NavItem[] = [
   { title: 'Upload', url: '/upload', icon: IconUpload },
-  { title: 'Data Library', url: '/data-library', icon: IconDatabase },
+  { title: 'Data library', url: '/data-library', icon: IconDatabase },
   { title: 'Metrics', url: '/data-library/metrics', icon: IconRulerMeasure },
 ];
 
 const navSecondary: NavSecondaryItem[] = [
   { title: 'Settings', icon: IconSettings, modalId: 'settings' },
-  { title: 'Get Help', icon: IconHelp, modalId: 'help' },
+  { title: 'Get help', icon: IconHelp, modalId: 'help' },
   { title: 'Search', icon: IconSearch, modalId: 'search' },
 ];
 
@@ -127,7 +127,7 @@ function navGroups(
       label: 'Admin',
       items: [
         {
-          title: 'Access Requests',
+          title: 'Access requests',
           url: '/admin/access-requests',
           icon: IconUserPlus,
           badge: pendingCount,

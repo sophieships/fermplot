@@ -1,8 +1,8 @@
 import type { MeasurementCategory, MetricListItem } from '@/lib/validation/metrics.schema';
 
 export const CATEGORY_LABELS: Record<MeasurementCategory, string> = {
-  process_variable: 'Process Variables',
-  offline_assay: 'Offline Assays',
+  process_variable: 'Process variables',
+  offline_assay: 'Offline assays',
   calculated: 'Calculated',
   derived: 'Derived',
 };

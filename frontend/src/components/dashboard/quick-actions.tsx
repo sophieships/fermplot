@@ -11,7 +11,7 @@ interface QuickAction {
 }
 
 const ACTIONS: QuickAction[] = [
-  { href: '/upload', icon: IconUpload, label: 'Upload Data' },
+  { href: '/upload', icon: IconUpload, label: 'Upload data' },
   { href: '/runs', icon: IconRoute2, label: 'Runs' },
   { href: '/analytics', icon: IconChartBar, label: 'Analytics' },
 ];

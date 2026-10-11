@@ -128,7 +128,7 @@ function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialo
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Reverse Curation Action</DialogTitle>
+          <DialogTitle>Reverse curation action</DialogTitle>
           <DialogDescription className="sr-only">
             Reverse a recorded curation action.
           </DialogDescription>
@@ -342,7 +342,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Data Quality Actions</CardTitle>
+          <CardTitle>Data quality actions</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 lg:grid-cols-[160px_minmax(180px,1fr)_96px_96px_minmax(200px,1fr)_auto]">
@@ -421,7 +421,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 </DialogTrigger>
                 <DialogContent>
                   <DialogHeader>
-                    <DialogTitle>Confirm Value Edit</DialogTitle>
+                    <DialogTitle>Confirm value edit</DialogTitle>
                     <DialogDescription className="sr-only">
                       Correct one curated measurement value.
                     </DialogDescription>
@@ -488,7 +488,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Curation History</CardTitle>
+          <CardTitle>Curation history</CardTitle>
         </CardHeader>
         <CardContent>
           {loading ? (

@@ -175,7 +175,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
-        <CardTitle>Metric Mappings</CardTitle>
+        <CardTitle>Metric mappings</CardTitle>
         <Button variant="outline" size="sm" onClick={load} disabled={loading}>
           <IconRefresh className="mr-2 size-4" />
           Refresh

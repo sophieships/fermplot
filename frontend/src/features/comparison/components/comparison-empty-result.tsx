@@ -50,7 +50,7 @@ export function ComparisonEmptyResult({ state }: { state: ComparisonEmptyState }
       {state.kind === 'no-data' && (
         <div className="flex flex-wrap items-center justify-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link href="/data-library">Open Data Library</Link>
+            <Link href="/data-library">Open data library</Link>
           </Button>
           <Button asChild variant="outline" size="sm">
             <Link href="/upload">Upload data</Link>

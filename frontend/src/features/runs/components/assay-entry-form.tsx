@@ -154,7 +154,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Add Assay Result</CardTitle>
+        <CardTitle>Add assay result</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

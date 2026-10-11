@@ -261,7 +261,7 @@ describe('CurationPanel', () => {
     );
     await choose('Metric', 'OD 600 (AU)');
     await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
-    const dialog = screen.getByRole('dialog', { name: 'Confirm Value Edit' });
+    const dialog = screen.getByRole('dialog', { name: 'Confirm value edit' });
     expect(dialog).toBeInTheDocument();
 
     await choose('Measurement', '5.0 h · 2 AU');
@@ -282,7 +282,7 @@ describe('CurationPanel', () => {
 
     await selectEarlyOd();
     await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
-    const dialog = screen.getByRole('dialog', { name: 'Confirm Value Edit' });
+    const dialog = screen.getByRole('dialog', { name: 'Confirm value edit' });
 
     await choose('Measurement', '1.0 h · 0.5 AU');
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');

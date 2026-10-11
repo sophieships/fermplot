@@ -34,7 +34,7 @@ function MetricsHeader(): React.ReactElement {
       title="Metrics"
       actions={
         <Button asChild variant="outline" size="sm">
-          <Link href="/data-library">Back to Data Library</Link>
+          <Link href="/data-library">Back to data library</Link>
         </Button>
       }
     />
@@ -112,7 +112,7 @@ export function MetricsPage() {
               ? 'Please check your internet connection.'
               : 'There was a problem loading the metric library.'}
           </p>
-          <Button onClick={() => refetch()}>Try Again</Button>
+          <Button onClick={() => refetch()}>Try again</Button>
         </div>
       </PageContainer>
     );

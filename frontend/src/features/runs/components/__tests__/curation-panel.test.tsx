@@ -81,7 +81,7 @@ describe('CurationPanel reversal UX', () => {
 
     await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reverse Curation Action' });
+    const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
 
     expect(curationAPI.reverseAction).not.toHaveBeenCalled();
@@ -94,7 +94,7 @@ describe('CurationPanel reversal UX', () => {
 
     await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reverse Curation Action' });
+    const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
 
