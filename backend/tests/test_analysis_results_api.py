@@ -408,6 +408,49 @@ def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning(
     ]
 
 
+def test_yield_pairs_each_series_with_its_own_sample_times():
+    product = _metric("product", "Product", "product", basis="mass")
+    substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
+    run_id = uuid4()
+    rows = [
+        (_measurement(product, 0.0, 0.0), product),
+        (_measurement(product, 24.0, 5.0), product),
+        (_measurement(product, 48.0, 10.0), product),
+    ] + [
+        (_measurement(substrate, float(hour), 40.0 - 40.0 * hour / 48), substrate)
+        for hour in range(49)
+    ]
+    for measurement, _ in rows:
+        measurement.run_id = run_id
+    db = FakeAnalysisDB(
+        query_sequence=[
+            FakeQuery(items=rows),
+            FakeQuery(items=[]),
+            FakeQuery(items=[product]),
+            FakeQuery(items=[substrate]),
+            FakeQuery(items=[]),
+        ]
+    )
+
+    execution = AnalysisService().run_run_analysis(
+        db,
+        run_record=SimpleNamespace(id=run_id, workspace_id=uuid4()),
+        quality_filter=None,
+        parameters=None,
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+    metrics = DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=execution.analysis_run,
+        lineage_hash="current-hash",
+    )
+    yield_metric = next(metric for metric in metrics if metric.result_type == "yield")
+
+    assert yield_metric.value_numeric == 0.25
+    assert yield_metric.value_json["scalar_outputs"]["substrate_consumed"] == 40.0
+    assert yield_metric.value_json["scalar_outputs"]["product_formed"] == 10.0
+
+
 def test_mixed_product_units_warn_and_leave_derived_metrics_unlabelled():
     product = _metric("product", "Product", "product", basis="mass")
     substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
