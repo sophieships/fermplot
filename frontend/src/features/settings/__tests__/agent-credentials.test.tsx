@@ -70,20 +70,22 @@ it('refuses a technician with the backend rule before asking the server', () => 
   access.role = 'technician';
   renderWithProviders(<AgentCredentialsView />);
   expect(
-    screen.getByText(/Only a scientist or admin of this workspace can mint, list or revoke/)
-  ).toHaveTextContent('workspace_permission_denied');
+    screen.getByText(
+      'Only a scientist or admin of this workspace can mint, list or revoke agent credentials.'
+    )
+  ).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'New credential' })).toBeNull();
   expect(apiTokensAPI.list).not.toHaveBeenCalled();
 });
 
-it('names the missing workspace boundary when the server answers 503', async () => {
+it('says agent credentials are unavailable when the server answers 503', async () => {
   vi.mocked(apiTokensAPI.list).mockRejectedValue(
     new APIError(503, 'Service Unavailable', { detail: { code: 'delegated_access_unavailable' } })
   );
   renderWithProviders(<AgentCredentialsView />);
   expect(
-    await screen.findByText(/runs without the workspace boundary that would govern them/)
-  ).toHaveTextContent('delegated_access_unavailable');
+    await screen.findByText('Agent credentials are not available on this server.')
+  ).toBeInTheDocument();
 });
 
 it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', async () => {
