@@ -481,7 +481,7 @@ describe('RunsViewContent bulk archive', () => {
   it('names every distinct failure cause instead of blaming the first', async () => {
     vi.mocked(runsAPI.archive)
       .mockRejectedValueOnce(new APIError(403, 'Forbidden', { detail: { code: 'x' } }))
-      .mockRejectedValueOnce(new APIError(500, 'Server Error', { detail: 'boom' }));
+      .mockRejectedValueOnce(new APIError(500, 'Internal Server Error', 'Internal Server Error'));
     const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
 
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
