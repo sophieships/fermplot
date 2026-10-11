@@ -16,7 +16,7 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "ci_evidence.py"
 REPO = "sophieships/fermplot-redesign"
 TREE = "a" * 40
-ALL_LANES = ["backend", "frontend", "docstyle", "docs_models", "docs_build"]
+ALL_LANES = ["backend", "frontend", "docstyle", "docs_models", "docs_build", "scientific"]
 FULL_RESULTS = {
     "pr-state": "success",
     "detect-changes": "success",
@@ -171,6 +171,16 @@ def test_a_frontend_only_run_does_not_certify_the_backend(github, tmp_path):
     github.record(tmp_path, lanes=["frontend"], results=skipped)
     assert github.lookup(lanes=["frontend"])["reuse"] == "true"
     assert github.lookup(lanes=["backend", "docstyle"])["reuse"] == "false"
+
+
+def test_a_run_that_skipped_science_certifies_only_diffs_that_cannot_change_it(github, tmp_path):
+    skipped = dict(FULL_RESULTS, backend="skipped", scientific="skipped")
+    skipped["response-containment"] = skipped["export-containment"] = "skipped"
+    github.record(tmp_path, lanes=["frontend"], results=skipped)
+
+    assert github.lookup(lanes=["frontend"])["reuse"] == "true"
+    assert github.lookup(lanes=["frontend", "scientific"])["reuse"] == "false"
+    assert github.cli("require-full", "--tree", TREE).returncode == 1
 
 
 @pytest.mark.parametrize(

@@ -363,9 +363,11 @@ def gate(paths: list[str], dry_run: bool) -> int:
     graph = backend_graph() if backend_paths and not sensitive_reasons(paths) else {}
     reasons = full_lane_reasons(paths, graph)
     if reasons:
-        lanes, _ = classify_paths(paths)
-        print("ci-pr: full lanes, " + "; ".join(reasons), file=sys.stderr)
-        command = [sys.executable, "scripts/ci_gate.py", *lanes.make_targets().split()]
+        targets = classify_paths(paths)[0].make_targets().split()
+        print("ci-pr: full lanes, " + "; ".join(reasons) + ": " + " ".join(targets), file=sys.stderr)
+        if not targets:
+            return 0
+        command = [sys.executable, "scripts/ci_gate.py", *targets]
         return 0 if dry_run else run(command, cwd=REPO_ROOT)
 
     frontend_paths = [p for p in paths if p.startswith("frontend/")]

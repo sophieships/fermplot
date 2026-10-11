@@ -27,7 +27,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 1
 WORKFLOW_PATH = ".github/workflows/ci.yml"
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build")
+LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build", "scientific")
 BACKEND_JOBS = ("backend", "response-containment", "export-containment")
 TEST_WINDOW = timedelta(days=7)
 AUDIT_WINDOW = timedelta(hours=24)
@@ -92,13 +92,14 @@ def _parse_lanes(pairs: list[str]) -> dict[str, bool]:
 def _covers(evidence: dict, lanes: dict[str, bool]) -> bool:
     results = evidence["results"]
     ran = evidence["lanes"]
-    if any(wanted and not ran[name] for name, wanted in lanes.items()):
+    # Science ran wherever backend or the focused job succeeded, whatever the lane flag says.
+    if any(wanted and not ran[name] for name, wanted in lanes.items() if name != "scientific"):
         return False
     if lanes["backend"] and any(results[job] != "success" for job in BACKEND_JOBS):
         return False
     if lanes["frontend"] and results["frontend"] != "success":
         return False
-    return "success" in (results["backend"], results["scientific"])
+    return not lanes["scientific"] or "success" in (results["backend"], results["scientific"])
 
 
 def _age(evidence: dict) -> timedelta:

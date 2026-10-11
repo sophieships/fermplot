@@ -54,6 +54,7 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       docs_build: ${{ steps.changes.outputs.docs_build }}
+      scientific: ${{ steps.changes.outputs.scientific }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
     steps:
       - name: Check the live pull request and event head
@@ -133,6 +134,7 @@ jobs:
           --lane docstyle=${{ steps.changes.outputs.docstyle }}
           --lane docs_models=${{ steps.changes.outputs.docs_models }}
           --lane docs_build=${{ steps.changes.outputs.docs_build }}
+          --lane scientific=${{ steps.changes.outputs.scientific }}
           | tee -a "$GITHUB_OUTPUT"
 
   pr-gate:
@@ -436,7 +438,7 @@ jobs:
   scientific:
     name: Scientific regression (focused)
     needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'false' && needs.detect-changes.outputs.reuse != 'true'
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'false' && needs.detect-changes.outputs.scientific == 'true' && needs.detect-changes.outputs.reuse != 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 20
     services:
@@ -612,14 +614,17 @@ jobs:
           echo "::error::One or more CI jobs failed or were cancelled."
           exit 1
 
+      # A diff that cannot change a scientific result skips both; backend always runs it.
       - name: Require exactly one successful scientific execution
         if: >-
           needs.detect-changes.outputs.mode == 'full' &&
           needs.detect-changes.outputs.reuse != 'true' &&
           !((needs.backend.result == 'success' && needs.scientific.result == 'skipped') ||
-          (needs.backend.result == 'skipped' && needs.scientific.result == 'success'))
+          (needs.backend.result == 'skipped' && needs.scientific.result == 'success') ||
+          (needs.backend.result == 'skipped' && needs.scientific.result == 'skipped' &&
+          needs.detect-changes.outputs.scientific == 'false'))
         run: |
-          echo "::error::Scientific validation must succeed in exactly one backend or focused job."
+          echo "::error::Scientific validation must succeed in exactly one backend or focused job when the diff can change a scientific result."
           exit 1
 
       - name: Report reused evidence
@@ -648,6 +653,7 @@ jobs:
           --lane docstyle=${{ needs.detect-changes.outputs.docstyle }}
           --lane docs_models=${{ needs.detect-changes.outputs.docs_models }}
           --lane docs_build=${{ needs.detect-changes.outputs.docs_build }}
+          --lane scientific=${{ needs.detect-changes.outputs.scientific }}
           --out "$RUNNER_TEMP/ci-evidence/evidence.json"
 
       # A lost upload only means the next run of this tree validates again.

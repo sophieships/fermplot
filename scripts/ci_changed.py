@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_main import main_runs  # noqa: E402
 
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build")
+LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build", "scientific")
 EXPORT_INPUTS = (
     "frontend/src/export/",
     "frontend/src/lib/",
@@ -140,11 +140,13 @@ class LaneSelection:
     docstyle: bool = False
     docs_models: bool = False
     docs_build: bool = False
+    # Whether the diff can change a scientific result; the backend lane always checks them.
+    scientific: bool = False
 
     @classmethod
     def all(cls) -> LaneSelection:
         """Return the fail-open selection."""
-        return cls(True, True, True, True, True)
+        return cls(True, True, True, True, True, True)
 
     def enable(self, *names: str) -> None:
         """Enable named lanes."""
@@ -172,7 +174,7 @@ class LaneSelection:
             targets.extend(
                 ("ci-integration", "ci-response-containment", "ci-export-containment", "ci-security")
             )
-        else:
+        elif self.scientific:
             targets.append("ci-scientific")
         return " ".join(targets)
 
@@ -188,6 +190,8 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         path = PurePosixPath(raw_path.strip()).as_posix()
         if not path or path == ".":
             continue
+        if path.startswith(SENSITIVE["scientific algorithms"]):
+            lanes.enable("scientific")
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
         elif path in BACKEND_SCRIPTS or path.startswith(
@@ -200,7 +204,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             path.startswith("docs/contracts/") and path.endswith(".json")
         ):
             lanes.enable("backend")
-        elif is_inert(path):
+        elif is_inert(path) or path.startswith("sample-data/"):
             continue
         # The export image bundles shared frontend code; its Linux checks use the backend lane.
         elif path.startswith(EXPORT_INPUTS):

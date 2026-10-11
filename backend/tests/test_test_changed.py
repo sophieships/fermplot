@@ -228,6 +228,14 @@ def test_a_sensitive_or_unknown_path_runs_its_full_lanes_before_merge(path):
     assert _cli("--mode", paths=[path]).stdout.strip() == "mode=full"
 
 
+def test_a_sensitive_path_no_lane_reads_passes_the_gate_without_running_lanes():
+    result = _cli("--gate", paths=["docker/README.md"])
+
+    assert result.returncode == 0
+    assert "full lanes" in result.stderr
+    assert "ci_gate" not in result.stderr
+
+
 def test_a_tested_root_script_takes_the_fast_gate_and_runs_its_own_tests():
     paths = ["scripts/ci_evidence.py"]
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=fast"
