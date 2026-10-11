@@ -204,13 +204,13 @@ export default function CompareView() {
       availableMetricCount={metrics.length}
       xDomain={xDomain}
       alignment={alignment}
-      onAddRuns={() => setAddRunsOpen(true)}
       onExportBundle={exportBundle}
       onExportLongCsv={exportLongCsv}
       onShare={share}
       exportDisabled={panels.length === 0}
       saveEvidence={
         <SaveEvidenceDialog
+          variant="default"
           disabled={!comparison || panels.length === 0}
           build={() =>
             comparison
@@ -390,6 +390,7 @@ export default function CompareView() {
           ) : viewMode === 'overlay' ? (
             <CompareOverlay
               panels={panels}
+              cohortRunCount={selectedRunIds.length}
               xDomain={xDomain}
               xMode={axisMode}
               clockOriginMs={axisMode === 'clock' ? 0 : null}
@@ -399,6 +400,7 @@ export default function CompareView() {
           ) : (
             <CohortPanelGrid
               panels={panels}
+              cohortRunCount={selectedRunIds.length}
               groupId="compare-cohort"
               xDomain={xDomain}
               xMode={axisMode}

@@ -97,6 +97,7 @@ function renderGrid(
   return render(
     <CohortPanelGrid
       panels={panels}
+      cohortRunCount={1}
       groupId="cohort-test"
       xDomain={[0, 72]}
       xMode={clock.xMode}
