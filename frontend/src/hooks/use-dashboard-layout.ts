@@ -6,7 +6,7 @@ import {
   DEFAULT_LAYOUT,
   WIDGET_REGISTRY,
   type WidgetId,
-} from '@/components/dashboard/widget-registry';
+} from '@/features/dashboard/components/widget-registry';
 import { readStoredJson, writeStoredJson } from '@/lib/storage';
 
 const STORAGE_KEY = 'dashboard-layout-v2';
