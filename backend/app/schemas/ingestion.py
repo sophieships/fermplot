@@ -61,13 +61,6 @@ class IngestionResult(BaseModel):
     destination: BoundUploadDestination | None = None
 
 
-class IngestionMutationResponse(IngestionJobDetail):
-    """Successful reprocess job paired with its run revision."""
-
-    run_id: str
-    data_revision: DataRevision
-
-
 class IngestionAcceptedResponse(IngestionJobSummary):
     """Durable queue identity returned by an asynchronous ingestion mutation."""
 
