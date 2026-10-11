@@ -37,6 +37,10 @@ def _run(db: Session) -> Run:
 
 
 def _metric(db: Session, role: str) -> MeasurementType:
+    """Add an analysis metric; create every metric before any acquisition.
+
+    A new metric changes the catalogue fingerprint, which turns earlier fixture evidence stale.
+    """
     metric = MeasurementType(
         id=uuid4(),
         code=f"eligibility_{role}_{uuid4().hex[:8]}",
@@ -89,8 +93,9 @@ def _scalars(analysis_run) -> dict[str, dict]:
 @pytest.mark.integration
 def test_one_eligible_series_per_role_produces_the_hand_computed_values(db):
     run = _run(db)
-    _acquisition(db, run, _metric(db, "biomass"), EXPONENTIAL_BIOMASS)
-    _acquisition(db, run, _metric(db, "product"), [(0.0, 0.0), (3.0, 6.0)])
+    biomass, product = _metric(db, "biomass"), _metric(db, "product")
+    _acquisition(db, run, biomass, EXPONENTIAL_BIOMASS)
+    _acquisition(db, run, product, [(0.0, 0.0), (3.0, 6.0)])
 
     scalars = _scalars(_analyse(db, run))
 
@@ -118,9 +123,9 @@ def test_two_acquisitions_of_the_biomass_metric_withhold_the_growth_rate(db):
 @pytest.mark.integration
 def test_a_product_with_an_assumed_default_unit_yields_no_productivity_or_yield(db):
     run = _run(db)
-    product = _metric(db, "product")
+    product, substrate = _metric(db, "product"), _metric(db, "substrate")
     _acquisition(db, run, product, [(0.0, 0.0), (3.0, 6.0)])
-    _acquisition(db, run, _metric(db, "substrate"), [(0.0, 10.0), (3.0, 4.0)])
+    _acquisition(db, run, substrate, [(0.0, 10.0), (3.0, 4.0)])
     db.execute(
         update(MeasurementNormalized)
         .where(
