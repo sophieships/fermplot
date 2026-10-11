@@ -360,7 +360,7 @@ export function buildArtifactSpec(draft: ArtifactDraft): DraftResult {
   return { valid: false, errors: parsed.error.issues.map(issueMessage) };
 }
 
-function joinIds(ids: readonly string[] | null): string {
+export function joinIds(ids: readonly string[] | null): string {
   return ids === null ? '' : ids.join('\n');
 }
 

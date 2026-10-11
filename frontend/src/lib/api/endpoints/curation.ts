@@ -11,6 +11,8 @@ import {
   EditValueRequestSchema,
   type MeasurementSelectionRequest,
   MeasurementSelectionRequestSchema,
+  type NormalizedMeasurementsResponse,
+  NormalizedMeasurementsResponseSchema,
   type ReverseActionRequest,
   ReverseActionRequestSchema,
 } from '@/lib/validation/curation.schema';
@@ -33,6 +35,12 @@ export const curationAPI = {
         schema: CurationActionListResponseSchema,
       }
     ),
+
+  listRunMeasurements: (runId: string) =>
+    apiClient.get<NormalizedMeasurementsResponse>('/data/normalized', {
+      params: { run_id: runId },
+      schema: NormalizedMeasurementsResponseSchema,
+    }),
 
   markInvalid: (data: MeasurementSelectionRequest) =>
     apiClient.post<CurationMutationResponse>(

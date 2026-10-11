@@ -43,6 +43,19 @@ export const CurationMutationResponseSchema = CurationActionSchema.extend({
   run_data_revisions: z.array(RunDataRevisionSchema),
 });
 
+const NormalizedMeasurementSchema = z.object({
+  id: UuidSchema,
+  measurement_type_id: UuidSchema,
+  variable_display_name: z.string(),
+  unit: z.string().nullable().optional(),
+  time_hours: z.number(),
+  value_numeric: z.number().nullable().optional(),
+});
+
+export const NormalizedMeasurementsResponseSchema = z.object({
+  measurements: z.array(NormalizedMeasurementSchema),
+});
+
 export const MeasurementSelectionRequestSchema = z.object({
   measurement_ids: z.array(UuidSchema).min(1),
   reason: z.string().trim().min(1),
@@ -76,6 +89,8 @@ export const ReverseActionRequestSchema = z.object({
 export type CurationAction = z.infer<typeof CurationActionSchema>;
 export type CurationMutationResponse = z.infer<typeof CurationMutationResponseSchema>;
 export type CurationActionListResponse = z.infer<typeof CurationActionListResponseSchema>;
+export type NormalizedMeasurement = z.infer<typeof NormalizedMeasurementSchema>;
+export type NormalizedMeasurementsResponse = z.infer<typeof NormalizedMeasurementsResponseSchema>;
 export type MeasurementSelectionRequest = z.infer<typeof MeasurementSelectionRequestSchema>;
 export type DeviationNoteRequest = z.infer<typeof DeviationNoteRequestSchema>;
 export type EditValueRequest = z.infer<typeof EditValueRequestSchema>;

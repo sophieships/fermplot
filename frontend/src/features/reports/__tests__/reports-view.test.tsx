@@ -45,7 +45,10 @@ it('pages by the returned cursor, with board, publisher, time and source status 
   expect(link).not.toHaveTextContent('Sources newer');
   expect(screen.getByRole('columnheader', { name: 'Source status' })).toBeInTheDocument();
   const cells = within(screen.getAllByRole('row')[1]).getAllByRole('cell');
-  expect(cells[1]).toHaveTextContent(edition.board_id);
+  expect(within(cells[1]).getByRole('link', { name: edition.title })).toHaveAttribute(
+    'href',
+    `/boards/${edition.board_id}`
+  );
   expect(cells[2]).toHaveTextContent('Developer');
   expect(cells[3].querySelector('time')).toHaveAttribute('datetime', edition.published_at);
   expect(cells[4]).toHaveTextContent('Sources newer');
@@ -53,7 +56,7 @@ it('pages by the returned cursor, with board, publisher, time and source status 
   await user.tab();
   expect(link).toHaveFocus();
   await user.tab();
-  expect(screen.getByRole('link', { name: `Board ${edition.board_id}` })).toHaveFocus();
+  expect(within(cells[1]).getByRole('link', { name: edition.title })).toHaveFocus();
   await user.tab();
   expect(screen.getByRole('button', { name: 'Load more reports' })).toHaveFocus();
   await user.keyboard('{Enter}');

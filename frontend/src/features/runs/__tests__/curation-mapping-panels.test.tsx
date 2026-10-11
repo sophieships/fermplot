@@ -7,6 +7,7 @@ import { MappingReviewPanel } from '../components/mapping-review-panel';
 vi.mock('@/lib/api/endpoints/curation', () => ({
   curationAPI: {
     listRunActions: vi.fn(),
+    listRunMeasurements: vi.fn(),
     markInvalid: vi.fn(),
     markSuspect: vi.fn(),
     restoreQuality: vi.fn(),
@@ -46,6 +47,31 @@ function metric(code: string, displayName: string) {
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const lateMeasurementId = 'cccccccc-cccc-cccc-cccc-ccccccccccc2';
+const odTypeId = '99999999-9999-9999-9999-999999999991';
+
+function normalized(id: string, typeId: string, name: string, hours: number, value: number) {
+  return {
+    id,
+    measurement_type_id: typeId,
+    variable_display_name: name,
+    unit: 'AU',
+    time_hours: hours,
+    value_numeric: value,
+  };
+}
+
+const runMeasurements = [
+  normalized(measurementId, odTypeId, 'OD 600 (AU)', 1, 0.5),
+  normalized(lateMeasurementId, odTypeId, 'OD 600 (AU)', 5, 2),
+  normalized(
+    'cccccccc-cccc-cccc-cccc-ccccccccccc3',
+    '99999999-9999-9999-9999-999999999992',
+    'pH',
+    1,
+    7
+  ),
+];
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false);
@@ -111,10 +137,18 @@ const curationAction = {
   run_data_revisions: [{ run_id: runId, data_revision: '7' }],
 };
 
-async function selectCurationAction(action: string) {
-  await userEvent.click(screen.getByRole('combobox'));
-  await userEvent.click(screen.getByRole('option', { name: action }));
+async function choose(label: string, option: string) {
+  await userEvent.click(screen.getByRole('combobox', { name: label }));
+  await userEvent.click(screen.getByRole('option', { name: option }));
 }
+
+async function selectEarlyOd() {
+  await choose('Metric', 'OD 600 (AU)');
+  await userEvent.type(screen.getByLabelText('To (h)'), '2');
+  expect(screen.getByText('1 measurement selected')).toBeInTheDocument();
+}
+
+const earlyOdQuery = { measurement_type_id: odTypeId, start_hours: null, end_hours: 2 };
 
 describe('CurationPanel', () => {
   beforeEach(() => {
@@ -124,6 +158,9 @@ describe('CurationPanel', () => {
       total: 0,
       actions: [],
       has_more: false,
+    } as never);
+    vi.mocked(curationAPI.listRunMeasurements).mockResolvedValue({
+      measurements: runMeasurements,
     } as never);
     vi.mocked(curationAPI.markInvalid).mockResolvedValue({
       ...curationAction,
@@ -150,20 +187,21 @@ describe('CurationPanel', () => {
     } as never);
   });
 
-  it('applies a quality action and refreshes run data', async () => {
+  it('applies a quality action to the chosen metric and time range and refreshes run data', async () => {
     const onRunDataChanged = vi.fn();
     render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
     );
-    await userEvent.type(screen.getByPlaceholderText('UUIDs separated by commas'), measurementId);
+    await selectEarlyOd();
     await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(curationAPI.markSuspect).toHaveBeenCalledWith({
       measurement_ids: [measurementId],
       reason: 'Review point',
+      selection_query: earlyOdQuery,
     });
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
@@ -178,14 +216,15 @@ describe('CurationPanel', () => {
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
     );
-    await selectCurationAction(actionLabel);
-    await userEvent.type(screen.getByPlaceholderText('UUIDs separated by commas'), measurementId);
+    await choose('Action', actionLabel);
+    await choose('Metric', 'OD 600 (AU)');
     await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(apiMethod).toHaveBeenCalledWith({
-      measurement_ids: [measurementId],
+      measurement_ids: [measurementId, lateMeasurementId],
       reason: 'Review point',
+      selection_query: { measurement_type_id: odTypeId, start_hours: null, end_hours: null },
     });
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
@@ -197,8 +236,8 @@ describe('CurationPanel', () => {
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
     );
-    await selectCurationAction('Deviation note');
-    await userEvent.type(screen.getByPlaceholderText('UUIDs separated by commas'), measurementId);
+    await choose('Action', 'Deviation note');
+    await selectEarlyOd();
     await userEvent.type(screen.getByLabelText('Note'), 'Fed-batch deviation observed');
     await userEvent.type(screen.getByLabelText('Reason'), 'Deviation review');
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
@@ -207,25 +246,30 @@ describe('CurationPanel', () => {
       measurement_ids: [measurementId],
       note: 'Fed-batch deviation observed',
       reason: 'Deviation review',
+      selection_query: earlyOdQuery,
     });
     await waitFor(() => expect(screen.getByText('Curation action applied.')).toBeInTheDocument());
     expect(onRunDataChanged).not.toHaveBeenCalled();
   });
 
-  it('keeps value edits behind an explicit confirmation dialog', async () => {
+  it('keeps value edits of a picked measurement behind an explicit confirmation dialog', async () => {
     const onRunDataChanged = vi.fn();
     render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
+    await waitFor(() =>
+      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
+    );
+    await choose('Metric', 'OD 600 (AU)');
     await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
     const dialog = screen.getByRole('dialog', { name: 'Confirm Value Edit' });
     expect(dialog).toBeInTheDocument();
 
-    await userEvent.type(within(dialog).getByLabelText('Measurement ID'), measurementId);
+    await choose('Measurement', '5.0 h · 2 AU');
     await userEvent.type(within(dialog).getByLabelText('Numeric value'), '42.5');
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 
-    expect(curationAPI.editValue).toHaveBeenCalledWith(measurementId, {
+    expect(curationAPI.editValue).toHaveBeenCalledWith(lateMeasurementId, {
       reason: 'Calibration correction',
       value_numeric: 42.5,
     });
@@ -236,16 +280,17 @@ describe('CurationPanel', () => {
     const onRunDataChanged = vi.fn();
     render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
+    await selectEarlyOd();
     await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
     const dialog = screen.getByRole('dialog', { name: 'Confirm Value Edit' });
 
-    await userEvent.type(within(dialog).getByLabelText('Measurement ID'), measurementId);
+    await choose('Measurement', '1.0 h · 0.5 AU');
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 
     expect(curationAPI.editValue).not.toHaveBeenCalled();
     expect(
-      screen.getByText('Measurement ID, numeric value, and reason are required.')
+      screen.getByText('Measurement, numeric value, and reason are required.')
     ).toBeInTheDocument();
     expect(onRunDataChanged).not.toHaveBeenCalled();
   });
