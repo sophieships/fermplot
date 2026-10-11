@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Event
 from types import SimpleNamespace
 from time import sleep
+from unittest.mock import Mock
 from uuid import uuid4
 
 from sqlalchemy import event, text
@@ -40,6 +41,7 @@ from app.schemas.auth import Principal
 from app.services import experiments
 from app.services.curation_errors import CurationValidationError
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.retained_storage import reconcile_upload_reservations
 from app.services.upload_destination import UploadDestinationError
 from app.workers.ingestion import IngestionWorker
 
@@ -455,3 +457,80 @@ def test_small_upload_reserves_its_own_size(planning, monkeypatch, tmp_path):
     )
     assert response.status_code == 202, response.text
     assert response.json()["status"] == "pending"
+
+
+PLAIN_CSV = b"Time (h),OD 600\n0,0.1\n1,0.2\n"
+
+
+def _upload_capacity(engine, tmp_path):
+    with Session(engine) as db:
+        db.add(RetainedStorageCapacity(id=1, volume_device=tmp_path.stat().st_dev,
+            minimum_free_bytes=0, measurement_digest="a" * 64))
+        db.commit()
+
+
+def _reservation_ledger(engine):
+    with Session(engine) as db:
+        reservations = [
+            (row.state, row.remaining_bytes) for row in db.query(ScientificStorageReservation)
+        ]
+        return reservations, db.get(RetainedStorageCapacity, 1).reserved_bytes
+
+
+def _reconcile(engine, tmp_path):
+    return [
+        result.outcome
+        for result in reconcile_upload_reservations(
+            engine, storage_root=tmp_path, older_than=timedelta(0), apply=True
+        )
+    ]
+
+
+def _plain_upload(client):
+    return client.post(
+        "/api/upload",
+        data={"timezone": "UTC"},
+        files={"file": ("plain.csv", PLAIN_CSV, "text/csv")},
+    )
+
+
+@pytest.mark.parametrize("route", ["destination", "plain"])
+def test_reconciler_publishes_an_upload_whose_finish_failed(
+    planning, monkeypatch, tmp_path, caplog, route
+):
+    client, engine, _, experiment_id, unit_id = _destination_fixture(planning, monkeypatch, tmp_path)
+    _upload_capacity(engine, tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            upload, "finish_retained_upload", Mock(side_effect=RuntimeError("accounting unavailable"))
+        )
+        if route == "destination":
+            response = _destination_upload(client, experiment_id, unit_id, content=PLAIN_CSV)
+        else:
+            response = _plain_upload(client)
+    assert response.status_code == 202, response.text
+    assert _reservation_ledger(engine) == ([("active", len(PLAIN_CSV))], len(PLAIN_CSV))
+    warning = next(
+        record for record in caplog.records if "requires reconciliation" in record.getMessage()
+    )
+    assert str(warning.exc_info[1]) == "accounting unavailable"
+
+    assert _reconcile(engine, tmp_path) == ["published"]
+    assert _reservation_ledger(engine) == ([("published", 0)], 0)
+
+
+def test_reconciler_abandons_an_upload_whose_abandon_failed(planning, monkeypatch, tmp_path):
+    client, engine, _, _, _ = _destination_fixture(planning, monkeypatch, tmp_path)
+    _upload_capacity(engine, tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(upload, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload")))
+        patch.setattr(
+            upload, "abandon_retained_upload", Mock(side_effect=RuntimeError("accounting unavailable"))
+        )
+        response = _plain_upload(client)
+    assert response.status_code == 500, response.text
+    assert _reservation_ledger(engine) == ([("active", len(PLAIN_CSV))], len(PLAIN_CSV))
+    assert not list(tmp_path.rglob("*.csv*"))
+
+    assert _reconcile(engine, tmp_path) == ["abandoned"]
+    assert _reservation_ledger(engine) == ([("abandoned", 0)], 0)
