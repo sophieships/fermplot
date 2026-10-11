@@ -547,4 +547,36 @@ describe('CompareView', () => {
     await waitFor(() => expect(panel).toHaveTextContent('1 run'));
     expect(panel).toHaveTextContent('1 series excluded from this axis: run_b reports mg/L');
   });
+
+  it('offers Custom only once the plotted metrics match no preset, already selected', async () => {
+    const base = comparison([series(RUN_A), series(RUN_B)]);
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...base,
+      metrics: [
+        ...base.metrics,
+        {
+          variable_name: 'glucose',
+          variable_display_name: 'Glucose (g/L)',
+          units: ['g/L'],
+          run_ids: [RUN_A, RUN_B],
+        },
+      ],
+    } as never);
+    const view = renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    const presetNames = () =>
+      within(screen.getByRole('group', { name: 'Metric preset' }))
+        .getAllByRole('radio')
+        .map((radio) => radio.textContent);
+    expect(presetNames()).toEqual(['Growth', 'Metabolites', 'Process', 'Gases']);
+
+    mockSearchParams = new URLSearchParams(
+      `runs=${RUN_A},${RUN_B}&metrics=product_concentration,glucose`
+    );
+    view.rerender(<CompareView />);
+
+    await waitFor(() => expect(presetNames()).toContain('Custom'));
+    expect(screen.getByRole('radio', { name: 'Custom' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: 'Custom' })).toBeEnabled();
+  });
 });

@@ -19,7 +19,7 @@ import {
   type CompareAlignment,
   compareAlignmentOption,
 } from '@/features/comparison/lib/compare-alignment';
-import { METRIC_PRESETS, type MetricPresetId } from '@/features/runs/lib/metric-presets';
+import { type MetricPresetId, offeredPresets } from '@/features/runs/lib/metric-presets';
 
 // Restated from `data-tab-controls.tsx` rather than imported, so one surface cannot restyle the other.
 const SEGMENTED_CLASS = 'h-[30px] gap-0.5 rounded-md border bg-card p-0.5';
@@ -71,24 +71,11 @@ export function CompareControls({
         className={SEGMENTED_CLASS}
         aria-label="Metric preset"
       >
-        {METRIC_PRESETS.map((entry) => {
-          const reportsOnly = entry.id === 'custom' && preset !== 'custom';
-          return (
-            <ToggleGroupItem
-              key={entry.id}
-              value={entry.id}
-              className={SEGMENTED_ITEM_CLASS}
-              disabled={reportsOnly}
-              title={
-                reportsOnly
-                  ? 'Custom is what the chips read as once they no longer match a preset.'
-                  : undefined
-              }
-            >
-              {entry.label}
-            </ToggleGroupItem>
-          );
-        })}
+        {offeredPresets(preset).map((entry) => (
+          <ToggleGroupItem key={entry.id} value={entry.id} className={SEGMENTED_ITEM_CLASS}>
+            {entry.label}
+          </ToggleGroupItem>
+        ))}
       </ToggleGroup>
 
       <Select

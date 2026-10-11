@@ -59,6 +59,10 @@ export function metricPreset(id: MetricPresetId): MetricPreset {
   return preset;
 }
 
+export function offeredPresets(current: MetricPresetId): readonly MetricPreset[] {
+  return METRIC_PRESETS.filter((entry) => entry.id !== 'custom' || current === 'custom');
+}
+
 export function parseMetricPreset(value: string | null): MetricPresetId {
   return METRIC_PRESET_IDS.find((id) => id === value) ?? DEFAULT_METRIC_PRESET;
 }
