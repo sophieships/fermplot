@@ -65,8 +65,7 @@ function SavedEvidence({
     return (
       <Alert variant="error">
         <AlertDescription>
-          {rendered.reason} It is retained exactly as saved; payload hash{' '}
-          {materialization.payload_hash}.
+          {rendered.reason} It is retained exactly as saved.
         </AlertDescription>
       </Alert>
     );
