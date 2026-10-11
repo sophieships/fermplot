@@ -192,7 +192,9 @@ class APIClient {
         }).catch((error: unknown) => {
           // Fetch rejects with a TypeError only when no response arrived; its message
           // differs per engine (WebKit says "Load failed").
-          throw error instanceof TypeError ? new NetworkError('Network request failed', error) : error;
+          throw error instanceof TypeError
+            ? new NetworkError('Network request failed', error)
+            : error;
         }),
         timeoutPromise,
       ]);
