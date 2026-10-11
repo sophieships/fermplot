@@ -603,7 +603,7 @@ class IngestionPipeline:
         return f"{prefix}{hashlib.sha256(event.encode('utf-8')).hexdigest()}"
 
     def _reset_generation(self, job: IngestionJob) -> None:
-        """Remove only artifacts owned by this incomplete generation."""
+        """Remove artifacts owned by this incomplete generation; keep this attempt's intake."""
         self._db.query(AssayResult).filter(
             AssayResult.ingestion_job_id == job.id
         ).delete(synchronize_session=False)
@@ -623,7 +623,7 @@ class IngestionPipeline:
         job.step_details = {
             key: value
             for key, value in details.items()
-            if key in {"worker", "workspace_id"}
+            if key in {"worker", "workspace_id", "intake"}
         }
         self._db.flush()
 

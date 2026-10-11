@@ -118,6 +118,51 @@ class TestStepIntake:
         }
 
 
+class TestResetGeneration:
+    def test_reset_keeps_worker_and_intake_and_drops_later_steps(self):
+        pipeline = IngestionPipeline(MagicMock())
+        job = IngestionJob(
+            id=uuid4(),
+            data_source_id=uuid4(),
+            status="running",
+            step_details={
+                "worker": {"attempt": 2},
+                "intake": {"file_path": "/uploads/a.csv", "elapsed_seconds": 0.25},
+                "parse": {"rows_parsed": 7},
+            },
+        )
+
+        pipeline._reset_generation(job)
+
+        assert job.step_details == {
+            "worker": {"attempt": 2},
+            "intake": {"file_path": "/uploads/a.csv", "elapsed_seconds": 0.25},
+        }
+
+    def test_file_path_falls_back_to_intake_recorded_before_reset(self):
+        db = MagicMock()
+        pipeline = IngestionPipeline(db)
+        file_path = _write_csv(pd.DataFrame({"Time (h)": [0.0], "A": [1.0]}))
+        data_source = _make_data_source()
+        data_source.uploaded_file_id = uuid4()
+        db.get.return_value = UploadedFile(
+            id=data_source.uploaded_file_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            filename="a.csv",
+            file_path=None,
+            file_size=1,
+            status="completed",
+        )
+        job = IngestionJob(
+            id=uuid4(), data_source_id=data_source.id, status="running", step_details={}
+        )
+        pipeline._step_intake(job, file_path, data_source)
+        pipeline._reset_generation(job)
+        db.query.return_value.filter.return_value.order_by.return_value.first.return_value = job
+
+        assert pipeline._resolve_file_path_for_data_source(data_source) == file_path
+
+
 
 
 def _capture_bulk_inserts():
