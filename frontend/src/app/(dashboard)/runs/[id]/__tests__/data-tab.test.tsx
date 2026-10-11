@@ -84,12 +84,16 @@ vi.mock('@/features/runs/components/run-overlay-chart', () => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { getData: vi.fn() },
 }));
+vi.mock('@/lib/api/endpoints/ingestions', () => ({
+  ingestionsAPI: { listForRun: vi.fn() },
+}));
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
 
 import { DataTab } from '@/features/runs/components/data-tab';
+import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 
@@ -350,6 +354,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.search = '';
   vi.mocked(runsAPI.getData).mockResolvedValue(runData() as never);
+  vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: catalog,
     total: catalog.length,
@@ -924,6 +929,38 @@ describe('DataTab empty states', () => {
     expect(screen.getByText(/produced no mapped columns/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Upload run data' })).toBeInTheDocument();
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
+  });
+
+  it('says the upload is processing while its ingestion job runs, then refreshes', async () => {
+    const job = (status: string) => ({
+      run_id: RUN_ID,
+      jobs: [
+        {
+          id: 'job-1',
+          data_source_id: 'ds-1',
+          status,
+          created_at: '2026-10-09T12:00:00Z',
+        },
+      ],
+    });
+    vi.mocked(ingestionsAPI.listForRun)
+      .mockResolvedValueOnce(job('running'))
+      .mockResolvedValue(job('completed'));
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({ unified_time: [], variables: [] }) as never
+    );
+    const onDataRevisionObserved = vi.fn();
+    renderTab({ onDataRevisionObserved });
+
+    const processing = await screen.findByTestId('run-data-processing-state');
+    expect(processing).toHaveTextContent('Processing upload');
+    expect(processing).toHaveTextContent('Running');
+    expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
+
+    expect(
+      await screen.findByTestId('run-data-empty-state', undefined, { timeout: 4000 })
+    ).toBeInTheDocument();
+    expect(onDataRevisionObserved).toHaveBeenCalledWith();
   });
 
   it('explains mapped columns that carried no plottable point', async () => {

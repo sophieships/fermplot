@@ -10,13 +10,14 @@ import {
 import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 
-import { IconChartLine, IconRefresh } from '@tabler/icons-react';
+import { IconChartLine, IconLoader2, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import { runEventMarkers } from '@/components/charts/run-event-markers';
 import { EmptyState } from '@/components/empty-state';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DataTabControls } from '@/features/runs/components/data-tab-controls';
 import { DataTabSkeleton } from '@/features/runs/components/data-tab-skeleton';
@@ -29,6 +30,7 @@ import { MetricTableSheet } from '@/features/runs/components/metric-table-sheet'
 import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-state';
 import { RunOverlayChart } from '@/features/runs/components/run-overlay-chart';
 import { UnitResolutionNotice } from '@/features/runs/components/unit-resolution-notice';
+import { useActiveRunIngestion } from '@/features/runs/hooks/use-active-run-ingestion';
 import { overlayIsIncomplete, useRunData } from '@/features/runs/hooks/use-run-data';
 import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import {
@@ -53,13 +55,14 @@ import { useChartTheme } from '@/lib/chart-theme';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { pluralize } from '@/lib/count-label';
+import { processStatusMeta } from '@/lib/status';
 
 interface DataTabProps {
   runId: string;
   dataRevision: DataRevision;
   runName: string;
   catalogFingerprint: string;
-  onDataRevisionObserved?: (dataRevision: DataRevision, catalogFingerprint?: string) => void;
+  onDataRevisionObserved?: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
 }
 
 export function DataTab({
@@ -87,6 +90,7 @@ export function DataTab({
     data, availableVariables, availableExclusions, availableAssays,
     overlay, loading, refreshing, error, reload,
   } = useRunData(runId, dataRevision, read, onDataRevisionObserved);
+  const ingestion = useActiveRunIngestion(runId, () => onDataRevisionObserved?.());
   const phases = data?.phases;
   const events = data?.events;
   const plot = useRunPlotParams(runId);
@@ -414,6 +418,15 @@ export function DataTab({
             title="No metrics selected"
             data-testid="no-metrics-empty-state"
           />
+        ) : domain === null && ingestion ? (
+          <EmptyState
+            className="rounded-lg border border-dashed bg-card"
+            icon={IconLoader2}
+            title="Processing upload"
+            data-testid="run-data-processing-state"
+          >
+            <StatusMetaBadge meta={processStatusMeta(ingestion.status)} />
+          </EmptyState>
         ) : domain === null ? (
           <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />
         ) : plot.layoutMode === 'overlay' ? (
