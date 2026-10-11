@@ -10,6 +10,7 @@ from datetime import datetime, timezone as tz
 from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
 from sqlalchemy.orm import Query, Session
 
 from app.core.auth import workspace_enforcement_enabled
@@ -1999,32 +2000,22 @@ class IngestionPipeline:
                 SampleImport.data_source_id == data_source.id,
                 SampleImport.ingestion_job_id != job.id,
             ).delete(synchronize_session=False)
-        previous_job_ids = [
-            row[0]
-            for row in self._db.query(IngestionJob.id)
-            .filter(
-                IngestionJob.data_source_id == data_source.id,
-                IngestionJob.id != job.id,
+        self._db.query(Measurement).filter(
+            Measurement.ingestion_job_id.in_(
+                select(IngestionJob.id).where(
+                    IngestionJob.data_source_id == data_source.id,
+                    IngestionJob.id != job.id,
+                )
             )
-            .all()
-        ]
-        previous_norm_ids = [
-            row[0]
-            for row in self._db.query(MeasurementNormalized.id)
-            .filter(
-                MeasurementNormalized.data_source_id == data_source.id,
-                MeasurementNormalized.job_id != job.id,
+        ).delete(synchronize_session=False)
+        self._db.query(Measurement).filter(
+            Measurement.normalized_measurement_id.in_(
+                select(MeasurementNormalized.id).where(
+                    MeasurementNormalized.data_source_id == data_source.id,
+                    MeasurementNormalized.job_id != job.id,
+                )
             )
-            .all()
-        ]
-        if previous_job_ids:
-            self._db.query(Measurement).filter(
-                Measurement.ingestion_job_id.in_(previous_job_ids)
-            ).delete(synchronize_session=False)
-        if previous_norm_ids:
-            self._db.query(Measurement).filter(
-                Measurement.normalized_measurement_id.in_(previous_norm_ids)
-            ).delete(synchronize_session=False)
+        ).delete(synchronize_session=False)
         self._db.query(MeasurementNormalized).filter(
             MeasurementNormalized.data_source_id == data_source.id,
             MeasurementNormalized.job_id != job.id,
