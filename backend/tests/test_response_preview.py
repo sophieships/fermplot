@@ -13,6 +13,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
@@ -574,6 +575,58 @@ def test_occupancy_is_a_database_predicate_that_outlives_the_logical_deadline(pr
     with Session(engine) as db:
         _claim_with_child(db)
         _age_admissions(db)
+        with pytest.raises(AdmissionRefused, match="preparation_concurrency_exceeded"):
+            admit_preparation(
+                db,
+                workspace_id=previewable.actor.active_workspace.id,
+                principal_id=previewable.actor.id,
+                ttl_seconds=PREVIEW_TOTAL_SECONDS,
+            )
+        db.rollback()
+
+
+def _finalize_every_preview(db, *, backend_confirmed: bool) -> None:
+    for preview in db.scalars(select(ScientificPreviewAttempt)).all():
+        finalize_preview(
+            db,
+            preview_id=preview.id,
+            token=preview.token,
+            code="prepared",
+            payload=None,
+            exit_confirmed=True,
+            backend_confirmed=backend_confirmed,
+        )
+    db.commit()
+
+
+@pytest.mark.integration
+def test_a_contained_preview_gives_its_preparation_slot_back_before_the_ttl(previewable):
+    """Completed previews used to hold the principal's allowance until their TTL expired."""
+
+    engine = previewable.engine
+    _admit(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
+    with Session(engine) as db:
+        _claim_with_child(db)
+        db.commit()
+        _finalize_every_preview(db, backend_confirmed=True)
+        admissions = db.scalars(select(ScientificPreparationAdmission)).all()
+        assert len(admissions) == 2
+        assert all(admission.finished_at is not None for admission in admissions)
+        assert all(admission.expires_at > utc_now() for admission in admissions)
+    _admit(previewable)
+    assert _rows(engine, ScientificPreviewAttempt) == 3
+
+
+@pytest.mark.integration
+def test_a_preview_without_proven_containment_keeps_its_preparation_slot(previewable):
+    engine = previewable.engine
+    _admit(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
+    with Session(engine) as db:
+        _claim_with_child(db)
+        db.commit()
+        _finalize_every_preview(db, backend_confirmed=False)
+        assert db.scalars(select(ScientificPreparationAdmission.finished_at)).all() == [None, None]
+        assert db.scalars(select(ScientificPreviewAttempt.released_at)).all() == [None, None]
         with pytest.raises(AdmissionRefused, match="preparation_concurrency_exceeded"):
             admit_preparation(
                 db,
