@@ -25,6 +25,12 @@ const eslintConfig = [
           message:
             'lazyUpdate parks setOption until a frame arrives; with none, the chart keeps its previous frame (#449).',
         },
+        {
+          selector:
+            "JSXOpeningElement[name.name='DialogContent'] > JSXAttribute[name.name='className'] Literal[value=/(^|\\s)max-w-/]",
+          message:
+            'Write sm:max-w-* on DialogContent; an unprefixed max-w-* loses to the base sm:max-w-lg (#905).',
+        },
       ],
     },
   },
