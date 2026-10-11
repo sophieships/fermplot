@@ -19,29 +19,19 @@ from psycopg import sql
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.db.routing_guard import (
+    LIBPQ_ROUTING_ENVIRONMENT,
+    ROUTING_QUERY_KEYS,
+    without_libpq_routing_environment,
+)
+
 _ALLOWED_DATABASE_NAME = re.compile(r"^(test|fermplot_test)(?:_[a-z0-9]+)*$")
 _PYTEST_WORKER_ID = re.compile(r"^gw[0-9]+$")
 _MAX_POSTGRES_IDENTIFIER_LENGTH = 63
 _SYSTEM_DATABASE_NAMES = frozenset({"fermplot", "postgres", "template0", "template1"})
-_ROUTING_QUERY_KEYS = frozenset(
-    {"database", "dbname", "host", "hostaddr", "port", "service"}
-)
 _CONFIGURED_NON_TEST_URLS = (
     "DEVELOPMENT_DATABASE_URL",
     "DEMO_DATABASE_URL",
-)
-_LIBPQ_ROUTING_ENVIRONMENT = frozenset(
-    {
-        "PGDATABASE",
-        "PGHOST",
-        "PGHOSTADDR",
-        "PGPASSFILE",
-        "PGPASSWORD",
-        "PGPORT",
-        "PGSERVICE",
-        "PGSERVICEFILE",
-        "PGUSER",
-    }
 )
 
 
@@ -88,7 +78,7 @@ class TestDatabaseConfig:
     ) -> dict[str, str]:
         """Return an environment that cannot inherit a non-test runtime DSN."""
         child = dict(os.environ if environ is None else environ)
-        for variable_name in _LIBPQ_ROUTING_ENVIRONMENT:
+        for variable_name in LIBPQ_ROUTING_ENVIRONMENT:
             child.pop(variable_name, None)
         child["TEST_DATABASE_URL"] = self.database_url
         child["TEST_MIGRATION_DATABASE_URL"] = self.migration_database_url
@@ -493,7 +483,7 @@ def _parse_target(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:
     if not parsed.database:
         raise TestDatabaseSafetyError(f"{variable_name} must include a database name")
 
-    routing_keys = _ROUTING_QUERY_KEYS.intersection(parsed.query)
+    routing_keys = ROUTING_QUERY_KEYS.intersection(parsed.query)
     if routing_keys:
         names = ", ".join(sorted(routing_keys))
         raise TestDatabaseSafetyError(
@@ -541,24 +531,6 @@ def _terminate_connections(cursor, database_name: str) -> None:
         """,
         (database_name,),
     )
-
-
-@contextmanager
-def without_libpq_routing_environment():
-    """Temporarily remove ambient libpq connection-routing variables."""
-    saved = {
-        name: os.environ[name]
-        for name in _LIBPQ_ROUTING_ENVIRONMENT
-        if name in os.environ
-    }
-    for name in _LIBPQ_ROUTING_ENVIRONMENT:
-        os.environ.pop(name, None)
-    try:
-        yield
-    finally:
-        for name in _LIBPQ_ROUTING_ENVIRONMENT:
-            os.environ.pop(name, None)
-        os.environ.update(saved)
 
 
 def _run_prune(

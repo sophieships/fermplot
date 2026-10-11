@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
@@ -23,6 +22,11 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session
 
+from app.db.routing_guard import (
+    LIBPQ_ROUTING_ENVIRONMENT,
+    ROUTING_QUERY_KEYS,
+    without_libpq_routing_environment,
+)
 from app.services.retained_storage import assert_no_retained_evidence, retained_file_exclusion
 from app.services.upload_storage import DEFAULT_UPLOAD_STORAGE_DIR
 
@@ -30,22 +34,6 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "db"})
 _DEVELOPMENT_DATABASES = frozenset({"fermplot"})
 _DATA_PROFILES = frozenset({"none", "minimal", "demo", "scale"})
-_ROUTING_QUERY_KEYS = frozenset(
-    {"database", "dbname", "host", "hostaddr", "port", "service"}
-)
-_LIBPQ_ROUTING_ENVIRONMENT = frozenset(
-    {
-        "PGDATABASE",
-        "PGHOST",
-        "PGHOSTADDR",
-        "PGPASSFILE",
-        "PGPASSWORD",
-        "PGPORT",
-        "PGSERVICE",
-        "PGSERVICEFILE",
-        "PGUSER",
-    }
-)
 _TRUE = re.compile(r"^true$", re.IGNORECASE)
 _RETAINED_EVIDENCE_REVISION = "retained_inputs_20260905_01"
 _RETAINED_EVIDENCE_TABLE = "scientific_input_manifests"
@@ -80,7 +68,7 @@ class DevelopmentDatabaseConfig:
     ) -> dict[str, str]:
         """Return a child environment without ambient libpq routing aliases."""
         child = dict(os.environ if environ is None else environ)
-        for variable_name in _LIBPQ_ROUTING_ENVIRONMENT:
+        for variable_name in LIBPQ_ROUTING_ENVIRONMENT:
             child.pop(variable_name, None)
         child["ENV"] = "development"
         child["WORKSPACE_ENFORCEMENT_ENABLED"] = "true"
@@ -148,7 +136,7 @@ def validate_development_database_environment(
 def reset_development_database(config: DevelopmentDatabaseConfig) -> None:
     """Drop and recreate only the fully validated development target."""
     _dispose_loaded_application_engine()
-    with _without_libpq_routing_environment():
+    with without_libpq_routing_environment():
         with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
@@ -232,7 +220,7 @@ def refuse_pinned_development_database(
             volume other than ``upload_root``.
         RetainedStorageError: A manifest, blob or uncertain scalar reservation exists.
     """
-    with _without_libpq_routing_environment():
+    with without_libpq_routing_environment():
         if not _target_database_exists(config):
             return
         engine = create_engine(config.migration_database_url)
@@ -337,7 +325,7 @@ def _parse_url(
         raise DevelopmentDatabaseSafetyError(
             f"{variable_name} must include host, database, and role"
         )
-    routing_keys = _ROUTING_QUERY_KEYS.intersection(parsed.query)
+    routing_keys = ROUTING_QUERY_KEYS.intersection(parsed.query)
     if routing_keys:
         raise DevelopmentDatabaseSafetyError(
             f"{variable_name} cannot route through query parameter(s): "
@@ -404,23 +392,6 @@ def _dispose_loaded_application_engine() -> None:
     engine = getattr(module, "engine", None)
     if engine is not None:
         engine.dispose()
-
-
-@contextmanager
-def _without_libpq_routing_environment():
-    saved = {
-        name: os.environ[name]
-        for name in _LIBPQ_ROUTING_ENVIRONMENT
-        if name in os.environ
-    }
-    for name in _LIBPQ_ROUTING_ENVIRONMENT:
-        os.environ.pop(name, None)
-    try:
-        yield
-    finally:
-        for name in _LIBPQ_ROUTING_ENVIRONMENT:
-            os.environ.pop(name, None)
-        os.environ.update(saved)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

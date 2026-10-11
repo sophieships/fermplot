@@ -12,10 +12,10 @@ from typing import Any
 import psycopg
 from sqlalchemy.engine import make_url
 
+from app.db.routing_guard import without_libpq_routing_environment
 from app.db.test_database import (
     TestDatabaseConfig,
     validate_test_database_environment,
-    without_libpq_routing_environment,
 )
 
 
