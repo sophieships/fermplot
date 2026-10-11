@@ -370,8 +370,13 @@ function RunsViewContent() {
     storeDensity(next);
   }, []);
 
+  const neededExperimentIds = useMemo(() => {
+    const ids = runs.flatMap((run) => (run.experimentId ? [run.experimentId] : []));
+    return filters.experimentId ? [filters.experimentId, ...ids] : ids;
+  }, [filters.experimentId, runs]);
   const experimentNames = useExperimentNames(
-    Boolean(filters.experimentId) || groupBy === 'experiment'
+    Boolean(filters.experimentId) || groupBy === 'experiment',
+    neededExperimentIds
   );
 
   const removeMetricColumn = useCallback(
