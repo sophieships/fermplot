@@ -531,3 +531,187 @@ def test_relative_projection_matches_sql_before_and_after_origin_declaration(
             )
             assert row.ts_utc == expected
         assert all(row.time_source == "projected" for row in [*normalized, *curated])
+
+
+RELATIVE_DUPLICATE_CSV = "Time (h),OD 600\n0,0.1\n0.5,0.2\n0.5,0.3\n"
+
+
+def _declare_origin(client, run_id: UUID, origin: datetime) -> None:
+    response = client.patch(
+        f"/api/runs/{run_id}",
+        json={"origin_ts_utc": origin.isoformat()},
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert response.status_code == 200, response.text
+
+
+def _relative_duplicate_layers(db, source_id: UUID, run_id: UUID) -> dict[str, list[tuple]]:
+    raw = (
+        db.query(MeasurementRaw)
+        .filter(MeasurementRaw.data_source_id == source_id)
+        .order_by(MeasurementRaw.row_index)
+    )
+    normalized = (
+        db.query(MeasurementNormalized)
+        .filter(MeasurementNormalized.data_source_id == source_id)
+        .order_by(MeasurementNormalized.time_hours, MeasurementNormalized.value_numeric)
+    )
+    curated = (
+        db.query(Measurement)
+        .filter(Measurement.run_id == run_id)
+        .order_by(Measurement.time_hours, Measurement.value_numeric)
+    )
+    return {
+        "raw": [(row.time_hours, row.ts_utc) for row in raw],
+        "normalized": [
+            (
+                row.value_numeric,
+                row.ts_utc,
+                row.time_source,
+                [flag["rule"] for flag in row.validation_flags or []],
+            )
+            for row in normalized
+        ],
+        "curated": [
+            (row.value_numeric, row.ts_utc, row.time_source, row.quality) for row in curated
+        ],
+    }
+
+
+def _projected_duplicates(origin: datetime) -> dict[str, list[tuple]]:
+    first, repeated = origin, origin + timedelta(minutes=30)
+    return {
+        "raw": [(0.0, first), (0.5, repeated), (0.5, repeated)],
+        "normalized": [
+            (0.1, first, "projected", []),
+            (0.2, repeated, "projected", ["duplicate_timestamp"]),
+            (0.3, repeated, "projected", ["duplicate_timestamp"]),
+        ],
+        "curated": [
+            (0.1, first, "projected", "good"),
+            (0.2, repeated, "projected", "suspect"),
+            (0.3, repeated, "projected", "suspect"),
+        ],
+    }
+
+
+@pytest.mark.integration
+def test_relative_duplicates_ingest_and_reprocess_under_a_declared_origin(
+    requires_postgres, client, monkeypatch
+):
+    """A projected instant is not a source instant, so it carries no uniqueness (#831)."""
+    _authorize(monkeypatch)
+    run_id = _create_run("declared origin before relative duplicates")
+    _declare_origin(client, run_id, T0)
+    payload = _upload(
+        client, run_id=run_id, filename="relative-duplicates.csv", content=RELATIVE_DUPLICATE_CSV
+    )
+    _run_next_job()
+
+    source_id = UUID(payload["data_source_id"])
+    with SessionLocal() as db:
+        assert _relative_duplicate_layers(db, source_id, run_id) == _projected_duplicates(T0)
+        enqueue_reprocess_job(db, data_source_id=str(source_id), actor="run-origin-test")
+        db.commit()
+
+    _run_next_job()
+    with SessionLocal() as db:
+        assert _relative_duplicate_layers(db, source_id, run_id) == _projected_duplicates(T0)
+
+
+@pytest.mark.integration
+def test_declaring_and_redeclaring_an_origin_keeps_relative_duplicates(
+    requires_postgres, client, monkeypatch
+):
+    _authorize(monkeypatch)
+    run_id = _create_run("relative duplicates before origin")
+    payload = _upload(
+        client, run_id=run_id, filename="relative-duplicates.csv", content=RELATIVE_DUPLICATE_CSV
+    )
+    _run_next_job()
+    source_id = UUID(payload["data_source_id"])
+    with SessionLocal() as db:
+        unanchored = _relative_duplicate_layers(db, source_id, run_id)
+    assert unanchored["curated"] == [
+        (0.1, None, "export", "good"),
+        (0.2, None, "export", "suspect"),
+        (0.3, None, "export", "suspect"),
+    ]
+
+    _declare_origin(client, run_id, T0)
+    with SessionLocal() as db:
+        assert _relative_duplicate_layers(db, source_id, run_id) == _projected_duplicates(T0)
+
+    later = datetime(2025, 1, 2, 8, tzinfo=UTC)
+    _declare_origin(client, run_id, later)
+    with SessionLocal() as db:
+        assert _relative_duplicate_layers(db, source_id, run_id) == _projected_duplicates(later)
+
+
+@pytest.mark.integration
+def test_an_absolute_instant_stays_unique_within_its_acquisition(
+    requires_postgres, client, monkeypatch
+):
+    from sqlalchemy.exc import IntegrityError
+
+    _authorize(monkeypatch)
+    run_id = _create_run("absolute instant identity")
+    _upload(client, run_id=run_id, filename="absolute.csv", content=_timestamp_csv(0))
+    _run_next_job()
+
+    with SessionLocal() as db:
+        original = (
+            db.query(Measurement)
+            .filter(Measurement.run_id == run_id)
+            .order_by(Measurement.ts_utc)
+            .first()
+        )
+        assert (original.ts_utc, original.time_source) == (T0, "export")
+        db.add(
+            Measurement(
+                workspace_id=original.workspace_id,
+                run_id=run_id,
+                acquisition_id=original.acquisition_id,
+                observation_origin=original.observation_origin,
+                measurement_type_id=original.measurement_type_id,
+                ingestion_job_id=original.ingestion_job_id,
+                time_hours=original.time_hours,
+                ts_utc=original.ts_utc,
+                value_numeric=0.99,
+            )
+        )
+        with pytest.raises(
+            IntegrityError, match="uq_measurements_generation_acquisition_metric_instant"
+        ):
+            db.flush()
+
+
+@pytest.mark.integration
+def test_a_database_error_during_ingestion_is_recorded_as_itself(
+    requires_postgres, client, monkeypatch
+):
+    """The failure audit must not run in the aborted transaction and mask the cause (#831)."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import DataError
+
+    from app.services.ingestion_pipeline import IngestionPipeline
+
+    def divide_by_zero(self, job, data_source):
+        self._db.execute(text("SELECT 1 / 0"))
+
+    monkeypatch.setattr(IngestionPipeline, "_publish_run_time_axis", divide_by_zero)
+    _authorize(monkeypatch)
+    run_id = _create_run("database error during ingestion")
+    payload = _upload(
+        client, run_id=run_id, filename="database-error.csv", content=RELATIVE_DUPLICATE_CSV
+    )
+    with SessionLocal() as db:
+        with pytest.raises(DataError, match="division by zero"):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    with SessionLocal() as db:
+        job = db.get(IngestionJob, UUID(payload["job_id"]))
+        assert (job.status, job.last_error_type) == ("pending", "DataError")
+        assert job.error_detail["code"] == "ingestion_worker_failed"
+        assert "division by zero" in job.last_error_message
+        assert db.query(Measurement).filter(Measurement.run_id == run_id).count() == 0
