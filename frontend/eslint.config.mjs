@@ -16,7 +16,17 @@ const eslintConfig = [
     files: ['src/**/*.ts', 'src/**/*.tsx'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
     plugins: { fermplot: { rules: { 'no-swallowed-errors': noSwallowedErrors } } },
-    rules: { 'fermplot/no-swallowed-errors': 'error' },
+    rules: {
+      'fermplot/no-swallowed-errors': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "JSXAttribute[name.name='lazyUpdate'], Property[key.name='lazyUpdate']",
+          message:
+            'lazyUpdate parks setOption until a frame arrives; with none, the chart keeps its previous frame (#449).',
+        },
+      ],
+    },
   },
 ];
 
