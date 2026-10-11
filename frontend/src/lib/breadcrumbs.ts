@@ -16,6 +16,11 @@ const SEGMENT_LABELS: Record<string, string> = {
 
 const NON_ROUTE_SEGMENTS = new Set(['admin', 'settings']);
 
+/** Routes the sidebar lists at the top level although their URL nests under another section. */
+const TOP_LEVEL_ROUTES: Record<string, string> = {
+  '/analytics/compare': 'Compare',
+};
+
 export interface Crumb {
   label: string;
   href?: string;
@@ -31,6 +36,8 @@ export function buildBreadcrumbs(pathname: string, resolvedIdLabel?: string | nu
   const [path = ''] = pathname.split(/[?#]/);
   const segments = path.split('/').filter(Boolean);
   if (segments.length === 0) return [{ label: 'Dashboard' }];
+  const topLevel = TOP_LEVEL_ROUTES[`/${segments.join('/')}`];
+  if (topLevel) return [{ label: topLevel }];
 
   const label = resolvedIdLabel?.trim();
   const crumbs: Crumb[] = [];

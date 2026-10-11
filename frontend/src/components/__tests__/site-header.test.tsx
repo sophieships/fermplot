@@ -39,14 +39,22 @@ describe('SiteHeader breadcrumbs', () => {
   });
 
   it('links the parent of a nested route', () => {
+    routeMock.pathname = '/data-library/metrics';
+    render(<SiteHeader />);
+
+    expect(within(trail()).getByRole('link', { name: 'Data library' })).toHaveAttribute(
+      'href',
+      '/data-library'
+    );
+    expect(within(trail()).getByText('Metrics')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('names Compare alone, as the sidebar lists it', () => {
     routeMock.pathname = '/analytics/compare';
     render(<SiteHeader />);
 
-    expect(within(trail()).getByRole('link', { name: 'Analytics' })).toHaveAttribute(
-      'href',
-      '/analytics'
-    );
     expect(within(trail()).getByText('Compare')).toHaveAttribute('aria-current', 'page');
+    expect(trail().querySelectorAll('a')).toHaveLength(0);
   });
 
   it('shows the run name once the run page publishes it', () => {

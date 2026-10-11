@@ -324,6 +324,21 @@ describe('Selection Functionality', () => {
       expect(result.current.selectionCount).toBe(1);
     });
 
+    it('lists the runs in the order they were picked, not the order of the rows', () => {
+      const runs = generateTestRuns(3);
+      const { result } = renderHook(() => useRunsSelection(runs));
+
+      act(() => result.current.updateSelection(new Set([runs[2].id])));
+      act(() => result.current.updateSelection(new Set([runs[0].id, runs[2].id])));
+      act(() => result.current.updateSelection(new Set([runs[0].id, runs[1].id, runs[2].id])));
+
+      expect([...result.current.selectedRunIds]).toEqual([
+        'test-run-3',
+        'test-run-1',
+        'test-run-2',
+      ]);
+    });
+
     it('keeps an off-page run it was told to retain', async () => {
       const pageOne = generateTestRuns(2);
       const { result, rerender } = renderHook(({ runs }) => useRunsSelection(runs), {
