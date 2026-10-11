@@ -77,7 +77,7 @@ from app.services.retained_backup import (
     read_bundle_manifest,
 )
 from tests.retained_replay import replay_retained_scalar
-from app.services.report_publications import load_publication_manifest
+from app.services.publication_manifests import load_publication_manifest
 from app.services.screening_imports import read_retained_source
 from app.services.artifact_canonical import payload_digest
 from app.services.initiating_authority import initiating_authority_fields

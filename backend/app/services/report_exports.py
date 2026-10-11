@@ -35,7 +35,7 @@ from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
-from app.services.report_publications import load_publication_manifest
+from app.services.publication_manifests import load_publication_manifest
 
 WORKER_FRESH_SECONDS = 30
 MEDIA_TYPES = {"html": "text/html; charset=utf-8", "pdf": "application/pdf"}
