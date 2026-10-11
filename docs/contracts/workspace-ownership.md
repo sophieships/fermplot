@@ -156,3 +156,9 @@ contradictions. Recorded identities and segment assignments are immutable.
 Observation rows propagate these links across raw, normalized, curated, and assay
 storage. Unresolved historical NULL links remain unresolved evidence rather than
 an implicit cross-source acquisition. Global metric and unit ownership is unchanged.
+
+## Schema documentation amendment (2026-10-11)
+
+`GET /api/docs/schema` returns the live database schema and requires the platform
+admin role, like `GET /api/docs/schema/tables`. Any signed-in principal, including an
+anonymous demo visitor, could read it before.

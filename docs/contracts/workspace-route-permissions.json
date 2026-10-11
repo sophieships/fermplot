@@ -26,7 +26,7 @@
   "POST /api/access-requests/{request_id}/approve": "platform_admin",
   "POST /api/access-requests/{request_id}/decline": "platform_admin",
   "DELETE /api/users/{user_id}/memberships/{workspace_id}": "platform_admin",
-  "GET /api/docs/schema": "authenticated",
+  "GET /api/docs/schema": "platform_admin",
   "GET /api/docs/schema/tables": "platform_admin",
   "POST /api/docs/build": "platform_admin",
   "GET /api/audit-logs": "platform_admin",

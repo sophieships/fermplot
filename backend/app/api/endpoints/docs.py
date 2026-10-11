@@ -57,7 +57,11 @@ def _sanitize_build_output(output: str) -> str:
     return sanitized
 
 
-@router.get("/schema", summary="Get live database schema information")
+@router.get(
+    "/schema",
+    summary="Get live database schema information",
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(DATA_LIMIT)
 def get_database_schema(
     request: Request,
