@@ -391,7 +391,6 @@ export function DataTab({
             reload();
           }}
         />
-        <EligibilityExclusionNotice exclusions={availableExclusions} />
         <EligibilityExclusionNotice
           exclusions={data.assay_eligibility_exclusions}
           noun="assay observations"

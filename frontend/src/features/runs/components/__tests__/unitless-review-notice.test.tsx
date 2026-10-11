@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { UnitlessReviewNotice } from '../unitless-review-notice';
-import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import type { Metric } from '@/lib/validation/metrics.schema';
+import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
+import { UnitlessReviewNotice } from '../unitless-review-notice';
 
 const state = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('@/providers/auth-provider', () => ({
@@ -19,7 +19,11 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { get: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
-  metricMappingsAPI: { previewUnitless: vi.fn(), confirmUnitless: vi.fn() },
+  metricMappingsAPI: {
+    listUnitlessReviewable: vi.fn(),
+    previewUnitless: vi.fn(),
+    confirmUnitless: vi.fn(),
+  },
 }));
 
 function render(element: ReactElement) {
@@ -48,6 +52,9 @@ describe('explicit unitless review', () => {
     vi.clearAllMocks();
     state.role = 'admin';
     vi.mocked(metricsAPI.get).mockResolvedValue({ code: 'ph', display_name: 'pH' } as Metric);
+    vi.mocked(metricMappingsAPI.listUnitlessReviewable).mockResolvedValue({
+      metric_ids: [excluded.measurement_type_id as string],
+    });
     vi.mocked(metricMappingsAPI.previewUnitless).mockResolvedValue(preview);
     vi.mocked(metricMappingsAPI.confirmUnitless).mockResolvedValue({
       data_revision: '12',
@@ -105,5 +112,27 @@ describe('explicit unitless review', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Review pH units' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Catalogue review required');
     expect(metricMappingsAPI.confirmUnitless).not.toHaveBeenCalled();
+  });
+
+  it('lists a reviewable signal once, outside the generic withheld summary', async () => {
+    render(
+      <UnitlessReviewNotice runId={excluded.run_id} exclusions={[excluded]} onReviewed={vi.fn()} />
+    );
+    expect(await screen.findByRole('button', { name: 'Review pH units' })).toBeInTheDocument();
+    expect(screen.queryByText(/withheld before quality filtering/)).not.toBeInTheDocument();
+  });
+
+  it('offers no review for a metric the catalogue does not approve as unitless', async () => {
+    vi.mocked(metricMappingsAPI.listUnitlessReviewable).mockResolvedValue({ metric_ids: [] });
+    render(
+      <UnitlessReviewNotice runId={excluded.run_id} exclusions={[excluded]} onReviewed={vi.fn()} />
+    );
+    await waitFor(() => expect(metricMappingsAPI.listUnitlessReviewable).toHaveBeenCalled());
+    expect(
+      await screen.findByText(/24 observations withheld before quality filtering/)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText(/source reports no unit/)).not.toBeInTheDocument();
+    expect(metricMappingsAPI.previewUnitless).not.toHaveBeenCalled();
   });
 });

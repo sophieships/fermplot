@@ -1,18 +1,20 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { z } from 'zod';
-import { Button } from '@/components/ui/button';
-import { useMetricDetail } from '@/features/data-library/hooks/use-metric-detail';
+import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
 import {
   AlertDialog,
+  AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
   AlertDialogDescription,
   AlertDialogFooter,
-  AlertDialogCancel,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { useMetricDetail } from '@/features/data-library/hooks/use-metric-detail';
 import {
   metricMappingsAPI,
   type UnitReviewPreviewSchema,
@@ -43,8 +45,7 @@ function WithheldMetricRow({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span>
-        {name}: {count.toLocaleString()} observations withheld because the source reports no
-        unit.
+        {name}: {count.toLocaleString()} observations withheld because the source reports no unit.
       </span>
       {isAdmin ? (
         <Button size="sm" variant="outline" disabled={pending} onClick={() => onReview(name)}>
@@ -66,21 +67,32 @@ export function UnitlessReviewNotice({
   exclusions: readonly RunEligibilityExclusion[];
   onReviewed: (revision: DataRevision) => void;
 }) {
-  const { principal } = useCurrentUser();
+  const { principal, scopeKey } = useCurrentUser();
+  const { data: reviewable } = useQuery({
+    queryKey: ['unitless-reviewable', scopeKey, runId],
+    queryFn: () => metricMappingsAPI.listUnitlessReviewable(runId),
+    select: (result) => new Set(result.metric_ids),
+  });
   const isAdmin = principal?.active_workspace?.role === 'admin';
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [review, setReview] = useState<{ metricId: string; name: string; preview: Preview } | null>(
-    null
-  );
+  const [review, setReview] = useState<{
+    metricId: string;
+    name: string;
+    preview: Preview;
+  } | null>(null);
   const missing = new Map<string, { code: string; count: number }>();
+  const others: RunEligibilityExclusion[] = [];
   for (const entry of exclusions) {
     if (
       entry.ineligibility_reason !== 'reported_unit_missing' ||
       !entry.measurement_type_id ||
-      !entry.variable_name
-    )
+      !entry.variable_name ||
+      !reviewable?.has(entry.measurement_type_id)
+    ) {
+      others.push(entry);
       continue;
+    }
     const previous = missing.get(entry.measurement_type_id);
     missing.set(entry.measurement_type_id, {
       code: entry.variable_name,
@@ -121,52 +133,56 @@ export function UnitlessReviewNotice({
     }
   }
 
-  if (missing.size === 0 && !error) return null;
   return (
-    <div className="space-y-2 rounded-md border p-3 text-sm">
-      {[...missing].map(([id, entry]) => (
-        <WithheldMetricRow
-          key={id}
-          code={entry.code}
-          count={entry.count}
-          isAdmin={isAdmin}
-          pending={pending}
-          onReview={(name) => void preview(id, name)}
-        />
-      ))}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
+    <>
+      {(missing.size > 0 || error) && (
+        <div className="space-y-2 rounded-md border p-3 text-sm">
+          {[...missing].map(([id, entry]) => (
+            <WithheldMetricRow
+              key={id}
+              code={entry.code}
+              count={entry.count}
+              isAdmin={isAdmin}
+              pending={pending}
+              onReview={(name) => void preview(id, name)}
+            />
+          ))}
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          )}
+          <AlertDialog
+            open={review !== null}
+            onOpenChange={(open) => {
+              if (!open && !pending) setReview(null);
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Confirm {review?.name} is unitless</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Confirm only if the listed source columns measure {review?.name} without a unit.
+                  This approves {review?.preview.observation_count.toLocaleString()} observations
+                  for plotting and scientific use.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <ul className="max-h-40 overflow-auto text-sm">
+                {review?.preview.sources.map((source) => (
+                  <li key={source}>{source}</li>
+                ))}
+              </ul>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+                <Button disabled={pending} onClick={() => void confirm()}>
+                  Confirm unitless
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
       )}
-      <AlertDialog
-        open={review !== null}
-        onOpenChange={(open) => {
-          if (!open && !pending) setReview(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Confirm {review?.name} is unitless</AlertDialogTitle>
-            <AlertDialogDescription>
-              Confirm only if the listed source columns measure {review?.name} without a unit. This
-              approves {review?.preview.observation_count.toLocaleString()} observations for
-              plotting and scientific use.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <ul className="max-h-40 overflow-auto text-sm">
-            {review?.preview.sources.map((source) => (
-              <li key={source}>{source}</li>
-            ))}
-          </ul>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-            <Button disabled={pending} onClick={() => void confirm()}>
-              Confirm unitless
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+      <EligibilityExclusionNotice exclusions={others} />
+    </>
   );
 }

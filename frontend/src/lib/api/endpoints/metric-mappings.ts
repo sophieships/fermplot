@@ -31,18 +31,40 @@ export const UnitReviewPreviewSchema = z.object({
   sources: z.array(z.string()).min(1).max(1000),
 });
 
+const UnitReviewAvailabilitySchema = z.object({ metric_ids: z.array(z.string().uuid()) });
+
 export const metricMappingsAPI = {
+  listUnitlessReviewable: (runId: string) =>
+    apiClient.get<z.infer<typeof UnitReviewAvailabilitySchema>>(
+      `/runs/${encodeURIComponent(runId)}/dimensionless-review`,
+      {
+        schema: UnitReviewAvailabilitySchema,
+      }
+    ),
+
   previewUnitless: (runId: string, metricId: string) =>
-    apiClient.get<z.infer<typeof UnitReviewPreviewSchema>>(`/runs/${encodeURIComponent(runId)}/dimensionless-review/${encodeURIComponent(metricId)}`, {
-      schema: UnitReviewPreviewSchema,
-    }),
+    apiClient.get<z.infer<typeof UnitReviewPreviewSchema>>(
+      `/runs/${encodeURIComponent(runId)}/dimensionless-review/${encodeURIComponent(metricId)}`,
+      {
+        schema: UnitReviewPreviewSchema,
+      }
+    ),
 
   confirmUnitless: (runId: string, metricId: string, manifestDigest: string) =>
-    apiClient.post<{ data_revision: z.infer<typeof DataRevisionSchema>; changed_observations: number }>(`/runs/${encodeURIComponent(runId)}/dimensionless-review/${encodeURIComponent(metricId)}`,
-      { manifest_digest: manifestDigest, dimensionless: true }, {
+    apiClient.post<{
+      data_revision: z.infer<typeof DataRevisionSchema>;
+      changed_observations: number;
+    }>(
+      `/runs/${encodeURIComponent(runId)}/dimensionless-review/${encodeURIComponent(metricId)}`,
+      { manifest_digest: manifestDigest, dimensionless: true },
+      {
         retry: { times: 1 },
-        schema: z.object({ data_revision: DataRevisionSchema, changed_observations: z.number().int().positive() }),
-      }),
+        schema: z.object({
+          data_revision: DataRevisionSchema,
+          changed_observations: z.number().int().positive(),
+        }),
+      }
+    ),
 
   listForRun: (runId: string, params?: MetricMappingListParams) =>
     apiClient.get<MetricMappingListResponse>(`/runs/${encodeURIComponent(runId)}/metric-mappings`, {
