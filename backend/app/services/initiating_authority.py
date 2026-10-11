@@ -10,6 +10,16 @@ from sqlalchemy.orm import Session
 from app.models.domain import ServicePrincipal
 from app.schemas.auth import Principal, WorkspaceAccess
 
+INITIATING_AUTHORITY_FIELDS = (
+    "principal_id",
+    "principal_type",
+    "actor_name",
+    "credential_kind",
+    "session_id",
+    "credential_expires_at",
+    "api_key_fingerprint",
+)
+
 
 def initiating_authority_fields(actor: Principal) -> dict:
     """Snapshot server-verified credential identity for a queued command."""

@@ -34,7 +34,10 @@ from app.models.domain import Experiment, ExperimentResponseSpecVersion, Respons
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.command_receipts import is_bounded_wait_error
 from app.services.experiment_responses import latest_spec_version
-from app.services.initiating_authority import restore_initiating_authority
+from app.services.initiating_authority import (
+    INITIATING_AUTHORITY_FIELDS,
+    restore_initiating_authority,
+)
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
 from app.services.retained_execution import (
     RESOLVER_IMPLEMENTATION_DIGEST,
@@ -65,15 +68,6 @@ from app.workers.response_control import (
 logger = logging.getLogger(__name__)
 PUBLICATION_BUDGET_MS = 60_000
 EXIT_BEFORE_GO = 3
-_AUTHORITY_FIELDS = (
-    "principal_id",
-    "principal_type",
-    "actor_name",
-    "credential_kind",
-    "session_id",
-    "credential_expires_at",
-    "api_key_fingerprint",
-)
 
 
 def _failure(code: str, **detail: object) -> dict:
@@ -216,7 +210,7 @@ def _resolve_attempt(control: Engine, claimed: ClaimedAttempt):
         job = db.get(ResponseJob, claimed.job_id)
         if job is None or job.state != "running":
             raise AttemptRefused("cancelled")
-        fields = {name: getattr(job, name) for name in _AUTHORITY_FIELDS}
+        fields = {name: getattr(job, name) for name in INITIATING_AUTHORITY_FIELDS}
         actor = restore_initiating_authority(db, workspace_id=job.workspace_id, fields=fields)
         assert_live_workspace_authority(db, actor, "scientist")
         require_capability_enabled("responses")

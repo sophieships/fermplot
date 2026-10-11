@@ -43,7 +43,10 @@ from app.schemas.response_preview import (
 )
 from app.schemas.retained_inputs import canonical_retained_bytes
 from app.services.command_receipts import is_bounded_wait_error
-from app.services.initiating_authority import restore_initiating_authority
+from app.services.initiating_authority import (
+    INITIATING_AUTHORITY_FIELDS,
+    restore_initiating_authority,
+)
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
 from app.services.response_preview import request_digest
 from app.services.retained_execution import prepare_scalar_preview
@@ -63,15 +66,6 @@ from app.workers.response_control import (
 logger = logging.getLogger(__name__)
 EXIT_BEFORE_GO = 3
 MAX_DESCRIPTOR_BYTES = 8192
-_AUTHORITY_FIELDS = (
-    "principal_id",
-    "principal_type",
-    "actor_name",
-    "credential_kind",
-    "session_id",
-    "credential_expires_at",
-    "api_key_fingerprint",
-)
 
 
 def _study(db: Session, claim: PreviewClaim) -> ResponseInputStudy:
@@ -103,7 +97,7 @@ def _resolve_preview(control: Engine, claim: PreviewClaim):
         ).scalar_one_or_none()
         if preview is None:
             raise AttemptRefused("preview_cancelled")
-        fields = {name: getattr(preview, name) for name in _AUTHORITY_FIELDS}
+        fields = {name: getattr(preview, name) for name in INITIATING_AUTHORITY_FIELDS}
         actor = restore_initiating_authority(db, workspace_id=preview.workspace_id, fields=fields)
         assert_live_workspace_authority(db, actor, "scientist")
         require_capability_enabled("responses")

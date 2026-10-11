@@ -46,7 +46,10 @@ from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.experiment_membership import bind_executions
 from app.services.experiments import visible_experiment
-from app.services.initiating_authority import restore_initiating_authority
+from app.services.initiating_authority import (
+    INITIATING_AUTHORITY_FIELDS,
+    restore_initiating_authority,
+)
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.screening_csv import (
@@ -157,18 +160,7 @@ def retained_bytes(db: Session, batch: ScreeningImportBatch) -> bytes:
 
 
 def _live_authority(db: Session, batch: ScreeningImportBatch) -> Principal:
-    fields = {
-        name: getattr(batch, name)
-        for name in (
-            "principal_id",
-            "principal_type",
-            "actor_name",
-            "credential_kind",
-            "session_id",
-            "credential_expires_at",
-            "api_key_fingerprint",
-        )
-    }
+    fields = {name: getattr(batch, name) for name in INITIATING_AUTHORITY_FIELDS}
     try:
         actor = restore_initiating_authority(db, workspace_id=batch.workspace_id, fields=fields)
         assert_live_workspace_authority(db, actor, "technician")
