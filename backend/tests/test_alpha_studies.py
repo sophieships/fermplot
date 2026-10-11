@@ -187,12 +187,19 @@ def test_qa_fixtures_are_the_unchanged_quality_rule_suite():
     qa = [
         run for run in build_campaign("alpha_studies").runs if run.corpus_run_key.startswith("qa-")
     ]
-    assert len(qa) == 7
+    assert {run.seed: run.name for run in qa} == {
+        1001: "QA-U01",
+        1002: "QA-U02",
+        1003: "QA-U03",
+        1004: "QA-U04",
+        1005: "QA-U05",
+        1006: "QA-U06",
+        1007: "QA-U07",
+    }
     for run in qa:
         source = original[run.seed]
         assert run.recipe == source.recipe
         assert run.pathologies == source.pathologies
-        assert run.name == f"run_{source.seed}_{source.name}"
         assert set(run.overrides) <= {
             "name",
             "seed",

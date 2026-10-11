@@ -902,7 +902,7 @@ QA_FIXTURES = (
 def _qa_units() -> tuple[UnitSpec, ...]:
     return tuple(
         UnitSpec(
-            label=f"run_{seed}_{name}",
+            label=f"U{index + 1:02d}",
             sample_role="treatment",
             design_role="unspecified",
             replicate_kind="unspecified",
@@ -940,7 +940,7 @@ QA_FIXTURE_STUDY = StudySpec(
         _response("Max temperature", 2, "temperature", "C", "max:v1"),
         _response("Min DO", 3, "do", "%", "min:v1"),
     ),
-    run_name_override=lambda unit: unit.label,
+    run_name_override=lambda unit: f"QA-{unit.label}",
 )
 
 
