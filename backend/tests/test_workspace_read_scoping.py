@@ -511,3 +511,38 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "message": "Run not found",
             "run_ids": [legacy_missing_id],
         }
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/runs/abc/ingestions"),
+        ("GET", "/api/ingestions/abc"),
+        ("POST", "/api/ingestions/abc/retry"),
+        ("POST", "/api/ingestions/abc/reprocess"),
+        ("GET", "/api/data/abc"),
+        ("GET", "/api/data/normalized?run_id=abc"),
+    ],
+)
+def test_malformed_ids_answer_the_generic_not_found(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    path: str,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        response = client.request(method, path)
+
+    assert response.status_code == 404, response.text
+    assert response.json() == {"detail": {"code": "not_found"}}
