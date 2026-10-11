@@ -114,13 +114,24 @@ const PROCESS_STATUS_META: Record<string, StatusMeta> = {
   processing: { ...RUN_STATUS_META[RunStatus.RUNNING], label: 'Processing' },
 };
 
+const ACRONYMS: Record<string, string> = { id: 'ID', ids: 'IDs', ph: 'pH', utc: 'UTC' };
+
 /**
- * `feed_start` reads `Feed start` (sentence case, not Title Case). Returns `""` for
- * separator-only input so callers choose their own fallback.
+ * `feed_start` reads `Feed start` (sentence case, not Title Case), `vessel_id` reads
+ * `Vessel ID` and `ph_setpoint` reads `pH setpoint`. Returns `""` for separator-only input
+ * so callers choose their own fallback.
  */
 export function humanizeCode(code: string): string {
-  const words = code.replaceAll('_', ' ').trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
+  return code
+    .split('_')
+    .map((word) => word.trim())
+    .filter(Boolean)
+    .map((word, index) => {
+      const acronym = ACRONYMS[word.toLowerCase()];
+      if (acronym) return acronym;
+      return index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+    })
+    .join(' ');
 }
 
 export function processStatusMeta(status: string): StatusMeta {

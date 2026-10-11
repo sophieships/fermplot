@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { FieldList } from '@/components/field-list';
 import {
   Sheet,
   SheetContent,
@@ -21,6 +22,7 @@ import type {
   ResponseHistoryEntry,
 } from '@/lib/validation/response-history.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { humanizeCode } from '@/lib/status';
 import { scalarDisplay } from '../lib/results-display';
 import { designSelectClass } from '../lib/design-utils';
 
@@ -86,7 +88,13 @@ function changeLabel(path: string): string {
     ['/metadata/runtime_python', 'Python runtime'],
     ['/metadata/runtime_implementation', 'Runtime implementation'],
   ];
-  return labels.find(([prefix]) => path.startsWith(prefix))?.[1] ?? 'Retained evidence';
+  const match = labels.find(([prefix]) => path.startsWith(prefix));
+  const rest = path
+    .slice(match?.[0].length ?? 0)
+    .split('/')
+    .filter(Boolean)
+    .map((segment) => (/^\d+$/.test(segment) ? `#${Number(segment) + 1}` : humanizeCode(segment)));
+  return [match?.[1] ?? 'Retained evidence', ...rest].join(' › ');
 }
 
 function Changes({ changes, empty }: { changes: ResponseFieldChange[]; empty: string }) {
@@ -94,10 +102,7 @@ function Changes({ changes, empty }: { changes: ResponseFieldChange[]; empty: st
     <ul className="space-y-3">
       {changes.map((change) => (
         <li key={change.path} className="min-w-0 rounded-md border p-3">
-          <p className="text-sm font-medium">{changeLabel(change.path)}</p>
-          <p className="text-muted-foreground mt-1 mb-2 font-mono text-xs break-all">
-            {change.path}
-          </p>
+          <p className="mb-2 text-sm font-medium">{changeLabel(change.path)}</p>
           <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
             {(['before', 'after'] as const).map((side) => (
               <div key={side} className="min-w-0">
@@ -105,9 +110,7 @@ function Changes({ changes, empty }: { changes: ResponseFieldChange[]; empty: st
                   {side === 'before' ? 'Before' : 'After'}
                 </dt>
                 <dd>
-                  <pre className="font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {JSON.stringify(change[side], null, 2)}
-                  </pre>
+                  <FieldList value={change[side]} />
                 </dd>
               </div>
             ))}
@@ -279,9 +282,9 @@ export function ResponseHistory({
                                 </p>
                               )}
                             </div>
-                            <pre className="mt-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
-                              {JSON.stringify(entry.science, null, 2)}
-                            </pre>
+                            <div className="mt-3">
+                              <FieldList value={entry.science} />
+                            </div>
                           </details>
                         </li>
                       ))}
