@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Float,
     Numeric,
+    String,
     and_,
     case,
     cast,
@@ -19,8 +20,10 @@ from sqlalchemy import (
     not_,
     nullslast,
     or_,
+    select,
+    true,
 )
-from sqlalchemy.dialects.postgresql import JSONPATH
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 
 from app.models.domain import Run
 from app.schemas.runs import (
@@ -40,6 +43,13 @@ DISCOVERY_STRING_FIELDS = (
     "operation_mode",
     "anomaly_profile",
     "campaign",
+)
+DISCOVERY_FACET_FIELDS = (
+    *DISCOVERY_STRING_FIELDS[:2],
+    "scale_l",
+    *DISCOVERY_STRING_FIELDS[2:],
+    "seed",
+    "tags",
 )
 INTEGER_JSON_PATTERN = r"^-?[0-9]+$"
 MAX_DOUBLE_PRECISION = "1.7976931348623157e308"
@@ -347,3 +357,81 @@ def run_summary_columns():
         _metadata_number("seed", BigInteger).label("seed"),
         _metadata_tags().label("tags"),
     )
+
+
+def facet_statements(filtered_runs):
+    """One grouped count and one missing count per facet field over the filtered runs."""
+    statements = []
+    metadata = filtered_runs.c.metadata
+    for field in (*DISCOVERY_STRING_FIELDS[:2], "scale_l", *DISCOVERY_STRING_FIELDS[2:], "seed"):
+        if field == "scale_l":
+            grouped_value = _metadata_number_expression(metadata, field, Numeric)
+        elif field == "seed":
+            grouped_value = _metadata_number_expression(metadata, field, BigInteger)
+        else:
+            grouped_value = _metadata_text_expression(metadata, field)
+        value = cast(grouped_value, String)
+        statements.extend(
+            (
+                select(
+                    literal(field).label("field"),
+                    value.label("value"),
+                    func.count(func.distinct(filtered_runs.c.id)).label("count"),
+                    literal(False).label("missing"),
+                )
+                .select_from(filtered_runs)
+                .where(grouped_value.is_not(None))
+                .group_by(grouped_value),
+                select(
+                    literal(field).label("field"),
+                    cast(literal(None), String).label("value"),
+                    func.count().label("count"),
+                    literal(True).label("missing"),
+                )
+                .select_from(filtered_runs)
+                .where(grouped_value.is_(None)),
+            )
+        )
+
+    tags = metadata["tags"]
+    safe_tags = case(
+        (_valid_string_array(tags), tags),
+        else_=cast(literal("[]"), JSONB),
+    )
+    tag_values = func.jsonb_array_elements_text(safe_tags).table_valued("value").lateral()
+    statements.extend(
+        (
+            select(
+                literal("tags").label("field"),
+                tag_values.c.value.label("value"),
+                func.count(func.distinct(filtered_runs.c.id)).label("count"),
+                literal(False).label("missing"),
+            )
+            .select_from(filtered_runs.join(tag_values, true()))
+            .group_by(tag_values.c.value),
+            select(
+                literal("tags").label("field"),
+                cast(literal(None), String).label("value"),
+                func.count().label("count"),
+                literal(True).label("missing"),
+            )
+            .select_from(filtered_runs)
+            .where(
+                case(
+                    (_valid_string_array(tags), func.jsonb_array_length(tags)),
+                    else_=0,
+                )
+                == 0
+            ),
+        )
+    )
+    return statements
+
+
+def facet_value(field: str, value: str) -> str | float | int:
+    """Convert a facet value read back as text to the field's JSON type."""
+    if field == "scale_l":
+        return float(value)
+    if field == "seed":
+        return int(value)
+    return value

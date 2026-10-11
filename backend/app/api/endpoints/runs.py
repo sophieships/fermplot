@@ -12,10 +12,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy import (
-    BigInteger,
     Float,
-    Numeric,
-    String,
     and_,
     case,
     cast,
@@ -23,10 +20,9 @@ from sqlalchemy import (
     literal,
     null,
     select,
-    true,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
@@ -164,13 +160,13 @@ from app.services.run_export import (
 from app.services.run_discovery import (
     DEFAULT_RUN_SORT,
     DEFAULT_RUN_SORT_ORDER,
+    DISCOVERY_FACET_FIELDS,
     DISCOVERY_STRING_FIELDS,
     MAX_DOUBLE_PRECISION,
     RunDiscoveryFilters,
-    _metadata_number_expression,
-    _metadata_text_expression,
-    _valid_string_array,
     apply_run_discovery_filters,
+    facet_statements,
+    facet_value,
     run_discovery_filters,
     run_sort_criteria,
     run_summary_columns,
@@ -191,13 +187,6 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS.value,
     AnalysisWarningCode.UNSAFE_CONVERSION.value,
 }
-DISCOVERY_FACET_FIELDS = (
-    *DISCOVERY_STRING_FIELDS[:2],
-    "scale_l",
-    *DISCOVERY_STRING_FIELDS[2:],
-    "seed",
-    "tags",
-)
 
 
 SECONDS_PER_HOUR = 3600.0
@@ -318,82 +307,6 @@ def _run_summary_from_model(run: Run) -> RunSummary:
         # query for the whole page.
         duration_hours=_duration_from_timestamps(run.run_start_ts_utc, run.run_end_ts_utc),
     )
-
-
-def _facet_statements(filtered_runs):
-    statements = []
-    metadata = filtered_runs.c.metadata
-    for field in (*DISCOVERY_STRING_FIELDS[:2], "scale_l", *DISCOVERY_STRING_FIELDS[2:], "seed"):
-        if field == "scale_l":
-            grouped_value = _metadata_number_expression(metadata, field, Numeric)
-        elif field == "seed":
-            grouped_value = _metadata_number_expression(metadata, field, BigInteger)
-        else:
-            grouped_value = _metadata_text_expression(metadata, field)
-        value = cast(grouped_value, String)
-        statements.extend(
-            (
-                select(
-                    literal(field).label("field"),
-                    value.label("value"),
-                    func.count(func.distinct(filtered_runs.c.id)).label("count"),
-                    literal(False).label("missing"),
-                )
-                .select_from(filtered_runs)
-                .where(grouped_value.is_not(None))
-                .group_by(grouped_value),
-                select(
-                    literal(field).label("field"),
-                    cast(literal(None), String).label("value"),
-                    func.count().label("count"),
-                    literal(True).label("missing"),
-                )
-                .select_from(filtered_runs)
-                .where(grouped_value.is_(None)),
-            )
-        )
-
-    tags = metadata["tags"]
-    safe_tags = case(
-        (_valid_string_array(tags), tags),
-        else_=cast(literal("[]"), JSONB),
-    )
-    tag_values = func.jsonb_array_elements_text(safe_tags).table_valued("value").lateral()
-    statements.extend(
-        (
-            select(
-                literal("tags").label("field"),
-                tag_values.c.value.label("value"),
-                func.count(func.distinct(filtered_runs.c.id)).label("count"),
-                literal(False).label("missing"),
-            )
-            .select_from(filtered_runs.join(tag_values, true()))
-            .group_by(tag_values.c.value),
-            select(
-                literal("tags").label("field"),
-                cast(literal(None), String).label("value"),
-                func.count().label("count"),
-                literal(True).label("missing"),
-            )
-            .select_from(filtered_runs)
-            .where(
-                case(
-                    (_valid_string_array(tags), func.jsonb_array_length(tags)),
-                    else_=0,
-                )
-                == 0
-            ),
-        )
-    )
-    return statements
-
-
-def _facet_value(field: str, value: str) -> str | float | int:
-    if field == "scale_l":
-        return float(value)
-    if field == "seed":
-        return int(value)
-    return value
 
 
 def _canonical_job_step_details(
@@ -700,7 +613,7 @@ def list_run_facets(
         filters,
     )
     filtered_runs = filtered_query.cte("filtered_runs")
-    rows = db.execute(union_all(*_facet_statements(filtered_runs))).all()
+    rows = db.execute(union_all(*facet_statements(filtered_runs))).all()
     buckets: dict[str, list[RunFacetBucket]] = {field: [] for field in DISCOVERY_FACET_FIELDS}
     missing_counts = {field: 0 for field in DISCOVERY_FACET_FIELDS}
     for row in rows:
@@ -709,7 +622,7 @@ def list_run_facets(
             continue
         buckets[row.field].append(
             RunFacetBucket(
-                value=_facet_value(row.field, row.value),
+                value=facet_value(row.field, row.value),
                 count=row.count,
             )
         )
