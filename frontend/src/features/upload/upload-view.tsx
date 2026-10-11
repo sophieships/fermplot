@@ -16,6 +16,7 @@ import { useIngestionJobs } from '@/features/data-library/hooks/use-ingestion-jo
 import { JobOutput } from './components/job-output';
 import { StatusUnavailable } from './components/status-unavailable';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
@@ -23,6 +24,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import type { DestinationSelection } from './components/upload-destination-picker';
 
 const RECENT_UPLOAD_COUNT = 5;
+const VIEWER_REASON = "You can see this workspace's uploads but not upload files.";
 
 function megabytes(bytes: number): string {
   return `${Math.round(bytes / (1024 * 1024))} MB`;
@@ -107,7 +109,9 @@ function initialDestinationFromUrl(params: URLSearchParams): DestinationSelectio
 }
 
 export default function UploadView() {
-  const { scopeKey } = useCurrentUser();
+  const { scopeKey, principal } = useCurrentUser();
+  // Advisory, like the other role gates: `POST /upload` requires a technician and still decides.
+  const canUpload = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const queryClient = useQueryClient();
   const capabilities = useSessionCapabilities();
   const searchParams = useSearchParams();
@@ -145,12 +149,14 @@ export default function UploadView() {
       <PageHeader
         title="Upload"
         actions={
-          <Button variant="cta" asChild>
-            <label htmlFor={FILE_BROWSE_INPUT_ID}>
-              <IconUpload className="h-4 w-4" />
-              Upload files
-            </label>
-          </Button>
+          canUpload ? (
+            <Button variant="cta" asChild>
+              <label htmlFor={FILE_BROWSE_INPUT_ID}>
+                <IconUpload className="h-4 w-4" />
+                Upload files
+              </label>
+            </Button>
+          ) : undefined
         }
       >
         <div className="mt-2">
@@ -168,6 +174,7 @@ export default function UploadView() {
             destinationAccess={destinationAccess}
             initialDestination={initialDestination}
             onDestinationBound={destinationBound}
+            readOnlyReason={canUpload ? null : VIEWER_REASON}
           />
         </div>
 
