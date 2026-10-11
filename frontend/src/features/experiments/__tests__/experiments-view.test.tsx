@@ -25,7 +25,19 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
+  useCurrentUser: () => ({
+    scopeKey: 'principal:workspace',
+    principal: { active_workspace: { role: 'scientist' } },
+    isSwitching: false,
+  }),
+}));
+
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    can: () => true,
+    retains: () => true,
+    writeUnavailableReason: null,
+  }),
 }));
 
 const listExperiments = vi.mocked(experimentsAPI.list);
@@ -219,9 +231,31 @@ describe('Experiment library', () => {
 
     renderWithProviders(<ExperimentsView />);
 
-    expect(await screen.findByTestId('experiments-onboarding')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to Runs' })).toHaveAttribute('href', '/runs');
+    const card = await screen.findByTestId('experiments-onboarding');
+    expect(within(card).getByRole('heading', { name: 'No experiments yet' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Go to Runs' })).toBeNull();
+    expect(screen.queryByText('No experiments yet in this workspace')).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('offers the only New experiment action inside the empty card', async () => {
+    serveExperiments([]);
+
+    renderWithProviders(<ExperimentsView />);
+
+    const card = await screen.findByTestId('experiments-onboarding');
+    expect(screen.getAllByRole('button', { name: 'New experiment' })).toHaveLength(1);
+    expect(within(card).getByRole('button', { name: 'New experiment' })).toBeInTheDocument();
+  });
+
+  it('keeps New experiment in the header once the workspace holds experiments', async () => {
+    serveExperiments([experiment(1)]);
+
+    renderWithProviders(<ExperimentsView />);
+
+    await screen.findByRole('link', { name: 'Experiment 1' });
+    const create = screen.getByRole('button', { name: 'New experiment' });
+    expect(create.closest('[data-slot="page-header"]')).not.toBeNull();
   });
 
   it('offers to clear the filters when nothing matches them', async () => {
