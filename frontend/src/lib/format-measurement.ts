@@ -35,6 +35,15 @@ export function formatMeasurementValue(value: number | null | undefined): string
   return String(Number(value.toPrecision(SIGNIFICANT_FIGURES)));
 }
 
+/** A table column's value at the column's shared decimals, so the points line up. */
+export function formatColumnValue(value: number | null | undefined, decimals: number): string {
+  const text = formatMeasurementValue(value);
+  // Outside the decimal band the value is in exponent notation, and re-expanding it would
+  // print a screenful of zeros.
+  if (text === NO_VALUE || text.includes('e')) return text;
+  return Number(text).toFixed(decimals);
+}
+
 export function formatMeasurement(value: number | null | undefined, unit?: string | null): string {
   const formatted = formatMeasurementValue(value);
   if (formatted === NO_VALUE || !unit) return formatted;

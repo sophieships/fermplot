@@ -1,5 +1,5 @@
 import { createColumnHelper, type Row } from '@tanstack/react-table';
-import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { formatColumnValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
@@ -134,11 +134,8 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
             </span>
           );
         }
-        // Outside the decimal band `formatMeasurementValue` has used exponent notation, and
-        // re-expanding it would print a screenful of zeros.
-        const text = formatMeasurementValue(value);
-        if (text === NO_VALUE) return NO_SUMMARY;
-        return text.includes('e') ? text : Number(text).toFixed(decimals);
+        const text = formatColumnValue(value, decimals);
+        return text === NO_VALUE ? NO_SUMMARY : text;
       },
     });
   });
