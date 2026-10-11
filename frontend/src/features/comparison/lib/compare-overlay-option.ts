@@ -16,7 +16,6 @@ import {
   panelSlotColor,
   panelXAxisLabel,
   panelXAxisName,
-  panelYAxisName,
 } from '@/components/charts/metric-panel-option';
 import { runEventMarkLine } from '@/components/charts/run-event-markers';
 import {
@@ -317,7 +316,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         splitLine: { show: !right, lineStyle: { color: theme.grid } },
         axisTick: { show: false },
         axisLine: { show: false },
-        name: panelYAxisName(group[0].unit, group.map((panel) => panel.name).join(', ')),
+        name: formatUnitSymbol(group[0].unit) ?? undefined,
         nameLocation: 'end' as const,
         nameGap: 8,
         nameTextStyle: {

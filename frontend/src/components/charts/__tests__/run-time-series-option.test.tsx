@@ -787,9 +787,7 @@ describe('formatRunTooltip', () => {
 
 function eventPaths(container: HTMLElement): SVGPathElement[] {
   return [...container.querySelectorAll('path')].filter(
-    (path) =>
-      path.getAttribute('stroke') === TEST_CHART_THEME.event &&
-      path.getAttribute('stroke-dasharray') !== null
+    (path) => path.getAttribute('stroke') === TEST_CHART_THEME.event
   );
 }
 

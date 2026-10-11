@@ -418,10 +418,6 @@ export function panelXAxisName(
   return xMode === 'clock' && clockOriginMs !== null ? 'Clock time' : xAxisName;
 }
 
-/** The y-axis title: the unit, or the metric's name when it has none. */
-export function panelYAxisName(unit: string | null, metricName: string): string {
-  return formatUnitSymbol(unit) ?? metricName;
-}
 
 // ECharts computes log(0) for a nonpositive bound and for an axis with nothing drawable,
 // which renders NaN ticks and an empty grid; the bound is dropped rather than clamped
@@ -529,7 +525,8 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       splitLine: { lineStyle: { color: theme.grid } },
       axisTick: { show: false },
       axisLine: { show: false },
-      name: panelYAxisName(input.unit, input.metricName),
+      // The panel heading names the metric; a dimensionless one has no axis title.
+      name: formatUnitSymbol(input.unit) ?? undefined,
       nameLocation: 'end',
       nameGap: Y_AXIS_NAME_GAP_PX,
       nameTextStyle: {

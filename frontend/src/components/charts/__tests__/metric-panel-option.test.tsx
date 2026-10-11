@@ -231,13 +231,13 @@ describe('buildMetricPanelOption', () => {
     expect(texts).toContain('g/L');
   });
 
-  it('names the x axis clock time in clock mode, and a unitless y axis after its metric', () => {
+  it('names the x axis clock time in clock mode, and leaves a unitless y axis untitled', () => {
     const texts = renderedTexts(
       renderSvg(buildMetricPanelOption(input({ metricName: 'pH', unit: null, xMode: 'clock' })))
     );
 
     expect(texts).toContain('Clock time');
-    expect(texts).toContain('pH');
+    expect(texts).not.toContain('pH');
   });
 
   it('draws one thin solid event rule per event, on its own annotation series', () => {
@@ -561,7 +561,9 @@ describe('buildMetricPanelOption', () => {
 
   it('keeps every tick inside the panel it is drawn in', () => {
     const svg = renderSvg(buildMetricPanelOption(input({ xDomain: [0, 312] })));
-    const xs = [...svg.matchAll(/\bx="(-?[\d.]+)"/g)].map((match) => Number(match[1]));
+    const xs = [
+      ...svg.matchAll(/\bx="(-?[\d.]+)"(?:[^>]*transform="translate\((-?[\d.]+))?/g),
+    ].map((match) => Number(match[1]) + Number(match[2] ?? 0));
 
     expect(xs.length).toBeGreaterThan(0);
     for (const x of xs) {

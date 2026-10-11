@@ -322,7 +322,7 @@ describe('buildCompareOverlayOption', () => {
     expect(axes[1]).toMatchObject({ min: 6.5, max: 8, interval: 0.5, splitLine: { show: false } });
   });
 
-  it('names the x axis after the frame and each y axis after its unit or metric', () => {
+  it('names the x axis after the frame and each y axis after its unit', () => {
     const option = optionFor([
       panel(),
       panel({ code: 'ph', name: 'Acidity', unit: null, yDomain: [6.5, 7.3] }),
@@ -330,7 +330,7 @@ describe('buildCompareOverlayOption', () => {
     const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
 
     expect(option.xAxis).toMatchObject({ name: 'Elapsed hours' });
-    expect(axes.map((axis) => axis?.name)).toEqual(['g/L', 'Acidity']);
+    expect(axes.map((axis) => axis?.name)).toEqual(['g/L', undefined]);
   });
 });
 
