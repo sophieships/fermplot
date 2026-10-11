@@ -199,7 +199,7 @@ class ResponseSupervisor:
             return None, "deadline_exceeded" if monotonic() >= deadline else "child_start_failed"
         try:
             identity = json.loads(line)
-        except (ValueError, UnicodeError, RecursionError):
+        except (ValueError, RecursionError):
             return None, "child_start_failed"
         if not isinstance(identity, dict):
             return None, "child_start_failed"
@@ -245,7 +245,7 @@ class ResponseSupervisor:
             json.dumps(report, allow_nan=False, ensure_ascii=False).encode("utf-8")
             if not isinstance(report, dict) or not self._consumer.report_valid(report):
                 return None, "internal_error"
-        except (ValueError, UnicodeError, RecursionError):
+        except (ValueError, RecursionError):
             return None, "internal_error"
         if report.get("outcome") == PUBLISHED:
             return report, None
