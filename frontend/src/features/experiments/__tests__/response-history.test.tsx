@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
@@ -34,8 +34,7 @@ async function executionLabelFor(createdAt: string) {
       onClose={() => {}}
     />
   );
-  const execution = await screen.findByRole('listitem');
-  return within(execution).getByText(/^13\.5 frozen g\/L/).textContent;
+  return (await screen.findByText(/^13\.5 frozen g\/L · /, { selector: 'li > p' })).textContent;
 }
 
 beforeEach(() => {

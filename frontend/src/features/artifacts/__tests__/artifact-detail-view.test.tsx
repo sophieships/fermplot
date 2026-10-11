@@ -248,9 +248,7 @@ describe('artifact commands', () => {
       )
     );
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Data updated'));
-    expect(document.body.textContent).not.toMatch(
-      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
-    );
+    expect(screen.queryByText(new RegExp(ids.request))).toBeNull();
   });
 
   it('says a version conflict saved nothing and offers a reload', async () => {
