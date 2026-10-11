@@ -31,6 +31,7 @@ from app.models.domain import (
 from app.services.curation_target_identity import measurement_target_identities
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from tests.unit_resolution_support import prepare_catalog
 
 API_KEY = "duplicate-timestamp-key"
 
@@ -248,11 +249,12 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
 def test_disagreeing_relative_pair_reads_in_source_order_after_each_reprocess(
     requires_postgres, client, monkeypatch
 ):
+    prepare_catalog()
     accepted = _ingest(
         client,
         monkeypatch,
         "disagreeing-relative.csv",
-        "Time (h),OD 600\n0,2.0\n0.5,3.0\n0.5,1.0\n",
+        "Time (h),Glucose (g/L)\n0,2.0\n0.5,3.0\n0.5,1.0\n",
     )
 
     for _ in range(2):
