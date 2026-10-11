@@ -26,8 +26,7 @@ needs fixing.
 - While main's full run is red, the last step of `CI success`, "Fail while main is
   red", fails on every pull request without the `fix-main` label; any other failing
   step or job means the pull request itself is broken. Re-run that job once main is
-  green. A red main opens its own revert pull request when a merged commit reproduces
-  the failure.
+  green.
 - Keep a PR draft while iterating with `make test-changed`, then push and mark it ready.
   Hosted `CI success` is the pre-merge gate. Run `make ci-pr` locally when diagnosing
   a gate failure or checking a risky change before pushing.
