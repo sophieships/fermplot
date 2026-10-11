@@ -159,26 +159,30 @@
               "status": {
                 "anyOf": [
                   {
-                    "enum": [
-                      "planned",
-                      "active",
-                      "completed",
-                      "archived",
-                      "legacy"
-                    ],
-                    "type": "string"
+                    "$ref": "#/$defs/ExperimentStatus"
                   },
                   {
                     "type": "null"
                   }
                 ],
                 "default": null,
-                "description": "Return only studies in this lifecycle status.",
-                "title": "Status"
+                "description": "Return only studies in this lifecycle status."
               }
             },
             "title": "ExperimentSearch",
             "type": "object"
+          },
+          "ExperimentStatus": {
+            "description": "Lifecycle state of a study; ``legacy`` preserves a pre-planning value verbatim.",
+            "enum": [
+              "planned",
+              "active",
+              "completed",
+              "archived",
+              "legacy"
+            ],
+            "title": "ExperimentStatus",
+            "type": "string"
           }
         },
         "additionalProperties": false,

@@ -185,6 +185,16 @@ def test_list_experiments_rejects_a_status_outside_the_vocabulary(principal_fact
     assert response.status_code == 422
 
 
+def test_list_experiments_accepts_the_legacy_status(principal_factory, api_client):
+    legacy = _experiment(name="Imported screen", status="legacy", legacy_status="on hold")
+    db = FakeExperimentDB([(legacy, 0)])
+
+    response = _get(api_client, "/api/experiments?status=legacy", db, principal_factory())
+
+    assert response.status_code == 200
+    assert [item["name"] for item in response.json()["experiments"]] == ["Imported screen"]
+
+
 def test_get_experiment_returns_the_detail_record(principal_factory, api_client):
     experiment = _experiment()
     db = FakeExperimentDB([(experiment, 7)])

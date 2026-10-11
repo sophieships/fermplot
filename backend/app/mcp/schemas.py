@@ -14,12 +14,12 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.models.domain import ExperimentStatus
 from app.schemas.common import Closed
 from app.schemas.prepared_study import MatrixControls
 
 MeasurementQuality = Literal["good", "suspect", "bad"]
 SeriesRepresentation = Literal["acquisition-v1"]
-ExperimentStatusFilter = Literal["planned", "active", "completed", "archived", "legacy"]
 RunStatusFilter = Literal["draft", "running", "completed", "archived"]
 
 SELECTION_MAX_RUNS = 512
@@ -135,7 +135,7 @@ class ExperimentSearch(Closed):
         description="Case-insensitive substring matched against each study's name, "
         "description, objective and program.",
     )
-    status: ExperimentStatusFilter | None = Field(
+    status: ExperimentStatus | None = Field(
         default=None, description="Return only studies in this lifecycle status."
     )
     limit: int = Field(
