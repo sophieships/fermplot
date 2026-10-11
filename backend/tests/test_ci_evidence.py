@@ -5,10 +5,8 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import zipfile
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -32,7 +30,7 @@ FULL_RESULTS = {
 class GitHub:
     """Serve one evidence artifact and its run the way the GitHub REST API does."""
 
-    def __init__(self):
+    def __init__(self, serve):
         self.run = {
             "id": 77,
             "path": ".github/workflows/ci.yml",
@@ -44,49 +42,30 @@ class GitHub:
         }
         self.evidence: dict | None = None
         self.blob_saw_authorization = False
-        github = self
+        self.url = serve(self.route)
 
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *_args):
-                pass
-
-            def _send(self, status, body=b"", headers=()):
-                self.send_response(status)
-                for name, value in headers:
-                    self.send_header(name, value)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def do_GET(self):
-                if self.path.startswith(f"/repos/{REPO}/actions/artifacts?name=ci-evidence-"):
-                    artifacts = []
-                    if github.evidence is not None:
-                        artifacts.append({
-                            "expired": False,
-                            "created_at": github.evidence["created_at"],
-                            "archive_download_url": f"{github.url}/zip",
-                            "workflow_run": {"id": 77},
-                        })
-                    self._send(200, json.dumps({"artifacts": artifacts}).encode())
-                elif self.path == "/zip":
-                    self._send(302, headers=[("Location", f"{github.url}/blob")])
-                elif self.path == "/blob":
-                    github.blob_saw_authorization = "Authorization" in self.headers
-                    archive = io.BytesIO()
-                    with zipfile.ZipFile(archive, "w") as handle:
-                        handle.writestr("evidence.json", json.dumps(github.evidence))
-                    self._send(200, archive.getvalue())
-                elif self.path == f"/repos/{REPO}/actions/runs/77":
-                    self._send(200, json.dumps(github.run).encode())
-                else:
-                    self._send(404)
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-        threading.Thread(
-            target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-        ).start()
+    def route(self, _method, path, headers, _body):
+        if path.startswith(f"/repos/{REPO}/actions/artifacts?name=ci-evidence-"):
+            artifacts = []
+            if self.evidence is not None:
+                artifacts.append({
+                    "expired": False,
+                    "created_at": self.evidence["created_at"],
+                    "archive_download_url": f"{self.url}/zip",
+                    "workflow_run": {"id": 77},
+                })
+            return 200, {"artifacts": artifacts}
+        if path == "/zip":
+            return 302, b"", [("Location", f"{self.url}/blob")]
+        if path == "/blob":
+            self.blob_saw_authorization = "Authorization" in headers
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as handle:
+                handle.writestr("evidence.json", json.dumps(self.evidence))
+            return 200, archive.getvalue()
+        if path == f"/repos/{REPO}/actions/runs/77":
+            return 200, self.run
+        return None
 
     def cli(self, *args, event="push"):
         env = dict(
@@ -126,10 +105,8 @@ class GitHub:
 
 
 @pytest.fixture
-def github():
-    double = GitHub()
-    yield double
-    double.server.shutdown()
+def github(github_api):
+    return GitHub(github_api)
 
 
 def test_a_green_run_of_the_same_tree_is_reused_with_its_audit(github, tmp_path):
@@ -146,8 +123,7 @@ def test_a_tree_without_evidence_is_validated(github):
 
 
 def test_an_unreachable_api_is_validated(github):
-    github.server.shutdown()
-    github.server.server_close()
+    github.url = "http://127.0.0.1:9"
     outputs = github.lookup()
     assert outputs["reuse"] == "false"
     assert outputs["audit"] == "run"

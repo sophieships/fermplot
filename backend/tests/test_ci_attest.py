@@ -1,11 +1,8 @@
 """Exercise the local CI attestation through the command line against a GitHub API double."""
 
-import json
 import os
 import subprocess
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -35,46 +32,27 @@ def checkout(tmp_path):
 
 
 @pytest.fixture
-def github(checkout):
+def github(checkout, github_api):
     """Serve the pull request, its hosted runs and the status endpoint."""
     _, head = checkout
     served = {"pull": {"head": {"sha": head}, "draft": False}, "jobs": None, "statuses": []}
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_args):
-            pass
+    def route(method, path, _headers, body):
+        if method == "POST":
+            served["statuses"].append((path, body))
+            return 200, {}
+        if path.startswith(f"/repos/{REPO}/pulls?"):
+            assert "head=sophieships:feature" in path
+            return 200, [served["pull"]]
+        if "/actions/workflows/ci.yml/runs?head_sha=" in path:
+            runs = [] if served["jobs"] is None else [{"id": 5, "html_url": "https://run/5"}]
+            return 200, {"workflow_runs": runs}
+        if path.startswith(f"/repos/{REPO}/actions/runs/5/jobs"):
+            return 200, {"jobs": served["jobs"]}
+        return None
 
-        def _send(self, body):
-            payload = json.dumps(body).encode()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-        def do_GET(self):
-            if self.path.startswith(f"/repos/{REPO}/pulls?"):
-                assert "head=sophieships:feature" in self.path
-                self._send([served["pull"]])
-            elif "/actions/workflows/ci.yml/runs?head_sha=" in self.path:
-                runs = [] if served["jobs"] is None else [{"id": 5, "html_url": "https://run/5"}]
-                self._send({"workflow_runs": runs})
-            elif self.path.startswith(f"/repos/{REPO}/actions/runs/5/jobs"):
-                self._send({"jobs": served["jobs"]})
-            else:
-                self.send_error(404)
-
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            served["statuses"].append((self.path, body))
-            self._send({})
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-    ).start()
-    served["url"] = f"http://127.0.0.1:{server.server_port}"
-    yield served
-    server.shutdown()
+    served["url"] = github_api(route)
+    return served
 
 
 def _attest(checkout, github, gate=PASS):

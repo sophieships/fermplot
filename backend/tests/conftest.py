@@ -369,3 +369,52 @@ def assert_synthetic_baseline():
         assert audit["input_carbon_mol"] > 0.0
 
     return check
+
+
+@pytest.fixture
+def github_api():
+    """Start local GitHub REST doubles that answer through a route the test supplies.
+
+    ``route(method, path, headers, body)`` returns ``(status, payload)`` or
+    ``(status, payload, headers)``; a dict or list payload is sent as JSON and
+    ``None`` answers 404.
+    """
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    started = []
+
+    def serve(route):
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def answer(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length)) if length else None
+                status, payload, *extra = route(self.command, self.path, self.headers, body) or (404, b"")
+                headers = list(extra[0]) if extra else []
+                if not isinstance(payload, bytes):
+                    payload = json.dumps(payload).encode()
+                    headers.append(("Content-Type", "application/json"))
+                self.send_response(status)
+                for name, value in headers:
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            do_GET = do_POST = answer
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        started.append((server, thread))
+        return f"http://127.0.0.1:{server.server_port}"
+
+    yield serve
+    for server, thread in started:
+        server.shutdown()
+        thread.join()
+        server.server_close()
