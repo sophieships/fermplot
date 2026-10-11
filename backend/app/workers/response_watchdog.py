@@ -12,12 +12,14 @@ from __future__ import annotations
 import logging
 import signal
 import threading
-from datetime import datetime, timedelta, timezone
+from collections.abc import Callable
+from datetime import datetime, timedelta
 
 from sqlalchemy import Engine, and_, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJobAttempt,
@@ -46,9 +48,12 @@ KILL_WAIT_SECONDS = 10.0
 class ResponseWatchdog:
     """Terminate and release refused or orphaned attempts with verified process identity."""
 
-    def __init__(self, engine: Engine, *, host: HostIdentity) -> None:
+    def __init__(
+        self, engine: Engine, *, host: HostIdentity, now: Callable[[], datetime] = utc_now
+    ) -> None:
         self._engine = engine
         self._host = host
+        self._now = now
 
     def run_once(self) -> int:
         """Recover local refused, expired or unreleased work and end overdue backends."""
@@ -69,7 +74,7 @@ class ResponseWatchdog:
         try:
             with Session(self._engine) as db:
                 bound_control_session(db)
-                removed = expire_preparations(db)
+                removed = expire_preparations(db, now=self._now())
                 db.commit()
             if removed:
                 logger.info("Expired %s preparation admissions", removed)
@@ -77,7 +82,7 @@ class ResponseWatchdog:
             logger.exception("Preparation expiry failed; retrying on the next pass")
 
     def _recover_attempts(self) -> int:
-        now = datetime.now(timezone.utc)
+        now = self._now()
         with Session(self._engine) as db:
             attempts = db.execute(
                 select(ResponseJobAttempt)
@@ -107,7 +112,7 @@ class ResponseWatchdog:
 
     def _recover_previews(self) -> int:
         """End and release contained previews their own supervisor can no longer finish."""
-        now = datetime.now(timezone.utc)
+        now = self._now()
         with Session(self._engine) as db:
             previews = db.execute(
                 select(ScientificPreviewAttempt)
@@ -130,7 +135,7 @@ class ResponseWatchdog:
 
     def _recover_artifact_attempts(self) -> int:
         """End and release materialization attempts their own supervisor can no longer finish."""
-        now = datetime.now(timezone.utc)
+        now = self._now()
         model = ArtifactMaterializationAttempt
         with Session(self._engine) as db:
             attempts = db.execute(
@@ -166,7 +171,7 @@ class ResponseWatchdog:
         return None
 
     def _recover_artifact(self, attempt: ArtifactMaterializationAttempt) -> bool:
-        now = datetime.now(timezone.utc)
+        now = self._now()
         reason = self._artifact_reason(attempt, now)
         if reason is None:
             # Only the preparation deadline selected it: end the registered backend and
@@ -333,7 +338,7 @@ class ResponseWatchdog:
         return None
 
     def _recover(self, attempt: ResponseJobAttempt) -> bool:
-        now = datetime.now(timezone.utc)
+        now = self._now()
         reason = self._reason(attempt, now)
         if reason is None:
             # Only the SQL deadline selected it: end the registered backend, keep the attempt.
