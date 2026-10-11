@@ -18,7 +18,6 @@ import tempfile
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -47,53 +46,12 @@ def _git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def _decided_attempt(repo: str, run: dict, read: Callable[[str], dict]) -> dict | None:
-    if run["status"] == "completed" and run["conclusion"] in DECIDED:
-        return run
-    attempt = run["run_attempt"]
-    if not isinstance(attempt, int) or attempt < 1:
-        raise ValueError("main run has no valid attempt number")
-    # Rerunning a red snapshot must not hide its verdict behind an older green snapshot.
-    for previous in range(attempt - 1, max(0, attempt - 11), -1):
-        prior = read(f"/repos/{repo}/actions/runs/{run['id']}/attempts/{previous}")
-        if (prior["run_attempt"] != previous
-                or any(prior[key] != run[key] for key in (
-                    "id", "head_sha", "head_branch", "event", "path"
-                ))):
-            raise ValueError("main rerun evidence does not identify the requested attempt")
-        if prior["status"] == "completed" and prior["conclusion"] in DECIDED:
-            return prior
-    if attempt > 11:
-        raise ValueError("main verdict is beyond the 10-attempt lookup bound")
-    return None
-
-
-def main_runs(
-    repo: str, *, latest: bool = False, read: Callable[[str], dict] = _api
-) -> list[dict]:
-    """Return decided main runs, optionally resolving the latest verdict across reruns."""
-    total = None
-    for page in range(1, 11):
-        query = "?branch=main&event=push&"
-        query += f"per_page=100&page={page}" if latest else "status=completed&per_page=30"
-        listing = read(f"/repos/{repo}/actions/workflows/{WORKFLOW}/runs{query}")
-        if not latest:
-            # A run coalesced away is cancelled and says nothing about main.
-            return [run for run in listing["workflow_runs"] if run["conclusion"] in DECIDED]
-        count = listing["total_count"]
-        batch = listing["workflow_runs"]
-        if (not isinstance(count, int) or count < 0 or not isinstance(batch, list)
-                or len(batch) != min(100, max(0, count - (page - 1) * 100))
-                or (total is not None and count != total)):
-            raise ValueError("main run history is incomplete or changed during pagination")
-        total = count
-        for run in batch:
-            verdict = _decided_attempt(repo, run, read)
-            if verdict is not None:
-                return [verdict]
-        if page * 100 >= total:
-            return []
-    raise ValueError("main verdict is beyond the 1000-run lookup bound")
+def main_runs(repo: str) -> list[dict]:
+    """Return main's recent decided runs, newest first."""
+    listing = _api(f"/repos/{repo}/actions/workflows/{WORKFLOW}/runs"
+                   "?branch=main&event=push&status=completed&per_page=30")
+    # A run coalesced away is cancelled and says nothing about main.
+    return [run for run in listing["workflow_runs"] if run["conclusion"] in DECIDED]
 
 
 def state(args: argparse.Namespace) -> int:
