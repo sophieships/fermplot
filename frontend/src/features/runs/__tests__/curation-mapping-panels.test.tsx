@@ -1,8 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CurationPanel } from '../components/curation-panel';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
+import { renderWithProviders as render } from './test-utils';
+
+vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 vi.mock('@/lib/api/endpoints/curation', () => ({
   curationAPI: {
