@@ -136,7 +136,7 @@ describe('Experiment library', () => {
     const [first, second] = tableRows();
     expect(within(first).getByText('Active')).toBeInTheDocument();
     expect(within(first).getAllByRole('cell')[2]).toHaveTextContent('4');
-    expect(within(second).getByText('Legacy')).toBeInTheDocument();
+    expect(within(second).getByText('Unclassified')).toBeInTheDocument();
     expect(screen.getByText('experiments in this workspace')).toBeInTheDocument();
     expect(lastListParams()).toEqual({ limit: 50, offset: 0 });
   });

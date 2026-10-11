@@ -148,7 +148,7 @@ export function processStatusMeta(status: string): StatusMeta {
 const EXPERIMENT_STATUS_META: Record<string, StatusMeta> = {
   planned: { ...RUN_STATUS_META[RunStatus.DRAFT], label: 'Planned' },
   completed: RUN_STATUS_META[RunStatus.COMPLETED],
-  legacy: { ...UNKNOWN_STATUS_META, label: 'Legacy' },
+  legacy: { ...UNKNOWN_STATUS_META, label: 'Unclassified' },
   active: {
     label: 'Active',
     textClass: 'text-info',

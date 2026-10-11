@@ -178,8 +178,8 @@ function ExportSession({
                   value={format}
                   onChange={(event) => setFormat(event.target.value as 'json' | 'csv')}
                 >
-                  <option value="json">JSON · full selected design and provenance</option>
-                  <option value="csv">CSV · typed conditions and unit context</option>
+                  <option value="json">JSON</option>
+                  <option value="csv">CSV</option>
                 </select>
               </div>
               <fieldset className="space-y-2">
