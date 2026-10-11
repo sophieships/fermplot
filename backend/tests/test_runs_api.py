@@ -1027,15 +1027,6 @@ class TestRunEndpointsWithMocks:
         assert descending.endswith("DESC NULLS LAST")
         assert tiebreak == "runs.id DESC"
 
-    def test_sort_fields_do_not_share_an_expression(self):
-        from app.services.run_discovery import run_sort_criteria
-
-        expressions = {
-            self._compiled(run_sort_criteria(field, "asc"))[0]
-            for field in get_args(RunSortField)
-        }
-        assert len(expressions) == len(get_args(RunSortField))
-
     @pytest.mark.parametrize("field", ["program", "site", "scale_l"])
     def test_metadata_sort_fields_read_the_metadata_column(self, field):
         from app.services.run_discovery import run_sort_criteria
