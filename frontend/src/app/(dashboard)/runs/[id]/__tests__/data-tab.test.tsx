@@ -369,6 +369,16 @@ describe('DataTab default view', () => {
     expect(panelMetrics()).toEqual(['Optical Density (600nm)']);
   });
 
+  it.each([
+    ['a cap note, since the cap did not bite', 'metric-cap-note'],
+    ['the overlay chart, which is the exception', 'run-overlay-chart'],
+  ])('shows no %s', async (_, testId) => {
+    renderTab();
+
+    await screen.findAllByTestId('metric-panel');
+    expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+  });
+
   it('links the preset panels with shared bounds, ordered colors and removable chips', async () => {
     state.search = 'preset=process';
     renderTab();
@@ -845,13 +855,6 @@ describe('DataTab controls', () => {
     expect(screen.getByTestId('metric-cap-note')).toHaveTextContent('5 are not plotted');
   });
 
-  it('says nothing about a cap that did not bite', async () => {
-    renderTab();
-    await screen.findAllByTestId('metric-panel');
-
-    expect(screen.queryByTestId('metric-cap-note')).not.toBeInTheDocument();
-  });
-
   it('offers only the four presets while the chips match one', async () => {
     renderTab();
     await screen.findAllByTestId('metric-panel');
@@ -900,13 +903,6 @@ describe('DataTab controls', () => {
 });
 
 describe('DataTab overlay', () => {
-  it('is the exception, not the default', async () => {
-    renderTab();
-
-    await screen.findAllByTestId('metric-panel');
-    expect(screen.queryByTestId('run-overlay-chart')).not.toBeInTheDocument();
-  });
-
   it('replaces the grid with one chart when the URL asks for it', async () => {
     state.search = 'layout=overlay&preset=process';
     renderTab();
