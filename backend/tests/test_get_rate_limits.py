@@ -22,7 +22,7 @@ from tests.db_doubles import FakeQuery
 
 RUN_ID = "00000000-0000-4000-8000-000000000001"
 PATHS = [
-    "/api/data/file-1",
+    f"/api/data/{RUN_ID}",
     "/api/runs",
     f"/api/runs/{RUN_ID}",
     f"/api/runs/{RUN_ID}/data?series_representation=acquisition-v1",
@@ -34,8 +34,8 @@ PATHS = [
     "/api/settings/timezone/default",
     "/api/docs/schema",
     "/api/docs/schema/tables",
-    "/api/runs/run-1/ingestions",
-    "/api/ingestions/job-1",
+    f"/api/runs/{RUN_ID}/ingestions",
+    f"/api/ingestions/{RUN_ID}",
     f"/api/runs/{RUN_ID}/curation-actions",
 ]
 
