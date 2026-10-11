@@ -548,6 +548,33 @@ describe('CompareView', () => {
     expect(panel).toHaveTextContent('1 series excluded from this axis: run_b reports mg/L');
   });
 
+  it('splits a run with a different stored unit into its own panel when asked', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.compare).mockResolvedValue(
+      comparison([
+        series(RUN_A),
+        series(RUN_B, {
+          unit: 'mg/L',
+          descriptor: fixtureDescriptor(RUN_B, { unit_symbol: 'mg/L' }),
+        }),
+      ]) as never
+    );
+    const view = renderView(<CompareView />);
+    await screen.findByTestId('metric-panel');
+
+    await user.click(screen.getByRole('radio', { name: 'Split panels' }));
+    mockSearchParams = new URLSearchParams(
+      (mockReplace.mock.lastCall?.[0] as string).split('?')[1]
+    );
+    view.rerender(<CompareView />);
+
+    await waitFor(() => expect(screen.getAllByTestId('metric-panel')).toHaveLength(2));
+    expect(screen.getByRole('radio', { name: 'Split panels' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+  });
+
   it('offers Custom only once the plotted metrics match no preset, already selected', async () => {
     const base = comparison([series(RUN_A), series(RUN_B)]);
     vi.mocked(runsAPI.compare).mockResolvedValue({
