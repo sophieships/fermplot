@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Protocol
 
 from app.db.database import SessionLocal
@@ -27,7 +27,7 @@ REGION_ENVS = ("AWS_REGION", "AWS_DEFAULT_REGION")
 CONFIGURATION_SET_ENV = "EMAIL_SES_CONFIGURATION_SET"
 
 DEFAULT_BACKEND = "console"
-DEFAULT_FROM = "FermPlot <noreply@fermplot.com>"
+DEFAULT_FROM = "fermPlot <noreply@fermplot.com>"
 DEFAULT_NOTIFY_TO = "sophie@fermplot.com"
 DEFAULT_PUBLIC_APP_URL = "https://alpha.fermplot.com"
 DEFAULT_REGION = "us-east-1"
@@ -158,6 +158,11 @@ def send_email(
         return False
 
 
+def _expiry_in_words(expires_at: datetime) -> str:
+    moment = expires_at.astimezone(UTC)
+    return f"on {moment.day} {moment:%B %Y} at {moment:%H:%M} UTC"
+
+
 def access_request_notification(
     *,
     display_name: str,
@@ -167,9 +172,9 @@ def access_request_notification(
     requested_at: datetime,
 ) -> tuple[str, str]:
     """Render the subject and body that tell an administrator about a request."""
-    subject = f"[FermPlot] Access request from {display_name} <{email}>"
+    subject = f"[fermPlot] Access request from {display_name} <{email}>"
     lines = [
-        "Someone asked for access to FermPlot.",
+        "Someone asked for access to fermPlot.",
         "",
         f"Name:         {display_name}",
         f"Email:        {email}",
@@ -189,15 +194,15 @@ def invite_message(
     expires_at: datetime,
 ) -> tuple[str, str]:
     """Render the subject and body that carry an invite link to its recipient."""
-    subject = "You're approved for the FermPlot beta"
+    subject = "You're approved for fermPlot"
     lines = [
         f"Hi {display_name},",
         "",
-        "Your FermPlot access request was approved.",
+        "Your fermPlot access request was approved.",
         "",
         f"Set your password and sign in: {invite_url}",
         "",
-        f"This link expires {expires_at.isoformat(timespec='seconds')}.",
+        f"This link expires {_expiry_in_words(expires_at)}.",
         "This link can be used once.",
     ]
     return subject, "\n".join(lines) + "\n"
@@ -215,15 +220,15 @@ def password_reset_message(
     expires_at: datetime,
 ) -> tuple[str, str]:
     """Render the subject and body that carry a password-reset link to its recipient."""
-    subject = "Reset your FermPlot password"
+    subject = "Reset your fermPlot password"
     lines = [
         f"Hi {display_name},",
         "",
-        "Someone asked to reset the password for your FermPlot account.",
+        "Someone asked to reset the password for your fermPlot account.",
         "",
         f"Choose a new password: {reset_url}",
         "",
-        f"This link expires {expires_at.isoformat(timespec='seconds')}.",
+        f"This link expires {_expiry_in_words(expires_at)}.",
         "This link can be used once.",
         "",
         "If you did not ask for this, ignore this message; your password is unchanged.",

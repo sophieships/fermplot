@@ -3,7 +3,7 @@
 import logging
 import sys
 import types
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -86,7 +86,7 @@ def _install_fake_boto3(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False) 
 
 def test_ses_backend_sends_through_sesv2(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("EMAIL_BACKEND", "ses")
-    monkeypatch.setenv("EMAIL_FROM", "FermPlot <noreply@fermplot.com>")
+    monkeypatch.setenv("EMAIL_FROM", "fermPlot <noreply@fermplot.com>")
     monkeypatch.setenv("AWS_REGION", "eu-west-1")
     calls = _install_fake_boto3(monkeypatch)
 
@@ -95,7 +95,7 @@ def test_ses_backend_sends_through_sesv2(monkeypatch: pytest.MonkeyPatch):
     assert sent is True
     assert calls[0] == {"_service": "sesv2", "_region": "eu-west-1"}
     request = calls[1]
-    assert request["FromEmailAddress"] == "FermPlot <noreply@fermplot.com>"
+    assert request["FromEmailAddress"] == "fermPlot <noreply@fermplot.com>"
     assert request["Destination"] == {"ToAddresses": ["person@example.com"]}
     assert request["Content"]["Simple"]["Subject"]["Data"] == "Subject"
     assert request["Content"]["Simple"]["Body"]["Text"]["Data"] == "Body"
@@ -163,7 +163,7 @@ def test_notification_names_the_requester_and_the_review_page(monkeypatch: pytes
         requested_at=datetime(2026, 8, 23, 12, 0, tzinfo=UTC),
     )
 
-    assert subject == "[FermPlot] Access request from Ada Lovelace <ada@example.com>"
+    assert subject == "[fermPlot] Access request from Ada Lovelace <ada@example.com>"
     assert "Analytical Engines" in body
     assert "Evaluating for our lab" in body
     assert "https://beta.example/admin/access-requests" in body
@@ -186,12 +186,12 @@ def test_invite_message_carries_the_link_and_the_expiry():
     subject, body = invite_message(
         display_name="Ada",
         invite_url="https://beta.example/invite/accept?token=abc",
-        expires_at=datetime(2026, 8, 30, 12, 0, tzinfo=UTC),
+        expires_at=datetime(2026, 10, 16, 4, 45, 35, tzinfo=UTC),
     )
 
-    assert subject == "You're approved for the FermPlot beta"
+    assert subject == "You're approved for fermPlot"
     assert "https://beta.example/invite/accept?token=abc" in body
-    assert "2026-08-30" in body
+    assert "This link expires on 16 October 2026 at 04:45 UTC." in body
     assert "used once" in body
 
 
@@ -199,11 +199,11 @@ def test_password_reset_message_carries_the_link_the_expiry_and_the_ignore_line(
     subject, body = password_reset_message(
         display_name="Ada",
         reset_url="https://beta.example/reset-password?token=abc",
-        expires_at=datetime(2026, 8, 30, 12, 0, tzinfo=UTC),
+        expires_at=datetime(2026, 8, 30, 14, 0, tzinfo=timezone(timedelta(hours=2))),
     )
 
-    assert subject == "Reset your FermPlot password"
+    assert subject == "Reset your fermPlot password"
     assert "https://beta.example/reset-password?token=abc" in body
-    assert "2026-08-30" in body
+    assert "This link expires on 30 August 2026 at 12:00 UTC." in body
     assert "used once" in body
     assert "did not ask for this" in body
