@@ -86,6 +86,10 @@ it('renders the edition at a mobile viewport with table scrolling inside the evi
   for (const table of within(article).getAllByRole('table'))
     expect(table.closest('.overflow-x-auto')).not.toBeNull();
   expect(screen.getByText('Sources newer')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Titer study, edition 1' })).toHaveAttribute(
+    'href',
+    `/boards/${response.data.manifest.board_id}`
+  );
   expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
   expect(artifactsAPI.materialization).not.toHaveBeenCalled();
 });

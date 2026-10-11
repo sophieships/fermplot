@@ -71,7 +71,7 @@ export default function ReportsView() {
                     </TableCell>
                     <TableCell>
                       <Link className="text-primary underline" href={`/boards/${item.board_id}`}>
-                        Board {item.board_id}
+                        {item.title}
                       </Link>
                       <p className="text-muted-foreground text-xs">
                         Revision {item.board_revision}

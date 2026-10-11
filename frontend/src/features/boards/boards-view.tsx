@@ -101,7 +101,6 @@ function BoardRow({ board }: { board: BoardRead }) {
         <Link href={`/boards/${board.id}`} className="hover:underline focus-visible:underline">
           {board.title}
         </Link>
-        <span className="text-muted-foreground mt-1 block text-xs break-all">{board.id}</span>
       </TableCell>
       <TableCell className="align-top">{MODE_LABELS[board.mode]}</TableCell>
       <TableCell className="text-right align-top font-mono tabular-nums">

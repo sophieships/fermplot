@@ -74,9 +74,10 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
               {new Date(manifest.published_at).toLocaleString('en-US', { timeZone: 'UTC' })} UTC
             </time>
           </p>
-          <p className="break-all">
+          <p>
+            Board{' '}
             <Link className="text-primary underline" href={`/boards/${manifest.board_id}`}>
-              Board {manifest.board_id}
+              {manifest.title}
             </Link>{' '}
             · revision {manifest.board_revision}
           </p>
