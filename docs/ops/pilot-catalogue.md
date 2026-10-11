@@ -47,3 +47,24 @@ strict global audit entry naming the operator. `--activate` also points the sing
 An identical plan reuses its registration. There is no HTTP route for this and no seeded
 plan; the command exits nonzero and writes nothing when validation finds issues. Any
 catalogue change stales every registration; review, register and activate again.
+
+## Approving pH and OD600 as unitless
+
+pH and OD600 sources usually report no unit, so their observations are withheld with
+`reported_unit_missing`. A workspace admin can confirm a run's withheld pH or OD600
+observations from its Data tab, but only for metrics the active plan approves as
+dimensionless; the tab offers no review for any other metric
+([contract](../contracts/scientific-unit-evidence.md)). To allow it, the reviewing
+scientist adds one approval per metric to the deployment's plan, with the metric IDs
+from the snapshot:
+
+```json
+{"metric_id": "<ph id>", "canonical_unit_id": null, "dimensionless": true, "source_unit_ids": [], "rationale": "pH is a logarithmic activity scale with no unit."}
+{"metric_id": "<od_600 id>", "canonical_unit_id": null, "dimensionless": true, "source_unit_ids": [], "rationale": "OD600 is an absorbance, a ratio with no unit."}
+```
+
+Both metrics must be active, reviewed and numeric, with no default unit; validation
+reports `metric_unavailable` or `canonical_target_mismatch` otherwise. Keep the plan's
+other approvals, set `reviewer` and `reviewed_at` for this review, validate, then
+register and activate it with the commands above. Activation replaces the previously
+active registration.
