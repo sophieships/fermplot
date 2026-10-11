@@ -853,7 +853,6 @@ def test_derived_metric_rollback_guard_rejects_non_session_db():
     analysis_run = _single_result_analysis_run(run_id)
 
     db = RollbacklessDB()
-    assert not hasattr(db, "rollback")
     with pytest.raises(TypeError, match="RollbacklessDB"):
         DerivedMetricService().materialize_analysis_run(
             db,

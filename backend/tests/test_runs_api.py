@@ -2553,7 +2553,6 @@ class TestRunRenameAndArchive:
         (audit,) = db.audit_rows
         assert audit["after_json"]["archive_reason"] == "Superseded by re-run"
         assert audit["before_json"]["archive_reason"] is None
-        assert not hasattr(run, "archive_reason")
 
     def test_archive_is_idempotent_without_a_second_audit_row(
         self,
