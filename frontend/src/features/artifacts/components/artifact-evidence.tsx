@@ -201,7 +201,6 @@ function EvidenceChart({ chart, render }: { chart: RenderChart; render: Evidence
       <h3 className="font-medium">{chart.metricLabel}</h3>
       <ChartLegend chart={chart} hidden={hidden} onToggle={toggle} />
       <ArtifactChartCanvas chart={drawn} render={render} />
-      <p className="text-muted-foreground text-center text-xs">{chart.xAxisLabel}</p>
     </section>
   );
 }

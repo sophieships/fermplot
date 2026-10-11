@@ -34,6 +34,7 @@ export function artifactChartOption(
     xDomain: chart.xDomain,
     plotWidthPx: Math.max(options.width, PANEL_WIDTH),
     xMode: chart.xMode,
+    xAxisName: chart.xAxisLabel,
     clockOriginMs: chart.clockOriginMs,
     clock: { locale: options.locale, timeZone: options.timeZone },
     theme: options.theme,

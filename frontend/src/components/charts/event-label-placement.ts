@@ -6,117 +6,103 @@ export const PANEL_Y_GUTTER_PX = 44;
 export const PANEL_RIGHT_PX = 8;
 export const PANEL_LABEL_SIZE_PX = 12;
 
-// A vertical markLine runs bottom-to-top, so ECharts' vertical alignment names are its
-// horizontal label sides.
-const EVENT_LABEL_RIGHT_OF_RULE = 'insideEndBottom';
-const EVENT_LABEL_LEFT_OF_RULE = 'insideEndTop';
-type EventLabelPosition = typeof EVENT_LABEL_LEFT_OF_RULE | typeof EVENT_LABEL_RIGHT_OF_RULE;
-
+export const EVENT_LABEL_SIZE_PX = 11;
+const EVENT_LABEL_ROW_PX = EVENT_LABEL_SIZE_PX + 2;
+const EVENT_LABEL_ROWS = 2;
+// Between the plot's top edge and the first row's baseline.
+const EVENT_LABEL_LIFT_PX = 4;
+/** The band above the plot the labels are drawn in. */
+export const EVENT_LABEL_STRIP_PX = EVENT_LABEL_LIFT_PX + EVENT_LABEL_ROWS * EVENT_LABEL_ROW_PX;
+export const EVENT_LABEL_PAD_PX = 3;
+const EVENT_LABEL_GAP_PX = 2;
 const EVENT_LABEL_FLIP_FRACTION = 0.75;
-export const EVENT_LABEL_PAD_PX = 2;
-const EVENT_LABEL_GAP_PX = 4;
-const EVENT_LABEL_BAND_WIDTH_PX = PANEL_LABEL_SIZE_PX + 2 * EVENT_LABEL_PAD_PX;
-// The half pixel clears the 1px rule stroke after ECharts snaps it to a device pixel.
-const EVENT_LABEL_DISTANCE_PX = EVENT_LABEL_BAND_WIDTH_PX / 2 + 0.5;
 
-export interface EventLabelPlacement extends RunEventMarker {
-  position: EventLabelPosition;
-  /** ECharts `[along rule, away from rule]` distance, in px. */
-  distance: [number, number];
-}
-
-interface EventLabelBox {
+/** The plot's horizontal insets from the canvas edges, in px. */
+export interface PlotInsets {
   left: number;
   right: number;
-  top: number;
-  bottom: number;
+}
+
+const PANEL_INSETS: PlotInsets = { left: PANEL_Y_GUTTER_PX, right: PANEL_RIGHT_PX };
+
+export interface EventLabelPlacement extends RunEventMarker {
+  /** The label's side of its rule: `left` aligned text runs to the right of it. */
+  align: 'left' | 'right';
+  /** 0 is the row nearest the plot. */
+  row: number;
 }
 
 export function estimatedTextLengthPx(label: string): number {
-  return label.length * 0.6 * PANEL_LABEL_SIZE_PX;
+  return label.length * 0.6 * EVENT_LABEL_SIZE_PX;
 }
 
-function boxesIntersect(left: EventLabelBox, right: EventLabelBox): boolean {
-  return (
-    left.left < right.right &&
-    right.left < left.right &&
-    left.top < right.bottom &&
-    right.top < left.bottom
-  );
-}
-
+/**
+ * Horizontal labels in rows above the plot: each beside its rule, flipped to the rule's
+ * left near the right edge or when the right side is taken, and lifted a row when both
+ * sides collide with a label already placed.
+ */
 export function placeEventLabels(
   rules: readonly RunEventMarker[],
   xDomain: readonly [number, number],
-  plotWidthPx: number
+  plotWidthPx: number,
+  insets: PlotInsets = PANEL_INSETS
 ): EventLabelPlacement[] {
   const [from, to] = xDomain;
   const span = to - from;
-  const plotRightPx = plotWidthPx - PANEL_RIGHT_PX;
-  const plotSpanPx = plotRightPx - PANEL_Y_GUTTER_PX;
-  const placed: Array<{ placement: EventLabelPlacement; box: EventLabelBox }> = [];
+  const plotLeftPx = insets.left;
+  const plotRightPx = plotWidthPx - insets.right;
+  const placed: Array<{ placement: EventLabelPlacement; left: number; right: number }> = [];
 
   for (const rule of [...rules].sort((left, right) => left.hours - right.hours)) {
     const fraction = span > 0 ? (rule.hours - from) / span : 0;
-    const rulePx = PANEL_Y_GUTTER_PX + fraction * plotSpanPx;
-    const preferred =
-      span > 0 && fraction > EVENT_LABEL_FLIP_FRACTION
-        ? EVENT_LABEL_LEFT_OF_RULE
-        : EVENT_LABEL_RIGHT_OF_RULE;
-    const other =
-      preferred === EVENT_LABEL_RIGHT_OF_RULE
-        ? EVENT_LABEL_LEFT_OF_RULE
-        : EVENT_LABEL_RIGHT_OF_RULE;
-    const candidate = (position: EventLabelPosition, top: number) => {
-      const innerEdge =
-        rulePx +
-        (position === EVENT_LABEL_RIGHT_OF_RULE
-          ? EVENT_LABEL_DISTANCE_PX
-          : -EVENT_LABEL_DISTANCE_PX);
-      const right =
-        position === EVENT_LABEL_RIGHT_OF_RULE
-          ? innerEdge + PANEL_LABEL_SIZE_PX + EVENT_LABEL_PAD_PX
-          : innerEdge + EVENT_LABEL_PAD_PX;
-      const box = {
-        left: right - EVENT_LABEL_BAND_WIDTH_PX,
-        right,
-        top,
-        bottom: top + estimatedTextLengthPx(rule.label),
-      };
-      return {
-        placement: {
-          ...rule,
-          position,
-          // The first distance component becomes positive SVG translate-y after rotation.
-          distance: [EVENT_LABEL_DISTANCE_PX + top, EVENT_LABEL_DISTANCE_PX] as [number, number],
-        },
-        box,
-      };
+    const rulePx = plotLeftPx + fraction * (plotRightPx - plotLeftPx);
+    const width = estimatedTextLengthPx(rule.label);
+    const preferred = fraction > EVENT_LABEL_FLIP_FRACTION ? 'right' : 'left';
+    const other = preferred === 'left' ? 'right' : 'left';
+    const candidate = (align: 'left' | 'right', row: number) => {
+      const left = align === 'left' ? rulePx + EVENT_LABEL_PAD_PX : rulePx - EVENT_LABEL_PAD_PX - width;
+      return { placement: { ...rule, align, row }, left, right: left + width };
     };
-    const stackedTop = (position: EventLabelPosition) => {
-      const { box } = candidate(position, 0);
-      return placed.reduce(
-        (bottom, prior) =>
-          box.left < prior.box.right && prior.box.left < box.right
-            ? Math.max(bottom, prior.box.bottom + EVENT_LABEL_GAP_PX)
-            : bottom,
-        0
-      );
-    };
-    const candidates = [
-      candidate(preferred, 0),
-      candidate(other, 0),
-      candidate(preferred, stackedTop(preferred)),
-      candidate(other, stackedTop(other)),
-    ];
-    const chosen = candidates.find(
-      ({ box }) =>
-        box.left >= PANEL_Y_GUTTER_PX &&
-        box.right <= plotRightPx &&
-        placed.every((prior) => !boxesIntersect(box, prior.box))
+    const candidates = Array.from({ length: EVENT_LABEL_ROWS }, (_, row) => [
+      candidate(preferred, row),
+      candidate(other, row),
+    ]).flat();
+    const overlapPx = (entry: (typeof candidates)[number]) =>
+      placed
+        .filter((prior) => prior.placement.row === entry.placement.row)
+        .reduce(
+          (total, prior) =>
+            total +
+            Math.max(
+              0,
+              Math.min(entry.right, prior.right) -
+                Math.max(entry.left, prior.left) +
+                EVENT_LABEL_GAP_PX
+            ),
+          0
+        );
+    const inside = candidates.filter(
+      (entry) => entry.left >= plotLeftPx && entry.right <= plotRightPx
     );
-    placed.push(chosen === undefined ? candidates[0] : chosen);
+    // When every slot collides, the one that covers least of its neighbours.
+    const chosen = (inside.length > 0 ? inside : candidates).reduce((best, entry) =>
+      overlapPx(entry) < overlapPx(best) ? entry : best
+    );
+    placed.push(chosen);
   }
 
   return placed.map(({ placement }) => placement);
+}
+
+/** The per-rule markLine label that draws a placement in the strip above the plot. */
+export function eventLabelOption({ align, row }: Pick<EventLabelPlacement, 'align' | 'row'>) {
+  return {
+    position: 'end' as const,
+    align,
+    distance: [0, EVENT_LABEL_LIFT_PX + row * EVENT_LABEL_ROW_PX] as [number, number],
+    padding:
+      align === 'left'
+        ? ([0, 0, 0, EVENT_LABEL_PAD_PX] as [number, number, number, number])
+        : ([0, EVENT_LABEL_PAD_PX, 0, 0] as [number, number, number, number]),
+  };
 }

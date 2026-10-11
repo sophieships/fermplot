@@ -12,7 +12,7 @@ import type { ECharts } from 'echarts/core';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import {
@@ -45,6 +45,8 @@ const AXIS_SIDES = ['left', 'right'] as const;
 const HOVER_CARD_WIDTH_PX = 304;
 const HOVER_CARD_MARGIN_PX = 8;
 const HOVER_CARD_OFFSET_PX = 12;
+// The design's content width, until the chart has been measured.
+const OVERLAY_FALLBACK_WIDTH_PX = 900;
 
 interface CompareOverlayProps {
   panels: readonly CohortPanel[];
@@ -68,10 +70,36 @@ export function CompareOverlay({
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
 
+  const plotRef = useRef<HTMLDivElement>(null);
+  const [plotWidthPx, setPlotWidthPx] = useState(OVERLAY_FALLBACK_WIDTH_PX);
+
+  useLayoutEffect(() => {
+    const element = plotRef.current;
+    if (!element) return;
+    const measure = (width: number) => {
+      if (width > 0) setPlotWidthPx(width);
+    };
+    measure(element.clientWidth);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) measure(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   const { axes, leftBehind } = useMemo(() => overlayAxisGroup(panels), [panels]);
   const option = useMemo(
-    () => buildCompareOverlayOption({ panels, xDomain, xMode, clockOriginMs, eventBands, theme }),
-    [panels, xDomain, xMode, clockOriginMs, eventBands, theme]
+    () =>
+      buildCompareOverlayOption({
+        panels,
+        xDomain,
+        xMode,
+        clockOriginMs,
+        eventBands,
+        theme,
+        plotWidthPx,
+      }),
+    [panels, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx]
   );
 
   const cursorRef = useRef(setCursorHours);
@@ -171,6 +199,7 @@ export function CompareOverlay({
         ))}
       </header>
       <div
+        ref={plotRef}
         className="mt-1"
         role="img"
         aria-label={`${plotted.length} metrics for ${countLabel(runCount, 'run')} on one axis group`}

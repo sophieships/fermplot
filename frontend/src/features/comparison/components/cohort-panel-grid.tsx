@@ -15,6 +15,7 @@ import {
   cohortPanelFootnote,
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
+import { cohortPanelXAxisName } from '@/features/comparison/lib/compare-alignment';
 import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import { countLabel, pluralize } from '@/lib/count-label';
@@ -121,6 +122,7 @@ export function CohortPanelGrid({
         xDomain: cohortCoordinateDomain(panels, panel.coordinateKey) ?? xDomain,
         yDomain: panel.yDomain,
         xMode,
+        xAxisName: cohortPanelXAxisName(panel),
         clockOriginMs,
       })),
     [panels, eventBands, xDomain, xMode, clockOriginMs]

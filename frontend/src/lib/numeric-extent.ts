@@ -14,3 +14,64 @@ export function numericExtent(values: readonly number[]): [number, number] | nul
   }
   return [min, max];
 }
+
+/** A value-axis range on whole steps of 1, 2 or 5 × 10ⁿ, and that step. */
+export interface NiceAxisExtent {
+  min: number;
+  max: number;
+  interval: number;
+}
+
+// Above the data maximum only: a curve at its maximum otherwise runs along the plot border,
+// and padding the minimum would push a zero baseline below zero.
+const NICE_HEADROOM = 0.05;
+
+function niceStep(rough: number): number {
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  return [1, 2, 5].map((factor) => factor * magnitude).find((step) => step >= rough) ?? 10 * magnitude;
+}
+
+// `0.1 * 3` is `0.30000000000000004`; an axis bound that long prints as a tick label.
+function snap(value: number): number {
+  return Number(value.toPrecision(12));
+}
+
+function paddedExtent([min, max]: readonly [number, number]): [number, number] {
+  if (min === max) {
+    const pad = Math.abs(min) > 0 ? Math.abs(min) * 0.1 : 1;
+    return [min - pad, max + pad];
+  }
+  return [min, max + (max - min) * NICE_HEADROOM];
+}
+
+/** `extent` with headroom, widened to about `ticks` round steps. */
+export function niceExtent(
+  extent: readonly [number, number] | null,
+  ticks = 3
+): NiceAxisExtent | null {
+  if (!extent || !Number.isFinite(extent[0]) || !Number.isFinite(extent[1])) return null;
+  const [low, high] = paddedExtent(extent);
+  const interval = niceStep((high - low) / ticks);
+  return {
+    min: snap(Math.floor(low / interval) * interval),
+    max: snap(Math.ceil(high / interval) * interval),
+    interval,
+  };
+}
+
+/** `extent` with headroom on exactly `intervals` round steps, so two axes share gridlines. */
+export function alignedNiceExtent(
+  extent: readonly [number, number] | null,
+  intervals: number
+): NiceAxisExtent | null {
+  if (!extent || !Number.isFinite(extent[0]) || !Number.isFinite(extent[1])) return null;
+  const [low, high] = paddedExtent(extent);
+  let interval = niceStep((high - low) / intervals);
+  for (;;) {
+    const min = Math.floor(low / interval) * interval;
+    if (min + intervals * interval >= high) {
+      return { min: snap(min), max: snap(min + intervals * interval), interval };
+    }
+    interval = niceStep(interval * 1.5);
+  }
+}

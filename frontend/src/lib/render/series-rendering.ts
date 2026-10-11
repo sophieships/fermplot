@@ -2,6 +2,7 @@ import type { FlaggedPoint } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { gapAwareSeries } from '@/lib/chart-rules';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { frameAxisName } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { formatMetricLabel, formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
@@ -178,15 +179,6 @@ function phaseBands(
     .sort((left, right) => left.from - right.from);
 }
 
-/** What the x axis measures, in the reader's words rather than the stored frame. */
-function xAxisLabel(series: SeriesEvidence): string {
-  if (series.frame === 'absolute') return 'Clock time';
-  if (series.frame === 'anchor_relative' && series.anchor_event_type) {
-    return `Hours from ${(humanizeCode(series.anchor_event_type) || series.anchor_event_type).toLowerCase()}`;
-  }
-  return 'Elapsed hours';
-}
-
 export function seriesCharts(payload: SeriesPayload): RenderChart[] {
   const groups = new Map<string, SeriesEvidence[]>();
   for (const series of payload.series) {
@@ -205,7 +197,7 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
       unit: first.unit,
       frame: first.frame,
       anchorEventType: first.anchor_event_type,
-      xAxisLabel: xAxisLabel(first),
+      xAxisLabel: frameAxisName(first.frame, first.anchor_event_type),
       xDomain: domain(members),
       xMode: absolute ? ('clock' as const) : ('relative' as const),
       clockOriginMs: absolute ? 0 : null,

@@ -5,7 +5,11 @@ import type { ScientificProvenance } from '@/components/charts/chart-export-prov
 import { useCallback, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { logError } from '@/lib/error-utils';
-import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
+import {
+  alignmentAxisMode,
+  cohortPanelXAxisName,
+  type CompareAlignment,
+} from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
 import {
   downloadCohortBundleCsv,
@@ -77,6 +81,7 @@ export function useCompareExports({
               xDomain,
               yDomain: panel.yDomain,
               xMode: axisMode,
+              xAxisName: cohortPanelXAxisName(panel),
               // Clock mode already plots hours since the epoch, so its origin is zero.
               clockOriginMs: axisMode === 'clock' ? 0 : null,
             },

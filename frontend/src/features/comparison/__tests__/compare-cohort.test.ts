@@ -11,7 +11,6 @@ import {
   cohortPanels,
   cohortUnitNote,
   cohortXDomain,
-  niceExtent,
   panelUnit,
 } from '../lib/compare-cohort';
 
@@ -149,7 +148,7 @@ describe('cohortPanels — unit reconciliation', () => {
 });
 
 describe('cohortPanels — the shared extent', () => {
-  it('is the union of the plotted runs, rounded out to a tick step', () => {
+  it('is the union of the plotted runs', () => {
     const [panel] = panelsOf([
       series(RUN_A, {
         points: [
@@ -165,8 +164,7 @@ describe('cohortPanels — the shared extent', () => {
       }),
     ]);
 
-    // 0.4–8.7 over three ticks is a rough step of 2.77, which rounds up to 5.
-    expect(panel.yDomain).toEqual([0, 10]);
+    expect(panel.yDomain).toEqual([0.4, 8.7]);
   });
 
   it('ignores a run strict units kept off the panel', () => {
@@ -187,20 +185,6 @@ describe('cohortPanels — the shared extent', () => {
     ]);
 
     expect(panel.yDomain?.[1]).toBeLessThan(10);
-  });
-});
-
-describe('niceExtent', () => {
-  it('expands to whole tick steps so the shared axis has round labels', () => {
-    expect(niceExtent([0.273, 24.881])).toEqual([0, 30]);
-  });
-
-  it('gives a flat series a band it is visible in', () => {
-    expect(niceExtent([37, 37])).toEqual([33.3, 40.7]);
-  });
-
-  it('has no extent for nothing', () => {
-    expect(niceExtent(null)).toBeNull();
   });
 });
 

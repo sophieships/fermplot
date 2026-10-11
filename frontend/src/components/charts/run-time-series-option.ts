@@ -23,8 +23,15 @@ import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement'
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { FLAGGED_MARKER_SYMBOLS, flaggedMarkerSeriesId } from './flagged-markers';
-import { runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
-import { axisLayout, axisTitle, drawnAxes, seriesColorFor } from './run-time-series-layout';
+import { plottedTimeExtent, runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
+import { EVENT_LABEL_STRIP_PX } from './event-label-placement';
+import {
+  axisLayout,
+  axisTitle,
+  drawnAxes,
+  seriesColorFor,
+  UNMEASURED_WIDTH_PX,
+} from './run-time-series-layout';
 import {
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
@@ -59,6 +66,13 @@ export const X_AXIS_BAND_PX = 26;
 const ZOOM_SLIDER_BAND_PX = 44;
 
 export const BOTTOM_BAND_PX = X_AXIS_BAND_PX + ZOOM_SLIDER_BAND_PX;
+
+// The toolbox icons end here; event labels go in a strip below them.
+const TOOLBOX_BOTTOM_PX = 42;
+
+// `containLabel` widens the margins by the tick labels, which a pure option cannot measure;
+// the event labels are placed against this usual width.
+const Y_TICK_LABEL_ALLOWANCE_PX = 32;
 
 // Canvas width, not viewport: deliberately not `useIsMobile`'s 768.
 const NARROW_LEGEND_MAX_WIDTH_PX = 600;
@@ -147,6 +161,10 @@ export interface RunTimeSeriesOptionInput {
   drawsZoomSlider?: boolean;
   /** Keyed by the layout axis `id`; an axis this omits is linear (#803). */
   axisScales?: ReadonlyMap<AxisId, YAxisScale>;
+  /** False when the caller names the series itself, as the run Overlay's header does. */
+  showLegend?: boolean;
+  /** Fixed x bounds, so the chart ends at the same hour as the panels beside it. */
+  xDomain?: readonly [number, number];
 }
 
 interface LogAdjustedSeries {
@@ -186,11 +204,74 @@ function applyLogScales(
   return { series: adjusted, omitted, drawnByAxisIndex };
 }
 
+function legendOption(
+  legendNames: string[],
+  theme: ChartTheme
+): Pick<RunTimeSeriesOption, 'legend' | 'media'> {
+  return {
+    legend: {
+      type: 'scroll',
+      left: 0,
+      right: 0,
+      top: 0,
+      textStyle: { color: theme.foreground },
+      // Explicit so the event annotation series gets no legend entry; `selected` is untouched.
+      // The overlay's flagged assay markers are annotations too, and are filtered out here.
+      data: legendNames,
+    },
+    // ECharts merges a matching media unit and never unmerges it (`model/Global.js`), so:
+    // no colour in either unit (it would outlive a theme toggle), and the query-less
+    // default must restate every key the narrow unit sets. A test pins the key sets.
+    media: [
+      {
+        query: { maxWidth: NARROW_LEGEND_MAX_WIDTH_PX },
+        option: {
+          legend: {
+            itemWidth: 18,
+            pageIconSize: 10,
+            textStyle: {
+              width: NARROW_LEGEND_LABEL_WIDTH_PX,
+              overflow: 'truncate',
+              ellipsis: '…',
+            },
+            tooltip: { show: true, confine: true },
+          },
+        },
+      },
+      {
+        option: {
+          legend: {
+            // ECharts' defaults, restated to undo the narrow unit; zrender's merge assigns
+            // `width: undefined` like any other own key.
+            itemWidth: 25,
+            pageIconSize: 15,
+            textStyle: {
+              width: undefined,
+              overflow: 'none',
+              ellipsis: '…',
+            },
+            tooltip: { show: false, confine: false },
+          },
+        },
+      },
+    ],
+  };
+}
+
 /** Build the ECharts option for a run's time series. Pure: it never reads the DOM. */
 export function buildRunTimeSeriesOption(
   data: RunDataResponse,
   layout: PlotLayout,
-  { theme, width, overlay, events, drawsZoomSlider = true, axisScales }: RunTimeSeriesOptionInput
+  {
+    theme,
+    width,
+    overlay,
+    events,
+    drawsZoomSlider = true,
+    axisScales,
+    showLegend = true,
+    xDomain,
+  }: RunTimeSeriesOptionInput
 ): RunTimeSeriesOption {
   const axisColor = theme.axis;
   const gridColor = theme.grid;
@@ -242,7 +323,14 @@ export function buildRunTimeSeriesOption(
     .map((entry) => entry.name);
   // Own series: a markLine on `series[0]` vanishes when the legend hides that series.
   // Appended last so the rules draw over the curves.
-  const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events), theme);
+  const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events), theme, {
+    xDomain: xDomain ?? plottedTimeExtent(data) ?? [0, 0],
+    plotWidthPx: width ?? UNMEASURED_WIDTH_PX,
+    insets: {
+      left: placement.gridLeft + Y_TICK_LABEL_ALLOWANCE_PX,
+      right: placement.gridRight + (multiAxis ? Y_TICK_LABEL_ALLOWANCE_PX : 0),
+    },
+  });
   const series = [...drawn.series, ...(eventSeries ? [eventSeries] : [])];
 
   const yAxis = visible.axes.map((axis, index) => ({
@@ -269,6 +357,7 @@ export function buildRunTimeSeriesOption(
   return {
     animation: CHART_ANIMATION,
     backgroundColor: 'transparent',
+    ...(showLegend ? legendOption(legendNames, theme) : {}),
     tooltip: {
       trigger: 'axis',
       formatter: (params: unknown) =>
@@ -282,16 +371,6 @@ export function buildRunTimeSeriesOption(
       backgroundColor: theme.card,
       borderColor: theme.grid,
       borderWidth: 1,
-    },
-    legend: {
-      type: 'scroll',
-      left: 0,
-      right: 0,
-      top: 0,
-      textStyle: { color: theme.foreground },
-      // Explicit so the event annotation series gets no legend entry; `selected` is untouched.
-      // The overlay's flagged assay markers are annotations too, and are filtered out here.
-      data: legendNames,
     },
     // No saveAsImage: the data tab's Export menu replaces it (#466).
     toolbox: {
@@ -308,51 +387,16 @@ export function buildRunTimeSeriesOption(
       left: placement.gridLeft,
       right: placement.gridRight,
       bottom: drawsZoomSlider ? BOTTOM_BAND_PX : X_AXIS_BAND_PX,
-      top: 50,
+      top: eventSeries ? TOOLBOX_BOTTOM_PX + EVENT_LABEL_STRIP_PX : 50,
       containLabel: true,
     },
     dataZoom: [
       { type: 'inside', start: 0, end: 100 },
       ...(drawsZoomSlider ? [{ type: 'slider' as const, start: 0, end: 100 }] : []),
     ],
-    // ECharts merges a matching media unit and never unmerges it (`model/Global.js`), so:
-    // no colour in either unit (it would outlive a theme toggle), and the query-less
-    // default must restate every key the narrow unit sets. A test pins the key sets.
-    media: [
-      {
-        query: { maxWidth: NARROW_LEGEND_MAX_WIDTH_PX },
-        option: {
-          legend: {
-            itemWidth: 18,
-            pageIconSize: 10,
-            textStyle: {
-              width: NARROW_LEGEND_LABEL_WIDTH_PX,
-              overflow: 'truncate',
-              ellipsis: '…',
-            },
-            tooltip: { show: true, confine: true },
-          },
-        },
-      },
-      {
-        option: {
-          legend: {
-            // ECharts' defaults, restated to undo the narrow unit; zrender's merge assigns
-            // `width: undefined` like any other own key.
-            itemWidth: 25,
-            pageIconSize: 15,
-            textStyle: {
-              width: undefined,
-              overflow: 'none',
-              ellipsis: '…',
-            },
-            tooltip: { show: false, confine: false },
-          },
-        },
-      },
-    ],
     xAxis: {
       ...baseValueAxis(),
+      ...(xDomain ? { min: xDomain[0], max: xDomain[1], scale: false } : {}),
       name: 'Time (h)',
       nameLocation: 'middle',
       nameGap: 30,
