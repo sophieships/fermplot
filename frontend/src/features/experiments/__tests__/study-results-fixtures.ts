@@ -6,6 +6,7 @@ import type {
   PreparedStudy,
 } from '@/lib/validation/prepared-study.schema';
 import type { ResponseJob } from '@/lib/validation/experiment-responses.schema';
+import type { ResponseHistoryEntry } from '@/lib/validation/response-history.schema';
 import type { PreparedSummary } from '@/lib/validation/study-summary.schema';
 
 const uuid = (seed: string) => `${seed.padEnd(8, '0')}-1111-4222-8333-444444444444`;
@@ -229,6 +230,46 @@ export function study(overrides: Partial<PreparedStudy> = {}): PreparedStudy {
       },
     ],
     rows: [run()],
+    ...overrides,
+  };
+}
+
+export function historyEntry(overrides: Partial<ResponseHistoryEntry> = {}): ResponseHistoryEntry {
+  return {
+    job_id: ids.job,
+    spec_version_id: ids.specVersion,
+    analysis_run_id: ids.analysisRun,
+    analysis_result_id: ids.analysisResult,
+    input_manifest_id: ids.manifest,
+    created_at: '2026-09-12T00:00:00Z',
+    is_current: false,
+    science: {
+      spec,
+      input_evidence: { digest: digest('f'), observation_count: 8, provenance_count: 1 },
+      scalar: cell().scalar!,
+      output_unit: outputUnit,
+      units: [outputUnit],
+      metric_id: ids.metric,
+      metric_name: 'Titer',
+      acquisition: null,
+      acquisition_reason: null,
+      eligible_acquisition_count: 1,
+      output_unit_reason: null,
+      window: evidence.window,
+      selected_count: 8,
+      resolver_exclusions: { observation_withheld: 1 },
+      run_origin_ts_utc: null,
+      run_origin_kind: null,
+    },
+    dependencies: {
+      run_data_revision: '7',
+      catalogue_epoch: '3',
+      plan_registration_id: ids.plan,
+      plan_digest: digest('b'),
+      evaluator_implementation_digest: digest('c'),
+      resolver_implementation_digest: digest('d'),
+    },
+    metadata: { runtime_python: '3.12', runtime_implementation: 'CPython' },
     ...overrides,
   };
 }
