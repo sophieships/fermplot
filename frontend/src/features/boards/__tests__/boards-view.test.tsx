@@ -48,6 +48,24 @@ describe('boards list', () => {
     renderWithProviders(<BoardsView />);
     expect(await screen.findByText(/Could not load boards/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('No board has been created in this workspace yet.')
+    ).not.toBeInTheDocument();
+  });
+
+  it('says no board is archived rather than that none was ever created', async () => {
+    list.mockResolvedValueOnce(boardPage([boardRead()]));
+    list.mockResolvedValue(boardPage([]));
+    renderWithProviders(<BoardsView />);
+    await screen.findByRole('link', { name: 'Strain review' });
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'State' }), 'Archived');
+
+    expect(await screen.findByText('No archived boards.')).toBeInTheDocument();
+    expect(
+      screen.queryByText('No board has been created in this workspace yet.')
+    ).not.toBeInTheDocument();
   });
 
   it('names the arrangement, the item count, the authorship and the template it came from', async () => {

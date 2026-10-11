@@ -206,7 +206,7 @@ export default function ArtifactsView() {
 
         {query.isPending ? (
           <Skeleton className="h-40 w-full" />
-        ) : (
+        ) : query.data ? (
           <div className="min-h-0 flex-1 overflow-x-auto">
             <Table>
               <TableHeader>
@@ -225,7 +225,7 @@ export default function ArtifactsView() {
                 ))}
               </TableBody>
             </Table>
-            {shown.length === 0 ? (
+            {shown.length === 0 && !query.error ? (
               <p className="text-muted-foreground py-6 text-sm">
                 {query.hasNextPage
                   ? 'No artifact matched in the pages read so far. Load more to keep looking.'
@@ -235,7 +235,7 @@ export default function ArtifactsView() {
               </p>
             ) : null}
           </div>
-        )}
+        ) : null}
 
         {query.hasNextPage ? (
           <Button

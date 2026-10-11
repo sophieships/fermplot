@@ -54,6 +54,10 @@ describe('artifacts list', () => {
     renderWithProviders(<ArtifactsView />);
     expect(await screen.findByText('The artifacts could not be loaded.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('No artifact has been saved in this workspace yet.')
+    ).not.toBeInTheDocument();
   });
 
   it('says a stale cursor belongs to another search rather than reporting a failure', async () => {

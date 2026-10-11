@@ -172,7 +172,7 @@ export default function BoardsView() {
 
         {query.isPending ? (
           <Skeleton className="h-40 w-full" />
-        ) : (
+        ) : query.data ? (
           <div className="min-h-0 flex-1 overflow-x-auto">
             <Table>
               <TableHeader>
@@ -192,13 +192,15 @@ export default function BoardsView() {
                 ))}
               </TableBody>
             </Table>
-            {boards.length === 0 ? (
+            {boards.length === 0 && !query.error ? (
               <p className="text-muted-foreground py-6 text-sm">
-                No board has been created in this workspace yet.
+                {state === 'archived'
+                  ? 'No archived boards.'
+                  : 'No board has been created in this workspace yet.'}
               </p>
             ) : null}
           </div>
-        )}
+        ) : null}
 
         {query.hasNextPage ? (
           <Button
