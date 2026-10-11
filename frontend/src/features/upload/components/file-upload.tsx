@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
@@ -63,6 +64,8 @@ interface FileUploadProps {
   destinationAccess?: DestinationAccess;
   initialDestination?: DestinationSelection | null;
   onDestinationBound?: (destination: BoundUploadDestination) => void;
+  /** Set when the caller's workspace role cannot upload; every file control is disabled. */
+  readOnlyReason?: string | null;
 }
 
 // A time range is a plain array on the wire (see file-upload.schema.ts); a malformed one drops this row, not the success panel.
@@ -81,6 +84,7 @@ export default function FileUpload({
   destinationAccess,
   initialDestination = null,
   onDestinationBound,
+  readOnlyReason = null,
 }: FileUploadProps): React.ReactElement {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -176,21 +180,27 @@ export default function FileUpload({
     setUploadMessage(null);
   }
 
-  const handleDrop = useCallback((event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragOver(false);
-    if (!event.dataTransfer.files) return;
-    const files = Array.from(event.dataTransfer.files);
-    setSelectedFiles((prev) => [...prev, ...files]);
-    setUploadMessage(null);
-  }, []);
+  const handleDrop = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setIsDragOver(false);
+      if (readOnlyReason !== null || !event.dataTransfer.files) return;
+      const files = Array.from(event.dataTransfer.files);
+      setSelectedFiles((prev) => [...prev, ...files]);
+      setUploadMessage(null);
+    },
+    [readOnlyReason]
+  );
 
-  const handleDragOver = useCallback((event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragOver(true);
-  }, []);
+  const handleDragOver = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (readOnlyReason === null) setIsDragOver(true);
+    },
+    [readOnlyReason]
+  );
 
   const handleDragLeave = useCallback((event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -293,18 +303,30 @@ export default function FileUpload({
           type="file"
           multiple
           onChange={handleFileChange}
+          disabled={readOnlyReason !== null}
           className="sr-only"
           id={FILE_BROWSE_INPUT_ID}
         />
-        <p className="text-muted-foreground">
-          {isDragOver ? 'Release to drop files' : 'Drag and drop a file here'}
-        </p>
-        <label
-          htmlFor={FILE_BROWSE_INPUT_ID}
-          className="bg-primary text-primary-foreground hover:bg-primary/90 focus-within:ring-ring mt-3 inline-flex h-9 cursor-pointer items-center justify-center rounded-md px-4 text-sm font-medium shadow-xs transition-colors focus-within:ring-2 focus-within:ring-offset-2"
-        >
-          Browse for files
-        </label>
+        {readOnlyReason !== null ? (
+          <>
+            <Button type="button" disabled>
+              Browse for files
+            </Button>
+            <p className="text-muted-foreground mt-3 text-sm">{readOnlyReason}</p>
+          </>
+        ) : (
+          <>
+            <p className="text-muted-foreground">
+              {isDragOver ? 'Release to drop files' : 'Drag and drop a file here'}
+            </p>
+            <label
+              htmlFor={FILE_BROWSE_INPUT_ID}
+              className="bg-primary text-primary-foreground hover:bg-primary/90 focus-within:ring-ring mt-3 inline-flex h-9 cursor-pointer items-center justify-center rounded-md px-4 text-sm font-medium shadow-xs transition-colors focus-within:ring-2 focus-within:ring-offset-2"
+            >
+              Browse for files
+            </label>
+          </>
+        )}
       </div>
 
       {selectedFiles.length > 0 && (
