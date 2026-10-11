@@ -242,10 +242,13 @@ jobs:
 
       # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed path
       # would let concurrent backend jobs audit each other's export.
-      - name: Start the dependency audit beside the tests
-        if: needs.detect-changes.outputs.dependencies == 'true'
+      # !cancelled(): a failed install or ruff check must not skip the audit.
+      - name: Dependency audit
+        id: audit
+        background: true
+        if: ${{ !cancelled() && needs.detect-changes.outputs.dependencies == 'true' }}
         working-directory: .
-        run: python3 scripts/ci_background.py start audit -- make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
+        run: make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
       # Must stay above "Export integration database environment": conftest.py switches
       # to integration mode at import time when TEST_DATABASE_URL is set.
@@ -391,11 +394,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Require the dependency audit
-        # !cancelled(): a failing test must not hide a vulnerable dependency.
-        if: ${{ !cancelled() && needs.detect-changes.outputs.dependencies == 'true' }}
-        working-directory: .
-        run: python3 scripts/ci_background.py finish audit -- make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
+      # A wait step always runs, so a failing test cannot hide a vulnerable dependency.
+      - name: Wait for the dependency audit
+        wait: audit
 
       - name: Upload backend timing evidence
         if: always()
@@ -513,19 +514,26 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # Only the unit tests run beside the other steps: tsconfig.json includes the
+      # .next/types files that the build writes, and lint and the build share .next/cache.
+      - name: Unit tests
+        id: unit-tests
+        background: true
+        env:
+          VITEST_MAX_WORKERS: "2"
+        run: bun run test:run
+
       - name: Lint
         run: bun run lint
 
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Unit tests
-        env:
-          VITEST_MAX_WORKERS: "2"
-        run: bun run test:run
-
       - name: Build
         run: node node_modules/next/dist/bin/next build
+
+      - name: Wait for unit tests
+        wait: unit-tests
 
   response-containment:
     name: Response runtime containment (Linux)
