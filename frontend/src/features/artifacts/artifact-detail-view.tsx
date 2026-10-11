@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -130,9 +131,11 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   usePublishBreadcrumbTitle(detail?.artifact.title);
 
   // A command the reader ran themselves moves the revision; the next read is adopted
-  // without a second review, because they are looking at its receipt.
-  const run = async (send: () => Promise<unknown>) => {
-    if (await send()) revision.review();
+  // without a second review, because they made the change.
+  const run = async (send: () => Promise<unknown>, done: string) => {
+    if (!(await send())) return;
+    revision.review();
+    toast.success(done);
   };
 
   if (query.isPending) {
@@ -179,14 +182,18 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
               <Button
                 variant={artifact.freshness?.data_state === 'stale' ? 'default' : 'outline'}
                 disabled={archived || etag === null || revision.diverged || command.busy}
-                onClick={() => etag && void run(() => command.refresh(artifactId, 'inline', etag))}
+                onClick={() =>
+                  etag && void run(() => command.refresh(artifactId, 'inline', etag), 'Data updated')
+                }
               >
                 Update data
               </Button>
               <Button
                 variant="outline"
                 disabled={archived || etag === null || revision.diverged || command.busy}
-                onClick={() => etag && void run(() => command.archive(artifactId, etag))}
+                onClick={() =>
+                  etag && void run(() => command.archive(artifactId, etag), 'Artifact archived')
+                }
               >
                 Archive
               </Button>
@@ -227,14 +234,6 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
               <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
                 Reload
               </Button>
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        {command.receipt ? (
-          <Alert variant="success">
-            <AlertDescription>
-              Committed as receipt {command.receipt.receipt_id} ({command.receipt.operation}).
             </AlertDescription>
           </Alert>
         ) : null}
