@@ -950,7 +950,9 @@ class Measurement(Base):
             "measurement_type_id",
             "ts_utc",
             unique=True,
-            postgresql_where=text("ts_utc IS NOT NULL"),
+            postgresql_where=text(
+                "ts_utc IS NOT NULL AND time_source IS DISTINCT FROM 'projected'"
+            ),
         ),
         Index("idx_measurements_metadata_gin", "metadata", postgresql_using="gin"),
         Index("idx_measurements_run_time", "run_id", text("time_hours DESC")),
