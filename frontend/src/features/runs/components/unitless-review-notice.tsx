@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { z } from 'zod';
 import { Button } from '@/components/ui/button';
+import { useMetricDetail } from '@/features/data-library/hooks/use-metric-detail';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -23,6 +24,39 @@ import { useCurrentUser } from '@/providers/auth-provider';
 
 type Preview = z.infer<typeof UnitReviewPreviewSchema>;
 
+function WithheldMetricRow({
+  code,
+  count,
+  isAdmin,
+  pending,
+  onReview,
+}: {
+  code: string;
+  count: number;
+  isAdmin: boolean;
+  pending: boolean;
+  onReview: (name: string) => void;
+}) {
+  const { data: metric } = useMetricDetail(code);
+  if (!metric) return null;
+  const name = metric.display_name;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span>
+        {name}: {count.toLocaleString()} observations withheld because the source reports no
+        unit.
+      </span>
+      {isAdmin ? (
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => onReview(name)}>
+          Review {name} units
+        </Button>
+      ) : (
+        <span className="text-muted-foreground">A workspace admin can review the units.</span>
+      )}
+    </div>
+  );
+}
+
 export function UnitlessReviewNotice({
   runId,
   exclusions,
@@ -39,13 +73,17 @@ export function UnitlessReviewNotice({
   const [review, setReview] = useState<{ metricId: string; name: string; preview: Preview } | null>(
     null
   );
-  const missing = new Map<string, { name: string; count: number }>();
+  const missing = new Map<string, { code: string; count: number }>();
   for (const entry of exclusions) {
-    if (entry.ineligibility_reason !== 'reported_unit_missing' || !entry.measurement_type_id)
+    if (
+      entry.ineligibility_reason !== 'reported_unit_missing' ||
+      !entry.measurement_type_id ||
+      !entry.variable_name
+    )
       continue;
     const previous = missing.get(entry.measurement_type_id);
     missing.set(entry.measurement_type_id, {
-      name: entry.variable_name ?? 'Unresolved metric',
+      code: entry.variable_name,
       count: (previous?.count ?? 0) + entry.count,
     });
   }
@@ -87,24 +125,14 @@ export function UnitlessReviewNotice({
   return (
     <div className="space-y-2 rounded-md border p-3 text-sm">
       {[...missing].map(([id, entry]) => (
-        <div key={id} className="flex flex-wrap items-center justify-between gap-2">
-          <span>
-            {entry.name}: {entry.count.toLocaleString()} observations withheld because the source
-            reports no unit.
-          </span>
-          {isAdmin ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={pending}
-              onClick={() => void preview(id, entry.name)}
-            >
-              Review {entry.name} units
-            </Button>
-          ) : (
-            <span className="text-muted-foreground">A workspace admin can review the units.</span>
-          )}
-        </div>
+        <WithheldMetricRow
+          key={id}
+          code={entry.code}
+          count={entry.count}
+          isAdmin={isAdmin}
+          pending={pending}
+          onReview={(name) => void preview(id, name)}
+        />
       ))}
       {error && (
         <p role="alert" className="text-destructive">
@@ -123,8 +151,7 @@ export function UnitlessReviewNotice({
             <AlertDialogDescription>
               Confirm only if the listed source columns measure {review?.name} without a unit. This
               approves {review?.preview.observation_count.toLocaleString()} observations for
-              plotting and scientific use. Missing units alone do not establish unitless meaning.
-              Values and quality flags stay unchanged.
+              plotting and scientific use.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <ul className="max-h-40 overflow-auto text-sm">
