@@ -72,6 +72,11 @@ services:
       - POOL_TIMEOUT=${WORKER_DB_POOL_TIMEOUT:-30}
       - INGESTION_WORKER_POLL_SECONDS=${INGESTION_WORKER_POLL_SECONDS:-5}
       - INGESTION_WORKER_LEASE_SECONDS=${INGESTION_WORKER_LEASE_SECONDS:-60}
+      # The worker purges dead user_sessions rows, and the demo cap decides when a demo
+      # session is dead, so it reads the demo settings the backend reads.
+      - SESSION_PURGE_INTERVAL_SECONDS=${SESSION_PURGE_INTERVAL_SECONDS:-3600}
+      - DEMO_USER_EMAIL=${DEMO_USER_EMAIL:-}
+      - DEMO_SESSION_HOURS=${DEMO_SESSION_HOURS:-4}
     volumes:
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/storage:/app/storage
     entrypoint: []

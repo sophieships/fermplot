@@ -499,7 +499,9 @@ the button. `GET https://alpha.fermplot.com/api/auth/demo` answering
 `{"available":true}` is the check that the entry works.
 
 Demo sessions cannot be renewed after `DEMO_SESSION_HOURS` (default 4), each visitor
-address has its own rate budget, and `/forgot-password` never mails the demo address.
+address (each /64 for IPv6) has its own rate budget, and `/forgot-password` never mails
+the demo address. The worker deletes revoked, expired and over-cap session rows every
+`SESSION_PURGE_INTERVAL_SECONDS` (default 3600).
 To close the demo, deactivate the account first, which also revokes every open demo
 session:
 

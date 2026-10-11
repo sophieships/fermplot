@@ -1,4 +1,4 @@
-"""Run the durable ingestion and capability-gated screening import workers."""
+"""Run the durable ingestion and screening import workers and the session purge."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from sqlalchemy.orm import sessionmaker
 from app.workers.engine import create_worker_engine
 from app.workers.ingestion import DEFAULT_LEASE_SECONDS, IngestionWorker
 from app.workers.screening import ScreeningImportWorker
+from app.workers.session_purge import DEFAULT_SESSION_PURGE_SECONDS
+from app.workers.session_purge import run_until_stopped as purge_sessions_until_stopped
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +63,9 @@ def main() -> int:
 
     poll_seconds = _positive_float("INGESTION_WORKER_POLL_SECONDS", 5.0)
     lease_seconds = _positive_int("INGESTION_WORKER_LEASE_SECONDS", DEFAULT_LEASE_SECONDS)
+    purge_seconds = _positive_float(
+        "SESSION_PURGE_INTERVAL_SECONDS", DEFAULT_SESSION_PURGE_SECONDS
+    )
     engine = create_worker_engine()
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     db = session_factory()
@@ -73,6 +78,13 @@ def main() -> int:
         name="screening-import-worker",
     )
     screening_thread.start()
+    purge_thread = threading.Thread(
+        target=purge_sessions_until_stopped,
+        args=(session_factory, stopping),
+        kwargs={"interval_seconds": purge_seconds},
+        name="session-purge",
+    )
+    purge_thread.start()
     screening_exit_reported = False
 
     def should_stop() -> bool:
@@ -102,6 +114,7 @@ def main() -> int:
     finally:
         stopping.set()
         screening_thread.join()
+        purge_thread.join()
         screening_db.close()
         db.close()
         engine.dispose()

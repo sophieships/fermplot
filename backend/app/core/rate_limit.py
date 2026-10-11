@@ -1,5 +1,6 @@
 """Rate limiting configuration using slowapi."""
 
+import ipaddress
 import os
 import re
 from uuid import UUID
@@ -38,6 +39,24 @@ def _get_client_ip(request: Request) -> str:
     return get_remote_address(request)
 
 
+def client_rate_key(request: Request) -> str:
+    """Return the address a per-client budget is keyed by.
+
+    An IPv6 client is keyed by its /64: one subscriber is routinely handed a whole /64,
+    so keying by the full address gave it an unbounded number of budgets.
+    """
+    address = _get_client_ip(request)
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if not isinstance(parsed, ipaddress.IPv6Address):
+        return address
+    if parsed.ipv4_mapped is not None:
+        return str(parsed.ipv4_mapped)
+    return str(ipaddress.IPv6Network((parsed, 64), strict=False))
+
+
 def budget_identity(principal_id: UUID) -> str:
     """Return the shared budget key for one principal, whatever credential it presented."""
     return f"principal:{principal_id}"
@@ -48,7 +67,7 @@ def _request_budget_key(request: Request) -> str:
     identity = getattr(request.state, "budget_identity", None)
     if identity is not None:
         return identity
-    return _get_client_ip(request)
+    return client_rate_key(request)
 
 
 limiter = Limiter(key_func=_request_budget_key)
