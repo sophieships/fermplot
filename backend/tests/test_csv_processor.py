@@ -390,3 +390,63 @@ def test_relative_projection_uses_elapsed_utc_across_dst(tmp_path):
     result = processor.parse_to_raw(str(path))
     assert result["success"] is True
     assert result["raw_records"][0]["ts_utc"] == datetime(2025, 11, 2, 9, 30, tzinfo=UTC)
+
+
+MIXED_SPARSE_CSV = (
+    "Time (h),OD 600,OD 600,Timestamp,pH,Temperature (C)\n"
+    "0,0.10,,2025-01-01T00:00:00Z,7.0,30\n"
+    "0.5,,1.5,,,\n"
+    ",0.30,2.5,2025-01-01T01:30:00+01:00,nan,31\n"
+    "1.5,sensor fault,{late_od},2025-01-01T01:00:00Z,6.9,\n"
+)
+
+
+def test_parse_to_raw_keeps_source_positions_across_gaps_and_duplicate_headers(tmp_path):
+    path = _write_csv(tmp_path, MIXED_SPARSE_CSV.format(late_od="3.5"))
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is True
+    assert [
+        (
+            record["column_name"],
+            record["column_position"],
+            record["time_column_position"],
+            record["row_index"],
+            record["time_raw"],
+            record["value_raw"],
+            record["time_hours"],
+        )
+        for record in result["raw_records"]
+    ] == [
+        ("OD 600", 1, 0, 0, "0", "0.10", 0.0),
+        ("OD 600.1", 2, 0, 1, "0.5", "1.5", 0.5),
+        ("OD 600.1", 2, 0, 3, "1.5", "3.5", 1.5),
+        ("pH", 4, 3, 0, "2025-01-01T00:00:00Z", "7.0", 0.0),
+        ("pH", 4, 3, 3, "2025-01-01T01:00:00Z", "6.9", 1.0),
+        ("Temperature (C)", 5, 3, 0, "2025-01-01T00:00:00Z", "30", 0.0),
+        ("Temperature (C)", 5, 3, 2, "2025-01-01T01:30:00+01:00", "31", 0.5),
+    ]
+    assert result["metadata"]["skipped_values"] == [
+        {
+            "row": 4,
+            "row_index": 3,
+            "column": "OD 600",
+            "field": "value",
+            "value": "sensor fault",
+        }
+    ]
+
+
+def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(tmp_path):
+    path = _write_csv(tmp_path, MIXED_SPARSE_CSV.format(late_od="inf"))
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is False
+    assert result["error_context"] == {
+        "row": 4,
+        "row_index": 3,
+        "column": "OD 600.1",
+        "field": "value",
+    }
