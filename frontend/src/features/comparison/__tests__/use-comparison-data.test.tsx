@@ -7,7 +7,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { compare: vi.fn(), get: vi.fn() },
+  runsAPI: { compare: vi.fn(), get: vi.fn(), list: vi.fn() },
 }));
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -22,6 +22,7 @@ vi.mock('@/lib/error-utils', async (importOriginal) => ({
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { RunsListParams } from '@/lib/api/endpoints/runs';
 import { CLOCK_ALIGNMENT_FALLBACK_NOTICE, useComparisonData } from '../hooks/use-comparison-data';
 import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-options';
 
@@ -44,6 +45,18 @@ function response(overrides: Partial<RunComparisonResponse> = {}): RunComparison
     warnings: [],
     ...overrides,
   } as RunComparisonResponse;
+}
+
+function listRevisions(revisionOf: (runId: string) => string) {
+  return async (params?: RunsListParams) => {
+    const ids = params?.ids ?? [];
+    return {
+      runs: ids.map((id) => ({ id, data_revision: revisionOf(id) })),
+      total: ids.length,
+      limit: params?.limit ?? 50,
+      offset: 0,
+    } as never;
+  };
 }
 
 function unplottableClockResponse(): RunComparisonResponse {
@@ -81,6 +94,7 @@ beforeEach(() => {
     async (runId) =>
       ({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) }) as never
   );
+  vi.mocked(runsAPI.list).mockImplementation(listRevisions(() => '0'));
   vi.mocked(runsAPI.compare).mockResolvedValue(response() as never);
 });
 
@@ -292,10 +306,7 @@ function revisionResponse(revision: string) {
 it('reloads on a cross-tab revision and ignores an older in-flight cohort', async () => {
   vi.stubGlobal('BroadcastChannel', RevisionChannel);
   let latestRevision = '0';
-  vi.mocked(runsAPI.get).mockImplementation(
-    async (runId) =>
-      ({ id: runId, data_revision: latestRevision, catalog_fingerprint: 'a'.repeat(64) }) as never
-  );
+  vi.mocked(runsAPI.list).mockImplementation(listRevisions(() => latestRevision));
   const pending = new Map<string, (value: RunComparisonResponse) => void>();
   vi.mocked(runsAPI.compare).mockImplementation((request) => {
     const revision = request.expected_revisions?.[0].expected_data_revision ?? '0';
@@ -338,7 +349,7 @@ it('discovers and pins fresh inputs on focus and reconnect, and says nothing', a
   await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(1));
   await act(async () => window.dispatchEvent(new Event('focus')));
   await act(async () => window.dispatchEvent(new Event('online')));
-  expect(runsAPI.get).toHaveBeenCalledTimes(3);
+  expect(runsAPI.list).toHaveBeenCalledTimes(3);
   expect(runsAPI.compare).toHaveBeenCalledTimes(3);
   expect(vi.mocked(runsAPI.compare).mock.lastCall?.[0]).toMatchObject({
     expected_revisions: [{ run_id: RUN_A, expected_data_revision: '0' }],
@@ -348,22 +359,56 @@ it('discovers and pins fresh inputs on focus and reconnect, and says nothing', a
   expect(result.current.comparison).not.toBeNull();
 });
 
+it('reads every revision in one list call and the catalog from one run', async () => {
+  vi.mocked(runsAPI.list).mockImplementation(listRevisions((id) => (id === RUN_A ? '3' : '5')));
+  renderHook(() =>
+    useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' }, vi.fn())
+  );
+
+  await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(1));
+  expect(runsAPI.list).toHaveBeenCalledTimes(1);
+  const [listParams] = vi.mocked(runsAPI.list).mock.calls[0];
+  expect(listParams).toMatchObject({ ids: [RUN_A, RUN_B], limit: 2 });
+  expect(listParams?.status).toContain('archived');
+  expect(runsAPI.get).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(runsAPI.get).mock.calls[0][0]).toBe(RUN_A);
+  expect(vi.mocked(runsAPI.compare).mock.calls[0][0]).toMatchObject({
+    expected_revisions: [
+      { run_id: RUN_A, expected_data_revision: '3' },
+      { run_id: RUN_B, expected_data_revision: '5' },
+    ],
+    expected_catalog_fingerprint: 'a'.repeat(64),
+  });
+});
+
+it('says a selected run is gone instead of comparing without it', async () => {
+  vi.mocked(runsAPI.list).mockResolvedValue({
+    runs: [{ id: RUN_A, data_revision: '0' }],
+    total: 1,
+    limit: 2,
+    offset: 0,
+  } as never);
+  const { result } = renderHook(() =>
+    useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' }, vi.fn())
+  );
+
+  await waitFor(() =>
+    expect(result.current.error).toBe('One of the selected runs is no longer available.')
+  );
+  expect(runsAPI.compare).not.toHaveBeenCalled();
+});
+
 it('rediscovers both identities and replots after a comparison revision conflict', async () => {
+  let listedRevision = '0';
+  vi.mocked(runsAPI.list).mockImplementation(listRevisions(() => listedRevision));
   vi.mocked(runsAPI.get)
-    .mockResolvedValueOnce({
-      id: RUN_A,
-      data_revision: '0',
-      catalog_fingerprint: 'a'.repeat(64),
-    } as never)
-    .mockResolvedValueOnce({
-      id: RUN_A,
-      data_revision: '1',
-      catalog_fingerprint: 'c'.repeat(64),
-    } as never);
+    .mockResolvedValueOnce({ id: RUN_A, catalog_fingerprint: 'a'.repeat(64) } as never)
+    .mockResolvedValueOnce({ id: RUN_A, catalog_fingerprint: 'c'.repeat(64) } as never);
   vi.mocked(runsAPI.compare)
-    .mockRejectedValueOnce(
-      new APIError(409, 'Conflict', { detail: { code: 'comparison_revision_mismatch' } })
-    )
+    .mockImplementationOnce(async () => {
+      listedRevision = '1';
+      throw new APIError(409, 'Conflict', { detail: { code: 'comparison_revision_mismatch' } });
+    })
     .mockResolvedValueOnce(revisionResponse('1'));
   const { result } = renderHook(() =>
     useComparisonData({ runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation' }, vi.fn())
@@ -375,6 +420,8 @@ it('rediscovers both identities and replots after a comparison revision conflict
     expected_revisions: [{ run_id: RUN_A, expected_data_revision: '1' }],
     expected_catalog_fingerprint: 'c'.repeat(64),
   });
+  expect(runsAPI.list).toHaveBeenCalledTimes(2);
+  expect(runsAPI.get).toHaveBeenCalledTimes(2);
   expect(result.current.error).toBeNull();
 });
 

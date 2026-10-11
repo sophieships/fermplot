@@ -8,6 +8,7 @@ import {
   parseRunDataRevisionMessage,
   RUN_DATA_REVISION_CHANNEL,
 } from '@/features/runs/lib/run-data-revision-sync';
+import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import { isAPIError } from '@/lib/api/errors';
@@ -93,10 +94,21 @@ export function useComparisonData(
 
     try {
       const discover = async () => {
-        const details = await Promise.all(runIds.map((runId) => runsAPI.get(runId, { signal: controller.signal })));
+        const [page, first] = await Promise.all([
+          runsAPI.list(
+            { ids: runIds, status: Object.values(RunStatus), limit: runIds.length, offset: 0 },
+            { signal: controller.signal }
+          ),
+          runsAPI.get(runIds[0], { signal: controller.signal }),
+        ]);
+        const revisions = new Map(page.runs.map((run) => [run.id, run.data_revision]));
         return {
-          expected_revisions: details.map((run) => ({ run_id: run.id, expected_data_revision: run.data_revision })),
-          expected_catalog_fingerprint: details[0].catalog_fingerprint,
+          expected_revisions: runIds.map((runId) => {
+            const revision = revisions.get(runId);
+            if (revision === undefined) throw new Error('One of the selected runs is no longer available.');
+            return { run_id: runId, expected_data_revision: revision };
+          }),
+          expected_catalog_fingerprint: first.catalog_fingerprint,
         };
       };
       let identity = pinned ? {
