@@ -47,6 +47,7 @@ export interface RunsListParams {
   ids?: readonly string[];
   experiment_id?: string;
   status?: readonly string[];
+  // A date-only `YYYY-MM-DD` bound names that whole day in the reader's zone.
   started_after?: string;
   started_before?: string;
   search?: string;
@@ -66,6 +67,25 @@ export interface RunsListParams {
   order?: RunSortOrder;
   limit?: number;
   offset?: number;
+}
+
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function localMidnight(value: string | undefined, dayOffset: number): string | undefined {
+  const match = value === undefined ? undefined : DATE_ONLY.exec(value);
+  if (!match) return value;
+  const [, year, month, day] = match;
+  return new Date(Number(year), Number(month) - 1, Number(day) + dayOffset).toISOString();
+}
+
+// The backend reads a date-only bound as a UTC day, but the runs table shows start dates in
+// the reader's zone, so the day is sent as the reader's local midnights.
+function localDayBounds(params: RunsListParams) {
+  return {
+    ...params,
+    started_after: localMidnight(params.started_after, 0),
+    started_before: localMidnight(params.started_before, 1),
+  };
 }
 
 export function metricColumnParam(code: string, aggregation: RunSummaryAggregation): string {
@@ -93,7 +113,7 @@ export const runsAPI = {
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     apiClient.get<RunListResponse>('/runs', {
       ...config,
-      params: params ? { ...params } : undefined,
+      params: params ? localDayBounds(params) : undefined,
       schema: RunListResponseSchema,
     }),
 
@@ -103,7 +123,7 @@ export const runsAPI = {
   ) =>
     apiClient.get<RunFacetsResponse>('/runs/facets', {
       ...config,
-      params: params ? { ...params } : undefined,
+      params: params ? localDayBounds(params) : undefined,
       schema: RunFacetsResponseSchema,
     }),
 
