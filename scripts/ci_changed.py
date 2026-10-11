@@ -26,6 +26,24 @@ EXPORT_INPUTS = (
     "frontend/tsconfig.json",
 )
 
+# The files that decide what CI runs: a change to one runs every lane.
+GATE_DEFINITION = (
+    "Makefile",
+    ".github/workflows/",
+    "scripts/ci_changed.py",
+    "scripts/test_changed.py",
+    "scripts/ci_gate.py",
+)
+# Root scripts whose tests are backend unit tests.
+BACKEND_SCRIPTS = (
+    "scripts/ci_attest.py",
+    "scripts/ci_background.py",
+    "scripts/ci_evidence.py",
+    "scripts/ci_main.py",
+    "scripts/ci_timing.py",
+    "scripts/check-worker-compose.py",
+)
+
 # A pull request touching one of these runs its full lanes before merge; every other
 # pull request runs the fast gate and is fully validated on main.
 SENSITIVE: dict[str, tuple[str, ...]] = {
@@ -54,7 +72,7 @@ SENSITIVE: dict[str, tuple[str, ...]] = {
         "frontend/package.json",
         "frontend/bun.lock",
     ),
-    "CI config": (".github/", "Makefile", "scripts/", "docker/", "docker-compose"),
+    "CI config": (*GATE_DEFINITION, "docker/", "docker-compose"),
     "worker containment": ("backend/app/workers/", "frontend/src/export/"),
     "scientific algorithms": (
         "backend/app/core/calculations.py",
@@ -142,10 +160,10 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         path = PurePosixPath(raw_path.strip()).as_posix()
         if not path or path == ".":
             continue
-        if path == "Makefile" or path == "scripts/ci_changed.py":
+        if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
-        elif path.startswith(".github/workflows/"):
-            lanes = LaneSelection.all()
+        elif path in BACKEND_SCRIPTS:
+            lanes.enable("backend")
         # The export image bundles shared frontend code; its Linux checks use the backend lane.
         elif path.startswith(EXPORT_INPUTS):
             lanes.enable("backend", "frontend")
@@ -172,7 +190,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("backend", "docstyle")
         elif path.startswith(("backend/", "docker/backend/")):
             lanes.enable("backend")
-        elif path.startswith("docs/") or path in {
+        elif path.startswith(("docs/", "scripts/ops/")) or path in {
             "AGENTS.md",
             "CLAUDE.md",
             "README.md",

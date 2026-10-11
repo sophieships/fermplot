@@ -135,18 +135,53 @@ def test_every_diff_selects_exactly_one_scientific_execution(path):
 @pytest.mark.parametrize(
     "path",
     [
-        "scripts/ci_gate.py",
-        "scripts/ci_timing.py",
+        "Makefile",
+        ".github/workflows/ci.yml",
+        "scripts/ci_changed.py",
         "scripts/test_changed.py",
-        "scripts/check-worker-compose.py",
-        "scripts/ops/pg-backup-to-s3.sh",
+        "scripts/ci_gate.py",
     ],
 )
-def test_shared_scripts_run_every_lane(path):
+def test_the_files_that_define_the_gate_run_every_lane(path):
     lanes, _ = ci_changed.classify_paths([path])
 
     assert lanes == ci_changed.LaneSelection.all()
     assert "ci-compose" in lanes.make_targets().split()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/ci_attest.py",
+        "scripts/ci_background.py",
+        "scripts/ci_evidence.py",
+        "scripts/ci_main.py",
+        "scripts/ci_timing.py",
+        "scripts/check-worker-compose.py",
+    ],
+)
+def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path):
+    lanes, unknown = ci_changed.classify_paths([path])
+
+    assert unknown == []
+    assert lanes.backend
+    assert not lanes.frontend
+    assert not lanes.docs_build
+
+
+def test_an_untested_operations_script_selects_no_test_lane():
+    lanes, unknown = ci_changed.classify_paths(["scripts/ops/pg-backup-to-s3.sh"])
+
+    assert unknown == []
+    assert not lanes.backend
+    assert not lanes.frontend
+
+
+def test_a_new_root_script_fails_open():
+    lanes, unknown = ci_changed.classify_paths(["scripts/new_tool.py"])
+
+    assert unknown == ["scripts/new_tool.py"]
+    assert lanes == ci_changed.LaneSelection.all()
 
 
 def test_the_frontend_build_arg_guard_selects_only_the_frontend_lane():
