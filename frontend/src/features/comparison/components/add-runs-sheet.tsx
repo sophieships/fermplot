@@ -415,7 +415,7 @@ function ResultRow({
             {[run.program, run.site].filter(Boolean).join(' · ') || 'No program'}
           </span>
           {duration !== '--' && (
-            <span className="shrink-0 font-mono tabular-nums">· {duration}</span>
+            <span className="shrink-0 tabular-nums">· {duration}</span>
           )}
         </span>
       </span>

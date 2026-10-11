@@ -10,7 +10,7 @@ import { ExperimentLink } from '@/features/runs/components/experiment-link';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { RunActionsMenu } from '@/features/runs/components/run-actions-menu';
 import { corpusValue } from '@/features/runs/lib/run-corpus';
-import { formatDuration } from '@/features/runs/lib/run-utils';
+import { DAYS_FROM_HOURS, formatDuration } from '@/features/runs/lib/run-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
@@ -30,7 +30,7 @@ function runDuration(run: RunDetail): string | null {
   const end = Date.parse(run.run_end_ts_utc);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
   const hours = (end - start) / MS_PER_HOUR;
-  return hours >= 24 ? `${formatDuration(hours)} · ${hours.toFixed(0)} h` : formatDuration(hours);
+  return hours >= DAYS_FROM_HOURS ? `${formatDuration(hours)} · ${hours.toFixed(0)} h` : formatDuration(hours);
 }
 
 interface RunFact {

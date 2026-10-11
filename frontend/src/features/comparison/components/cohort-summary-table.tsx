@@ -3,6 +3,7 @@
 import { IconArrowDown, IconArrowsSort, IconArrowUp, IconX } from '@tabler/icons-react';
 import {
   columnPinningFeature,
+  columnVisibilityFeature,
   createColumnHelper,
   createSortedRowModel,
   rowSortingFeature,
@@ -11,17 +12,18 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table';
-import { useMemo, useState } from 'react';
+import { type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import {
   aggregateSamples,
   type CompareColumn,
-  columnHeaderParts,
+  columnHeaderText,
   columnKey,
 } from '@/features/comparison/lib/compare-summary';
+import { decimalsForColumn } from '@/features/runs/lib/metric-columns';
 import { formatDuration } from '@/features/runs/lib/run-utils';
-import { formatMeasurementValue } from '@/lib/format-measurement';
+import { formatColumnValue } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import { pluralize } from '@/lib/count-label';
@@ -36,6 +38,7 @@ interface SummaryColumnMeta {
 const features = tableFeatures({
   rowSortingFeature,
   columnPinningFeature,
+  columnVisibilityFeature,
   columnMeta: {} as SummaryColumnMeta,
   sortFns: { alphanumeric: sortFn_alphanumeric },
   // The sorted row model belongs on the feature set, not on `useTable`.
@@ -56,6 +59,28 @@ interface SummaryRow {
 }
 
 const helper = createColumnHelper<typeof features, SummaryRow>();
+
+function varies<T>(rows: readonly SummaryRow[], read: (row: SummaryRow) => T): boolean {
+  return rows.length < 2 || new Set(rows.map(read)).size > 1;
+}
+
+function useOverflowsEnd(ref: RefObject<HTMLElement | null>): [boolean, () => void] {
+  const [overflows, setOverflows] = useState(false);
+  const measure = useCallback(() => {
+    const element = ref.current;
+    if (element) setOverflows(element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
+  }, [ref]);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, [ref, measure]);
+  return [overflows, measure];
+}
 
 interface CohortSummaryTableProps {
   cohort: readonly CohortRun[];
@@ -81,6 +106,8 @@ export function CohortSummaryTable({
   seriesCounts,
 }: CohortSummaryTableProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [overflowsEnd, measureOverflow] = useOverflowsEnd(scrollerRef);
 
   const panelByCode = useMemo(() => new Map(panels.map((panel) => [panel.code, panel])), [panels]);
 
@@ -179,11 +206,14 @@ export function CohortSummaryTable({
           header: 'Duration',
           sortUndefined: 'last',
           meta: { align: 'right' },
-          cell: ({ getValue }) => formatDuration(getValue() ?? undefined),
+          // Sans, not mono: a mono space opens a gap between the number and its unit.
+          cell: ({ getValue }) => (
+            <span className="font-sans">{formatDuration(getValue() ?? undefined)}</span>
+          ),
         }),
         helper.accessor((row) => row.rawPoints, {
-          id: 'raw',
-          header: 'Raw points',
+          id: 'readings',
+          header: 'Readings',
           meta: { align: 'right' },
           cell: ({ getValue }) => (getValue() > 0 ? getValue().toLocaleString() : '—'),
         }),
@@ -191,10 +221,15 @@ export function CohortSummaryTable({
           const key = columnKey(column);
           const panel = panelByCode.get(column.metricCode);
           const option = metricOptions.find((entry) => entry.code === column.metricCode);
-          const parts = columnHeaderParts(
+          const header = columnHeaderText(
             panel?.name ?? option?.name ?? column.metricCode,
             panel?.unit ?? option?.unit ?? null,
             column
+          );
+          const decimals = decimalsForColumn(
+            data
+              .map((row) => row.cells[key]?.value)
+              .filter((value): value is number => typeof value === 'number')
           );
           return helper.accessor((row) => row.cells[key]?.value ?? null, {
             id: key,
@@ -204,17 +239,11 @@ export function CohortSummaryTable({
             },
             // A run with no number sorts last in both directions.
             sortUndefined: 'last',
-            header: () => (
-              <>
-                {parts.name}
-                {parts.unit && <span className="ml-1 font-mono font-normal">{parts.unit}</span>}
-                <span className="ml-1 font-normal text-muted-foreground">{parts.aggregation}</span>
-              </>
-            ),
+            header,
             cell: ({ row }) => {
               const cell = row.original.cells[key];
               return cell && cell.value !== null ? (
-                formatMeasurementValue(cell.value)
+                formatColumnValue(cell.value, decimals)
               ) : (
                 <span className="text-muted-foreground">{cell?.note ?? '—'}</span>
               );
@@ -222,7 +251,17 @@ export function CohortSummaryTable({
           });
         }),
       ]),
-    [columns, panelByCode, metricOptions, onColumnsChange, slotColor]
+    [data, columns, panelByCode, metricOptions, onColumnsChange, slotColor]
+  );
+
+  const columnVisibility = useMemo(
+    () => ({
+      program: varies(data, (row) => row.summary?.program ?? null),
+      site: varies(data, (row) => row.summary?.site ?? null),
+      duration: varies(data, (row) => formatDuration(row.durationHours ?? undefined)),
+      readings: varies(data, (row) => row.rawPoints),
+    }),
+    [data]
   );
 
   const table = useTable({
@@ -234,13 +273,13 @@ export function CohortSummaryTable({
     enableMultiSort: false,
     // `start`, not `left`: v9 names pin regions logically.
     initialState: { columnPinning: { start: ['run'], end: [] } },
-    state: { sorting },
+    state: { sorting, columnVisibility },
     onSortingChange: setSorting,
   });
 
   return (
     <section
-      className="rounded-lg border bg-card"
+      className="relative rounded-lg border bg-card"
       aria-label="Cohort summary"
       data-testid="cohort-summary-table"
     >
@@ -257,7 +296,7 @@ export function CohortSummaryTable({
           onAdd={(column) => onColumnsChange([...columns, column])}
         />
       </header>
-      <div className="overflow-auto">
+      <div ref={scrollerRef} className="overflow-auto" onScroll={measureOverflow}>
         <table className="w-full border-separate border-spacing-0 text-sm">
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -327,7 +366,7 @@ export function CohortSummaryTable({
           <tbody>
             {table.getRowModel().rows.map((row) => (
               <tr key={row.id} className="group">
-                {row.getAllCells().map((cell) => {
+                {row.getVisibleCells().map((cell) => {
                   const meta = cell.column.columnDef.meta;
                   const pinned = cell.column.getIsPinned() === 'start';
                   const numeric = meta?.align === 'right';
@@ -351,6 +390,13 @@ export function CohortSummaryTable({
           </tbody>
         </table>
       </div>
+      {overflowsEnd && (
+        <div
+          aria-hidden="true"
+          data-testid="cohort-summary-more"
+          className="pointer-events-none absolute top-10 right-0 bottom-0 w-10 rounded-br-lg bg-linear-to-l from-card to-transparent"
+        />
+      )}
     </section>
   );
 }

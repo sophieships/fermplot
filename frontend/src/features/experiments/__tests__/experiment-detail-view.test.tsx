@@ -186,7 +186,7 @@ describe('Experiment page', () => {
     expect(within(first).getByText('Completed')).toBeInTheDocument();
     expect(within(first).getByText('mAb-1 · Basel')).toBeInTheDocument();
     expect(within(first).getByText('12 Aug 2026')).toBeInTheDocument();
-    expect(within(first).getByText('1 d 12 h')).toBeInTheDocument();
+    expect(within(first).getByText('36 h')).toBeInTheDocument();
     expect(within(first).getByRole('link', { name: 'Compare Run 1' })).toHaveAttribute(
       'href',
       '/analytics/compare?runs=run-1'

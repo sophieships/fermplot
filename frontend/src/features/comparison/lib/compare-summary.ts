@@ -7,7 +7,7 @@ export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as co
 export type CompareAggregation = (typeof COMPARE_AGGREGATIONS)[number];
 
 export const AGGREGATION_LABEL: Record<CompareAggregation, string> = {
-  last: 'last',
+  last: 'final',
   max: 'max',
   min: 'min',
   mean: 'mean',
@@ -65,35 +65,18 @@ export function aggregateSamples(
   }
 }
 
-export interface ColumnHeaderParts {
-  name: string;
-  unit: string | null;
-  aggregation: string;
-}
-
-export function columnHeaderParts(
-  metricName: string,
-  unit: string | null,
-  column: CompareColumn
-): ColumnHeaderParts {
-  const label = AGGREGATION_LABEL[column.aggregation];
-  return {
-    name: metricName,
-    unit: formatUnitSymbol(unit),
-    aggregation:
-      column.aggregation === 'at_t' && column.atHours !== undefined
-        ? `· at t ${Math.round(column.atHours)} h`
-        : `· ${label}`,
-  };
-}
-
 export function columnHeaderText(
   metricName: string,
   unit: string | null,
   column: CompareColumn
 ): string {
-  const parts = columnHeaderParts(metricName, unit, column);
-  return [parts.name, parts.unit, parts.aggregation].filter(Boolean).join(' ');
+  const symbol = formatUnitSymbol(unit);
+  const suffix = symbol ? ` (${symbol})` : '';
+  if (column.aggregation === 'at_t') {
+    return `${metricName} at ${Math.round(column.atHours ?? 0)} h${suffix}`;
+  }
+  const label = AGGREGATION_LABEL[column.aggregation];
+  return `${label[0].toUpperCase()}${label.slice(1)} ${metricName}${suffix}`;
 }
 
 export function columnKey(column: CompareColumn): string {

@@ -70,20 +70,20 @@ describe('aggregateSamples', () => {
 });
 
 describe('columnHeaderText', () => {
-  it('names the aggregation after the unit', () => {
+  it('reads as plain words, statistic first and unit in brackets', () => {
     expect(columnHeaderText('Titer', 'g/L', { metricCode: 'titer', aggregation: 'last' })).toBe(
-      'Titer g/L · last'
+      'Final Titer (g/L)'
     );
   });
 
   it('shows no unit for a metric that has none by nature', () => {
-    expect(columnHeaderText('pH', null, { metricCode: 'ph', aggregation: 'max' })).toBe('pH · max');
+    expect(columnHeaderText('pH', null, { metricCode: 'ph', aggregation: 'max' })).toBe('Max pH');
   });
 
   it('states the hour an `at t` column is read at', () => {
     expect(
       columnHeaderText('Titer', 'g/L', { metricCode: 'titer', aggregation: 'at_t', atHours: 186 })
-    ).toBe('Titer g/L · at t 186 h');
+    ).toBe('Titer at 186 h (g/L)');
   });
 });
 

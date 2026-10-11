@@ -386,7 +386,7 @@ describe('CompareView', () => {
 
     expect(order()).toEqual(['run_a', 'run_b']);
     const header = within(table).getByRole('columnheader', { name: /Product Concentration/ });
-    expect(header).toHaveTextContent(/Product Concentration\s*g\/L\s*· last/);
+    expect(header).toHaveTextContent('Final Product Concentration (g/L)');
     expect(header).not.toHaveAttribute('aria-sort');
 
     await user.click(within(header).getByRole('button', { name: /Product Concentration/ }));
@@ -404,18 +404,91 @@ describe('CompareView', () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
       comparison([
         series(RUN_A, { original_point_count: 5214, downsampled: true }),
-        series(RUN_B, { original_point_count: 5214, downsampled: true }),
+        series(RUN_B, { original_point_count: 5180, downsampled: true }),
       ]) as never
     );
     renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
 
-    expect(within(table).getAllByText('5,214')).toHaveLength(2);
+    expect(within(table).getByText('5,214')).toBeInTheDocument();
+    expect(within(table).getByText('5,180')).toBeInTheDocument();
     expect(within(table).getAllByText('reduced chart · withheld')).toHaveLength(2);
     expect(within(table).queryByText('4')).not.toBeInTheDocument();
     expect(screen.getByTestId('metric-panel')).toHaveTextContent(
-      'showing 2 of 5,214 points per run · extrema preserved'
+      'showing 4 of 10,394 points across 2 runs · extrema preserved'
     );
+  });
+
+  it('prints a summary column at one precision and drops the columns every run shares', async () => {
+    const lastAt = (value: number) => [
+      {
+        observation_origin: fixtureOrigin(),
+        time_hours: 48,
+        ts_utc: '2026-08-20T00:00:00Z',
+        value,
+        quality: 'good',
+      },
+    ];
+    const base = comparison([
+      series(RUN_A, { points: lastAt(28.8), point_count: 1, gap_after: [false] }),
+      series(RUN_B, { points: lastAt(29.97), point_count: 1, gap_after: [false] }),
+    ]);
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...base,
+      runs: [
+        runSummary(RUN_A, 'run_a'),
+        { ...runSummary(RUN_B, 'run_b'), duration_hours: 36.4 },
+      ],
+    } as never);
+    renderView(<CompareView />);
+    const table = await screen.findByTestId('cohort-summary-table');
+    const rows = () =>
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        ['run_a', '48 h', '28.80'],
+        ['run_b', '36 h', '29.97'],
+      ])
+    );
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual(['Run', 'Duration', 'Final Product Concentration (g/L)']);
+  });
+
+  it('fades the right edge of the summary until it is scrolled to the end', async () => {
+    const restore = (['scrollWidth', 'clientWidth'] as const).map((name) => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name);
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get: () => (name === 'scrollWidth' ? 900 : 600),
+      });
+      return () => {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+      };
+    });
+    try {
+      renderView(<CompareView />);
+      const table = await screen.findByTestId('cohort-summary-table');
+      expect(within(table).getByTestId('cohort-summary-more')).toBeInTheDocument();
+
+      const scroller = within(table).getByRole('table').parentElement as HTMLElement;
+      scroller.scrollLeft = 300;
+      act(() => {
+        scroller.dispatchEvent(new Event('scroll'));
+      });
+
+      await waitFor(() =>
+        expect(within(table).queryByTestId('cohort-summary-more')).not.toBeInTheDocument()
+      );
+    } finally {
+      for (const undo of restore) undo();
+    }
   });
 
   it.each([

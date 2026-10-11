@@ -24,16 +24,21 @@ describe('formatDuration', () => {
     expect(formatDuration(23.4)).toBe('23.4 h');
   });
 
-  it('measures every run past a day in days and hours', () => {
-    expect(formatDuration(24)).toBe('1 d');
-    expect(formatDuration(36.48)).toBe('1 d 12 h');
-    expect(formatDuration(48)).toBe('2 d');
-    expect(formatDuration(52.4)).toBe('2 d 4 h');
+  it('reports a run under three days in whole hours', () => {
+    expect(formatDuration(24)).toBe('24 h');
+    expect(formatDuration(36.48)).toBe('36 h');
+    expect(formatDuration(48)).toBe('48 h');
+    expect(formatDuration(71.4)).toBe('71 h');
+  });
+
+  it('measures every run from three days in days and hours', () => {
+    expect(formatDuration(72)).toBe('3 d');
     expect(formatDuration(84)).toBe('3 d 12 h');
+    expect(formatDuration(100.4)).toBe('4 d 4 h');
   });
 
   it('carries a rounded-up remainder into the day count', () => {
-    expect(formatDuration(47.6)).toBe('2 d');
+    expect(formatDuration(95.6)).toBe('4 d');
   });
 });
 
