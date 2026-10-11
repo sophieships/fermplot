@@ -139,7 +139,7 @@ describe('board editor states', () => {
     ).toBeInTheDocument();
   });
 
-  it('retains a payload written under an unknown build and names its hash', async () => {
+  it('retains a payload written under an unknown build', async () => {
     get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
     vi.mocked(artifactsAPI.materialization).mockResolvedValue(
       chartMaterialization({ renderer_build: 'artifact-payload-9' })
@@ -148,7 +148,7 @@ describe('board editor states', () => {
     expect(
       await screen.findByText(/written under payload build artifact-payload-9/)
     ).toBeInTheDocument();
-    expect(screen.getByText(/It is retained exactly as saved; payload hash/)).toBeInTheDocument();
+    expect(screen.getByText(/It is retained exactly as saved\./)).toBeInTheDocument();
   });
 });
 

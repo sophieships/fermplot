@@ -176,7 +176,7 @@ export function ExperimentRunBinding({
       />
       {atCapacity && (
         <p role="status" className="text-muted-foreground text-sm">
-          This experiment has reached its limit of {BINDING_LIMIT} home runs including this draft.
+          This experiment has reached its limit of {BINDING_LIMIT} runs, counting this draft.
         </p>
       )}
       {drafts.length > 0 && (

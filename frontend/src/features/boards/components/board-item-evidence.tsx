@@ -61,7 +61,7 @@ export function BoardItemEvidence({
           {rendered?.supported === false
             ? rendered.reason
             : 'This payload cannot be rendered by this build.'}{' '}
-          It is retained exactly as saved; payload hash {materialization.payload_hash}.
+          It is retained exactly as saved.
         </AlertDescription>
       </Alert>
     );

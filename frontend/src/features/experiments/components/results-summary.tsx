@@ -278,7 +278,7 @@ function ResponsePanel({
       ) : (
         <p className="text-muted-foreground text-xs">
           {options.factor_id
-            ? 'This summary has no retained plot projection.'
+            ? 'This summary was saved without a plot.'
             : 'Select a factor to plot individual run values.'}
         </p>
       )}

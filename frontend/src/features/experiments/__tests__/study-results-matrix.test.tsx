@@ -166,7 +166,7 @@ describe('Prepared results matrix', () => {
     expect(row).toHaveTextContent('Treatment · Block A');
     expect(lastParams()).toEqual({ limit: 50, offset: 0, condition_kind: 'planned' });
     expect(screen.queryByText(/planned units with no execution/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/experiment runs, .* references, .* in scope/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/experiment runs?, .* references? ·/)).not.toBeInTheDocument();
   });
 
   it('omits the subtitle for a treatment without a block', async () => {
@@ -375,7 +375,7 @@ describe('Prepared results matrix', () => {
     matrix.mockResolvedValue(study({ cohort_complete: false, over_capacity: true }));
     render();
     await screen.findByRole('row', { name: /Run A/ });
-    expect(screen.getByText(/exceeds the prepared cohort capacity/)).toBeInTheDocument();
+    expect(screen.getByText(/too many runs to sort by value/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sort by Peak titer/ })).toBeNull();
   });
 
@@ -954,7 +954,7 @@ describe('typed table controls', () => {
         })
       )
     );
-    await screen.findByText('Page 1 of 1 · 1 of 1 run shown · 120 in scope');
+    await screen.findByText('Page 1 of 1 · 1 of 1 run shown · 120 runs in total');
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     await user.click(screen.getByRole('checkbox', { name: 'Group by treatment' }));
     await waitFor(() => expect(lastParams().group_by).toBe('treatment'));
@@ -1091,7 +1091,7 @@ describe('typed table controls', () => {
       'R1 · biological replicate'
     );
     expect(screen.queryByText('12345678901234567890.25')).not.toBeInTheDocument();
-    expect(screen.getByText('Page 2 of 2 · 1 of 51 runs shown · 120 in scope')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2 · 1 of 51 runs shown · 120 runs in total')).toBeInTheDocument();
     rendered.rerender(
       <MatrixTable study={projection} selection={{ ...selection, conditionKind: 'planned' }} />
     );

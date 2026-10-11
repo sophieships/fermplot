@@ -447,7 +447,7 @@ export function TotalsSummary({ study }: { study: PreparedStudy }) {
     <section aria-label="Cohort totals" className="text-muted-foreground space-y-2 text-sm">
       <p>
         {countLabel(study.totals.home_runs, 'experiment run')},{' '}
-        {countLabel(study.totals.references, 'reference')}, {study.totals.runs} in scope ·{' '}
+        {countLabel(study.totals.references, 'reference')} ·{' '}
         {countLabel(study.totals.active_responses, 'active response')} ·{' '}
         {countLabel(study.totals.unexecuted_units, 'planned unit')} with no execution
       </p>
@@ -730,7 +730,7 @@ export function MatrixTable({
                     />
                   ) : (
                     <td key={response.id} className="text-muted-foreground px-3 py-3 align-top">
-                      No cell returned
+                      No value
                     </td>
                   )
                 )}
@@ -789,7 +789,7 @@ export function MatrixPageControls({
       <span className="text-muted-foreground text-xs">
         Page {page} of {pages} · {study.rows.length} of {countLabel(matching, 'run')} shown
         {study.filtered_runs != null && study.filtered_runs !== study.totals.runs
-          ? ` · ${study.totals.runs} in scope`
+          ? ` · ${countLabel(study.totals.runs, 'run')} in total`
           : ''}
       </span>
       <Button
@@ -811,13 +811,13 @@ export function CohortRefusal({ study }: { study: PreparedStudy }) {
     <Alert variant="error">
       <AlertDescription>
         <p>
-          This experiment exceeds the prepared cohort capacity. Value sorting and complete-cohort
-          operations are refused until the selection is narrowed.
+          This experiment has too many runs to sort by value or act on all of them at once. Narrow
+          the selection to do either.
         </p>
         <p className="mt-2">
           {countLabel(study.totals.home_runs, 'experiment run')} and{' '}
-          {countLabel(study.totals.references, 'reference')} are in scope;
-          the rows below are a bounded page, not the whole cohort.
+          {countLabel(study.totals.references, 'reference')} in total; the rows below are one
+          page of them.
         </p>
       </AlertDescription>
     </Alert>

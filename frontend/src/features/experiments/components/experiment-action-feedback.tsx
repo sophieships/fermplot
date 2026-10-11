@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { countLabel } from '@/lib/count-label';
 import type { useExperimentAction } from '../hooks/use-experiment-action';
 
 export function ExperimentActionFeedback<TBody extends object>({
@@ -42,7 +43,7 @@ export function ExperimentActionFeedback<TBody extends object>({
                 {command.latest.map((row) => (
                   <li key={row.id} className="break-words">
                     <strong>{row.name}</strong> · {row.status} · revision {row.record_revision} ·{' '}
-                    {row.run_count} home runs
+                    {countLabel(row.run_count, 'experiment run')}
                   </li>
                 ))}
               </ul>

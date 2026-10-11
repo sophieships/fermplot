@@ -406,12 +406,12 @@ describe('AnalysisTab', () => {
     );
   });
 
-  it('points at Recompute when a run was analysed but nothing was materialized', async () => {
+  it('points at Run analysis when a run was analysed but has no metrics for the filter', async () => {
     listRuns.mockResolvedValue(runsResponse([analysisRun()]));
     renderTab();
 
     expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
-      'Run analysis to compute and display them.'
+      'Run analysis to compute them.'
     );
     expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
   });

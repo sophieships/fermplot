@@ -113,8 +113,7 @@ export function CompletionEvidence({
         <p className="mt-2 whitespace-pre-wrap break-words text-sm">{snapshot.conclusion}</p>
       </div>
       <p className="text-muted-foreground text-xs">
-        Completed by {snapshot.actor} · {formatTimestamp(snapshot.created_at)} · experiment revision{' '}
-        {snapshot.record_revision} · context revision {snapshot.context_revision}
+        Completed by {snapshot.actor} · {formatTimestamp(snapshot.created_at)}
       </p>
       <CompletionResponseEvidence
         snapshot={snapshot}
@@ -164,7 +163,6 @@ export function CompletionEvidence({
           columns={[
             { key: 'name', label: 'Run' },
             { key: 'id', label: 'ID' },
-            { key: 'experiment_id', label: 'Home experiment ID' },
             { key: 'data_revision', label: 'Data revision' },
             { key: 'status', label: 'Status at completion' },
           ]}
@@ -282,7 +280,7 @@ function CompletionSession({ experimentId }: { experimentId: string }) {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">{formatTimestamp(snapshot.created_at)}</p>
                     <p className="text-muted-foreground text-xs">
-                      {snapshot.actor} · revision {snapshot.record_revision}
+                      {snapshot.actor}
                     </p>
                     <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-sm">
                       {snapshot.conclusion}

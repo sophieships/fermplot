@@ -14,7 +14,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 
 export const AGENT_CREDENTIALS_KEY = 'agent-credentials';
 export const MANAGEMENT_ROLE_REQUIRED =
-  'Only a scientist or admin of this workspace can mint, list or revoke agent credentials (workspace_permission_denied).';
+  'Only a scientist or admin of this workspace can mint, list or revoke agent credentials.';
 
 const CREATE_MESSAGES: Record<string, string> = {
   ...SHARED_REFUSALS,
@@ -23,7 +23,7 @@ const CREATE_MESSAGES: Record<string, string> = {
   human_session_required: 'Only a signed-in person can mint, list or revoke a credential.',
   workspace_permission_denied: MANAGEMENT_ROLE_REQUIRED,
   delegated_access_unavailable:
-    'Agent credentials are unavailable: this server runs without the workspace boundary that would govern them (delegated_access_unavailable).',
+    'Agent credentials are not available on this server.',
 };
 
 export function credentialError(error: unknown, fallback: string): string {
