@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -62,84 +62,6 @@ function loadFailure(error: unknown): string {
 function statusOf(problems: readonly PublicationProblem[]): StatusMeta {
   if (problems.some((problem) => problem.blocks)) return BLOCKED;
   return problems.length ? CHECK : READY;
-}
-
-function Digest({ value }: { value: string }) {
-  return (
-    <code className="font-mono" title={value}>
-      {value.slice(0, 12)}
-    </code>
-  );
-}
-
-function TechnicalDetails({ review }: { review: PublicationReviewData }) {
-  return (
-    <details className="border-t pt-4">
-      <summary className="cursor-pointer text-sm font-medium">Technical details</summary>
-      <div className="mt-3 space-y-4 text-xs">
-        <p>Board revision {review.data.board.record_revision}</p>
-        {review.data.items.map((item, index) => {
-          const materialization = review.materials[index];
-          const sources = materialization.input_manifest.dependencies.filter(
-            (edge) => edge.edge_kind === 'data_source'
-          );
-          return (
-            <section key={item.item_key} aria-label={`Technical details of ${item.title}`}>
-              <h4 className="font-medium">
-                {index + 1}. {item.title}
-              </h4>
-              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-mono break-all">
-                {Object.entries({
-                  'Item key': item.item_key,
-                  Artifact: item.artifact_id,
-                  Version: materialization.version_id,
-                  Materialization: materialization.id,
-                  Payload: materialization.payload_hash,
-                  'Input vector': materialization.input_vector_hash,
-                  Presentation: materialization.presentation_hash,
-                  'Input manifest': materialization.input_manifest.id,
-                }).map(([name, value]) => (
-                  <Fragment key={name}>
-                    <dt className="text-muted-foreground font-sans">{name}</dt>
-                    <dd>{value}</dd>
-                  </Fragment>
-                ))}
-              </dl>
-              {item.citations.length ? (
-                <>
-                  <h5 className="text-muted-foreground mt-2">Citations</h5>
-                  <ul className="mt-1 space-y-1 font-mono break-all" aria-label="Citations">
-                    {item.citations.map((citation) => (
-                      <li key={citation.evidence_item_key}>
-                        {citation.evidence_item_key} · {citation.materialization_id}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : null}
-              {sources.length ? (
-                <>
-                  <h5 className="text-muted-foreground mt-2">Source files</h5>
-                  <ul className="mt-1 space-y-1 font-mono" aria-label="Source files">
-                    {sources.map((source, sourceIndex) => (
-                      <li key={sourceIndex}>
-                        {source.data_source_id} ·{' '}
-                        {source.source_sha256 ? (
-                          <Digest value={source.source_sha256} />
-                        ) : (
-                          <span className="font-sans">no checksum</span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : null}
-            </section>
-          );
-        })}
-      </div>
-    </details>
-  );
 }
 
 function ReviewItems({
@@ -309,7 +231,6 @@ function PublicationReview({
           <>
             {boardProblem ? <p role="alert">{boardProblem}</p> : null}
             <ReviewItems review={review} problemsByItem={problemsByItem} />
-            <TechnicalDetails review={review} />
           </>
         ) : null}
       </div>

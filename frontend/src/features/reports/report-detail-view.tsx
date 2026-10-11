@@ -98,13 +98,8 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
         <FrozenEdition manifest={manifest} />
         <details className="border-t pt-4 text-sm">
           <summary className="cursor-pointer py-2 font-medium">Publication provenance</summary>
-          <p className="break-all">Manifest SHA-256 {publication.manifest_hash}</p>
           <p>
             {publication.manifest_bytes} bytes · renderer {manifest.renderer_profile}
-          </p>
-          <p>
-            Catalogue epoch {manifest.evidence.catalogue_epoch} · fingerprint{' '}
-            <span className="break-all">{manifest.evidence.catalog_fingerprint}</span>
           </p>
           <p>
             Pinned {countLabel(manifest.evidence.runs.length, 'run')} ·{' '}

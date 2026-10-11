@@ -2,6 +2,7 @@
 
 import { ArtifactEvidence } from '@/features/artifacts/components/artifact-evidence';
 import { useChartTheme } from '@/lib/chart-theme';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { PUBLICATION_RENDER_OPTIONS, type PublicationItem } from '@/lib/validation/reports.schema';
 
@@ -52,38 +53,19 @@ export function FrozenItem({ item }: { item: PublicationItem }) {
         </ul>
       ) : null}
       {item.citations.length > 0 ? (
-        <ul aria-label="Frozen citation pins" className="space-y-2 text-sm">
+        <ul aria-label="Citations" className="space-y-2 text-sm">
           {item.citations.map((citation) => (
-            <li key={citation.evidence_item_key} className="break-all">
+            <li key={citation.evidence_item_key}>
               <a className="text-primary underline" href={`#item-${citation.evidence_item_key}`}>
                 {citation.label ?? citation.evidence_item_key}
-              </a>{' '}
-              · materialization {citation.materialization_id} · payload {citation.payload_hash}
+              </a>
             </li>
           ))}
         </ul>
       ) : null}
-      <details className="text-sm">
-        <summary className="cursor-pointer py-2 font-medium">Exact frozen pins</summary>
-        <dl className="space-y-2 break-all">
-          {Object.entries({
-            Artifact: item.artifact_id,
-            Version: item.version_id,
-            Materialization: item.materialization_id,
-            Definition: item.definition_hash,
-            Payload: item.payload_hash,
-            Presentation: item.presentation_hash,
-            'Input vector': item.input_vector_hash,
-            'Input manifest': item.input_manifest_id,
-            'Captured at': item.captured_at,
-          }).map(([name, value]) => (
-            <div key={name}>
-              <dt className="text-muted-foreground">{name}</dt>
-              <dd>{value ?? 'Not recorded'}</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
+      <p className="text-muted-foreground text-sm">
+        Captured <time dateTime={item.captured_at}>{formatTimestamp(item.captured_at)}</time>
+      </p>
     </section>
   );
 }

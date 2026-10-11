@@ -100,20 +100,6 @@ describe('publication dialog', () => {
     expect(visibleText(dialog)).not.toMatch(/frozen|edition|grid spans|coherent|renderer/i);
   });
 
-  it('keeps identifiers and hashes inside one collapsed technical details section', async () => {
-    await openReview();
-    const dialog = screen.getByRole('dialog');
-    const groups = Array.from(dialog.querySelectorAll('details'));
-    const technical = groups.filter((group) =>
-      group.querySelector('summary')?.textContent?.includes('Technical details')
-    );
-    expect(technical).toHaveLength(1);
-    expect(technical[0].open).toBe(false);
-    expect(visibleText(dialog)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|[0-9a-f]{32}/);
-    expect(technical[0]).toHaveTextContent(boardIds.chartArtifact);
-    expect(technical[0]).toHaveTextContent(chartMaterialization().payload_hash);
-  });
-
   it('needs one confirmation and submits the reviewed board ETag and exact pins', async () => {
     const user = await openReview();
     expect(publishButton()).toBeDisabled();
