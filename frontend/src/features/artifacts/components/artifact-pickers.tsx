@@ -1,15 +1,17 @@
 'use client';
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
 import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { acquisitionDetailLabel } from '@/lib/series-identity';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { idList, joinIds } from '../lib/artifact-drafts';
+import { type CitableEvidence, idList, joinIds } from '../lib/artifact-drafts';
 
 interface NamedOption {
   id: string;
@@ -18,6 +20,8 @@ interface NamedOption {
 
 const RUN_SEARCH_LIMIT = 20;
 const RESPONSE_PAGE_LIMIT = 200;
+const ACQUISITION_PAGE_LIMIT = 200;
+const CITABLE_PAGE_LIMIT = 100;
 
 function Checklist({
   legend,
@@ -68,6 +72,16 @@ function Checklist({
   );
 }
 
+function useChosenRuns(ids: string[]) {
+  const { scopeKey } = useCurrentUser();
+  return useQuery({
+    queryKey: ['artifact-form-runs', scopeKey, ids],
+    queryFn: ({ signal }) => runsAPI.list({ ids, limit: ids.length }, { signal }),
+    enabled: ids.length > 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function RunChecklist({
   legend,
   hint,
@@ -83,12 +97,7 @@ export function RunChecklist({
   const [search, setSearch] = useState('');
   const ids = idList(value);
   const term = search.trim();
-  const chosen = useQuery({
-    queryKey: ['artifact-form-runs', scopeKey, ids],
-    queryFn: ({ signal }) => runsAPI.list({ ids, limit: ids.length }, { signal }),
-    enabled: ids.length > 0,
-    placeholderData: keepPreviousData,
-  });
+  const chosen = useChosenRuns(ids);
   const found = useQuery({
     queryKey: ['artifact-form-run-search', scopeKey, term],
     queryFn: ({ signal }) =>
@@ -226,5 +235,77 @@ export function ResponseSelect({
         </option>
       ))}
     </select>
+  );
+}
+
+/** The selected runs' recorded time-series acquisitions. A chosen acquisition whose run is
+ *  no longer selected is dropped once every run's list has loaded, so it cannot stay in
+ *  the definition unseen. */
+export function AcquisitionChecklist({
+  runIds,
+  value,
+  onChange,
+}: {
+  runIds: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { scopeKey } = useCurrentUser();
+  const runs = idList(runIds);
+  const names = new Map((useChosenRuns(runs).data?.runs ?? []).map((run) => [run.id, run.name]));
+  const pages = useQueries({
+    queries: runs.map((runId) => ({
+      queryKey: ['artifact-form-acquisitions', scopeKey, runId],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        runsAPI.acquisitions(
+          runId,
+          { source_kind: 'timeseries', limit: ACQUISITION_PAGE_LIMIT },
+          { signal }
+        ),
+    })),
+  });
+  const options = runs.flatMap((runId, index) =>
+    (pages[index]?.data?.acquisitions ?? []).map((acquisition, position) => ({
+      id: acquisition.id,
+      name: `${names.get(runId) ?? 'Run'} · ${
+        acquisitionDetailLabel(acquisition) ?? `Acquisition ${position + 1}`
+      }`,
+    }))
+  );
+  const loaded = pages.every((page) => page.isSuccess);
+  const known = options.map((option) => option.id).join(',');
+
+  useEffect(() => {
+    if (!loaded) return;
+    const available = new Set(known.split(','));
+    const selected = idList(value);
+    const kept = selected.filter((id) => available.has(id));
+    if (kept.length !== selected.length) onChange(joinIds(kept));
+  }, [known, loaded, onChange, value]);
+
+  return (
+    <Checklist
+      legend="Acquisitions"
+      hint="Leave empty to keep every acquisition."
+      options={options}
+      value={value}
+      onChange={onChange}
+    />
+  );
+}
+
+/** The workspace's active artifacts that have evidence to cite, by title. */
+export function useCitableArtifacts(enabled: boolean): CitableEvidence[] {
+  const { scopeKey } = useCurrentUser();
+  const artifacts = useQuery({
+    queryKey: ['artifact-form-citables', scopeKey],
+    queryFn: ({ signal }) =>
+      artifactsAPI.list({ state: 'active', limit: CITABLE_PAGE_LIMIT }, { signal }),
+    enabled,
+  });
+  return (artifacts.data?.items ?? []).flatMap((artifact) =>
+    artifact.head_materialization_id === null
+      ? []
+      : [{ materializationId: artifact.head_materialization_id, title: artifact.title }]
   );
 }
