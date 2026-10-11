@@ -29,6 +29,44 @@ describe('getApiErrorMessage', () => {
     expect(getApiErrorMessage(error)).toBe('unit_symbol: Provide exactly one unit');
   });
 
+  it('replaces a proxy error page with a sentence about the outage', () => {
+    const nginx502 =
+      '<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body>\r\n' +
+      '<center><h1>502 Bad Gateway</h1></center>\r\n<hr><center>nginx</center>\r\n' +
+      '</body>\r\n</html>\r\n';
+    expect(getApiErrorMessage(new APIError(502, 'Bad Gateway', nginx502))).toBe(
+      'The server is unavailable. Try again shortly.'
+    );
+  });
+
+  it('replaces a proxy upload-size page with the size limit', () => {
+    const nginx413 =
+      '<html>\r\n<head><title>413 Request Entity Too Large</title></head>\r\n<body>\r\n' +
+      '<center><h1>413 Request Entity Too Large</h1></center>\r\n' +
+      '<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n';
+    expect(getApiErrorMessage(new APIError(413, 'Request Entity Too Large', nginx413))).toBe(
+      'This file exceeds the upload size limit.'
+    );
+  });
+
+  it('replaces the framework text of an unhandled 500', () => {
+    const error = new APIError(500, 'Internal Server Error', 'Internal Server Error');
+    expect(getApiErrorMessage(error)).toBe(
+      'The server could not complete that. Try again shortly.'
+    );
+  });
+
+  it('keeps the detail the server chose for a 503', () => {
+    const error = new APIError(503, 'Service Unavailable', { detail: 'Backend is starting' });
+    expect(getApiErrorMessage(error)).toBe('Backend is starting');
+  });
+
+  it('surfaces a plain-text client error body', () => {
+    expect(getApiErrorMessage(new APIError(429, 'Too Many Requests', 'quota exceeded'))).toBe(
+      'quota exceeded'
+    );
+  });
+
   it('falls back to the error message when no detail is available', () => {
     expect(getApiErrorMessage(new Error('plain error'))).toBe('plain error');
   });

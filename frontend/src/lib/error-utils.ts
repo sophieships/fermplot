@@ -72,7 +72,11 @@ function truncate(text: string): string {
 }
 
 function describeApiBody(body: unknown): string | null {
-  if (typeof body === 'string') return body.trim() ? truncate(body) : null;
+  if (typeof body === 'string') {
+    const text = body.trim();
+    // A proxy's own error page (nginx answers 502, 504 and 413 itself) is markup, not a message.
+    return text && !text.startsWith('<') ? truncate(body) : null;
+  }
   if (!body || typeof body !== 'object') return null;
 
   const detail = (body as { detail?: unknown }).detail;
@@ -132,11 +136,26 @@ function firstZodIssueMessage(errors: unknown): string | null {
   return `${path}${first.message}`;
 }
 
+function statusMessage(status: unknown): string | null {
+  if (typeof status !== 'number') return null;
+  if (status === 413) return 'This file exceeds the upload size limit.';
+  if (status === 502 || status === 503 || status === 504) {
+    return 'The server is unavailable. Try again shortly.';
+  }
+  if (status >= 500) return 'The server could not complete that. Try again shortly.';
+  return null;
+}
+
 export function getApiErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     if (error.name === 'APIError') {
-      const detail = describeApiBody((error as { body?: unknown }).body);
+      const { body, status } = error as { body?: unknown; status?: unknown };
+      // A plain-text 5xx body is the framework's or a proxy's status line, not the app's detail.
+      const serverText = typeof body === 'string' && typeof status === 'number' && status >= 500;
+      const detail = serverText ? null : describeApiBody(body);
       if (detail) return detail;
+      const fallback = statusMessage(status);
+      if (fallback) return fallback;
     }
     if (error.name === 'ValidationError') {
       const detail = firstZodIssueMessage((error as { errors?: unknown }).errors);
