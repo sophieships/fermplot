@@ -27,6 +27,7 @@ import {
   panelCursorLabel,
   panelSlotColor,
   panelXAxisLabel,
+  zonedClockLabel,
 } from '../metric-panel-option';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
@@ -567,6 +568,17 @@ describe('panelXAxisLabel', () => {
 
   it('falls back to hours for a run with no absolute start', () => {
     expect(panelXAxisLabel(24, 'clock', null)).toBe('24');
+  });
+});
+
+describe('zonedClockLabel', () => {
+  it('ends the wall-clock time with the zone it is read in', () => {
+    expect(
+      zonedClockLabel(26, Date.UTC(2026, 0, 1, 7), {
+        locale: 'en-US',
+        timeZone: 'America/Los_Angeles',
+      })
+    ).toBe('Jan 2, 01:00 AM PST');
   });
 });
 

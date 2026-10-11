@@ -1,7 +1,11 @@
 'use client';
 
 import { Fragment } from 'react';
-import { clockLabel, type RunTimeAxisMode } from '@/components/charts/metric-panel-option';
+import {
+  clockLabel,
+  type RunTimeAxisMode,
+  zonedClockLabel,
+} from '@/components/charts/metric-panel-option';
 import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
@@ -69,12 +73,12 @@ export function MetricHoverCard({
       <div className="flex items-baseline justify-between gap-2 border-b pb-[5px]">
         <span className="font-mono text-[13px] font-medium tabular-nums whitespace-nowrap">
           {xMode === 'clock' && clockOriginMs !== null
-            ? clockLabel(hours, clockOriginMs)
+            ? zonedClockLabel(hours, clockOriginMs)
             : formatElapsedHours(hours)}
         </span>
         {xMode === 'relative' && clockOriginMs !== null && (
           <span className="font-mono text-xs tabular-nums whitespace-nowrap text-muted-foreground">
-            {clockLabel(hours, clockOriginMs)}
+            {zonedClockLabel(hours, clockOriginMs)}
           </span>
         )}
       </div>
