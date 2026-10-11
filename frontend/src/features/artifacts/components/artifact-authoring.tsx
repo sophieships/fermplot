@@ -65,8 +65,7 @@ export function PreparationSelect({
       </label>
       {entry && !asynchronous ? (
         <p className="text-muted-foreground mt-1 text-xs">
-          {KIND_LABELS[kind]} evidence is prepared inline; this kind has no background
-          preparation.
+          {KIND_LABELS[kind]} artifacts cannot be prepared in the background.
         </p>
       ) : null}
     </div>

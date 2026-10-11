@@ -329,3 +329,12 @@ recorded start ticks, cancelling then terminating the registered backend by exac
 identity, and releasing the slot only once exit and absence are both proven. It leaves an
 attempt whose own supervisor is still alive, and an attempt selected only by its
 preparation deadline has its backend ended while the attempt stays with its supervisor.
+
+## What a listed artifact covers (2026-10-10)
+
+Every artifact read carries `scope`, counted from its head definition: `run_count`,
+`metric_count`, `response_count` and `citation_count`. A count is `null` where the
+definition names none explicitly — a series that reads every metric of its runs, a table
+over every run or response of its study, a narrative without citations, or a kind the
+axis does not apply to. `scope` itself is `null` for an artifact without a definition.
+The listing reads every head definition of a page in one statement.

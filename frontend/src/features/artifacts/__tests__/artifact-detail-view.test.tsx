@@ -38,7 +38,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/artifacts/a' }));
 vi.mock('../components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string; series: { name: string }[] } }) => (
     <div data-testid="chart">
@@ -115,16 +115,16 @@ describe('artifact evidence', () => {
     read.mockReturnValue(new Promise(() => undefined));
     const { container } = render();
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-    expect(screen.queryByRole('tab', { name: 'Evidence' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Results' })).not.toBeInTheDocument();
   });
 
-  it('shows the payload hash, the renderer identity and the dependency edges', async () => {
+  it('says when the data was captured and which renderer drew it', async () => {
     render();
-    expect(await screen.findAllByText('a'.repeat(64))).not.toHaveLength(0);
+    const captured = await screen.findByText(/^Captured/);
+    expect(captured.querySelector('time')).toHaveAttribute('dateTime', '2026-09-02T00:00:00Z');
     expect(
       screen.getByText('captured for interactive-v1 as artifact-payload-1, drawn by interactive-v1')
     ).toBeInTheDocument();
-    expect(screen.getByText('run')).toBeInTheDocument();
   });
 
   it('reads a capture warning out instead of printing its JSON', async () => {
@@ -155,7 +155,7 @@ describe('artifact evidence', () => {
       })
     );
     render();
-    expect(await screen.findByTitle('Stale: a consumed run changed')).toBeInTheDocument();
+    expect(await screen.findByTitle('Data changed: a consumed run changed')).toBeInTheDocument();
   });
 
   it('keeps an unavailable artifact readable while saying refresh is blocked', async () => {
@@ -168,7 +168,7 @@ describe('artifact evidence', () => {
     );
     render();
     expect(
-      await screen.findByTitle('Unavailable: a consumed run was archived')
+      await screen.findByTitle('Data unavailable: a consumed run was archived')
     ).toBeInTheDocument();
     expect(screen.getByTestId('chart')).toBeInTheDocument();
   });
@@ -183,7 +183,7 @@ describe('artifact evidence', () => {
     );
     render();
     expect(
-      await screen.findByTitle('Unavailable: the artifact a citation names was archived')
+      await screen.findByTitle('Data unavailable: the artifact a citation names was archived')
     ).toBeInTheDocument();
   });
 
@@ -204,7 +204,7 @@ describe('artifact evidence', () => {
     expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
   });
 
-  it('says an artifact has no evidence yet and points at its preparation requests', async () => {
+  it('says an artifact has no results yet', async () => {
     read.mockResolvedValue(
       versionedDetail({
         artifact: artifactRead({ head_materialization_id: null, freshness: null }),
@@ -212,7 +212,7 @@ describe('artifact evidence', () => {
       })
     );
     render();
-    expect(await screen.findByText(/no saved evidence yet/)).toBeInTheDocument();
+    expect(await screen.findByText('This artifact has no results yet.')).toBeInTheDocument();
   });
 
   it('reports an artifact that is not visible in this workspace', async () => {
@@ -236,7 +236,7 @@ describe('artifact commands', () => {
     });
     const user = userEvent.setup();
     render();
-    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    await user.click(await screen.findByRole('button', { name: 'Update data' }));
     await waitFor(() =>
       expect(artifactsAPI.refresh).toHaveBeenCalledWith(
         ids.artifact,
@@ -254,7 +254,7 @@ describe('artifact commands', () => {
     );
     const user = userEvent.setup();
     render();
-    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(await screen.findByText(/Nothing was saved/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
   });
@@ -277,11 +277,11 @@ describe('artifact commands', () => {
     const user = userEvent.setup();
     render();
 
-    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(artifactsAPI.archive).toHaveBeenCalled());
-    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await user.click(screen.getByRole('button', { name: 'Update data' }));
     await waitFor(() => expect(artifactsAPI.refresh).toHaveBeenCalledTimes(2));
 
     const [lost, replayed] = vi.mocked(artifactsAPI.refresh).mock.calls.map((call) => call[2]);
@@ -295,7 +295,7 @@ describe('artifact commands', () => {
     );
     const user = userEvent.setup();
     render();
-    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(
       await screen.findByText('This resource is unavailable in this workspace.')
     ).toBeInTheDocument();
@@ -307,7 +307,7 @@ describe('artifact commands', () => {
     );
     const user = userEvent.setup();
     render();
-    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(
       await screen.findByText('A metric this selection names is not in the current catalogue.')
     ).toBeInTheDocument();
@@ -319,7 +319,7 @@ describe('artifact commands', () => {
     );
     const user = userEvent.setup();
     render();
-    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(
       await screen.findByText(/The inputs changed while this command was being prepared/)
     ).toBeInTheDocument();
@@ -332,7 +332,7 @@ describe('artifact commands', () => {
       })
     );
     render();
-    expect(await screen.findByRole('button', { name: 'Refresh' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Update data' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'New version' })).toBeDisabled();
   });
@@ -362,15 +362,15 @@ describe('committing against a reviewed revision', () => {
     const user = userEvent.setup();
     render();
 
-    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
-    await user.click(await screen.findByRole('button', { name: 'View evidence' }));
+    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
+    await user.click(await screen.findByRole('button', { name: 'View results' }));
 
     expect(await screen.findByText(/changed while it was open/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Update data' })).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: 'Review and continue' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
-    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Update data' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Update data' }));
     await waitFor(() =>
       expect(artifactsAPI.refresh).toHaveBeenCalledWith(
         ids.artifact,
@@ -430,8 +430,8 @@ describe('artifact history and preparation', () => {
     const user = userEvent.setup();
     render();
     await user.click(await screen.findByRole('tab', { name: 'History' }));
-    const row = await screen.findByRole('row', { name: /^2/ });
-    expect(within(row).getByText('Head')).toBeInTheDocument();
+    const row = await screen.findByRole('row', { name: /^v2/ });
+    expect(within(row).getByText('Current')).toBeInTheDocument();
   });
 
   it('rediscovers a running preparation and offers to cancel it', async () => {
@@ -442,7 +442,7 @@ describe('artifact history and preparation', () => {
     });
     const user = userEvent.setup();
     render();
-    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
+    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     expect(await screen.findByText('Running')).toBeInTheDocument();
     expect(screen.getByText('no output yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
@@ -463,7 +463,7 @@ describe('artifact history and preparation', () => {
     });
     const user = userEvent.setup();
     render();
-    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
+    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     expect(await screen.findByText('Failed')).toBeInTheDocument();
     expect(screen.getByText('Inputs changed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
@@ -494,7 +494,7 @@ describe('artifact history and preparation', () => {
     );
     const user = userEvent.setup();
     render();
-    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
+    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     await screen.findByText('Running');
 
     await act(async () => {
@@ -512,13 +512,14 @@ describe('artifact history and preparation', () => {
     expect(await screen.findByRole('heading', { name: 'Republished titer' })).toBeInTheDocument();
   });
 
-  it('says no preparation has been requested rather than showing an empty table', async () => {
-    const user = userEvent.setup();
+  it('offers no jobs tab when no background job was ever requested', async () => {
     render();
-    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
-    expect(
-      await screen.findByText('No background preparation has been requested for this artifact.')
-    ).toBeInTheDocument();
+    await screen.findByTestId('chart');
+    await waitFor(() => expect(artifactsAPI.requests).toHaveBeenCalled());
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Results',
+      'History',
+    ]);
   });
 });
 
@@ -528,14 +529,12 @@ describe('keyboard operability', () => {
     render();
     await screen.findByTestId('chart');
 
-    const evidence = screen.getByRole('tab', { name: 'Evidence' });
-    evidence.focus();
+    const results = screen.getByRole('tab', { name: 'Results' });
+    results.focus();
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Preparation' })).toHaveFocus();
 
-    screen.getByRole('button', { name: 'Refresh' }).focus();
+    screen.getByRole('button', { name: 'Update data' }).focus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Archive' })).toHaveFocus();
   });

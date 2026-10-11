@@ -17,6 +17,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
+import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import type {
   ArtifactKindName,
   ArtifactRead,
@@ -24,15 +25,17 @@ import type {
   DataState,
 } from '@/lib/validation/artifacts.schema';
 import { ArtifactAuthoring } from './components/artifact-authoring';
-import { freshnessBadges, KIND_LABELS } from './lib/artifact-display';
+import {
+  DATA_STATE_LABELS,
+  freshnessBadges,
+  KIND_LABELS,
+  NOT_PREPARED_LABEL,
+  OLDER_DEFINITION_LABEL,
+  scopeLabel,
+  UNSUPPORTED_LABEL,
+} from './lib/artifact-display';
 import { refusalMessage } from './lib/artifact-refusals';
 import { useArtifactPages } from './hooks/use-artifacts';
-
-const DATA_STATE_OPTIONS: { value: DataState; label: string }[] = [
-  { value: 'fresh', label: 'Fresh data' },
-  { value: 'stale', label: 'Stale data' },
-  { value: 'unavailable', label: 'Unavailable data' },
-];
 
 /**
  * The two axes the list route does not narrow on. They are applied to the artifacts
@@ -41,9 +44,9 @@ const DATA_STATE_OPTIONS: { value: DataState; label: string }[] = [
 type CaptureFilter = '' | 'older_version' | 'unsupported';
 
 const CAPTURE_OPTIONS: { value: CaptureFilter; label: string }[] = [
-  { value: '', label: 'Any definition' },
-  { value: 'older_version', label: 'Older definition' },
-  { value: 'unsupported', label: 'Unsupported payload' },
+  { value: '', label: 'Any version' },
+  { value: 'older_version', label: OLDER_DEFINITION_LABEL },
+  { value: 'unsupported', label: UNSUPPORTED_LABEL },
 ];
 
 function matchesCapture(artifact: ArtifactRead, filter: CaptureFilter): boolean {
@@ -64,9 +67,9 @@ function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
         >
           {artifact.title}
         </Link>
-        <span className="text-muted-foreground mt-1 block text-xs break-all">{artifact.id}</span>
       </TableCell>
       <TableCell className="align-top">{KIND_LABELS[artifact.kind]}</TableCell>
+      <TableCell className="align-top">{scopeLabel(artifact.scope)}</TableCell>
       <TableCell className="align-top">
         <span className="flex flex-wrap gap-1">
           {artifact.state === 'archived' ? <Badge variant="outline">Archived</Badge> : null}
@@ -75,12 +78,14 @@ function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
               <StatusMetaBadge key={badge.meta.label} meta={badge.meta} title={badge.title} />
             ))
           ) : (
-            <Badge variant="outline">No evidence yet</Badge>
+            <Badge variant="outline">{NOT_PREPARED_LABEL}</Badge>
           )}
         </span>
       </TableCell>
-      <TableCell className="text-right align-top font-mono tabular-nums">
-        {artifact.version_count}
+      <TableCell className="align-top whitespace-nowrap">
+        <time dateTime={artifact.created_at} title={timestampTitle(artifact.created_at)}>
+          {formatDate(artifact.created_at)}
+        </time>
       </TableCell>
       <TableCell className="align-top">{artifact.creator.actor_name}</TableCell>
     </TableRow>
@@ -158,22 +163,22 @@ export default function ArtifactsView() {
             </select>
           </label>
           <label className="text-sm">
-            <span className="text-muted-foreground mb-1 block text-xs">Data freshness</span>
+            <span className="text-muted-foreground mb-1 block text-xs">Data</span>
             <select
               className={designSelectClass}
               value={freshness}
               onChange={(event) => setFreshness(event.target.value as DataState | '')}
             >
-              <option value="">Any freshness</option>
-              {DATA_STATE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
+              <option value="">Any data</option>
+              {(Object.keys(DATA_STATE_LABELS) as DataState[]).map((option) => (
+                <option key={option} value={option}>
+                  {DATA_STATE_LABELS[option]}
                 </option>
               ))}
             </select>
           </label>
           <label className="text-sm">
-            <span className="text-muted-foreground mb-1 block text-xs">Definition</span>
+            <span className="text-muted-foreground mb-1 block text-xs">Display</span>
             <select
               className={designSelectClass}
               value={capture}
@@ -208,10 +213,9 @@ export default function ArtifactsView() {
                 <TableRow>
                   <TableHead scope="col">Title</TableHead>
                   <TableHead scope="col">Kind</TableHead>
-                  <TableHead scope="col">Freshness</TableHead>
-                  <TableHead scope="col" className="text-right">
-                    Versions
-                  </TableHead>
+                  <TableHead scope="col">Covers</TableHead>
+                  <TableHead scope="col">Status</TableHead>
+                  <TableHead scope="col">Created</TableHead>
                   <TableHead scope="col">Created by</TableHead>
                 </TableRow>
               </TableHeader>

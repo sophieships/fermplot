@@ -439,6 +439,15 @@ class ArtifactMaterializationRead(Closed):
     freshness: ArtifactFreshness
 
 
+class ArtifactScope(Closed):
+    """What the head definition names, counted; ``None`` where it names none explicitly."""
+
+    run_count: int | None = Field(ge=1)
+    metric_count: int | None = Field(ge=1)
+    response_count: int | None = Field(ge=1)
+    citation_count: int | None = Field(ge=1)
+
+
 class ArtifactRead(Closed):
     """One artifact identity with its current definition and evidence pointers."""
 
@@ -454,6 +463,7 @@ class ArtifactRead(Closed):
     created_at: datetime
     archived_at: datetime | None
     freshness: ArtifactFreshness | None
+    scope: ArtifactScope | None
 
 
 class ArtifactPage(Closed):

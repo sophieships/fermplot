@@ -108,7 +108,7 @@ describe('board editor states', () => {
     expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
   });
 
-  it('names each freshness axis of one item in words beside its colour', async () => {
+  it('names the most severe freshness problem of one item and lists the rest', async () => {
     get.mockResolvedValue(
       versionedBoard(
         boardDetail([
@@ -125,9 +125,9 @@ describe('board editor states', () => {
     );
     await open();
 
-    expect(screen.getByTitle('Stale: a consumed run changed')).toBeInTheDocument();
-    expect(screen.getByText('Older definition')).toBeInTheDocument();
-    expect(screen.getByText('Unsupported payload')).toBeInTheDocument();
+    expect(
+      screen.getByTitle('Cannot display; Data changed: a consumed run changed; Shows an older version')
+    ).toHaveTextContent('Cannot display');
   });
 
   it('reports an unavailable item’s evidence rather than drawing nothing', async () => {

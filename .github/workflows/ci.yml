@@ -386,6 +386,7 @@ jobs:
 
       - name: Upload scientific comparison artifacts
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: scientific-regression-${{ github.job }}-${{ github.sha }}
@@ -400,6 +401,7 @@ jobs:
 
       - name: Upload backend timing evidence
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: ci-timings-${{ github.run_id }}-${{ github.run_attempt }}-backend
@@ -472,6 +474,7 @@ jobs:
 
       - name: Upload scientific comparison artifacts
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: scientific-regression-${{ github.job }}-${{ github.sha }}

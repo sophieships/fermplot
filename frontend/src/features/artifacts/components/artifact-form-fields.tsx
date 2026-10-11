@@ -318,7 +318,7 @@ function CiteEvidence({
 
   return (
     <>
-      <Field label="Cited evidence">
+      <Field label="Cited artifacts">
         {evidence === null ? (
           <Input
             value={materializationId}

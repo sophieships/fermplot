@@ -29,6 +29,7 @@ from app.models.domain import (
     Run,
 )
 from app.schemas.artifacts import (
+    ArtifactScope,
     ArtifactSpec,
     KpiContributor,
     KpiPayload,
@@ -617,6 +618,45 @@ KIND_REGISTRY = (
 def supports_async_preparation(kind: str) -> bool:
     """Report whether this kind's evidence may be prepared in a durable request."""
     return next(entry[4] for entry in KIND_REGISTRY if entry[0] == kind)
+
+
+def definition_scope(kind: str, spec: dict) -> ArtifactScope:
+    """Count what one stored definition names, for a listing to say what it covers."""
+    model = next(entry[1] for entry in KIND_REGISTRY if entry[0] == kind)
+    definition = model.model_validate(spec)
+    if isinstance(definition, MarkdownSpec):
+        cited = {
+            node.materialization_id
+            for block in definition.blocks
+            for node in _inline_nodes(block)
+            if node.type == "citation"
+        }
+        return ArtifactScope(
+            run_count=None,
+            metric_count=None,
+            response_count=None,
+            citation_count=len(cited) or None,
+        )
+    runs = definition.query.run_ids
+    if isinstance(definition, TimeseriesSpec):
+        metrics = definition.query.metric_ids
+        return ArtifactScope(
+            run_count=len(runs),
+            metric_count=len(metrics) if metrics else None,
+            response_count=None,
+            citation_count=None,
+        )
+    responses = (
+        [definition.response_id]
+        if isinstance(definition, KpiSpec)
+        else definition.query.response_ids
+    )
+    return ArtifactScope(
+        run_count=len(runs) if runs else None,
+        metric_count=None,
+        response_count=len(responses) if responses else None,
+        citation_count=None,
+    )
 
 
 def _edge_identity(edge: dict) -> dict:

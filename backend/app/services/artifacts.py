@@ -54,7 +54,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.services.artifact_canonical import CanonicalizationError, canonical_bytes, dedup_key
-from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
+from app.services.artifact_kinds import PreparedArtifact, definition_scope, prepare_artifact
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
@@ -371,7 +371,9 @@ def freshness(
 
 
 def _artifact_read(
-    artifact: Artifact, freshness_of: ArtifactFreshness | None
+    artifact: Artifact,
+    freshness_of: ArtifactFreshness | None,
+    head_spec: dict | None,
 ) -> ArtifactRead:
     return ArtifactRead(
         id=artifact.id,
@@ -386,7 +388,23 @@ def _artifact_read(
         created_at=artifact.created_at,
         archived_at=artifact.archived_at,
         freshness=freshness_of,
+        scope=None if head_spec is None else definition_scope(artifact.kind, head_spec),
     )
+
+
+def _head_specs(db: Session, artifacts: Sequence[Artifact]) -> dict[UUID, dict]:
+    """Read every listed artifact's head definition in one statement, keyed by artifact."""
+    heads = [row.head_version_id for row in artifacts if row.head_version_id is not None]
+    if not heads:
+        return {}
+    return {
+        artifact_id: spec
+        for artifact_id, spec in db.execute(
+            select(ArtifactVersion.artifact_id, ArtifactVersion.spec).where(
+                ArtifactVersion.id.in_(heads)
+            )
+        ).all()
+    }
 
 
 def freshness_of_many(
@@ -565,8 +583,9 @@ def read_artifacts(
         page, reported, last = _matching_freshness(
             db, workspace_id, statement, limit=limit, data_state=data_state
         )
+    specs = _head_specs(db, page)
     return ArtifactPage(
-        items=[_artifact_read(row, reported.get(row.id)) for row in page],
+        items=[_artifact_read(row, reported.get(row.id), specs.get(row.id)) for row in page],
         next_cursor=(
             encode_cursor(scope, last.created_at, last.id) if last is not None else None
         ),
@@ -624,6 +643,7 @@ def read_artifact(db: Session, actor: Principal, artifact_id: UUID) -> ArtifactD
             None
             if materialization is None
             else freshness(db, workspace_id, artifact, materialization),
+            None if version is None else version.spec,
         ),
         head_version=None if version is None else _version_read(version),
         head_materialization=(

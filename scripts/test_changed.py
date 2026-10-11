@@ -340,10 +340,16 @@ def full_lane_reasons(
     if reasons:
         return reasons
     backend_paths = [p for p in paths if p.startswith("backend/")]
-    if backend_paths and select_backend_tests(
-        backend_paths, backend_graph() if graph is None else graph
-    )[1]:
-        reasons.append("unclassifiable backend change")
+    if backend_paths:
+        selected, fail_open = select_backend_tests(
+            backend_paths, backend_graph() if graph is None else graph
+        )
+        total = sum(1 for _ in (BACKEND / "tests").rglob("test_*.py"))
+        if fail_open:
+            reasons.append("unclassifiable backend change")
+        # The fast gate's job timeout cannot hold most of the suite; the full lanes can.
+        elif 2 * len(selected) > total:
+            reasons.append(f"selection covers {len(selected)} of {total} backend test files")
     other = [p for p in paths if not p.startswith(("backend/", "frontend/"))]
     if classify_paths(other)[1]:
         reasons.append("unclassified path")
