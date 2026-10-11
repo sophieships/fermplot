@@ -32,7 +32,7 @@ from app.workers.process_identity import (
 from app.workers.response_control import claim_next_attempt, finalize_attempt
 from app.workers.response_supervisor import CHILD_ADDRESS_SPACE_BYTES
 from app.workers.response_watchdog import ResponseWatchdog
-from tests.response_fixtures import _queued_jobs, responses as responses
+from tests.response_fixtures import _queued_jobs, clock_after, responses as responses
 from tests.containment_fixtures import _alive, _wait, linux_only as linux_only
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]
@@ -140,8 +140,7 @@ def test_parent_loss_before_go_leaves_no_orphan_and_the_watchdog_requeues(contai
         assert _attempt(engine, experiment_id).child_pid is None
     finally:
         handle.close()
-    time.sleep(3.5)
-    assert ResponseWatchdog(engine, host=host).run_once() == 1
+    assert ResponseWatchdog(engine, host=host, now=clock_after(3.5)).run_once() == 1
     attempt = _attempt(engine, experiment_id)
     assert attempt.released_at is not None and attempt.terminal_reason == "supervisor_lost"
     assert _job(engine, experiment_id).state == "queued"
@@ -163,8 +162,7 @@ def test_parent_loss_after_extraction_is_recovered_by_pidfd_termination_and_slot
     monkeypatch.setattr(scientific_admission, "ACTIVE_LIMIT_PER_WORKSPACE", 1)
     with Session(engine) as db:
         assert claim_next_attempt(db, host=host, supervisor_pid=os.getpid(), supervisor_start_ticks=process_start_ticks(os.getpid())) is None
-    time.sleep(3.5)
-    assert ResponseWatchdog(engine, host=host).run_once() == 1
+    assert ResponseWatchdog(engine, host=host, now=clock_after(3.5)).run_once() == 1
     assert not _alive(pid, ticks)
     attempt = _attempt(engine, experiment_id)
     assert attempt.exit_confirmed_at is not None and attempt.released_at is not None
@@ -230,8 +228,7 @@ def test_recycled_pid_identity_is_never_signalled_but_counts_as_exit(contained):
             db.execute(text("UPDATE response_job_attempts SET child_pid = :pid, child_start_ticks = :ticks WHERE id = :id"),
                        {"pid": bystander.pid, "ticks": ticks - 1, "id": claimed.attempt_id})
             db.commit()
-        time.sleep(1.5)
-        assert ResponseWatchdog(engine, host=host).run_once() == 1
+        assert ResponseWatchdog(engine, host=host, now=clock_after(1.5)).run_once() == 1
         assert bystander.poll() is None
         attempt = _attempt(engine, experiment_id)
         assert attempt.released_at is not None and attempt.terminal_reason == "lease_expired"
@@ -245,8 +242,7 @@ def test_foreign_host_attempts_are_left_alone(contained):
     with Session(engine) as db:
         claimed = claim_next_attempt(db, host=HostIdentity(boot_id=uuid4(), pid_namespace_inode=1, service_instance_id=uuid4()),
                                      supervisor_pid=4242, supervisor_start_ticks=1, lease_seconds=1)
-    time.sleep(1.5)
-    assert ResponseWatchdog(engine, host=host).run_once() == 0
+    assert ResponseWatchdog(engine, host=host, now=clock_after(1.5)).run_once() == 0
     assert _attempt(engine, experiment_id).released_at is None
     with Session(engine) as db:
         assert finalize_attempt(
@@ -273,8 +269,7 @@ def test_long_sql_backend_is_cancelled_then_terminated_by_identity(contained):
     with Session(engine) as db:
         assert db.execute(text("SELECT count(*) FROM pg_stat_activity WHERE pid = :pid AND application_name = :name"),
                           {"pid": attempt.backend_pid, "name": attempt.backend_application_name}).scalar_one() == 1
-    time.sleep(3.5)
-    assert ResponseWatchdog(engine, host=host).run_once() == 1
+    assert ResponseWatchdog(engine, host=host, now=clock_after(3.5)).run_once() == 1
     assert not _alive(pid, ticks)
     with Session(engine) as db:
         assert db.execute(text("SELECT count(*) FROM pg_stat_activity WHERE application_name = :name"),

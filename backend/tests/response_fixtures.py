@@ -1,12 +1,13 @@
 """Shared response authoring, catalogue and worker claim fixtures."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
@@ -19,6 +20,11 @@ from app.workers.response_control import claim_next_attempt
 
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
+
+
+def clock_after(seconds: float):
+    """Return a wall clock running ``seconds`` ahead, so a watchdog sees leases and deadlines lapse."""
+    return lambda: utc_now() + timedelta(seconds=seconds)
 
 
 @pytest.fixture

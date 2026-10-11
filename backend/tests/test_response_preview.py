@@ -2,7 +2,6 @@
 
 import os
 import threading
-import time
 from datetime import datetime, timedelta, timezone
 from time import monotonic
 from types import SimpleNamespace
@@ -70,7 +69,7 @@ from tests.preview_fixtures import (
     _rows,
     previewable as previewable,
 )
-from tests.response_fixtures import _spec, responses as responses
+from tests.response_fixtures import _spec, clock_after, responses as responses
 
 
 SPEC = {
@@ -101,6 +100,13 @@ def _claim(seconds: float = 10) -> PreviewClaim:
         run_id=uuid4(),
         deadline_at=datetime.now(timezone.utc) + timedelta(seconds=seconds),
     )
+
+
+@pytest.fixture
+def unanswered_budget(monkeypatch) -> int:
+    """Shorten the budget a route waits out when no consumer ever claims its preview."""
+    monkeypatch.setattr(response_preview, "PREVIEW_TOTAL_SECONDS", 1)
+    return 1
 
 
 def test_a_preview_can_never_report_itself_as_committed_or_carry_extra_identities():
@@ -423,7 +429,9 @@ def test_the_child_frames_its_stdin_lines_and_refuses_an_oversized_descriptor():
 
 
 @pytest.mark.integration
-def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusal(previewable):
+def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusal(
+    previewable, unanswered_budget
+):
     before = {model: _rows(previewable.engine, model) for model in DOMAIN_TABLES}
     started = monotonic()
     response = _post(previewable)
@@ -434,12 +442,12 @@ def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusa
     # refusing. The ceiling only proves the wait is bounded, so it is loose enough to
     # survive a loaded worker rather than pinning a schedule.
     elapsed = monotonic() - started
-    assert PREVIEW_TOTAL_SECONDS <= elapsed < 60
+    assert unanswered_budget <= elapsed < 60
     with Session(previewable.engine) as db:
         preview = db.scalars(select(ScientificPreviewAttempt)).one()
         assert preview.cancel_requested_at is not None
         assert preview.claimed_at is None and preview.payload is None
-        assert preview.deadline_at - preview.created_at == timedelta(seconds=PREVIEW_TOTAL_SECONDS)
+        assert preview.deadline_at - preview.created_at == timedelta(seconds=unanswered_budget)
 
     assert {model: _rows(previewable.engine, model) for model in DOMAIN_TABLES} == before
     assert _rows(previewable.engine, ScientificPreviewAttempt) == 1
@@ -499,7 +507,7 @@ def test_an_oversized_request_is_refused_before_it_is_parsed(previewable):
 
 
 @pytest.mark.integration
-def test_a_preview_the_route_cancelled_releases_nothing(previewable):
+def test_a_preview_the_route_cancelled_releases_nothing(previewable, unanswered_budget):
 
     engine = previewable.engine
     assert _post(previewable).status_code == 503
@@ -514,7 +522,7 @@ def test_a_preview_the_route_cancelled_releases_nothing(previewable):
 
 
 @pytest.mark.integration
-def test_a_cancelled_preview_never_releases_private_output(previewable):
+def test_a_cancelled_preview_never_releases_private_output(previewable, unanswered_budget):
 
     engine = previewable.engine
     assert _post(previewable).status_code == 503
@@ -531,7 +539,7 @@ def test_a_cancelled_preview_never_releases_private_output(previewable):
 
 
 @pytest.mark.integration
-def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(previewable):
+def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(previewable, unanswered_budget):
     """Two undispatched previews must not exhaust the concurrency limit for good."""
 
     engine = previewable.engine
@@ -593,7 +601,7 @@ def test_expiry_deletes_an_unclaimed_preview_and_keeps_one_with_a_live_child(pre
 
 
 @pytest.mark.integration
-def test_the_database_refuses_to_rewrite_a_preview_identity(previewable):
+def test_the_database_refuses_to_rewrite_a_preview_identity(previewable, unanswered_budget):
     engine = previewable.engine
     assert _post(previewable).status_code == 503
     with Session(engine) as db:
@@ -678,22 +686,22 @@ def test_a_cancelled_preview_is_never_sent_go(previewable):
 
 
 @pytest.mark.integration
-def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable, monkeypatch):
+def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable):
     """Without this pass a claimed preview whose supervisor died stays occupied for ever."""
 
     engine = previewable.engine
     boot, inode = uuid4(), 4026531836
-    monkeypatch.setattr(response_preview, "PREVIEW_TOTAL_SECONDS", 1)
     _admit(previewable)
     with Session(engine) as db:
         _claim_with_backend(db, boot=boot, inode=inode)
         db.commit()
-    time.sleep(1.2)
     host = HostIdentity(boot, inode, uuid4())
     with Session(engine) as db:
         stranded = db.scalars(select(ScientificPreviewAttempt)).one()
         assert stranded.released_at is None and stranded.finished_at is None
-    assert ResponseWatchdog(engine, host=host).run_once() == 1
+    assert ResponseWatchdog(
+        engine, host=host, now=clock_after(PREVIEW_TOTAL_SECONDS + 1)
+    ).run_once() == 1
     with Session(engine) as db:
         recovered = db.scalars(select(ScientificPreviewAttempt)).one()
         assert recovered.terminal_reason == "preview_deadline_exceeded"
@@ -703,19 +711,19 @@ def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable, monke
 
 @pytest.mark.integration
 @pytest.mark.containment
-def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable, monkeypatch):
+def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable):
     """Liveness comes from /proc, so only a real Linux host can prove the owner is alive."""
 
     engine = previewable.engine
     boot, inode = uuid4(), 4026531836
-    monkeypatch.setattr(response_preview, "PREVIEW_TOTAL_SECONDS", 1)
     _admit(previewable)
     with Session(engine) as db:
         _claim_with_backend(db, boot=boot, inode=inode, supervisor_pid=os.getpid())
         db.commit()
-    time.sleep(1.2)
     host = HostIdentity(boot, inode, uuid4())
-    assert ResponseWatchdog(engine, host=host).run_once() == 0
+    assert ResponseWatchdog(
+        engine, host=host, now=clock_after(PREVIEW_TOTAL_SECONDS + 1)
+    ).run_once() == 0
     with Session(engine) as db:
         held = db.scalars(select(ScientificPreviewAttempt)).one()
         assert held.released_at is None and held.finished_at is None
