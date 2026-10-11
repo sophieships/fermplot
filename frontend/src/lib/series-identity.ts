@@ -28,19 +28,14 @@ export function acquisitionDetailLabel(acquisition: {
   return labels.length ? labels.join(' · ') : null;
 }
 
-export function acquisitionLabel(descriptor: SeriesDescriptor): string {
-  const acquisition = descriptor.acquisition;
-  return `${acquisitionDetailLabel(acquisition) ?? 'Acquisition'} · ${acquisition.id.slice(0, 8)}`;
-}
-
 export function observationOriginLabel(origin: ObservationOrigin): string {
   switch (origin.kind) {
     case 'source_cell':
-      return `Source ${origin.data_source_id.slice(0, 8)} · row ${origin.row_index} · ${origin.column_name}`;
+      return `Uploaded file · row ${origin.row_index} · ${origin.column_name}`;
     case 'assay_result':
-      return `Source ${origin.data_source_id.slice(0, 8)} · sample ${origin.sample_id.slice(0, 8)}`;
+      return 'Uploaded file · sample';
     case 'manual_entry':
-      return `Manual entry ${origin.entry_id.slice(0, 8)}`;
+      return 'Manual entry';
   }
 }
 

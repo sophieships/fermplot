@@ -172,7 +172,7 @@ describe('exportRunChart SVG', () => {
     const svg = await exportedSVG();
 
     for (const name of ['Dissolved Oxygen (%)', 'pH (pH)', 'OD600 (AU)', 'Temperature (°C)']) {
-      expect(svg).toContain(`>${name} · Acquisition · 123e4567</text>`);
+      expect(svg).toContain(`>${name}</text>`);
     }
   });
 
@@ -272,7 +272,7 @@ describe('exportRunChart SVG', () => {
     const blob = blobs.at(-1);
     if (!blob) throw new Error('the SVG export never handed a blob to createObjectURL');
 
-    expect(await blob.text()).toContain('>OD600 · Acquisition · 123e4567</text>');
+    expect(await blob.text()).toContain('>OD600</text>');
   });
 
   // An option built without `flaggedPoints` exports an image that draws suspect and

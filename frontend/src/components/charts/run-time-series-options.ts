@@ -1,7 +1,11 @@
-import { acquisitionLabel } from '@/lib/series-identity';
 import { baseSeries, gapAwareSeries, GAP_SPAN_ALPHA, isLogDrawable } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
-import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
+import {
+  acquisitionNameSuffixes,
+  assaySeriesForSnapshot,
+  withSuffix,
+} from '@/features/runs/lib/run-panel-data';
+import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
@@ -62,8 +66,40 @@ export interface RunAssayOverlay {
   samples: SampleRead[];
 }
 
-export function runVariableSeriesName(variable: RunDataVariable): string {
-  return `${formatMetricLabel(variable.variable_display_name, variable.unit)} · ${acquisitionLabel(variable.descriptor)}`;
+export interface RunChartNames {
+  /** Legend and tooltip name, by variable `series_id` or assay group `key`. */
+  series: Map<string, string>;
+  /** The same names without the unit, for axis titles that state it once. */
+  axis: Map<string, string>;
+}
+
+/** Acquisitions of one metric get an `acquisitionNameSuffixes` suffix to keep names distinct. */
+export function runChartNames(data: RunDataResponse, overlay?: RunAssayOverlay): RunChartNames {
+  const groups = overlay ? assaySeriesForSnapshot(overlay.results, overlay.samples).series : [];
+  const entries = [
+    ...data.variables.map((variable) => ({
+      id: variable.series_id,
+      metricCode: variable.variable_name,
+      descriptor: variable.descriptor,
+      name: formatMetricLabel(variable.variable_display_name, variable.unit),
+      axisName: metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
+    })),
+    ...groups.map((group) => ({
+      id: group.key,
+      metricCode: group.metricCode,
+      descriptor: group.descriptor,
+      name: group.metricName,
+      axisName: group.metricName,
+    })),
+  ];
+  const suffixes = acquisitionNameSuffixes(entries);
+  const named = (pick: (entry: (typeof entries)[number]) => string) =>
+    new Map(entries.map((entry, index) => [entry.id, withSuffix(pick(entry), suffixes[index])]));
+  return { series: named((entry) => entry.name), axis: named((entry) => entry.axisName) };
+}
+
+function nameOf(names: ReadonlyMap<string, string>, id: string): string {
+  return names.get(id) ?? id;
 }
 
 interface SeriesPlacement {
@@ -103,9 +139,11 @@ export function buildRunAssayScatterSeries(
   overlay: RunAssayOverlay
 ): RunAssayChartSeries[] {
   const groups = assaySeriesForSnapshot(overlay.results, overlay.samples).series;
+  const names = runChartNames(data, overlay).series;
   const hidden = new Set(layout.hidden);
   const series: RunAssayChartSeries[] = [];
   groups.forEach((group, index) => {
+    const name = nameOf(names, group.key);
     if (hidden.has(group.key) || !layout.axes.some((axis) => axis.variables.includes(group.key)))
       return;
     const good: [number, number][] = [];
@@ -119,7 +157,7 @@ export function buildRunAssayScatterSeries(
     if (good.length > 0)
       series.push({
         id: group.key,
-        name: group.name,
+        name,
         type: 'scatter',
         data: good,
         symbolSize: 10,
@@ -128,7 +166,7 @@ export function buildRunAssayScatterSeries(
         emphasis: { focus: 'series' },
       });
     series.push(
-      ...flaggedPointSeries(group.name, flagged, color).map((entry) => ({
+      ...flaggedPointSeries(name, flagged, color, group.key).map((entry) => ({
         ...entry,
         yAxisIndex: axisIndex,
         tooltip: { show: true },
@@ -150,15 +188,18 @@ function flaggedPointsOf(variable: RunDataVariable): FlaggedPoint[] {
 export function buildRunFlaggedScatterSeries(
   data: RunDataResponse,
   theme: ChartTheme,
-  layout: PlotLayout
+  layout: PlotLayout,
+  overlay?: RunAssayOverlay
 ): RunFlaggedScatterSeries[] {
   const hidden = new Set(layout.hidden);
+  const names = runChartNames(data, overlay).series;
   return data.variables.flatMap((variable, index) => {
     if (hidden.has(variable.series_id)) return [];
     return flaggedPointSeries(
-      runVariableSeriesName(variable),
+      nameOf(names, variable.series_id),
       flaggedPointsOf(variable),
-      seriesColorFor(index, theme)
+      seriesColorFor(index, theme),
+      variable.series_id
     ).map((series) => ({
       ...series,
       yAxisIndex: placementOf(layout, variable.series_id).axisIndex,
@@ -173,6 +214,7 @@ export function buildRunTimeSeriesSeries(
   overlay?: RunAssayOverlay
 ): RunChartSeries[] {
   const hidden = new Set(layout.hidden);
+  const names = runChartNames(data, overlay).series;
   const lineSeries: RunChartSeries[] = [];
 
   data.variables.forEach((variable, i) => {
@@ -190,7 +232,7 @@ export function buildRunTimeSeriesSeries(
     if (variable.descriptor.acquisition.source_kind === 'assay') {
       lineSeries.push({
         id: variable.series_id,
-        name: runVariableSeriesName(variable),
+        name: nameOf(names, variable.series_id),
         type: 'scatter',
         data: variable.times.flatMap((hours, index) => {
           const value = variable.values[index];
@@ -208,7 +250,7 @@ export function buildRunTimeSeriesSeries(
     lineSeries.push({
       ...baseSeries(),
       id: variable.series_id,
-      name: runVariableSeriesName(variable),
+      name: nameOf(names, variable.series_id),
       type: 'line' as const,
       data: presentation.points,
       showSymbol: showMarkers(nonNullCount),

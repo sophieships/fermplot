@@ -1,7 +1,6 @@
 import type { MetricPanelSpec } from '../components/metric-panel-grid';
 import { temporalToleranceHours } from '@/lib/temporal-nearest';
 import {
-  acquisitionLabel,
   descriptorIdentity,
   seriesClockOriginMs,
   seriesCoordinateKey,
@@ -72,7 +71,6 @@ export interface AssaySeries {
   descriptor: SeriesDescriptor;
   metricCode: string;
   metricName: string;
-  name: string;
   unit: string | null;
   points: AssaySeriesPoint[];
 }
@@ -151,7 +149,6 @@ export function assaySeriesForSnapshot(
       descriptor: result.descriptor,
       metricCode: result.metric_code,
       metricName: metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol),
-      name: `${metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol)} · ${acquisitionLabel(result.descriptor)}`,
       unit: result.descriptor.unit_symbol,
       points: [],
     };
@@ -282,6 +279,38 @@ export function acquisitionTitleSuffixes(
   });
 }
 
+/**
+ * The `acquisitionTitleSuffixes` suffix for each entry whose metric has more than one
+ * acquisition among the entries, and an empty string for the rest.
+ */
+export function acquisitionNameSuffixes(
+  entries: readonly { metricCode: string; descriptor: SeriesDescriptor }[]
+): string[] {
+  const byMetric = new Map<string, number[]>();
+  entries.forEach((entry, index) =>
+    byMetric.set(entry.metricCode, [...(byMetric.get(entry.metricCode) ?? []), index])
+  );
+  const suffixes = entries.map(() => '');
+  for (const indexes of byMetric.values()) {
+    const acquisitions = new Map(
+      indexes.map((index) => {
+        const acquisition = entries[index].descriptor.acquisition;
+        return [acquisition.id, acquisition] as const;
+      })
+    );
+    if (acquisitions.size < 2) continue;
+    const titles = acquisitionTitleSuffixes([...acquisitions.values()]);
+    const byId = new Map([...acquisitions.keys()].map((id, position) => [id, titles[position]]));
+    for (const index of indexes)
+      suffixes[index] = byId.get(entries[index].descriptor.acquisition.id) ?? '';
+  }
+  return suffixes;
+}
+
+export function withSuffix(name: string, suffix: string): string {
+  return suffix ? `${name} · ${suffix}` : name;
+}
+
 export function buildRunMetricPanels(
   data: RunDataResponse,
   selectedCodes: readonly string[],
@@ -347,12 +376,9 @@ export function buildRunMetricPanels(
         footnote: `${series.points.length.toLocaleString()} independent assay observations · no downsampling`,
       });
     }
-    if (new Set(panels.map((panel) => panel.descriptor.acquisition.id)).size > 1) {
-      const suffixes = acquisitionTitleSuffixes(panels.map((panel) => panel.descriptor.acquisition));
-      for (const [index, panel] of panels.entries()) {
-        panel.name = `${panel.name} · ${suffixes[index]}`;
-      }
-    }
+    const suffixes = acquisitionNameSuffixes(panels);
+    for (const [index, panel] of panels.entries())
+      panel.name = withSuffix(panel.name, suffixes[index]);
     return panels;
   });
 }
