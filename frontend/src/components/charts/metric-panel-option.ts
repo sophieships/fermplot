@@ -418,7 +418,6 @@ export function panelXAxisName(
   return xMode === 'clock' && clockOriginMs !== null ? 'Clock time' : xAxisName;
 }
 
-
 // ECharts computes log(0) for a nonpositive bound and for an axis with nothing drawable,
 // which renders NaN ticks and an empty grid; the bound is dropped rather than clamped
 // because a clamped bound is a number the data does not have.
