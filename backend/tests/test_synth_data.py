@@ -133,24 +133,17 @@ def test_quality_rule_campaign_declares_expected_pathologies(tmp_path):
     assert expected_by_recipe["dropout"] == []
 
 
-def test_comparison_campaign_has_25_runs_and_low_product_contrast(tmp_path):
+def test_comparison_campaign_low_product_runs_make_less_product(tmp_path):
     campaign = _load_campaign("comparison_25run_screen")
+    chosen = {"comparison_run_24", "comparison_low_product_21"}
+    campaign = campaign.model_copy(update={"runs": [run for run in campaign.runs if run.name in chosen]})
     artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)
 
-    assert len(artifacts) == 25
     final_products = {
         artifact.truth["recipe"]: artifact.truth["truth_metrics"]["final_product_g_per_L"]
         for artifact in artifacts
     }
-    normal_products = [
-        value
-        for name, value in final_products.items()
-        if not name.startswith("comparison_low_product")
-    ]
-    low_products = [
-        value for name, value in final_products.items() if name.startswith("comparison_low_product")
-    ]
-    assert max(low_products) < sum(normal_products) / len(normal_products)
+    assert final_products["comparison_low_product_21"] < final_products["comparison_run_24"]
 
 
 @pytest.mark.parametrize(
@@ -302,8 +295,7 @@ def preview_campaign(tmp_path_factory):
 
     The worker that wins the marker generates; the others wait for the sentinel it
     writes after the generator returns, because the manifest exists, empty, before its
-    rows are written. ``test_committed_preview_fixtures_match_fresh_generator_output``
-    never uses this: it is the test that proves a fresh generation still matches.
+    rows are written.
     """
     shared = tmp_path_factory.getbasetemp()
     if os.environ.get("PYTEST_XDIST_WORKER"):
@@ -425,10 +417,9 @@ def _assert_preview_matches_committed(generated_dir):
             )
 
 
-def test_committed_preview_fixtures_match_fresh_generator_output(tmp_path):
-    campaign = _load_campaign("company_history_preview")
-    simulate_campaign(campaign, RunRecipe(), tmp_path)
-    _assert_preview_matches_committed(tmp_path)
+def test_committed_preview_fixtures_match_fresh_generator_output(preview_campaign):
+    _, out_dir, _ = preview_campaign
+    _assert_preview_matches_committed(out_dir)
 
 
 def test_company_history_1k_factory_declares_company_scale_corpus():

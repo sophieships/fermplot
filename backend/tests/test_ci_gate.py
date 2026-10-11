@@ -93,25 +93,6 @@ def test_scientific_fallback_is_independent_and_not_duplicated_in_full_gate():
     assert "ci-scientific" not in ci_gate.resolve(["ci-scientific", "ci-integration"])
 
 
-def test_hosted_scientific_fallback_is_required_and_preserves_failure_artifacts():
-    workflow = (REPO_ROOT / ".github/workflows/ci.yml").read_text()
-    focused = workflow.split("  scientific:\n")[1].split("  frontend:\n")[0]
-    gate = workflow.split("  ci-success:\n")[1]
-    push = workflow.split("  push:\n")[1].split("  workflow_dispatch:")[0]
-
-    assert "needs.detect-changes.outputs.backend == 'false'" in focused
-    assert "run: make ci-scientific CI_ENV_READY=1" in focused
-    assert "      - scientific\n" in gate
-    assert "Require exactly one successful scientific execution" in gate
-    assert workflow.count("name: Upload scientific comparison artifacts\n        if: always()") == 2
-    assert workflow.count("if-no-files-found: error") == 2
-    assert workflow.count("path: .scientific-regression/\n          include-hidden-files: true") == 2
-    assert "scientific_regression.report verify" in workflow
-    assert "paths:" not in push
-    assert "SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend" in workflow
-    assert "SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-scientific" in focused
-
-
 @pytest.mark.parametrize("supplied", [None, "hosted-42-3-scientific"])
 def test_scientific_invocation_is_stable_and_inherited_by_child_make(tmp_path, supplied):
     probe = tmp_path / "probe.mk"

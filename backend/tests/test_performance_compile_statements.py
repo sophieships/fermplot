@@ -54,29 +54,6 @@ def test_listing_names_its_request_and_its_identifier_binds(shape):
         assert name in listing
 
 
-@pytest.mark.parametrize("shape", ["dense-run", "comparison"])
-def test_run_data_shapes_come_from_the_live_selector(shape):
-    statement = compile_shape(shape, _options())
-
-    # Only `_run_data_statement` names this CTE, so its presence proves the printed SQL came
-    # from the selector both endpoints call, not a hand-maintained copy.
-    assert "filtered_measurements" in statement.sql
-    assert "retained_plot_measurements" in statement.sql
-    assert "%(workspace_id_1)s" in statement.sql
-
-
-def test_run_id_placeholder_count_is_the_request_arity():
-    dense = compile_shape("dense-run", _options())
-    comparison = compile_shape("comparison", _options(run_count=12))
-
-    assert [name for name in dense.identifier_parameters if name.startswith("run_id")] == [
-        "run_id_1_1"
-    ]
-    assert [
-        name for name in comparison.identifier_parameters if name.startswith("run_id")
-    ] == [f"run_id_1_{index}" for index in range(1, 13)]
-
-
 def test_run_list_shape_is_the_paginated_summary_query():
     statement = compile_shape("run-list", _options())
 

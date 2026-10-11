@@ -145,6 +145,7 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
 
 
 @pytest.mark.integration
+@pytest.mark.scale
 def test_curate_more_observations_than_bind_parameters(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)
     ids = _seed_workspace_graph(engine)

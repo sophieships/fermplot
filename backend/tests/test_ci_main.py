@@ -1,11 +1,8 @@
 """Exercise the red-main gate through the command line."""
 
-import json
 import os
 import subprocess
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -15,38 +12,19 @@ REPO = "sophieships/fermplot-redesign"
 
 
 @pytest.fixture
-def github():
+def github(github_api):
     """Serve main's run history and one pull request's labels."""
     served = {"runs": [], "labels": []}
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_args):
-            pass
+    def route(_method, path, _headers, _body):
+        if "/actions/workflows/ci.yml/runs" in path:
+            return 200, {"workflow_runs": served["runs"]}
+        if path == f"/repos/{REPO}/issues/7/labels":
+            return 200, [{"name": name} for name in served["labels"]]
+        return None
 
-        def do_GET(self):
-            if "/actions/workflows/ci.yml/runs" in self.path:
-                body = {"workflow_runs": served["runs"]}
-            elif self.path == f"/repos/{REPO}/issues/7/labels":
-                body = [{"name": name} for name in served["labels"]]
-            else:
-                self.send_error(404)
-                return
-            self.respond(body)
-
-        def respond(self, body):
-            payload = json.dumps(body).encode()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-    ).start()
-    served["url"] = f"http://127.0.0.1:{server.server_port}"
-    yield served
-    server.shutdown()
+    served["url"] = github_api(route)
+    return served
 
 
 def _invoke(github, *args):

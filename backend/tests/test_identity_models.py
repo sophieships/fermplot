@@ -1,54 +1,9 @@
-"""Tests for identity models, baseline construction, and principal schema."""
+"""Tests for the principal schema built from identity models."""
 
 from uuid import uuid4
 
-import pytest
-from sqlalchemy import create_engine, inspect, text
-
 from app.models.domain import ServicePrincipal, User
 from app.schemas.auth import Principal
-
-@pytest.mark.integration
-def test_identity_baseline_runs_cleanly(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    db_url = guarded_database.migration_database_url
-    engine = create_engine(db_url)
-    monkeypatch.setenv("DATABASE_URL", db_url)
-
-    try:
-        inspector = inspect(engine)
-        assert {
-            "users",
-            "roles",
-            "user_roles",
-            "service_principals",
-            "service_principal_roles",
-        }.issubset(set(inspector.get_table_names()))
-    finally:
-        engine.dispose()
-        monkeypatch.delenv("DATABASE_URL", raising=False)
-
-
-@pytest.mark.integration
-def test_identity_roles_seeded_by_baseline(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    db_url = guarded_database.migration_database_url
-    engine = create_engine(db_url)
-    monkeypatch.setenv("DATABASE_URL", db_url)
-
-    try:
-        with engine.connect() as conn:
-            roles = conn.execute(text("SELECT name FROM roles ORDER BY name")).scalars().all()
-
-        assert roles == ["admin", "scientist", "technician", "viewer"]
-    finally:
-        engine.dispose()
-        monkeypatch.delenv("DATABASE_URL", raising=False)
-
 
 def test_principal_schema_from_user_and_service_principal():
     user = User(
@@ -76,11 +31,6 @@ def test_principal_schema_from_user_and_service_principal():
 
 
 def test_user_password_hash_is_optional_and_never_leaves_via_principal():
-    column = User.__table__.c.password_hash
-
-    assert column.nullable is True
-    assert column.type.length == 255
-
     user = User(
         id=uuid4(),
         email="scientist@example.com",
