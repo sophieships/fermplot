@@ -202,13 +202,11 @@ describe('CurationPanel', () => {
     await user.type(screen.getByLabelText('Reason'), 'Review point');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
-    await waitFor(() =>
-      expect(curationAPI.markSuspect).toHaveBeenCalledWith({
-        measurement_ids: [measurementId],
-        reason: 'Review point',
-        selection_query: earlyOdQuery,
-      })
-    );
+    expect(curationAPI.markSuspect).toHaveBeenCalledWith({
+      measurement_ids: [measurementId],
+      reason: 'Review point',
+      selection_query: earlyOdQuery,
+    });
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
@@ -228,13 +226,11 @@ describe('CurationPanel', () => {
     await user.type(screen.getByLabelText('Reason'), 'Review point');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
-    await waitFor(() =>
-      expect(apiMethod).toHaveBeenCalledWith({
-        measurement_ids: [measurementId, lateMeasurementId],
-        reason: 'Review point',
-        selection_query: { measurement_type_id: odTypeId, start_hours: null, end_hours: null },
-      })
-    );
+    expect(apiMethod).toHaveBeenCalledWith({
+      measurement_ids: [measurementId, lateMeasurementId],
+      reason: 'Review point',
+      selection_query: { measurement_type_id: odTypeId, start_hours: null, end_hours: null },
+    });
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
@@ -252,14 +248,12 @@ describe('CurationPanel', () => {
     await user.type(screen.getByLabelText('Reason'), 'Deviation review');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
-    await waitFor(() =>
-      expect(curationAPI.addDeviationNote).toHaveBeenCalledWith({
-        measurement_ids: [measurementId],
-        note: 'Fed-batch deviation observed',
-        reason: 'Deviation review',
-        selection_query: earlyOdQuery,
-      })
-    );
+    expect(curationAPI.addDeviationNote).toHaveBeenCalledWith({
+      measurement_ids: [measurementId],
+      note: 'Fed-batch deviation observed',
+      reason: 'Deviation review',
+      selection_query: earlyOdQuery,
+    });
     await waitFor(() => expect(screen.getByText('Curation action applied.')).toBeInTheDocument());
     expect(onRunDataChanged).not.toHaveBeenCalled();
   });
@@ -282,12 +276,10 @@ describe('CurationPanel', () => {
     await user.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 
-    await waitFor(() =>
-      expect(curationAPI.editValue).toHaveBeenCalledWith(lateMeasurementId, {
-        reason: 'Calibration correction',
-        value_numeric: 42.5,
-      })
-    );
+    expect(curationAPI.editValue).toHaveBeenCalledWith(lateMeasurementId, {
+      reason: 'Calibration correction',
+      value_numeric: 42.5,
+    });
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
@@ -339,7 +331,7 @@ describe('MappingReviewPanel', () => {
     await waitFor(() => expect(screen.getByText('OD 600 (AU)')).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
-    await waitFor(() => expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id));
+    expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id);
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Reprocess the source to update existing data and plots.');
     expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(1);
@@ -367,11 +359,9 @@ describe('MappingReviewPanel', () => {
     await user.click(screen.getByRole('combobox', { name: 'Metric for OD 600 (AU)' }));
     await user.click(await screen.findByRole('option', { name: 'Glucose' }));
 
-    await waitFor(() =>
-      expect(metricMappingsAPI.update).toHaveBeenCalledWith(unresolved.id, {
-        measurement_type_code: 'glucose',
-      })
-    );
+    expect(metricMappingsAPI.update).toHaveBeenCalledWith(unresolved.id, {
+      measurement_type_code: 'glucose',
+    });
     expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Confirm it, then reprocess the source');
   });
