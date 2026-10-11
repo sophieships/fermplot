@@ -219,7 +219,7 @@ describe('narrative citation pins', () => {
         `This narrative cites artifact ${boardIds.foreignArtifact}, which no item on this board shows. Place that evidence before rebinding.`
       )
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save board' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save board' })).not.toBeInTheDocument();
     expect(update).not.toHaveBeenCalled();
   });
 

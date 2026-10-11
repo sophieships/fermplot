@@ -375,10 +375,12 @@ export function PublicationDialog({
   boardId,
   title,
   disabled,
+  describedBy,
 }: {
   boardId: string;
   title: string;
   disabled: boolean;
+  describedBy?: string;
 }) {
   const [open, setOpen] = useState(false);
   const command = useReportCommand();
@@ -396,7 +398,9 @@ export function PublicationDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button disabled={disabled}>Publish</Button>
+        <Button disabled={disabled} aria-describedby={describedBy}>
+          Publish
+        </Button>
       </DialogTrigger>
       <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="shrink-0 border-b px-6 py-5 pr-12">

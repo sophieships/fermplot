@@ -7,6 +7,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
+import { toast } from 'sonner';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import { useBoardCommand } from '../hooks/use-board-command';
 import BoardEditorView from '../board-editor-view';
@@ -38,6 +39,7 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 vi.mock('@/hooks/use-session-capabilities', () => ({ useSessionCapabilities: () => ({ enabled: () => true, can: () => true, isLoading: false, error: null }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
@@ -502,7 +504,8 @@ describe('agent drafts', () => {
       'Drafted under an agent credential held by Developer. It stays a draft until a person has reviewed it; publishing or archiving it is that person\'s decision, never the agent\'s.'
     );
     expect(screen.getAllByText('Drafted by an agent credential')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Save board' })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), ' revised');
+    expect(screen.getByRole('button', { name: 'Save board' })).toBeEnabled();
   });
 });
 
@@ -514,8 +517,32 @@ it('offers Publish for a saved document and disables it while the board has unsa
   await userEvent.setup().type(screen.getByRole('textbox', { name: 'Title' }), ' revised');
   expect(publish).toBeDisabled();
 });
-it('offers no publication command for a grid board', async () => {
+it('keeps Publish on a grid board, disabled with the reason', async () => {
   get.mockResolvedValue(versionedBoard(boardDetail(undefined, { mode: 'grid' })));
   await open();
-  expect(screen.queryByRole('button', { name: 'Publish' })).not.toBeInTheDocument();
+  const publish = screen.getByRole('button', { name: 'Publish' });
+  expect(publish).toBeDisabled();
+  expect(publish).toHaveAccessibleDescription('Only document boards can be published.');
+});
+
+it('keeps Publish when the arrangement is switched to grid before saving', async () => {
+  await open();
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Arrangement' }), 'grid');
+
+  expect(screen.getByRole('button', { name: 'Publish' })).toHaveAccessibleDescription(
+    'Only document boards can be published. Save or cancel the changes before archiving.'
+  );
+  expect(screen.getByRole('button', { name: 'Archive' })).toHaveAccessibleDescription(
+    'Only document boards can be published. Save or cancel the changes before archiving.'
+  );
+  expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+});
+
+it('confirms a save in plain words', async () => {
+  update.mockResolvedValue(boardReceipt());
+  await open();
+  await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), ' revised');
+  await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Board saved'));
 });
