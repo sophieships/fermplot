@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -42,7 +43,6 @@ import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
 import { buildSummaryColumns } from './lib/summary-columns';
 import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
 import { permitsWorkspaceWrite } from './lib/workspace-role';
-import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunsDensity, RunView } from './types';
 
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
@@ -639,11 +639,11 @@ function RunsViewContent() {
 export default function RunsView() {
   return (
     <PageContainer fill>
-      <RunsViewErrorBoundary>
+      <FeatureErrorBoundary featureName="Runs" minHeightClassName="min-h-[50vh]">
         <Suspense fallback={<RunsSkeleton />}>
           <RunsViewContent />
         </Suspense>
-      </RunsViewErrorBoundary>
+      </FeatureErrorBoundary>
     </PageContainer>
   );
 }

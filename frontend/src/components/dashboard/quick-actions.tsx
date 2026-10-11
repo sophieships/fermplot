@@ -20,7 +20,7 @@ export function QuickActions(): React.ReactElement {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Quick Actions</CardTitle>
+        <CardTitle>Quick actions</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-3">
         {ACTIONS.map(({ href, icon: Icon, label }) => (

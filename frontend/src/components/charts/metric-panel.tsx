@@ -13,7 +13,7 @@ import type { ECharts } from 'echarts/core';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -89,6 +89,7 @@ export function MetricPanel({
   plotLabel,
 }: MetricPanelProps) {
   const theme = useChartTheme();
+  const headingId = useId();
   const unit = formatUnitSymbol(chart.unit);
   const plotRef = useRef<HTMLDivElement>(null);
   const [plotWidthPx, setPlotWidthPx] = useState(PANEL_WIDTH);
@@ -148,7 +149,7 @@ export function MetricPanel({
 
   return (
     <section
-      aria-label={chart.metricName}
+      aria-labelledby={headingId}
       className="relative rounded-lg border bg-card px-3 py-2.5"
       data-testid="metric-panel"
       data-metric={chart.metricName}
@@ -161,7 +162,7 @@ export function MetricPanel({
             style={{ backgroundColor: panelSlotColor(chart.slot ?? 0, theme) }}
           />
         )}
-        <span className="truncate text-sm font-medium" title={titleDetail}>
+        <span id={headingId} className="truncate text-sm font-medium" title={titleDetail}>
           {chart.metricName}
         </span>
         {unit && <span className="shrink-0 font-mono text-xs text-muted-foreground">· {unit}</span>}

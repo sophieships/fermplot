@@ -86,6 +86,20 @@ describe('starter template library', () => {
 });
 
 describe('binding, preview and instantiation', () => {
+  it('opens and closes the binder from one button that reports its state', async () => {
+    renderWithProviders(<TemplatesView />);
+    const toggle = await screen.findByRole('button', { name: 'Bind this template' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
+  });
+
   it('refuses an incomplete binding without sending a request', async () => {
     await bind();
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));

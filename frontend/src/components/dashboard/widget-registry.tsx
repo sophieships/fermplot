@@ -36,13 +36,13 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetConfig> = {
   stats: {
     id: 'stats',
     component: StatsCards,
-    title: 'Key metrics',
+    title: 'Workspace stats',
     width: 'full',
   },
   usage_chart: {
     id: 'usage_chart',
     component: UsageChart,
-    title: 'System usage',
+    title: 'Activity per day',
     width: 'half',
   },
   recent_activity: {

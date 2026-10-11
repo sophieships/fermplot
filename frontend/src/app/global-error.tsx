@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Button } from '@/components/ui/button';
+import { ErrorFallbackCard } from '@/components/feature-error-boundary';
 
 export default function GlobalError({
   error,
@@ -17,23 +17,13 @@ export default function GlobalError({
   return (
     <html lang="en">
       <body>
-        <div className="flex min-h-screen items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <h1 className="mb-6 text-2xl font-bold text-destructive">Critical Error</h1>
-            <div className="space-y-2">
-              <Button onClick={reset} className="w-full">
-                Reload Application
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => window.location.assign('/')}
-                className="w-full"
-              >
-                Go to Homepage
-              </Button>
-            </div>
-          </div>
-        </div>
+        <ErrorFallbackCard
+          error={error}
+          reset={reset}
+          featureName="Application"
+          minHeightClassName="min-h-screen"
+          onLeave={() => window.location.assign('/')}
+        />
       </body>
     </html>
   );

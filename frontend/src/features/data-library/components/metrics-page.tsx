@@ -5,6 +5,16 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { isNetworkError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
@@ -44,6 +54,7 @@ export function MetricsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
+  const [deletingCode, setDeletingCode] = useState<string | null>(null);
   const { isAdmin, isLoading: authLoading } = useMetricsAdmin();
 
   const {
@@ -76,13 +87,13 @@ export function MetricsPage() {
     setFormOpen(true);
   };
 
-  const handleDelete = async (code: string) => {
-    if (!confirm(`Are you sure you want to delete the metric "${code}"?`)) return;
-
-    await deleteMutation.mutateAsync(code);
-    if (selectedMetricCode === code) {
-      setSelectedMetricCode(null);
-    }
+  const confirmDelete = (code: string) => {
+    deleteMutation.mutate(code, {
+      onSuccess: () => {
+        if (selectedMetricCode === code) setSelectedMetricCode(null);
+      },
+    });
+    setDeletingCode(null);
   };
 
   const handleFormSuccess = () => {
@@ -130,15 +141,14 @@ export function MetricsPage() {
         <div className="flex min-h-0 flex-1 gap-4">
           <div className="w-80 flex-shrink-0 overflow-hidden rounded-lg border bg-card">
             <div className="flex h-full flex-col">
-              <div className="flex items-center justify-between border-b p-4">
-                <h2 className="font-semibold">Metrics</h2>
-                {isAdmin && (
+              {isAdmin && (
+                <div className="flex justify-end border-b p-4">
                   <Button size="sm" onClick={() => openForm()}>
                     <IconPlus className="mr-1 h-4 w-4" />
                     New
                   </Button>
-                )}
-              </div>
+                </div>
+              )}
               <div className="flex-1 overflow-hidden p-4">
                 {hasGroups ? (
                   <MetricsList
@@ -168,7 +178,7 @@ export function MetricsPage() {
               <MetricDetailPanel
                 metricCode={selectedMetricCode}
                 onEdit={openForm}
-                onDelete={handleDelete}
+                onDelete={setDeletingCode}
                 onReview={(code) => reviewMutation.mutate(code)}
                 isReviewing={reviewMutation.isPending}
                 canManage={isAdmin}
@@ -179,6 +189,30 @@ export function MetricsPage() {
           </div>
         </div>
       </PageContainer>
+
+      <AlertDialog
+        open={deletingCode !== null}
+        onOpenChange={(open) => !open && setDeletingCode(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {deletingCode}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It becomes inactive and leaves the list unless Include inactive is on.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (deletingCode) confirmDelete(deletingCode);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {isAdmin && (
         <MetricForm

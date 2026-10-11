@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { useId } from 'react';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import type { YAxisScale } from '@/components/charts/metric-panel-option';
@@ -61,6 +62,7 @@ export function RunOverlayChart({
   logMetrics,
   onMetricScaleChange,
 }: RunOverlayChartProps) {
+  const headingIdBase = useId();
   const assays = assaySeriesForSnapshot(assayResults, samples);
   const codes = [
     ...new Set([
@@ -85,7 +87,7 @@ export function RunOverlayChart({
   const groups = runPanelGroups(panels);
   return (
     <div className="space-y-4" data-testid="run-overlay-chart">
-      {groups.map((group) => {
+      {groups.map((group, groupIndex) => {
         const byUnit = new Map<string, typeof group.panels>();
         for (const panel of group.panels) {
           const key = JSON.stringify([panel.descriptor.unit_id, panel.descriptor.unit_symbol]);
@@ -174,10 +176,12 @@ export function RunOverlayChart({
           <section
             key={group.key}
             className="rounded-lg border bg-card px-3 py-2.5"
-            aria-label={`Overlay · ${group.label}`}
+            aria-labelledby={`${headingIdBase}-${groupIndex}`}
           >
             <header className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
-              <span className="text-sm font-medium">Overlay · {group.label}</span>
+              <span id={`${headingIdBase}-${groupIndex}`} className="text-sm font-medium">
+                Overlay · {group.label}
+              </span>
               <span className="flex-1" />
               {axes.map((axis, index) => (
                 <div key={index} className="flex items-center gap-1.5 text-xs">
