@@ -11,8 +11,10 @@ from scripts.synth_data.organisms.bacillus_secreted import (
     DEFAULTS,
     MEDIA,
     NITROGEN_LIMIT_G_PER_L,
+    BacillusFamily,
     simulate_clean,
 )
+from scripts.synth_data.organisms.core import Context, State
 from scripts.synth_data.organisms.parametric import CleanSimulation
 
 # FP-BAC-720 at 15 L is the program the bacillus-medium-ph study runs on.
@@ -148,6 +150,50 @@ def test_nitrogen_limitation_arrives_near_the_planned_induction(baseline: CleanS
     assert nitrogen[0] == pytest.approx(MEDIA["M1"][1], rel=0.02)
     assert min(nitrogen) < NITROGEN_LIMIT_G_PER_L
     assert min(nitrogen) >= 0.0
+
+
+CTX = Context(RunRecipe(), dict(DEFAULTS), {}, 0.05, 1.0, 1.0)
+
+
+def _ledger_family() -> BacillusFamily:
+    return BacillusFamily(
+        planned=dict(DEFAULTS),
+        mu_max_ref=0.6,
+        yxs=0.5,
+        ms=0.0,
+        alpha=0.0,
+        beta=0.0,
+        beta_protease=0.0,
+        lysis_release=0.0,
+        degradation_rate=0.0,
+        feed_start_h=12.0,
+        initial_nitrogen_g=1.0,
+    )
+
+
+def test_sample_takes_nitrogen_at_the_concentration_before_withdrawal():
+    family = _ledger_family()
+    state = State(1.0, 0.0, {}, 0.0, 0.95, 40.0, 37.0, 37.0, 7.0, sampled_l=0.05)
+    family.rates(state, CTX)
+    assert family.sampled_nitrogen_g == pytest.approx(0.05, abs=1e-15)
+    assert family.free_nitrogen_g_per_l(state) == pytest.approx(1.0)
+    family.rates(state, CTX)
+    assert family.sampled_nitrogen_g == pytest.approx(0.05, abs=1e-15)
+
+
+def test_sequential_and_pending_withdrawals_keep_the_nitrogen_concentration():
+    family = _ledger_family()
+    # 1.0 g in 1.0 L plus 0.05 L of feed at 4 g/L: 1.2 g in 1.05 L, 8/7 g/L.
+    state = State(1.0, 0.0, {}, 0.0, 1.0, 40.0, 37.0, 37.0, 7.0, sampled_l=0.05)
+    state.feed_l["glucose_feed"] = 0.05
+    family.rates(state, CTX)
+    assert family.sampled_nitrogen_g == pytest.approx(0.4 / 7)
+    # Two 0.05 L samples withdrawn before the ledger is next charged.
+    state.sampled_l = 0.15
+    state.v = 0.9
+    family.rates(state, CTX)
+    assert family.sampled_nitrogen_g == pytest.approx(1.2 / 7)
+    assert family.free_nitrogen_g_per_l(state) == pytest.approx(8 / 7)
 
 
 def test_product_accumulates_after_limitation_then_protease_degrades_it(baseline: CleanSimulation):
