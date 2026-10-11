@@ -151,8 +151,7 @@ export function ScreeningPreviewReview({
 
       {preview.mode === 'sample_assay:v1' && !aligned && (
         <p className="text-muted-foreground text-sm" data-testid="assay-plate-unavailable">
-          The per-well lineage is shown once the file has no problems and this reading of it
-          agrees with the parser&apos;s.
+          The assay plate map is shown once the file has no problems.
         </p>
       )}
 
