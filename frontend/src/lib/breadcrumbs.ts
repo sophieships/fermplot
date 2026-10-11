@@ -2,15 +2,15 @@ const ID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 const SEGMENT_LABELS: Record<string, string> = {
   admin: 'Admin',
-  'access-requests': 'Access Requests',
+  'access-requests': 'Access requests',
   analytics: 'Analytics',
   compare: 'Compare',
-  'data-library': 'Data Library',
+  'data-library': 'Data library',
   metrics: 'Metrics',
   reports: 'Reports',
   runs: 'Runs',
   settings: 'Settings',
-  'agent-credentials': 'Agent Credentials',
+  'agent-credentials': 'Agent credentials',
   upload: 'Upload',
 };
 
@@ -21,11 +21,9 @@ export interface Crumb {
   href?: string;
 }
 
-function titleCase(segment: string): string {
-  return segment
-    .split('-')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
+function sentenceCase(segment: string): string {
+  const words = segment.replace(/-/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** Until `resolvedIdLabel` arrives the id crumb is left out rather than shown raw. */
@@ -45,7 +43,7 @@ export function buildBreadcrumbs(pathname: string, resolvedIdLabel?: string | nu
       continue;
     }
     crumbs.push({
-      label: SEGMENT_LABELS[segment] ?? titleCase(segment),
+      label: SEGMENT_LABELS[segment] ?? sentenceCase(segment),
       ...(NON_ROUTE_SEGMENTS.has(segment) ? {} : { href }),
     });
   }

@@ -11,13 +11,13 @@ describe('buildBreadcrumbs', () => {
     ['/runs', [{ label: 'Runs' }]],
     ['/upload', [{ label: 'Upload' }]],
     ['/analytics', [{ label: 'Analytics' }]],
-    ['/data-library', [{ label: 'Data Library' }]],
+    ['/data-library', [{ label: 'Data library' }]],
     ['/analytics/compare', [{ label: 'Analytics', href: '/analytics' }, { label: 'Compare' }]],
     [
       '/data-library/metrics',
-      [{ label: 'Data Library', href: '/data-library' }, { label: 'Metrics' }],
+      [{ label: 'Data library', href: '/data-library' }, { label: 'Metrics' }],
     ],
-    ['/admin/access-requests', [{ label: 'Admin' }, { label: 'Access Requests' }]],
+    ['/admin/access-requests', [{ label: 'Admin' }, { label: 'Access requests' }]],
   ])('builds the trail for %s', (pathname, expected) => {
     expect(buildBreadcrumbs(pathname)).toEqual(expected);
   });
@@ -39,17 +39,17 @@ describe('buildBreadcrumbs', () => {
       { label: 'Runs', href: '/runs' },
       { label: 'CHO-118-B4' },
     ]);
-    expect(buildBreadcrumbs('/data-library?page=3')).toEqual([{ label: 'Data Library' }]);
+    expect(buildBreadcrumbs('/data-library?page=3')).toEqual([{ label: 'Data library' }]);
   });
 
   it('ignores a resolved label on a route with no id to replace', () => {
     expect(buildBreadcrumbs('/runs', 'CHO-118-B4')).toEqual([{ label: 'Runs' }]);
   });
 
-  it('title-cases a route it has no label for', () => {
+  it('sentence-cases a route it has no label for', () => {
     expect(buildBreadcrumbs('/service-principals/audit-log')).toEqual([
-      { label: 'Service Principals', href: '/service-principals' },
-      { label: 'Audit Log' },
+      { label: 'Service principals', href: '/service-principals' },
+      { label: 'Audit log' },
     ]);
   });
 
