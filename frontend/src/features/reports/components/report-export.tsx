@@ -101,9 +101,7 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
       ) : null}
       {command.error ? <p role="alert">{command.error}</p> : null}
       {command.receipt ? (
-        <p className="text-muted-foreground break-all text-xs">
-          Accepted as receipt {command.receipt.receipt_id}.
-        </p>
+        <p className="text-muted-foreground text-xs">Export requested.</p>
       ) : null}
       {exportId && query.isPending ? <p role="status">Reading export status…</p> : null}
       {query.error ? (
