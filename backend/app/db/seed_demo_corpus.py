@@ -7,6 +7,7 @@ deploy host, and runs ``app.db.load_demo_corpus`` detached in the container.
 Each QA run's origin is declared so that it ends when the seeder runs.
 Re-running is safe: the workspace is adopted, already-loaded runs are not
 uploaded again, and one that still has no origin is anchored to the new run time.
+The run listing leaves out archived runs, so an archived QA run is uploaded again.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from typing import Any, Protocol
 
 from app.core.csv_processor import CSVProcessor
 from app.db.ensure_demo_workspace import demo_workspace_slug
-from app.db.reprocess_uploads import IN_FLIGHT_JOB_STATUSES
+from app.models.core import IN_FLIGHT_JOB_STATUSES
 
 DEFAULT_BASE_URL = "https://alpha.fermplot.com"
 DEFAULT_SSH_HOST = "fermplot-alpha"

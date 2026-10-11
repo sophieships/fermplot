@@ -1,8 +1,10 @@
 """Tests for the demo-corpus uploader that runs on the operator's machine."""
 
 import json
+import os
 import shlex
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -546,6 +548,20 @@ def test_the_qa_profile_is_the_default_and_company_full_is_opt_in():
     assert _parse_args([]).profile == "qa"
     assert _parse_args(["--profile", "company-full"]).profile == "company-full"
     assert _parse_args([]).corpus_dir.name == "company_history_1k"
+
+
+def test_the_cli_starts_on_an_operator_machine_without_a_database():
+    env = {key: value for key, value in os.environ.items() if key != "DATABASE_URL"}
+    result = subprocess.run(
+        [sys.executable, "-m", "app.db.seed_demo_corpus", "--help"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("usage:")
 
 
 def test_an_already_generated_corpus_is_not_regenerated(tmp_path, capsys):
