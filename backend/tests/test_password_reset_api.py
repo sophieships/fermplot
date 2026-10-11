@@ -109,7 +109,7 @@ def test_forgot_password_mails_a_link_to_a_known_active_account(api_client):
     send.assert_called_once()
     kwargs = send.call_args.kwargs
     assert kwargs["to"] == "ada@example.com"
-    assert kwargs["subject"] == "Reset your FermPlot password"
+    assert kwargs["subject"] == "Reset your fermPlot password"
     assert "https://beta.example/reset-password?token=" in kwargs["text"]
     token = kwargs["text"].split("reset-password?token=")[1].split()[0]
     assert resolve_password_reset(FakeIdentityDB(users=[user]), token) is user
