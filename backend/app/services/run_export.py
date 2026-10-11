@@ -608,7 +608,14 @@ def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[tuple[
         frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
     )
     for measurement, metric, acquisition, reason, effective_unit in _keyset_rows(
-        query, Measurement.id
+        query,
+        MeasurementType.code,
+        func.coalesce(
+            Measurement.acquisition_id,
+            cast("00000000-0000-0000-0000-000000000000", Measurement.acquisition_id.type),
+        ),
+        Measurement.time_hours,
+        Measurement.id,
     ):
         identity = measurement_metric_identity((measurement, metric))
         descriptor = None
@@ -698,7 +705,11 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
         frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
     )
     for result, sample, metric, reported_unit, canonical_unit, acquisition, reason in _keyset_rows(
-        query, AssayResult.id
+        query,
+        func.coalesce(Sample.sample_time_hours, float("-inf")),
+        Sample.sample_code,
+        MeasurementType.code,
+        AssayResult.id,
     ):
         descriptor = None
         if acquisition is not None:

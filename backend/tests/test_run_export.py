@@ -17,7 +17,16 @@ from sqlalchemy.orm import Session
 from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import ScientificReadUnavailable
 from app.db.seeds.runner import seed_development
-from app.models.domain import AuditLog, CurationAction, ProcessPhase, RunEvent
+from app.models.domain import (
+    AssayResult,
+    AuditLog,
+    CurationAction,
+    Measurement,
+    MeasurementType,
+    ProcessPhase,
+    RunEvent,
+    Sample,
+)
 from app.services import run_export
 from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
@@ -35,6 +44,7 @@ from app.services.run_export import (
 
 from tests.run_export_fixtures import FakeExportDB, _measurement_row
 from tests.scientific_query_fixtures import _seed_runs
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 pytestmark = pytest.mark.core
 
@@ -327,6 +337,70 @@ def test_bundle_rows_are_chronological_across_pages(
         else:
             rows = [json.loads(line) for line in content.splitlines()]
         assert [str(row["id"]) for row in rows] == expected
+    engine.dispose()
+
+
+@pytest.mark.integration
+def test_series_members_are_grouped_and_chronological_across_pages(
+    guarded_database, principal_factory, monkeypatch
+):
+    monkeypatch.setattr(run_export, "ROW_BATCH", 2)
+    monkeypatch.setenv("ENV", "development")
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        seed_development(db)
+        run = _seed_runs(db, None, [], count=1, points=0)[0]
+        metrics = {
+            metric.code: metric
+            for metric in db.query(MeasurementType).filter(
+                MeasurementType.code.in_(["do", "ph", "glucose", "product"])
+            )
+        }
+        series = [("do", 0.0), ("do", 1.0), ("ph", 0.0), ("ph", 1.0), ("ph", 2.0)]
+        for index, (code, hours) in enumerate(series):
+            db.add(
+                Measurement(
+                    id=UUID(int=100 - index), workspace_id=run.workspace_id, run_id=run.id,
+                    measurement_type_id=metrics[code].id, measurement_type_version=1,
+                    unit_id=metrics[code].default_unit_id, time_hours=hours,
+                    ts_utc=NOW + timedelta(hours=hours), value_numeric=1.0, quality="good",
+                )
+            )
+        db.flush()
+        establish_scientific_read_fixture(db, run_ids=[run.id])
+        assays = [("S3", None, "glucose"), ("S1", 1.0, "glucose"), ("S2", 1.0, "glucose"),
+                  ("S2", 1.0, "product"), ("S0", 4.0, "glucose")]
+        samples = {}
+        for index, (sample_code, hours, code) in enumerate(assays):
+            if sample_code not in samples:
+                samples[sample_code] = Sample(
+                    id=UUID(int=200 - index), run_id=run.id,
+                    sample_code=sample_code, sample_time_hours=hours,
+                )
+                db.add(samples[sample_code])
+                db.flush()
+            db.add(
+                AssayResult(
+                    id=UUID(int=300 - index), sample_id=samples[sample_code].id, run_id=run.id,
+                    measurement_type_id=metrics[code].id, measurement_type_version=1,
+                    value_numeric=1.0,
+                )
+            )
+        db.flush()
+        actor = principal_factory("admin", workspace_id=run.workspace_id)
+        _, archive = _bundle(principal_factory, db, run, {"timeseries", "assays"}, actor)
+        timeseries = csv.DictReader(io.StringIO(archive.read("timeseries.csv").decode()))
+        assay_rows = csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))
+
+        assert [(row["variable_code"], row["time_hours"]) for row in timeseries] == [
+            ("do", "0.0"), ("do", "1.0"), ("ph", "0.0"), ("ph", "1.0"), ("ph", "2.0"),
+        ]
+        assert [
+            (row["sample_code"], row["sample_time_hours"], row["metric_code"]) for row in assay_rows
+        ] == [
+            ("S3", "", "glucose"), ("S1", "1.0", "glucose"), ("S2", "1.0", "glucose"),
+            ("S2", "1.0", "product"), ("S0", "4.0", "glucose"),
+        ]
     engine.dispose()
 
 
