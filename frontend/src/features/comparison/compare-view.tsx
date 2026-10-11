@@ -104,7 +104,6 @@ export default function CompareView() {
     cappedOut,
     comparison,
     loading,
-    stale,
     error,
     fallbackNotice,
     reload,
@@ -292,13 +291,6 @@ export default function CompareView() {
           />
         )}
 
-        {stale && (
-          <Alert>
-            <AlertDescription>
-              This comparison is out of date. Refresh to read the current scientific inputs.
-            </AlertDescription>
-          </Alert>
-        )}
         {fallbackNotice && (
           <Alert variant="info" className="mt-3 px-3 py-2" data-testid="alignment-fallback-notice">
             <AlertDescription className="block">{fallbackNotice}</AlertDescription>
@@ -339,7 +331,24 @@ export default function CompareView() {
         )}
 
         <div className="mt-4">
-          {metricsError ? (
+          {comparison && (error || metricsError) && (
+            <Alert
+              variant="error"
+              className="mb-3 flex items-center justify-between gap-3 px-3 py-2"
+              data-testid="comparison-refresh-error"
+            >
+              <AlertDescription className="block">
+                {error
+                  ? withRunNames(error, runNames)
+                  : `Could not load metrics: ${getApiErrorMessage(metricsError)}`}
+              </AlertDescription>
+              <Button variant="outline" size="sm" onClick={error ? reload : reloadMetrics}>
+                <IconRefresh aria-hidden="true" />
+                Retry
+              </Button>
+            </Alert>
+          )}
+          {metricsError && !comparison ? (
             <Alert variant="error" className="flex items-center gap-3">
               <AlertDescription className="flex-1">
                 {`Could not load metrics: ${getApiErrorMessage(metricsError)}`}
@@ -348,7 +357,7 @@ export default function CompareView() {
                 Retry
               </Button>
             </Alert>
-          ) : error ? (
+          ) : error && !comparison ? (
             <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed py-16 text-center">
               <p className="text-sm text-destructive">{withRunNames(error, runNames)}</p>
               <Button variant="outline" size="sm" onClick={reload}>

@@ -56,7 +56,6 @@ export interface CohortPanelsResult {
   cappedOut: number;
   comparison: RunComparisonResponse | null;
   loading: boolean;
-  stale: boolean;
   error: string | null;
   fallbackNotice: string | null;
   reload: () => void;
@@ -103,7 +102,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const cappedOut = requestedCodes.length - plottedCodes.length;
 
   // Only plotted metrics are requested; an unfiltered request asks for every metric of every run.
-  const { comparison, loading, stale, error, fallbackNotice, reload } = useComparisonData(
+  const { comparison, loading, error, fallbackNotice, reload } = useComparisonData(
     { runIds, metrics: plottedCodes, alignment, snapshot: input.snapshot, showInvalidated: input.showInvalidated, enabled: plottedCodes.length > 0 },
     input.onAlignmentFallback
   );
@@ -251,7 +250,6 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     cappedOut,
     comparison,
     loading,
-    stale,
     error,
     fallbackNotice,
     reload,

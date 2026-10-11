@@ -39,7 +39,6 @@ export interface ComparisonRequestParams {
 export interface ComparisonData {
   comparison: RunComparisonResponse | null;
   loading: boolean;
-  stale: boolean;
   error: string | null;
   fallbackNotice: string | null;
   reload: () => void;
@@ -52,7 +51,6 @@ export function useComparisonData(
   const { scopeKey } = useCurrentUser();
   const [comparison, setComparison] = useState<RunComparisonResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [stale, setStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
@@ -122,8 +120,7 @@ export function useComparisonData(
       } catch (caught) {
         if (superseded()) return;
         if (!isAPIError(caught) || caught.status !== 409 || problemCode(caught.body) !== 'comparison_revision_mismatch') throw caught;
-        setStale(true);
-        if (pinned) throw new Error('This shared comparison is out of date. Refresh to load the current revisions.');
+        if (pinned) throw new Error('This shared comparison is out of date. Retry to load the current data.');
         identity = await discover();
         if (superseded()) return;
         response = await fetchFor(alignment);
@@ -139,20 +136,18 @@ export function useComparisonData(
         setFallbackNotice(CLOCK_ALIGNMENT_FALLBACK_NOTICE);
         onFallbackRef.current('inoculation');
       }
+      // Inputs older than a revision already seen mean a newer load is under way; keep the chart it will replace.
       if (response.input_revisions.some((item) => {
         const observed = observedRef.current.get(item.run_id);
         return observed !== undefined && isNewerDataRevision(observed, item.data_revision);
       })) {
-        setStale(true);
         return;
       }
       for (const item of response.input_revisions) observedRef.current.set(item.run_id, item.data_revision);
       setComparison(response);
-      setStale(false);
     } catch (caught) {
       if (superseded()) return;
       logError(caught, { context: 'CompareView.loadComparison', scopeKey, snapshotKey });
-      setStale(true);
       setFallbackNotice(null);
       setError(formatComparisonError(caught));
     } finally {
@@ -166,7 +161,6 @@ export function useComparisonData(
   const fetchedOnceRef = useRef(false);
   useEffect(() => {
     setComparison(null);
-    setStale(false);
     const abortInFlight = () => controllerRef.current?.abort();
     if (!fetchedOnceRef.current) {
       fetchedOnceRef.current = true;
@@ -179,7 +173,7 @@ export function useComparisonData(
   }, [load, enabled, runKey]);
 
   useEffect(() => {
-    const revalidate = () => { setStale(true); void load(); };
+    const revalidate = () => void load();
     window.addEventListener('focus', revalidate);
     window.addEventListener('online', revalidate);
     const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(RUN_DATA_REVISION_CHANNEL);
@@ -198,6 +192,6 @@ export function useComparisonData(
     };
   }, [load, scopeKey, runKey]);
 
-  const reload = useCallback(() => { setStale(true); void load(); }, [load]);
-  return { comparison, loading, stale, error, fallbackNotice, reload };
+  const reload = useCallback(() => void load(), [load]);
+  return { comparison, loading, error, fallbackNotice, reload };
 }
