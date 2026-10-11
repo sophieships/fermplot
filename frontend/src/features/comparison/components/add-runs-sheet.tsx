@@ -1,6 +1,6 @@
 'use client';
 
-import { IconInfoCircle, IconSearch } from '@tabler/icons-react';
+import { IconSearch } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/sheet';
 import { useRunFacetOptions } from '@/features/comparison/hooks/use-run-facet-options';
 import { useRunLibrary } from '@/features/comparison/hooks/use-run-library';
+import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
 import { formatDuration } from '@/features/runs/lib/run-utils';
 import { RUN_STATUS_META } from '@/lib/status';
 import type { RunSummary } from '@/lib/validation/runs.schema';
@@ -31,6 +32,22 @@ import type { CohortRun } from './cohort-strip';
 
 /** A Radix Select item may not hold the empty string, so "no filter" is a word. */
 const ANY = 'any';
+
+const UNGROUPED = 'No experiment';
+
+interface FilterState {
+  status: string;
+  program: string;
+  site: string;
+  experiment: string;
+}
+
+const NO_FILTERS: FilterState = { status: ANY, program: ANY, site: ANY, experiment: ANY };
+
+interface ExperimentGroup {
+  label: string;
+  runs: RunSummary[];
+}
 
 interface AddRunsSheetProps {
   open: boolean;
@@ -42,28 +59,42 @@ interface AddRunsSheetProps {
 
 export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRunsSheetProps) {
   const cohortIds = useMemo(() => cohort.map((run) => run.id), [cohort]);
-  const [status, setStatus] = useState<string>(ANY);
-  const [site, setSite] = useState<string>(ANY);
-  const [program, setProgram] = useState<string>(ANY);
+  const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
   const [draft, setDraft] = useState<readonly string[]>(cohortIds);
   const [pendingAdd, setPendingAdd] = useState<RunSummary | null>(null);
+  const [leftOut, setLeftOut] = useState(0);
 
-  const filters = useMemo(
+  const query = useMemo(
     () => ({
-      ...(status === ANY ? {} : { status: [status] }),
-      ...(site === ANY ? {} : { site }),
-      ...(program === ANY ? {} : { program }),
+      ...(filters.status === ANY ? {} : { status: [filters.status] }),
+      ...(filters.site === ANY ? {} : { site: filters.site }),
+      ...(filters.program === ANY ? {} : { program: filters.program }),
+      ...(filters.experiment === ANY ? {} : { experiment_id: filters.experiment }),
     }),
-    [status, site, program]
+    [filters]
   );
-  const library = useRunLibrary(filters, { enabled: open });
+  const library = useRunLibrary(query, { enabled: open });
   const facets = useRunFacetOptions({ enabled: open });
+  const { experiments } = useWorkspaceExperiments(open);
+  const experimentOptions = useMemo(
+    () =>
+      experiments
+        .filter((experiment) => experiment.run_count > 0)
+        .map((experiment) => ({ value: experiment.id, label: experiment.name }))
+        .sort((left, right) => left.label.localeCompare(right.label)),
+    [experiments]
+  );
+  const experimentNames = useMemo(
+    () => new Map(experiments.map((experiment) => [experiment.id, experiment.name])),
+    [experiments]
+  );
 
   const cohortKey = cohortIds.join(',');
   useEffect(() => {
     if (!open) return;
     setDraft(cohortKey === '' ? [] : cohortKey.split(','));
     setPendingAdd(null);
+    setLeftOut(0);
   }, [open, cohortKey]);
 
   const atCap = draft.length >= cap;
@@ -74,10 +105,29 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
     ...[...library.cache.values()].map((run) => [String(run.id), run.name] as const),
   ]);
 
+  const groups = useMemo(
+    () => groupByExperiment(library.runs, experimentNames),
+    [library.runs, experimentNames]
+  );
+  const listed = useMemo(() => groups.flatMap((group) => group.runs), [groups]);
+  const unselected = listed.filter((run) => !draft.includes(String(run.id)));
+
+  function changeFilter(field: keyof FilterState, value: string) {
+    setFilters((current) => ({ ...current, [field]: value }));
+    setLeftOut(0);
+  }
+
   function toggle(runId: string, checked: boolean) {
+    setLeftOut(0);
     setDraft((current) =>
       checked ? [...current, runId] : current.filter((entry) => entry !== runId)
     );
+  }
+
+  function selectAll() {
+    const fitting = unselected.slice(0, cap - draft.length).map((run) => String(run.id));
+    setDraft((current) => [...current, ...fitting]);
+    setLeftOut(unselected.length - fitting.length);
   }
 
   function dropFor(runId: string) {
@@ -111,7 +161,10 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
             <Input
               className="pl-7"
               value={library.search}
-              onChange={(event) => library.setSearch(event.target.value)}
+              onChange={(event) => {
+                setLeftOut(0);
+                library.setSearch(event.target.value);
+              }}
               placeholder="Search runs by name"
               aria-label="Search runs"
               data-testid="add-runs-search"
@@ -120,9 +173,15 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
 
           <div className="flex flex-wrap gap-1.5">
             <FilterSelect
+              label="Experiment"
+              value={filters.experiment}
+              onChange={(value) => changeFilter('experiment', value)}
+              options={experimentOptions}
+            />
+            <FilterSelect
               label="Status"
-              value={status}
-              onChange={setStatus}
+              value={filters.status}
+              onChange={(value) => changeFilter('status', value)}
               options={Object.entries(RUN_STATUS_META).map(([value, meta]) => ({
                 value,
                 label: meta.label,
@@ -130,24 +189,24 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
             />
             <FilterSelect
               label="Program"
-              value={program}
-              onChange={setProgram}
+              value={filters.program}
+              onChange={(value) => changeFilter('program', value)}
               options={facets.program}
             />
-            <FilterSelect label="Site" value={site} onChange={setSite} options={facets.site} />
+            <FilterSelect
+              label="Site"
+              value={filters.site}
+              onChange={(value) => changeFilter('site', value)}
+              options={facets.site}
+            />
           </div>
 
           {atCap && !pendingAdd && (
             <p
-              className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-bg px-2.5 py-[7px] text-xs text-balance text-warning"
+              className="rounded-md border bg-muted/40 px-2.5 py-[7px] text-xs text-balance text-muted-foreground"
               data-testid="cohort-cap-line"
             >
-              <IconInfoCircle aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-              <span>
-                <span className="font-mono tabular-nums">{draft.length}</span> of{' '}
-                <span className="font-mono tabular-nums">{cap}</span> — remove a run to add another.
-                Picking one below asks which run to drop; nothing is dropped silently.
-              </span>
+              Limit reached ({cap}). Ticking another run asks which one to replace.
             </p>
           )}
 
@@ -195,21 +254,52 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
             </p>
           ) : (
             <div>
-              <p className="flex items-baseline gap-1.5 pb-1 text-xs font-medium text-muted-foreground">
+              <div className="flex min-h-[26px] items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 Results
                 <span className="font-mono font-normal tabular-nums">
                   {library.total.toLocaleString()}
                 </span>
-              </p>
-              {library.runs.map((run) => (
-                <ResultRow
-                  key={run.id}
-                  run={run}
-                  checked={draft.includes(String(run.id))}
-                  atCap={atCap}
-                  onToggle={(checked) => toggle(String(run.id), checked)}
-                  onSwapIn={() => setPendingAdd(run)}
-                />
+                {leftOut > 0 && (
+                  <span className="font-normal" data-testid="select-all-left-out">
+                    · <span className="font-mono tabular-nums">{leftOut}</span> did not fit
+                  </span>
+                )}
+                {!atCap && unselected.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto h-[22px] px-2 text-xs"
+                    onClick={selectAll}
+                    data-testid="select-all-runs"
+                  >
+                    Select all
+                  </Button>
+                )}
+              </div>
+              {groups.map((group) => (
+                <div key={group.label}>
+                  {groups.length > 1 && (
+                    <p
+                      className="flex items-baseline gap-1.5 border-b border-border/70 pt-3 pb-1 text-xs font-medium"
+                      data-testid="experiment-group"
+                    >
+                      <span className="truncate">{group.label}</span>
+                      <span className="font-mono font-normal tabular-nums text-muted-foreground">
+                        {group.runs.length}
+                      </span>
+                    </p>
+                  )}
+                  {group.runs.map((run) => (
+                    <ResultRow
+                      key={run.id}
+                      run={run}
+                      checked={draft.includes(String(run.id))}
+                      atCap={atCap}
+                      onToggle={(checked) => toggle(String(run.id), checked)}
+                      onSwapIn={() => setPendingAdd(run)}
+                    />
+                  ))}
+                </div>
               ))}
             </div>
           )}
@@ -240,6 +330,22 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
   );
 }
 
+function groupByExperiment(
+  runs: readonly RunSummary[],
+  nameById: ReadonlyMap<string, string>
+): ExperimentGroup[] {
+  const groups = new Map<string, ExperimentGroup>();
+  for (const run of runs) {
+    const label = (run.experiment_id ? nameById.get(run.experiment_id) : null) ?? UNGROUPED;
+    const group = groups.get(label) ?? { label, runs: [] };
+    group.runs.push(run);
+    groups.set(label, group);
+  }
+  const named = [...groups.values()].filter((group) => group.label !== UNGROUPED);
+  const ungrouped = groups.get(UNGROUPED);
+  return ungrouped ? [...named, ungrouped] : named;
+}
+
 function FilterSelect({
   label,
   value,
@@ -251,14 +357,15 @@ function FilterSelect({
   onChange: (value: string) => void;
   options: readonly { value: string; label: string }[];
 }) {
+  const selected = options.find((option) => option.value === value);
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger
-        className="h-[26px] rounded-sm px-2 text-xs data-[size=default]:h-[26px]"
+        className="h-[26px] max-w-[220px] rounded-sm px-2 text-xs data-[size=default]:h-[26px] *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
         aria-label={label}
       >
         <SelectValue placeholder={label}>
-          {value === ANY ? label : `${label}: ${value}`}
+          {selected ? `${label}: ${selected.label}` : label}
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -287,8 +394,20 @@ function ResultRow({
   onSwapIn: () => void;
 }) {
   const duration = formatDuration(run.duration_hours ?? undefined);
-  const body = (
-    <>
+  const full = atCap && !checked;
+  return (
+    // The control is the Radix Checkbox, a button with role="checkbox", not the <input> this rule wants.
+    // biome-ignore lint/a11y/noLabelWithoutControl: see above
+    <label
+      className="flex min-h-[50px] cursor-pointer items-center gap-2.5 border-b border-border/70 py-1.5 transition-colors hover:bg-accent"
+      data-testid="run-result-row"
+    >
+      <Checkbox
+        className="shrink-0"
+        aria-label={run.name}
+        checked={checked}
+        onCheckedChange={(next) => (full ? onSwapIn() : onToggle(next === true))}
+      />
       <span className="flex min-w-0 flex-1 flex-col gap-px overflow-hidden">
         <span className="truncate text-sm font-medium">{run.name}</span>
         <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
@@ -301,36 +420,6 @@ function ResultRow({
         </span>
       </span>
       <StatusBadge status={run.status} className="shrink-0 text-xs" />
-    </>
-  );
-
-  if (atCap && !checked) {
-    return (
-      <div
-        className="flex min-h-[50px] items-center gap-2.5 border-b border-border/70 py-1.5"
-        data-testid="run-result-row"
-      >
-        {body}
-        <Button variant="ghost" size="sm" className="shrink-0" onClick={onSwapIn}>
-          Swap in
-        </Button>
-      </div>
-    );
-  }
-
-  return (
-    // The control is the Radix Checkbox, a button with role="checkbox", not the <input> this rule wants.
-    // biome-ignore lint/a11y/noLabelWithoutControl: see above
-    <label
-      className="flex min-h-[50px] cursor-pointer items-center gap-2.5 border-b border-border/70 py-1.5 transition-colors hover:bg-accent"
-      data-testid="run-result-row"
-    >
-      <Checkbox
-        className="shrink-0"
-        checked={checked}
-        onCheckedChange={(next) => onToggle(next === true)}
-      />
-      {body}
     </label>
   );
 }
