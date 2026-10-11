@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -255,6 +255,7 @@ function TemplateBinder({ template }: { template: TemplateRead }) {
 
 function TemplateCard({ template }: { template: TemplateRead }) {
   const [open, setOpen] = useState(false);
+  const binderId = useId();
   return (
     <article aria-label={`Template: ${template.title}`} className="space-y-3 rounded-md border p-4">
       <header className="space-y-1">
@@ -298,11 +299,21 @@ function TemplateCard({ template }: { template: TemplateRead }) {
         </section>
       </div>
 
-      <Button variant="outline" size="sm" onClick={() => setOpen(!open)}>
-        {open ? 'Hide bindings' : 'Bind this template'}
+      <Button
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        aria-controls={binderId}
+        onClick={() => setOpen(!open)}
+      >
+        Bind this template
       </Button>
 
-      {open ? <TemplateBinder template={template} /> : null}
+      {open ? (
+        <div id={binderId}>
+          <TemplateBinder template={template} />
+        </div>
+      ) : null}
     </article>
   );
 }
