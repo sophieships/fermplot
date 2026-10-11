@@ -90,6 +90,7 @@ ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-response-
 BASE_REF ?= origin/main
 ci-changed:
 	@targets="$$(python3 scripts/ci_changed.py --base-ref "$(BASE_REF)" --format targets)"; \
+	if [ -z "$$targets" ]; then echo "ci-changed: no lane reads this diff."; exit 0; fi; \
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) $$targets
 
 # CI_PR_DIFF=--github: the hosted job gates the diff that chose its mode, not one

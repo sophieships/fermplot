@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_changed import (  # noqa: E402
+    BACKEND_SCRIPTS,
     classify_paths,
     github_paths,
     sensitive_reasons,
@@ -307,6 +308,18 @@ def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple
     return sorted(selected), False
 
 
+def script_tests(paths: list[str]) -> list[str]:
+    """Return the backend tests that load a changed root ``scripts/`` file by name."""
+    names = [Path(path).name for path in paths if path.startswith("scripts/")]
+    if not names:
+        return []
+    return sorted(
+        str(test.relative_to(REPO_ROOT))
+        for test in (BACKEND / "tests").glob("test_*.py")
+        if any(name in test.read_text() for name in names)
+    )
+
+
 CORE_MARK = "pytest.mark.core"
 
 
@@ -350,9 +363,11 @@ def gate(paths: list[str], dry_run: bool) -> int:
     graph = backend_graph() if backend_paths and not sensitive_reasons(paths) else {}
     reasons = full_lane_reasons(paths, graph)
     if reasons:
-        lanes, _ = classify_paths(paths)
-        print("ci-pr: full lanes, " + "; ".join(reasons), file=sys.stderr)
-        command = [sys.executable, "scripts/ci_gate.py", *lanes.make_targets().split()]
+        targets = classify_paths(paths)[0].make_targets().split()
+        print("ci-pr: full lanes, " + "; ".join(reasons) + ": " + " ".join(targets), file=sys.stderr)
+        if not targets:
+            return 0
+        command = [sys.executable, "scripts/ci_gate.py", *targets]
         return 0 if dry_run else run(command, cwd=REPO_ROOT)
 
     frontend_paths = [p for p in paths if p.startswith("frontend/")]
@@ -362,7 +377,10 @@ def gate(paths: list[str], dry_run: bool) -> int:
     if not core:
         print("ci-pr: no test carries the core marker; refusing an empty core set.", file=sys.stderr)
         return 1
-    selected = select_backend_tests(backend_paths, graph)[0] if backend_paths else []
+    selected = sorted({
+        *(select_backend_tests(backend_paths, graph)[0] if backend_paths else []),
+        *script_tests(paths),
+    })
     backend_tests = sorted({*core, *selected})
     env["TEST_PATHS"] = " ".join(t.removeprefix("backend/") for t in backend_tests)
     lanes += ["ci-backend-docstyle", "ci-backend-docs-validate", "test-unit", "test-integration"]
@@ -397,6 +415,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mode", action="store_true", help="print mode=fast or mode=full")
     args = parser.parse_args(argv)
 
+    if args.mode and args.github and os.environ.get("EVENT_NAME") != "pull_request":
+        print("full lanes: only a pull request may take the fast gate", file=sys.stderr)
+        print("mode=full")
+        return 0
     if args.paths_from_stdin:
         paths: list[str] | None = [line.strip() for line in sys.stdin if line.strip()]
     elif args.github:
@@ -421,8 +443,14 @@ def main(argv: list[str] | None = None) -> int:
     backend_paths = [p for p in paths if p.startswith("backend/")]
     frontend_paths = [p for p in paths if p.startswith("frontend/")]
     other_paths = [p for p in paths if not p.startswith(("backend/", "frontend/"))]
+    # A root script's own tests stand in for the lane that runs them on main.
+    tested_scripts = [p for p in other_paths if p.startswith(BACKEND_SCRIPTS)]
+    other_paths = [p for p in other_paths if p not in tested_scripts]
 
     plan: list[tuple[str, list[str], Path]] = []
+    if tested_scripts:
+        tests = [t.removeprefix("backend/") for t in script_tests(tested_scripts)]
+        plan.append((f"script tests ({len(tests)} files)", ["make", "test-unit", f"TEST_PATHS={' '.join(tests)}"], REPO_ROOT))
 
     if backend_paths:
         graph = backend_graph()

@@ -7,10 +7,14 @@ import argparse
 import os
 import subprocess
 import sys
+import urllib.error
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ci_main import main_runs  # noqa: E402
+
+LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build", "scientific")
 EXPORT_INPUTS = (
     "frontend/src/export/",
     "frontend/src/lib/",
@@ -21,6 +25,52 @@ EXPORT_INPUTS = (
     "frontend/bun.lock",
     "frontend/tsconfig.json",
 )
+
+# The files that decide what CI runs: a change to one runs every lane.
+GATE_DEFINITION = (
+    "Makefile",
+    ".github/workflows/",
+    "scripts/ci_changed.py",
+    "scripts/test_changed.py",
+    "scripts/ci_gate.py",
+)
+# Root scripts whose tests are backend unit tests.
+BACKEND_SCRIPTS = (
+    "scripts/ci_attest.py",
+    "scripts/ci_background.py",
+    "scripts/ci_evidence.py",
+    "scripts/ci_main.py",
+    "scripts/ci_timing.py",
+    "scripts/check-worker-compose.py",
+)
+
+# Contract files the backend tests read; the rest of docs/ is prose no test reads.
+TESTED_CONTRACTS = ("docs/contracts/mcp/", "docs/contracts/delegated-credentials.md")
+INERT_PREFIXES = (
+    ".claude/",
+    ".codex/",
+    ".githooks/",
+    ".github/",
+    "docs/",
+    "docker/nginx/",
+    "infra/",
+    "scripts/ops/",
+)
+INERT_NAMES = {".coderabbit.yaml", ".editorconfig", ".gitignore", ".gitleaks.toml", ".gitleaksignore"}
+CHECKED_ENV_EXAMPLES = {".env.prod.example", ".env.publish.example"}
+
+
+def is_inert(path: str) -> bool:
+    """Return whether no CI lane reads ``path``."""
+    name = PurePosixPath(path).name
+    return (
+        path.startswith(INERT_PREFIXES)
+        or (path.endswith(".md") and not path.startswith("backend/docs/"))
+        or name in INERT_NAMES
+        or name.startswith("LICENSE")
+        or (name.startswith(".env") and name.endswith(".example") and path not in CHECKED_ENV_EXAMPLES)
+    )
+
 
 # A pull request touching one of these runs its full lanes before merge; every other
 # pull request runs the fast gate and is fully validated on main.
@@ -50,7 +100,7 @@ SENSITIVE: dict[str, tuple[str, ...]] = {
         "frontend/package.json",
         "frontend/bun.lock",
     ),
-    "CI config": (".github/", "Makefile", "scripts/", "docker/", "docker-compose"),
+    "CI config": (*GATE_DEFINITION, "docker/", "docker-compose"),
     "worker containment": ("backend/app/workers/", "frontend/src/export/"),
     "scientific algorithms": (
         "backend/app/core/calculations.py",
@@ -90,11 +140,13 @@ class LaneSelection:
     docstyle: bool = False
     docs_models: bool = False
     docs_build: bool = False
+    # Whether the diff can change a scientific result; the backend lane always checks them.
+    scientific: bool = False
 
     @classmethod
     def all(cls) -> LaneSelection:
         """Return the fail-open selection."""
-        return cls(True, True, True, True, True)
+        return cls(True, True, True, True, True, True)
 
     def enable(self, *names: str) -> None:
         """Enable named lanes."""
@@ -122,7 +174,7 @@ class LaneSelection:
             targets.extend(
                 ("ci-integration", "ci-response-containment", "ci-export-containment", "ci-security")
             )
-        else:
+        elif self.scientific:
             targets.append("ci-scientific")
         return " ".join(targets)
 
@@ -138,10 +190,22 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         path = PurePosixPath(raw_path.strip()).as_posix()
         if not path or path == ".":
             continue
-        if path == "Makefile" or path == "scripts/ci_changed.py":
+        if path.startswith(SENSITIVE["scientific algorithms"]):
+            lanes.enable("scientific")
+        if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
-        elif path.startswith(".github/workflows/"):
-            lanes = LaneSelection.all()
+        elif path in BACKEND_SCRIPTS or path.startswith(
+            ("docker/db/", "docker/export/", "docker-compose")
+        ) or path == ".env.prod.example":
+            lanes.enable("backend")
+        elif path.startswith("docs/contracts/fixtures/"):
+            lanes.enable("backend", "frontend")
+        elif path.startswith(TESTED_CONTRACTS) or (
+            path.startswith("docs/contracts/") and path.endswith(".json")
+        ):
+            lanes.enable("backend")
+        elif is_inert(path) or path.startswith("sample-data/"):
+            continue
         # The export image bundles shared frontend code; its Linux checks use the backend lane.
         elif path.startswith(EXPORT_INPUTS):
             lanes.enable("backend", "frontend")
@@ -168,12 +232,6 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("backend", "docstyle")
         elif path.startswith(("backend/", "docker/backend/")):
             lanes.enable("backend")
-        elif path.startswith("docs/") or path in {
-            "AGENTS.md",
-            "CLAUDE.md",
-            "README.md",
-        }:
-            continue
         else:
             unknown.append(path)
 
@@ -229,14 +287,38 @@ def worktree_changed_files(base_ref: str, cwd: Path | None = None) -> list[str] 
     return sorted({path for path in committed + untracked if path})
 
 
+def last_green_main_sha() -> str | None:
+    """Return the head commit of main's newest green push run, or None if unknown."""
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if not repo or not os.environ.get("GITHUB_TOKEN"):
+        return None
+    try:
+        runs = main_runs(repo)
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        print(f"ci_changed: could not read main's runs: {error!r}", file=sys.stderr)
+        return None
+    return next((run["head_sha"] for run in runs if run["conclusion"] == "success"), None)
+
+
+def _is_ancestor(commit: str, head: str) -> bool:
+    return subprocess.run(
+        ["git", "merge-base", "--is-ancestor", commit, head], capture_output=True
+    ).returncode == 0
+
+
 def github_paths() -> list[str] | None:
+    """Return the paths the Actions event must validate, or None to validate everything."""
     event_name = os.environ.get("EVENT_NAME")
     if event_name == "pull_request":
         base = os.environ.get("PR_BASE_SHA", "")
         head = os.environ.get("PR_HEAD_SHA", "")
         return _git_changed_files(base, head) if base and head else None
-    # A push to main validates the whole snapshot: coalesced runs cover several merges,
-    # so the last push's diff says nothing about what the run must test.
+    if event_name == "push":
+        # Since the last green run, not the last push: a coalesced run covers several
+        # merges, and a red run's changes stay unvalidated until a run goes green.
+        base = last_green_main_sha()
+        if base and _is_ancestor(base, "HEAD"):
+            return _git_changed_files(base, "HEAD")
     return None
 
 
