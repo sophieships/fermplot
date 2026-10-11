@@ -57,6 +57,24 @@ def run_inert(monkeypatch, *, family=None, samples=None, **overrides):
     )
 
 
+@pytest.mark.parametrize(("controller_u", "rpm"), [(0.0, 175.0), (0.25, 265.0), (0.8, 350.0)])
+def test_cascade_agitation_stays_within_a_range_that_is_not_whole_steps(controller_u, rpm):
+    planned = {"temperature_c": 37.0, "ph_setpoint": 7.0, "do_setpoint_percent": 40.0}
+    config = core.microbial_reactor_config(
+        20.0,
+        planned,
+        kla_max_1_per_h=100.0,
+        agitation_min_rpm=175.0,
+        agitation_max_rpm=350.0,
+        agitation_step_rpm=10.0,
+    )
+    state = core.State(0.0, 1.0, {}, 0.0, 12.0, 40.0, 37.0, 37.0, 7.0, controller_u=controller_u)
+    core._apply_cascade(config, state)
+    assert state.agitation_rpm == rpm
+    if controller_u == 0.8:
+        assert core._kla(config, state, 1.0) == pytest.approx(100.0)
+
+
 @pytest.mark.parametrize("initial", [0.0, -1.0, 2.01])
 def test_reactor_rejects_invalid_initial_volume(monkeypatch, initial):
     with pytest.raises(ValueError, match="Initial working volume"):
