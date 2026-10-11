@@ -21,7 +21,7 @@ const KIND_ICONS = {
 } as const;
 
 interface ActivityItem {
-  key: string;
+  id: string;
   kind: keyof typeof KIND_ICONS;
   timestamp: string;
   title: string;
@@ -38,7 +38,7 @@ interface ActivitySources {
 function mergeActivity({ runs, ingestions, analysisRuns }: ActivitySources): ActivityItem[] {
   const items: ActivityItem[] = [
     ...runs.map((run) => ({
-      key: `run:${run.id}`,
+      id: `run:${run.id}`,
       kind: 'run' as const,
       timestamp: run.created_at,
       title: 'Run created',
@@ -46,7 +46,7 @@ function mergeActivity({ runs, ingestions, analysisRuns }: ActivitySources): Act
       href: `/runs/${run.id}`,
     })),
     ...ingestions.map((job) => ({
-      key: `ingestion:${job.id}`,
+      id: `ingestion:${job.id}`,
       kind: 'ingestion' as const,
       timestamp: job.created_at,
       title: `Ingestion ${job.status}`,
@@ -55,7 +55,7 @@ function mergeActivity({ runs, ingestions, analysisRuns }: ActivitySources): Act
       href: `/runs/${job.run_id}`,
     })),
     ...analysisRuns.map((analysisRun) => ({
-      key: `analysis:${analysisRun.id}`,
+      id: `analysis:${analysisRun.id}`,
       kind: 'analysis' as const,
       timestamp: analysisRun.created_at,
       title: `Analysis ${analysisRun.status}`,
@@ -128,7 +128,7 @@ export function RecentActivity(): React.ReactElement {
       ) : (
         <ul className="space-y-6">
           {items.map((item) => (
-            <li key={item.key}>
+            <li key={item.id}>
               <ActivityRow {...item} />
             </li>
           ))}
