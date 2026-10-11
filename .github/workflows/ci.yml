@@ -23,20 +23,19 @@ concurrency:
   cancel-in-progress: false
   queue: ${{ github.event_name == 'push' && 'single' || 'max' }}
 
-# Runner selection. The CI_RUNNER repository variable names the self-hosted runner
-# label (`fleet`, two runners on the runner host). CI_RUNNER_FAST and CI_RUNNER_FULL split
-# them: one runner is reserved for the pull-request gate and the control jobs, and full
-# lanes queue on the other, so a full run never delays a fast gate. Self-hosted minutes are free, so
-# per-job minute rounding stops mattering there. If the host is down, flip the
-# variable to `ubuntu-latest` and every job moves back to GitHub-hosted runners:
-#   gh variable set CI_RUNNER -R sophieships/fermplot-redesign --body ubuntu-latest
+# Runner selection. Every job runs on the self-hosted runners on the runner host:
+# `fermplot-fast` takes the pull-request gate and the control jobs, `fermplot-full` the
+# full lanes, so a full run never delays a fast gate. While those runners are down, jobs
+# queue; they never fall back to GitHub-hosted runners. Only Sophie moves CI to hosted
+# runners, with the CI_HOSTED repository variable, and deletes it to move back:
+#   gh variable set CI_HOSTED -R sophieships/fermplot-redesign --body true
 # Steps that only make sense on a hosted runner (apt installs, Actions cache for uv)
-# are gated on runner.environment so the hosted fallback stays complete.
+# are gated on runner.environment so a hosted run stays complete.
 
 jobs:
   detect-changes:
     name: Detect changed areas
-    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-fast"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -55,6 +54,7 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       docs_build: ${{ steps.changes.outputs.docs_build }}
+      dependencies: ${{ steps.dependencies.outputs.dependencies }}
     steps:
       - name: Check the live pull request and event head
         id: live
@@ -88,6 +88,27 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
 
+      # The audit runs where a pull request changes what is installed, and weekly in
+      # dependency-audit.yml, so a newly published advisory never reddens unrelated work.
+      - name: Check for dependency changes
+        id: dependencies
+        if: steps.live.outputs.active == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import os, sys
+          sys.path.insert(0, "scripts")
+          from ci_changed import SENSITIVE, github_paths
+          changed = os.environ["EVENT_NAME"] == "pull_request" and (
+              (paths := github_paths()) is None
+              or any(path.startswith(SENSITIVE["dependencies"]) for path in paths)
+          )
+          print(f"dependencies={str(changed).lower()}")
+          PY
+
       - name: Choose the fast gate or the full lanes
         id: mode
         if: steps.live.outputs.active == 'true'
@@ -102,7 +123,7 @@ jobs:
         if: steps.mode.outputs.mode == 'full'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CI_RUNNER_LABEL: ${{ vars.CI_RUNNER }}
+          CI_RUNNER_LABEL: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || 'fleet' }}
         run: >-
           python3 scripts/ci_evidence.py lookup --runner "$CI_RUNNER_LABEL"
           --lane backend=${{ steps.changes.outputs.backend }}
@@ -116,7 +137,7 @@ jobs:
     name: Pull-request gate (static, selected tests, core set)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'fast'
-    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-fast"]') }}
     timeout-minutes: 20
     services:
       postgres: &ci-postgres
@@ -135,8 +156,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      CI_UNIT_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
-      CI_INTEGRATION_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
+      CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
+      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
       CI_VITEST_WORKERS: "2"
       CI_TIMING_WORKLOAD: pr-gate
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
@@ -168,16 +189,6 @@ jobs:
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
 
-      - name: Upload gate timing evidence
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: ci-timings-${{ github.run_id }}-${{ github.run_attempt }}-pr-gate
-          path: .ci-timings/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 14
-
   backend:
     name: Backend (unit, integration, security, docs)
     needs: detect-changes
@@ -186,7 +197,7 @@ jobs:
     # conditional steps below: they used to be three separate jobs that each paid a
     # checkout, a uv install and a full billed minute for 10-40 seconds of work.
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
     timeout-minutes: 45
     defaults:
@@ -201,8 +212,8 @@ jobs:
       CI_TIMING_FILE: ${{ github.workspace }}/.ci-timings/lanes.ndjson
       CI_TIMING_LABEL: ci
       CI_TIMING_WORKLOAD: backend-full
-      CI_UNIT_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
-      CI_INTEGRATION_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
+      CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
+      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend
     steps:
@@ -228,6 +239,7 @@ jobs:
       # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed path
       # would let concurrent backend jobs audit each other's export.
       - name: Start the dependency audit beside the tests
+        if: needs.detect-changes.outputs.dependencies == 'true'
         working-directory: .
         run: python3 scripts/ci_background.py start audit -- make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
@@ -247,10 +259,6 @@ jobs:
       - name: Validate production worker compose
         working-directory: .
         run: python3 scripts/check-worker-compose.py
-
-      - name: Validate model docstrings
-        if: needs.detect-changes.outputs.docs_models == 'true'
-        run: uv run python -m scripts.validate_model_docstrings
 
       # --- Sphinx documentation (docs_build lane) ---------------------------------
       - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
@@ -275,15 +283,6 @@ jobs:
           cd docs/sphinx
           uv run --project ../.. make html
 
-      - name: Fix schema diagram path
-        if: needs.detect-changes.outputs.docs_build == 'true'
-        run: |
-          cd docs/sphinx/_build/html
-          if [ -f database/index.html ]; then
-            sed -i.bak 's|src="../_images/schema-diagram.svg"|src="../_static/schema-diagram.svg"|g' database/index.html
-            rm database/index.html.bak
-          fi
-
       - name: Verify critical documentation files
         if: needs.detect-changes.outputs.docs_build == 'true'
         run: |
@@ -291,48 +290,6 @@ jobs:
           test -f docs/sphinx/_build/html/database/models.html
           test -f docs/sphinx/_build/html/database/index.html
           test -f docs/sphinx/_build/html/_static/schema-diagram.svg
-
-          if ! grep -q 'src="../_static/schema-diagram.svg"' docs/sphinx/_build/html/database/index.html; then
-            echo "::error::Schema diagram path not fixed in database/index.html"
-            exit 1
-          fi
-
-      - name: Prepare minimal documentation bundle
-        if: needs.detect-changes.outputs.docs_build == 'true'
-        run: |
-          cd docs/sphinx/_build
-
-          mkdir -p minimal-docs
-
-          cp -r html/*.html minimal-docs/
-          cp -r html/database minimal-docs/
-
-          mkdir -p minimal-docs/_static/css
-          mkdir -p minimal-docs/_static/js
-          cp html/_static/css/theme.css minimal-docs/_static/css/
-          cp html/_static/pygments.css minimal-docs/_static/
-          cp html/_static/jquery.js minimal-docs/_static/
-          cp html/_static/js/theme.js minimal-docs/_static/js/
-          cp html/_static/documentation_options.js minimal-docs/_static/
-          cp html/_static/doctools.js minimal-docs/_static/
-          cp html/_static/sphinx_highlight.js minimal-docs/_static/
-          cp html/_static/_sphinx_javascript_frameworks_compat.js minimal-docs/_static/
-
-          cp html/searchindex.js minimal-docs/
-          cp html/_static/searchtools.js minimal-docs/_static/
-
-          cp html/_static/{file,minus,plus}.png minimal-docs/_static/
-          cp html/_static/schema-diagram.svg minimal-docs/_static/
-
-          echo "Original size: $(du -sh html | cut -f1); minimal size: $(du -sh minimal-docs | cut -f1); $(find minimal-docs -type f | wc -l) files"
-
-      - name: Upload documentation artifact
-        if: needs.detect-changes.outputs.docs_build == 'true'
-        uses: actions/upload-artifact@v6
-        with:
-          name: fermplot-docs-${{ github.sha }}
-          path: backend/docs/sphinx/_build/minimal-docs/
-          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
       # --- Integration tests --------------------------------------------------------
       - name: Export integration database environment
@@ -432,7 +389,7 @@ jobs:
 
       - name: Require the dependency audit
         # !cancelled(): a failing test must not hide a vulnerable dependency.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.detect-changes.outputs.dependencies == 'true' }}
         working-directory: .
         run: python3 scripts/ci_background.py finish audit -- make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
@@ -451,9 +408,10 @@ jobs:
     needs: detect-changes
     if: >-
       needs.detect-changes.outputs.backend == 'true' &&
+      needs.detect-changes.outputs.dependencies == 'true' &&
       needs.detect-changes.outputs.reuse == 'true' &&
       needs.detect-changes.outputs.audit == 'run'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 10
     defaults:
       run:
@@ -477,7 +435,7 @@ jobs:
     name: Scientific regression (focused)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'false' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 20
     services:
       postgres: *ci-postgres
@@ -521,7 +479,7 @@ jobs:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 15
     defaults:
       run:
@@ -569,7 +527,7 @@ jobs:
     name: Response runtime containment (Linux)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
       postgres: *ci-postgres
@@ -594,7 +552,7 @@ jobs:
     name: Report export containment (Linux)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
       postgres: *ci-postgres
@@ -631,7 +589,7 @@ jobs:
       - export-containment
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'
-    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-fast"]') }}
     timeout-minutes: 5
     permissions:
       contents: read

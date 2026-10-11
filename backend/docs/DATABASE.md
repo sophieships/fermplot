@@ -2,8 +2,8 @@
 
 PostgreSQL 16, SQLAlchemy 2 declarative models in `app/models/`, Alembic migrations in
 `alembic/`. The model docstrings are rendered by Sphinx autodoc (`docs/sphinx/`), and
-`scripts/validate_model_docstrings.py` (CI step "Validate model docstrings",
-`make ci-backend-docs-validate`) rejects a class or module docstring under 50 characters in
+`scripts/validate_model_docstrings.py` (the unit test
+`tests/test_validate_model_docstrings.py`, `make ci-backend-docs-validate`) rejects a class or module docstring under 50 characters in
 `app.models.base` and `app.models.domain`. Docstring rules: `.claude/skills/code-comments/SKILL.md`.
 
 ## Building the docs

@@ -26,8 +26,7 @@ needs fixing.
 - While main's full run is red, the last step of `CI success`, "Fail while main is
   red", fails on every pull request without the `fix-main` label; any other failing
   step or job means the pull request itself is broken. Re-run that job once main is
-  green. A red main opens its own revert pull request when a merged commit reproduces
-  the failure.
+  green.
 - Keep a PR draft while iterating with `make test-changed`, then push and mark it ready.
   Hosted `CI success` is the pre-merge gate. Run `make ci-pr` locally when diagnosing
   a gate failure or checking a risky change before pushing.
@@ -40,6 +39,9 @@ needs fixing.
   When the hosted run never starts, `make ci-attest` runs `make ci` on the clean, pushed
   head and posts `CI success` for it; it refuses once any hosted job has started, so it
   is never a way past a slow or red run.
+- The self-hosted runners on the runner host are the only CI environment. Agents never
+  dispatch a workflow manually and never add a temporary workflow. The `CI_HOSTED`
+  repository variable moves CI to GitHub-hosted runners; only Sophie sets or deletes it.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
