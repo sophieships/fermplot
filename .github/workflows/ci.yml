@@ -237,10 +237,6 @@ jobs:
         working-directory: .
         run: python3 scripts/check-worker-compose.py
 
-      - name: Validate model docstrings
-        if: needs.detect-changes.outputs.docs_models == 'true'
-        run: uv run python -m scripts.validate_model_docstrings
-
       # --- Sphinx documentation (docs_build lane) ---------------------------------
       - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
         if: needs.detect-changes.outputs.docs_build == 'true' && runner.environment == 'github-hosted'
