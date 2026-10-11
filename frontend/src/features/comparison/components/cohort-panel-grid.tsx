@@ -11,23 +11,28 @@ import { Button } from '@/components/ui/button';
 import type { UnitReconciliation } from '@/features/comparison/hooks/use-comparison-params';
 import {
   type CohortPanel,
-  cohortPanelFootnote,
   cohortCoordinateDomain,
+  cohortPanelFootnote,
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
 import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
-import { formatUnitSymbol } from '@/lib/units';
-import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { countLabel, pluralize } from '@/lib/count-label';
+import { nearestTemporalObservation } from '@/lib/temporal-nearest';
+import { formatUnitSymbol } from '@/lib/units';
 
 // Container query, not viewport. The stop is under the design's 920px content width
 // because the container is measured before the grid's own gutter comes out of it.
 export const COHORT_GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2';
 
-const HOVER_CARD_WIDTH_PX = 304;
+// Wider than a run panel's card: a cohort row carries a run name as well as a value.
+const HOVER_CARD_WIDTH_PX = 360;
 const HOVER_CARD_MARGIN_PX = 8;
 const HOVER_CARD_OFFSET_PX = 12;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
 
 interface CohortPanelGridProps {
   panels: readonly CohortPanel[];
@@ -62,6 +67,7 @@ export function CohortPanelGrid({
   onViewAsTable,
 }: CohortPanelGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
@@ -120,14 +126,39 @@ export function CohortPanelGrid({
     [panels, eventBands, xDomain, xMode, clockOriginMs]
   );
 
+  // The card is placed inside the hovered panel's own column: hanging it off the cursor alone
+  // put a twelve-row card over the neighbouring panel, which is the one the shared crosshair
+  // exists to be read against.
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const box = containerRef.current?.getBoundingClientRect();
     if (!box) return;
-    const left = Math.min(
-      Math.max(event.clientX - box.left + HOVER_CARD_OFFSET_PX, HOVER_CARD_MARGIN_PX),
-      Math.max(box.width - HOVER_CARD_WIDTH_PX - HOVER_CARD_MARGIN_PX, HOVER_CARD_MARGIN_PX)
-    );
-    setPointer({ left, top: event.clientY - box.top + HOVER_CARD_OFFSET_PX });
+    const target = event.target as Element | null;
+    const panel = target?.closest<HTMLElement>('[data-panel-code]') ?? null;
+    setHoveredCode(panel?.dataset.panelCode ?? null);
+    if (!panel) {
+      setPointer(null);
+      return;
+    }
+    const column = panel.getBoundingClientRect();
+    const cursorX = event.clientX - box.left;
+    const cursorY = event.clientY - box.top;
+    const columnLeft = column.left - box.left;
+    const columnRight = column.right - box.left;
+    const rightOfCursor = cursorX + HOVER_CARD_OFFSET_PX;
+    const left =
+      rightOfCursor + HOVER_CARD_WIDTH_PX <= columnRight
+        ? rightOfCursor
+        : cursorX - HOVER_CARD_OFFSET_PX - HOVER_CARD_WIDTH_PX;
+    const height = cardRef.current?.offsetHeight ?? 0;
+    const belowCursor = cursorY + HOVER_CARD_OFFSET_PX;
+    const top =
+      belowCursor + height <= box.height - HOVER_CARD_MARGIN_PX
+        ? belowCursor
+        : cursorY - HOVER_CARD_OFFSET_PX - height;
+    setPointer({
+      left: clamp(left, columnLeft, Math.max(columnRight - HOVER_CARD_WIDTH_PX, columnLeft)),
+      top: clamp(top, HOVER_CARD_MARGIN_PX, Math.max(box.height - height, HOVER_CARD_MARGIN_PX)),
+    });
   }, []);
 
   const clear = useCallback(() => {
@@ -203,9 +234,7 @@ export function CohortPanelGrid({
                 unit={panel.unit}
                 onErrorChange={(error) => markFailed(panel.code, error !== null)}
               >
-                {/* biome-ignore lint/a11y/noStaticElementInteractions: the handler only records
-                    the hovered panel; every control inside is focusable. */}
-                <div onMouseEnter={() => setHoveredCode(panel.code)}>
+                <div data-panel-code={panel.code}>
                   <MetricPanel
                     groupId={`${groupId}-${panel.coordinateKey}`}
                     chart={charts[index]}
@@ -239,9 +268,11 @@ export function CohortPanelGrid({
         </div>
         {cursorHours !== null && pointer && rows.length > 0 && hovered && (
           <MetricHoverCard
+            ref={cardRef}
             hours={cursorHours}
             clockOriginMs={clockOriginMs}
             xMode={xMode}
+            widthPx={HOVER_CARD_WIDTH_PX}
             showRowUnits={false}
             subtitle={
               <>

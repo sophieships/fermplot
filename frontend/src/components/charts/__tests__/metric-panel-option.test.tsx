@@ -9,13 +9,14 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import '../metric-panel';
+import { formatElapsedHours } from '@/lib/format-measurement';
 import {
   EVENT_LABEL_PAD_PX,
   estimatedTextLengthPx,
   PANEL_LABEL_SIZE_PX,
+  PANEL_Y_GUTTER_PX,
   placeEventLabels,
 } from '../event-label-placement';
-import { PANEL_Y_GUTTER_PX } from '../event-label-placement';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
@@ -23,6 +24,7 @@ import {
   PANEL_CHART_HEIGHT_PX,
   PANEL_WIDTH,
   PANEL_X_AXIS_BAND_PX,
+  panelCursorLabel,
   panelSlotColor,
   panelXAxisLabel,
 } from '../metric-panel-option';
@@ -565,6 +567,23 @@ describe('panelXAxisLabel', () => {
 
   it('falls back to hours for a run with no absolute start', () => {
     expect(panelXAxisLabel(24, 'clock', null)).toBe('24');
+  });
+});
+
+describe('panelCursorLabel (#894)', () => {
+  it('reads the cursor time to the decimal the hover card shows', () => {
+    expect(panelCursorLabel(16.47, 'relative', null)).toBe(formatElapsedHours(16.47));
+    expect(panelCursorLabel(16.47, 'relative', null)).toBe('16.5 h');
+  });
+
+  it('puts the same time in the crosshair badge as in the card header', () => {
+    const badge = (
+      buildMetricPanelOption(input()).xAxis as unknown as {
+        axisPointer: { label: { formatter: (params: { value: number }) => string } };
+      }
+    ).axisPointer.label.formatter({ value: 16.47 });
+
+    expect(badge).toBe(formatElapsedHours(16.47));
   });
 });
 

@@ -63,9 +63,9 @@ describe('formatMeasurement', () => {
 
 describe('formatElapsedHours', () => {
   it.each([
-    [186, 't = 186.0 h'],
-    [0, 't = 0.0 h'],
-    [18.46, 't = 18.5 h'],
+    [186, '186.0 h'],
+    [0, '0.0 h'],
+    [18.46, '18.5 h'],
   ])('formats %p hours as %s', (hours, expected) => {
     expect(formatElapsedHours(hours)).toBe(expected);
   });

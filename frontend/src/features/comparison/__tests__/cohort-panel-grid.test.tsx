@@ -1,11 +1,11 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { CohortPanelGrid } from '../components/cohort-panel-grid';
 import { CohortMobileSheet } from '../components/cohort-mobile-sheet';
 import { CohortTableSheet } from '../components/cohort-table-sheet';
@@ -129,6 +129,10 @@ describe('CohortPanelGrid flags', () => {
 });
 
 describe('CohortPanelGrid hover', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('leaves value and quality glyph blank outside tolerance while naming the nearest time', async () => {
     const user = userEvent.setup();
     renderGrid([PANEL]);
@@ -147,7 +151,46 @@ describe('CohortPanelGrid hover', () => {
     expect(screen.queryByText('Suspect')).not.toBeInTheDocument();
     // The row identifies itself by name, so the message is what gives way.
     expect(message).toHaveClass('truncate');
-    expect(screen.getByText('run_a')).toHaveClass('min-w-[40%]', 'shrink-0');
+    expect(screen.getByText('run_a')).toHaveClass('min-w-[40%]', 'truncate');
+    // #894: `shrink-0` kept the name at its full width and printed the value over it.
+    expect(screen.getByText('run_a')).not.toHaveClass('shrink-0');
+  });
+
+  it('keeps the card inside the hovered panel rather than over its neighbour', async () => {
+    const user = userEvent.setup();
+    renderGrid([PANEL, { ...PANEL, code: 'ph', metricCode: 'ph', name: 'Acidity' }]);
+
+    const columns = new Map([
+      ['titer', { left: 0, right: 480 }],
+      ['ph', { left: 520, right: 1000 }],
+    ]);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      if (this.getAttribute('data-testid') === 'cohort-panel-grid') {
+        return { left: 0, top: 0, right: 1000, bottom: 600, width: 1000, height: 600 } as DOMRect;
+      }
+      const code = this.getAttribute('data-panel-code');
+      const column = code ? columns.get(code) : undefined;
+      if (!column) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 } as DOMRect;
+      return {
+        left: column.left,
+        top: 0,
+        right: column.right,
+        bottom: 300,
+        width: column.right - column.left,
+        height: 300,
+      } as DOMRect;
+    });
+
+    const [titer] = screen.getAllByTestId('metric-panel');
+    await user.click(titer);
+    fireEvent.mouseMove(titer, { clientX: 400, clientY: 120 });
+
+    const card = screen.getByTestId('metric-hover-card');
+    const left = Number.parseFloat(card.style.left);
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left + Number.parseFloat(card.style.width)).toBeLessThanOrEqual(480);
   });
 });
 
