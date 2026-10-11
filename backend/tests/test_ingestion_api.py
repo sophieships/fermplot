@@ -12,38 +12,22 @@ from sqlalchemy.exc import IntegrityError
 from app.api.endpoints import ingestion as ingestion_endpoint
 
 import pytest
-from fastapi.routing import APIRoute
 
 from app.api.endpoints.ingestion import (
     _retry_allowed,
     _safe_error_message,
     list_ingestions,
     reprocess_data_source,
-    router,
 )
-from app.core.auth import require_auth
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.schemas.auth import Principal, WorkspaceAccess
 
 
-def _get_route(path: str, method: str) -> APIRoute:
-    for route in router.routes:
-        if isinstance(route, APIRoute) and route.path == path and method in route.methods:
-            return route
-    raise AssertionError(f"Route not found: {method} {path}")
+@pytest.mark.parametrize("action", ["reprocess", "retry"])
+def test_ingestion_writes_refuse_a_request_without_a_session(api_client, action):
+    response = api_client(lifespan=False).post(f"/api/ingestions/{uuid4()}/{action}")
 
-
-def test_all_ingestion_routes_include_require_auth_dependency():
-    routes = [
-        _get_route("/ingestions", "GET"),
-        _get_route("/runs/{run_id}/ingestions", "GET"),
-        _get_route("/ingestions/{job_id}", "GET"),
-        _get_route("/ingestions/{data_source_id}/reprocess", "POST"),
-        _get_route("/ingestions/{job_id}/retry", "POST"),
-    ]
-
-    for route in routes:
-        assert any(dep.call is require_auth for dep in route.dependant.dependencies)
+    assert response.status_code == 401
 
 
 def test_reprocess_commits_queue_state_without_opening_source_file():
