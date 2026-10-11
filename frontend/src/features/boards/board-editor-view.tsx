@@ -51,7 +51,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const notesId = useId();
   const query = useBoard(boardId);
   const command = useBoardCommand(boardId);
-  const templateTitle = useTemplateTitle();
+  const templateTitle = useTemplateTitle(Boolean(query.data?.data.board.template));
   const [draft, setDraft] = useState<BoardDraft | null>(null);
   const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
   const [invalid, setInvalid] = useState<string[]>([]);

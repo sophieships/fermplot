@@ -132,7 +132,7 @@ export default function BoardsView() {
   const [state, setState] = useState<BoardState | ''>('active');
   const query = useBoardPages(state === '' ? undefined : state);
   const boards = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
-  const templateTitle = useTemplateTitle();
+  const templateTitle = useTemplateTitle(boards.some((board) => Boolean(board.template)));
 
   return (
     <PageContainer fill>

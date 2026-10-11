@@ -61,19 +61,20 @@ export function useItemMaterializations(materializationIds: readonly string[]) {
   });
 }
 
-export function useTemplates() {
+export function useTemplates(enabled = true) {
   const { scopeKey, isSwitching } = useCurrentUser();
   return useQuery({
     queryKey: ['templates', scopeKey],
-    enabled: !isSwitching,
+    enabled: enabled && !isSwitching,
     queryFn: ({ signal }) => templatesAPI.list({ signal }),
     staleTime: 5 * 60 * 1000,
   });
 }
 
-/** The title of the starter template a board was made from, looked up by its key. */
-export function useTemplateTitle(): (key: string) => string {
-  const templates = useTemplates().data?.templates;
+/** The title of the starter template a board was made from, looked up by its key. The
+ *  catalogue is read only when a shown board came from a template. */
+export function useTemplateTitle(needed: boolean): (key: string) => string {
+  const templates = useTemplates(needed).data?.templates;
   return (key) =>
     templates?.find((template) => template.key === key)?.title ?? 'a starter template';
 }
