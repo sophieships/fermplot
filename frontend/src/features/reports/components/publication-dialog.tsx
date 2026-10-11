@@ -1,12 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
+import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -16,22 +19,197 @@ import { authorshipLabel, authorshipNote } from '@/features/boards/lib/board-dis
 import { BoardItemEvidence } from '@/features/boards/components/board-item-evidence';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
-import {
-  ACKNOWLEDGEMENT_SUBJECTS,
-  PUBLICATION_RENDER_OPTIONS,
-  type AcknowledgementSubject,
-} from '@/lib/validation/reports.schema';
+import { isValidationError } from '@/lib/api/errors';
+import type { StatusMeta } from '@/lib/status';
+import { PUBLICATION_RENDER_OPTIONS } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { usePublicationReview } from '../hooks/use-publication-review';
 import { useReportCommand } from '../hooks/use-report-command';
-import { coherenceByItem, publicationRequest } from '../lib/publication-review';
+import {
+  coherenceByItem,
+  itemProblems,
+  publicationRequest,
+  sizeProblem,
+  sourceSummary,
+  type PublicationProblem,
+} from '../lib/publication-review';
 
-const LABELS: Record<AcknowledgementSubject, string> = {
-  narrative: 'I have reviewed the narrative and its current or older evidence citations.',
-  sources_and_quality: 'I have reviewed the sources, quality policies and missing results.',
-  warnings: 'I have reviewed every warning shown for this edition.',
-  pins: 'I have reviewed the exact versions, evidence pins, captions and edition layout to freeze.',
+type PublicationReviewData = NonNullable<ReturnType<typeof usePublicationReview>['data']>;
+
+const READY: StatusMeta = {
+  label: 'Ready to publish',
+  textClass: 'text-success',
+  bgClass: 'bg-success-bg',
+  border: 'solid',
 };
+const CHECK: StatusMeta = {
+  label: 'Check before publishing',
+  textClass: 'text-warning',
+  bgClass: 'bg-warning-bg',
+  border: 'solid',
+};
+const BLOCKED: StatusMeta = {
+  label: 'Blocks publishing',
+  textClass: 'text-error',
+  bgClass: 'bg-error-bg',
+  border: 'solid',
+};
+
+function loadFailure(error: unknown): string {
+  return isValidationError(error) ? error.message : 'The board could not be loaded.';
+}
+
+function statusOf(problems: readonly PublicationProblem[]): StatusMeta {
+  if (problems.some((problem) => problem.blocks)) return BLOCKED;
+  return problems.length ? CHECK : READY;
+}
+
+function Digest({ value }: { value: string }) {
+  return (
+    <code className="font-mono" title={value}>
+      {value.slice(0, 12)}
+    </code>
+  );
+}
+
+function TechnicalDetails({ review }: { review: PublicationReviewData }) {
+  return (
+    <details className="border-t pt-4">
+      <summary className="cursor-pointer text-sm font-medium">Technical details</summary>
+      <div className="mt-3 space-y-4 text-xs">
+        <p>Board revision {review.data.board.record_revision}</p>
+        {review.data.items.map((item, index) => {
+          const materialization = review.materials[index];
+          const sources = materialization.input_manifest.dependencies.filter(
+            (edge) => edge.edge_kind === 'data_source'
+          );
+          return (
+            <section key={item.item_key} aria-label={`Technical details of ${item.title}`}>
+              <h4 className="font-medium">
+                {index + 1}. {item.title}
+              </h4>
+              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-mono break-all">
+                {Object.entries({
+                  'Item key': item.item_key,
+                  Artifact: item.artifact_id,
+                  Version: materialization.version_id,
+                  Materialization: materialization.id,
+                  Payload: materialization.payload_hash,
+                  'Input vector': materialization.input_vector_hash,
+                  Presentation: materialization.presentation_hash,
+                  'Input manifest': materialization.input_manifest.id,
+                }).map(([name, value]) => (
+                  <Fragment key={name}>
+                    <dt className="text-muted-foreground font-sans">{name}</dt>
+                    <dd>{value}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+              {item.citations.length ? (
+                <>
+                  <h5 className="text-muted-foreground mt-2">Citations</h5>
+                  <ul className="mt-1 space-y-1 font-mono break-all" aria-label="Citations">
+                    {item.citations.map((citation) => (
+                      <li key={citation.evidence_item_key}>
+                        {citation.evidence_item_key} · {citation.materialization_id}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {sources.length ? (
+                <>
+                  <h5 className="text-muted-foreground mt-2">Source files</h5>
+                  <ul className="mt-1 space-y-1 font-mono" aria-label="Source files">
+                    {sources.map((source, sourceIndex) => (
+                      <li key={sourceIndex}>
+                        {source.data_source_id} ·{' '}
+                        {source.source_sha256 ? (
+                          <Digest value={source.source_sha256} />
+                        ) : (
+                          <span className="font-sans">no checksum</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+function ReviewItems({
+  review,
+  problemsByItem,
+}: {
+  review: PublicationReviewData;
+  problemsByItem: readonly PublicationProblem[][];
+}) {
+  return (
+    <ol className="space-y-4">
+      {review.data.items.map((item, index) => {
+        const materialization = review.materials[index];
+        const author = review.narrativeVersions[index]?.author;
+        const problems = problemsByItem[index];
+        const sources = sourceSummary(materialization);
+        return (
+          <li
+            key={item.item_key}
+            aria-label={item.title}
+            className="space-y-2 border-t pt-4 [overflow-wrap:anywhere] first:border-t-0 first:pt-0"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium">
+                {index + 1}. {item.title}
+              </h3>
+              <StatusMetaBadge meta={statusOf(problems)} />
+            </div>
+            {author ? (
+              <div className="text-sm">
+                <p>
+                  {author.actor_name} ·{' '}
+                  {authorshipLabel(author.principal_type === 'user' ? 'human' : 'agent', author)}
+                </p>
+                {authorshipNote(author) ? <p>{authorshipNote(author)}</p> : null}
+              </div>
+            ) : null}
+            {item.caption ? <p className="text-muted-foreground text-sm">{item.caption}</p> : null}
+            {sources ? <p className="text-muted-foreground text-sm">{sources}</p> : null}
+            {problems.length ? (
+              <ul
+                className="list-disc space-y-1 pl-5 text-sm"
+                aria-label={`Problems with ${item.title}`}
+              >
+                {problems.map((problem, problemIndex) => (
+                  <li
+                    key={problemIndex}
+                    className={problem.blocks ? 'text-error font-medium' : 'text-warning'}
+                  >
+                    {problem.text}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <details>
+              <summary className="cursor-pointer text-sm font-medium">Preview</summary>
+              <div className="mt-2">
+                <BoardItemEvidence
+                  result={{ data: materialization, isPending: false, error: null }}
+                  title={item.title}
+                  render={PUBLICATION_RENDER_OPTIONS}
+                />
+              </div>
+            </details>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 function PublicationReview({
   boardId,
@@ -41,226 +219,167 @@ function PublicationReview({
   command: ReturnType<typeof useReportCommand>;
 }) {
   const query = usePublicationReview(boardId);
-  const [checked, setChecked] = useState<AcknowledgementSubject[]>([]);
+  const [confirmed, setConfirmed] = useState(false);
+  const [reviewedAgain, setReviewedAgain] = useState(false);
   const capabilities = useSessionCapabilities();
   const review = query.data;
-  const coherence = review ? coherenceByItem(review.materials) : [];
+  const loading = query.isPending || query.isFetching;
   const allowed =
     !capabilities.isLoading && !capabilities.error && capabilities.can('reports.publish');
+  const needsReload = command.conflict && !reviewedAgain;
   const reload = async () => {
-    setChecked([]);
-    await query.refetch();
+    setConfirmed(false);
+    const reloaded = await query.refetch();
+    if (!reloaded.error) command.reset();
   };
-  const [reviewedAgain, setReviewedAgain] = useState(false);
-  const needsReview = command.conflict && !reviewedAgain;
+
+  const problemsByItem = useMemo(() => {
+    if (!review) return [];
+    const coherence = coherenceByItem(review.materials);
+    const titles = new Map(review.data.items.map((item) => [item.item_key, item.title]));
+    return review.data.items.map((item, index) =>
+      itemProblems(item, review.materials[index], coherence[index], titles)
+    );
+  }, [review]);
+
   if (command.receipt?.result.kind === 'report_publication')
     return (
-      <div role="status" className="space-y-3">
-        <p>Edition published. Receipt {command.receipt.receipt_id}.</p>
-        <Link className="text-primary underline" href={`/reports/${command.receipt.result.id}`}>
-          Open frozen edition
-        </Link>
-      </div>
-    );
-  return (
-    <div className="space-y-5">
-      {query.isPending || query.isFetching ? (
-        <Skeleton className="h-40 w-full" />
-      ) : query.error ? (
-        <div role="alert">
-          <p>The publication review could not be loaded.</p>
-          <Button onClick={() => void reload()}>Retry review</Button>
+      <>
+        <div role="status" className="space-y-3 px-6 py-5">
+          <p>Published to Reports.</p>
+          <Link className="text-primary underline" href={`/reports/${command.receipt.result.id}`}>
+            Open the published report
+          </Link>
         </div>
-      ) : review ? (
-        <>
-          <p className="text-sm">
-            {review.data.board.title} · board revision {review.data.board.record_revision}. Board
-            grid spans are not transferred.
+        <DialogFooter className="shrink-0 border-t px-6 py-4">
+          <DialogClose asChild>
+            <Button variant="outline">Close</Button>
+          </DialogClose>
+        </DialogFooter>
+      </>
+    );
+
+  const blockers = new Set(
+    problemsByItem.flatMap((problems, index) =>
+      problems
+        .filter((problem) => problem.blocks)
+        .map((problem) => (problem.shared ? problem.text : `${index} ${problem.text}`))
+    )
+  ).size;
+  const boardProblem = !review
+    ? null
+    : review.data.board.state !== 'active'
+      ? 'This board is archived and cannot be published.'
+      : review.data.board.mode !== 'document'
+        ? 'Only document boards can be published.'
+        : review.data.items.length === 0
+          ? 'This board has no items to publish.'
+          : sizeProblem(review.materials);
+  const failure = query.error ? loadFailure(query.error) : null;
+  const reason = loading
+    ? null
+    : failure
+      ? failure
+      : !allowed
+        ? 'You do not have permission to publish in this workspace.'
+        : boardProblem
+          ? boardProblem
+          : blockers
+            ? blockers === 1
+              ? '1 problem blocks publishing.'
+              : `${blockers} problems block publishing.`
+            : needsReload
+              ? 'The board changed. Reload it to continue.'
+              : null;
+  const ready = !!review && !loading && !reason;
+
+  return (
+    <>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        {loading ? (
+          <Skeleton className="h-40 w-full" />
+        ) : failure ? (
+          <div role="alert" className="space-y-3">
+            <p>{failure}</p>
+            <Button variant="outline" onClick={() => void reload()}>
+              Retry
+            </Button>
+          </div>
+        ) : review ? (
+          <>
+            {boardProblem ? <p role="alert">{boardProblem}</p> : null}
+            <ReviewItems review={review} problemsByItem={problemsByItem} />
+            <TechnicalDetails review={review} />
+          </>
+        ) : null}
+      </div>
+      <DialogFooter className="shrink-0 flex-col gap-3 border-t px-6 py-4 sm:flex-col">
+        {command.error ? (
+          <p role="alert" className="text-error text-sm">
+            {command.error}
           </p>
-          {review.data.items.length === 0 ? (
-            <p role="alert">This board has no items to publish.</p>
+        ) : null}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          {reason ? (
+            <p className="text-sm">{reason}</p>
+          ) : ready ? (
+            <label className="flex cursor-pointer items-start gap-3 text-sm">
+              <input
+                className="accent-primary mt-0.5 size-4 shrink-0"
+                type="checkbox"
+                disabled={command.busy}
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)}
+              />
+              I have reviewed the text, citations, sources and warnings of every item.
+            </label>
           ) : null}
-          {review.data.board.mode !== 'document' || review.data.board.state !== 'active' ? (
-            <p role="alert">Only an active document board can be published.</p>
-          ) : null}
-          {review.data.items.map((item, index) => {
-            const materialization = review.materials[index];
-            const conflicts = coherence[index];
-            const author = review.narrativeVersions[index]?.author;
-            const freshness = materialization.freshness;
-            const sources = materialization.input_manifest.dependencies.filter(
-              (edge) => edge.edge_kind === 'data_source'
-            );
-            return (
-              <section
-                key={item.item_key}
-                aria-label={`Review ${item.title}`}
-                className="space-y-3 border-t pt-4 [overflow-wrap:anywhere]"
+          <div className="flex shrink-0 justify-end gap-2 sm:ml-auto">
+            {needsReload && !loading ? (
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  await reload();
+                  setReviewedAgain(true);
+                }}
               >
-                <h3 className="font-medium">
-                  {index + 1}. {item.title}
-                </h3>
-                {author ? (
-                  <div className="text-sm">
-                    <p>
-                      {author.actor_name} ·{' '}
-                      {authorshipLabel(
-                        author.principal_type === 'user' ? 'human' : 'agent',
-                        author
-                      )}
-                    </p>
-                    {authorshipNote(author) ? <p>{authorshipNote(author)}</p> : null}
-                  </div>
-                ) : null}
-                <p className="text-sm">
-                  Data: {freshness.data_state} · definition: {freshness.definition_state} ·
-                  renderer: {freshness.render_state}
-                </p>
-                <p className="text-sm">
-                  {conflicts.length
-                    ? `Incoherent revisions: ${conflicts.join(', ')}`
-                    : 'Coherent with the reviewed items'}
-                </p>
-                {freshness.reasons.length ? (
-                  <p className="text-sm">Freshness reasons: {freshness.reasons.join(', ')}</p>
-                ) : null}
-                <dl className="space-y-1 break-all text-xs">
-                  {Object.entries({
-                    'Item key': item.item_key,
-                    Artifact: item.artifact_id,
-                    Version: materialization.version_id,
-                    Materialization: materialization.id,
-                    Payload: materialization.payload_hash,
-                    'Input vector': materialization.input_vector_hash,
-                    Presentation: materialization.presentation_hash,
-                    'Input manifest': materialization.input_manifest.id,
-                  }).map(([name, value]) => (
-                    <div key={name}>
-                      <dt className="text-muted-foreground">{name}</dt>
-                      <dd>{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {item.caption ? <p className="text-sm">Caption: {item.caption}</p> : null}
-                {item.kind === 'markdown:v1' && item.citations.length === 0 ? (
-                  <p className="text-sm">No evidence citations.</p>
-                ) : null}
-                <ul className="space-y-1 break-all text-sm">
-                  {item.citations.map((citation) => (
-                    <li key={citation.evidence_item_key}>
-                      {citation.state === 'older'
-                        ? 'Cites older evidence'
-                        : 'Cites current evidence'}
-                      : {citation.evidence_item_key} · {citation.materialization_id}
-                    </li>
-                  ))}
-                </ul>
-                <ul className="space-y-1 break-all text-sm" aria-label="Sources">
-                  {sources.map((source, sourceIndex) => (
-                    <li key={sourceIndex}>
-                      Source {source.data_source_id}:{' '}
-                      {source.source_sha256 ??
-                        'Unverified — no retained checksum; publication will be refused.'}
-                    </li>
-                  ))}
-                </ul>
-                {materialization.warnings.length ? (
-                  <ul className="list-disc pl-5 text-sm" aria-label="Publication warnings">
-                    {materialization.warnings.map((warning, warningIndex) => (
-                      <li key={warningIndex}>{warning.message}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-muted-foreground text-sm">No captured warnings.</p>
-                )}
-                <details>
-                  <summary className="cursor-pointer py-2 text-sm font-medium">
-                    Review evidence, source and quality details
-                  </summary>
-                  <BoardItemEvidence
-                    result={{ data: materialization, isPending: false, error: null }}
-                    title={item.title}
-                    render={PUBLICATION_RENDER_OPTIONS}
-                  />
-                </details>
-              </section>
-            );
-          })}
-          <fieldset
-            disabled={command.busy || needsReview}
-            className="space-y-3 border-t pt-4 [overflow-wrap:anywhere]"
-          >
-            <legend className="font-medium">Acknowledge this review</legend>
-            {ACKNOWLEDGEMENT_SUBJECTS.map((subject) => (
-              <label key={subject} className="flex cursor-pointer items-start gap-3 text-sm">
-                <input
-                  className="mt-1 size-4 shrink-0 accent-primary"
-                  type="checkbox"
-                  checked={checked.includes(subject)}
-                  onChange={(event) =>
-                    setChecked(
-                      event.target.checked
-                        ? [...checked, subject]
-                        : checked.filter((value) => value !== subject)
-                    )
-                  }
-                />
-                {LABELS[subject]}
-              </label>
-            ))}
-          </fieldset>
-        </>
-      ) : null}
-      {command.error ? (
-        <p role="alert" className="text-error text-sm">
-          {command.error}
-        </p>
-      ) : null}
-      {needsReview ? (
-        <Button
-          variant="outline"
-          onClick={async () => {
-            await reload();
-            setReviewedAgain(true);
-          }}
-        >
-          Reload and re-review
-        </Button>
-      ) : null}
-      {!allowed ? (
-        <p className="text-sm">
-          Publishing requires Reports to be available and your own scientist session.
-        </p>
-      ) : null}
-      <Button
-        disabled={
-          !allowed ||
-          !review ||
-          query.isFetching ||
-          !!query.error ||
-          checked.length !== 4 ||
-          command.busy ||
-          needsReview ||
-          review.data.board.mode !== 'document' ||
-          review.data.board.state !== 'active' ||
-          review.data.items.length === 0
-        }
-        onClick={async () => {
-          if (!review) return;
-          setReviewedAgain(false);
-          const request = publicationRequest(review.data, review.materials);
-          await command.run(['publish', boardId, review.etag, request], (key) =>
-            reportsAPI.publish(boardId, request, key, review.etag)
-          );
-        }}
-      >
-        {command.busy ? 'Publishing…' : 'Publish edition'}
-      </Button>
-    </div>
+                Reload
+              </Button>
+            ) : null}
+            <DialogClose asChild>
+              <Button variant="outline" disabled={command.busy}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button
+              disabled={!ready || !confirmed || command.busy}
+              onClick={async () => {
+                if (!review) return;
+                setReviewedAgain(false);
+                const request = publicationRequest(review.data, review.materials);
+                await command.run(['publish', boardId, review.etag, request], (key) =>
+                  reportsAPI.publish(boardId, request, key, review.etag)
+                );
+              }}
+            >
+              {command.busy ? 'Publishing…' : 'Publish'}
+            </Button>
+          </div>
+        </div>
+      </DialogFooter>
+    </>
   );
 }
 
-export function PublicationDialog({ boardId, disabled }: { boardId: string; disabled: boolean }) {
+export function PublicationDialog({
+  boardId,
+  title,
+  disabled,
+}: {
+  boardId: string;
+  title: string;
+  disabled: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const command = useReportCommand();
   const capabilities = useSessionCapabilities();
@@ -279,10 +398,13 @@ export function PublicationDialog({ boardId, disabled }: { boardId: string; disa
       <DialogTrigger asChild>
         <Button disabled={disabled}>Publish</Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Review frozen edition</DialogTitle>
-          <DialogDescription>A published edition is immutable.</DialogDescription>
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        <DialogHeader className="shrink-0 border-b px-6 py-5 pr-12">
+          <DialogTitle className="leading-snug">Publish {title}</DialogTitle>
+          <DialogDescription>
+            Publishing saves a fixed copy to Reports. The copy cannot be edited; this board stays
+            editable.
+          </DialogDescription>
         </DialogHeader>
         {open ? <PublicationReview key={scopeKey} boardId={boardId} command={command} /> : null}
       </DialogContent>

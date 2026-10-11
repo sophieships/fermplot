@@ -15,7 +15,13 @@ export function usePublicationReview(boardId: string) {
       const board = await boardsAPI.get(boardId, { signal });
       const materials = await Promise.all(
         board.data.items.map((item) =>
-          artifactsAPI.materialization(item.materialization_id, { signal })
+          artifactsAPI.materialization(item.materialization_id, { signal }).catch((failure) => {
+            if (signal.aborted) throw failure;
+            throw new ValidationError(
+              `The saved evidence of ${item.title} is unavailable.`,
+              failure
+            );
+          })
         )
       );
       const narrativeVersions = await Promise.all(
