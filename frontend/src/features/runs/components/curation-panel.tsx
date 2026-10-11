@@ -1,7 +1,7 @@
 'use client';
 
 import { IconDeviceFloppy, IconRotate, IconShieldExclamation } from '@tabler/icons-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -38,7 +38,10 @@ import type { DataRevision } from '@/lib/validation/common.schema';
 import type {
   CurationAction,
   CurationMutationResponse,
+  NormalizedMeasurement,
 } from '@/lib/validation/curation.schema';
+import { countLabel } from '@/lib/count-label';
+import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 
 type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_deviation_note';
@@ -55,11 +58,31 @@ function mutationRevision(
   return response.run_data_revisions?.find((entry) => entry.run_id === runId)?.data_revision;
 }
 
-function splitMeasurementIds(value: string): string[] {
-  return value
-    .split(/[,\s]+/)
-    .map((id) => id.trim())
-    .filter(Boolean);
+interface MetricOption {
+  id: string;
+  label: string;
+}
+
+function metricOptions(measurements: NormalizedMeasurement[]): MetricOption[] {
+  const labels = new Map<string, string>();
+  for (const measurement of measurements) {
+    if (!labels.has(measurement.measurement_type_id))
+      labels.set(measurement.measurement_type_id, measurement.variable_display_name);
+  }
+  return [...labels]
+    .map(([id, label]) => ({ id, label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function parseHours(value: string): number | null {
+  return value.trim() === '' ? null : Number(value);
+}
+
+function measurementLabel(measurement: NormalizedMeasurement): string {
+  return `${formatElapsedHours(measurement.time_hours)} · ${formatMeasurement(
+    measurement.value_numeric,
+    measurement.unit
+  )}`;
 }
 
 function actionLabel(actionType: string): string {
@@ -112,10 +135,6 @@ function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialo
         </DialogHeader>
         <div className="grid gap-3 text-sm">
           <div className="grid gap-1">
-            <span className="text-muted-foreground">Action ID</span>
-            <span className="break-all font-mono">{action.id}</span>
-          </div>
-          <div className="grid gap-1">
             <span className="text-muted-foreground">Action type</span>
             <span>{actionLabel(action.action_type)}</span>
           </div>
@@ -160,7 +179,10 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [mode, setMode] = useState<CurationMode>('mark_suspect');
-  const [measurementIds, setMeasurementIds] = useState('');
+  const [measurements, setMeasurements] = useState<NormalizedMeasurement[]>([]);
+  const [metricId, setMetricId] = useState('');
+  const [startHours, setStartHours] = useState('');
+  const [endHours, setEndHours] = useState('');
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [editMeasurementId, setEditMeasurementId] = useState('');
@@ -172,8 +194,12 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     try {
       setLoading(true);
       setError(null);
-      const response = await curationAPI.listRunActions(runId);
-      setActions(response.actions);
+      const [actionList, measurementList] = await Promise.all([
+        curationAPI.listRunActions(runId),
+        curationAPI.listRunMeasurements(runId),
+      ]);
+      setActions(actionList.actions);
+      setMeasurements(measurementList.measurements);
     } catch (err) {
       const errorMessage = getApiErrorMessage(err);
       setError(errorMessage);
@@ -183,6 +209,18 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     }
   }, [runId]);
 
+  const metrics = useMemo(() => metricOptions(measurements), [measurements]);
+  const selected = useMemo(() => {
+    const start = parseHours(startHours);
+    const end = parseHours(endHours);
+    return measurements.filter(
+      (measurement) =>
+        measurement.measurement_type_id === metricId &&
+        (start === null || measurement.time_hours >= start) &&
+        (end === null || measurement.time_hours <= end)
+    );
+  }, [measurements, metricId, startHours, endHours]);
+
   useEffect(() => {
     void load().catch((loadError: unknown) => setError(getApiErrorMessage(loadError)));
   }, [load]);
@@ -190,7 +228,6 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const finishMutation = useCallback(
     async (successMessage: string, dataRevision?: DataRevision) => {
       setMessage(successMessage);
-      setMeasurementIds('');
       setReason('');
       setNote('');
       try {
@@ -205,9 +242,9 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   );
 
   async function submitSelectionAction() {
-    const ids = splitMeasurementIds(measurementIds);
+    const ids = selected.map((measurement) => measurement.id);
     if (ids.length === 0 || (mode !== 'add_deviation_note' && !reason.trim())) {
-      setError('Measurement IDs and reason are required.');
+      setError('Select measurements and enter a reason.');
       return;
     }
     if (mode === 'add_deviation_note' && !note.trim()) {
@@ -218,7 +255,16 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     try {
       setSubmitting(true);
       setError(null);
-      const payload = { measurement_ids: ids, reason: reason.trim() };
+      const selectionQuery = {
+        measurement_type_id: metricId,
+        start_hours: parseHours(startHours),
+        end_hours: parseHours(endHours),
+      };
+      const payload = {
+        measurement_ids: ids,
+        reason: reason.trim(),
+        selection_query: selectionQuery,
+      };
       let result: CurationMutationResponse | null = null;
       if (mode === 'mark_invalid') {
         result = await curationAPI.markInvalid(payload);
@@ -231,6 +277,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           measurement_ids: ids,
           reason: reason.trim() || undefined,
           note: note.trim(),
+          selection_query: selectionQuery,
         });
       }
       await finishMutation(
@@ -248,19 +295,19 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     const trimmedValue = editValue.trim();
     const numericValue = Number(trimmedValue);
     if (
-      !editMeasurementId.trim() ||
+      !selected.some((measurement) => measurement.id === editMeasurementId) ||
       !editReason.trim() ||
       !trimmedValue ||
       !Number.isFinite(numericValue)
     ) {
-      setError('Measurement ID, numeric value, and reason are required.');
+      setError('Measurement, numeric value, and reason are required.');
       return;
     }
 
     try {
       setSubmitting(true);
       setError(null);
-      const result = await curationAPI.editValue(editMeasurementId.trim(), {
+      const result = await curationAPI.editValue(editMeasurementId, {
         reason: editReason.trim(),
         value_numeric: numericValue,
       });
@@ -298,7 +345,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           <CardTitle>Data Quality Actions</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-3 lg:grid-cols-[180px_minmax(220px,1fr)_minmax(220px,1fr)_auto]">
+          <div className="grid gap-3 lg:grid-cols-[160px_minmax(180px,1fr)_96px_96px_minmax(200px,1fr)_auto]">
             <div className="space-y-2">
               <Label htmlFor="curation-action">Action</Label>
               <Select value={mode} onValueChange={(value) => setMode(value as CurationMode)}>
@@ -314,12 +361,36 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="curation-measurement-ids">Measurement IDs</Label>
+              <Label htmlFor="curation-metric">Metric</Label>
+              <Select value={metricId} onValueChange={setMetricId}>
+                <SelectTrigger id="curation-metric" className="w-full">
+                  <SelectValue placeholder="Select metric" />
+                </SelectTrigger>
+                <SelectContent>
+                  {metrics.map((metric) => (
+                    <SelectItem key={metric.id} value={metric.id}>
+                      {metric.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="curation-start-hours">From (h)</Label>
               <Input
-                id="curation-measurement-ids"
-                value={measurementIds}
-                onChange={(event) => setMeasurementIds(event.target.value)}
-                placeholder="UUIDs separated by commas"
+                id="curation-start-hours"
+                type="number"
+                value={startHours}
+                onChange={(event) => setStartHours(event.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="curation-end-hours">To (h)</Label>
+              <Input
+                id="curation-end-hours"
+                type="number"
+                value={endHours}
+                onChange={(event) => setEndHours(event.target.value)}
               />
             </div>
             <div className="space-y-2">
@@ -343,7 +414,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               </Button>
               <Dialog open={editOpen} onOpenChange={setEditOpen}>
                 <DialogTrigger asChild>
-                  <Button variant="outline" disabled={submitting}>
+                  <Button variant="outline" disabled={submitting || selected.length === 0}>
                     <IconShieldExclamation className="mr-2 size-4" />
                     Edit value
                   </Button>
@@ -356,12 +427,19 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                     </DialogDescription>
                   </DialogHeader>
                   <div className="grid gap-3">
-                    <Label htmlFor="curation-edit-measurement-id">Measurement ID</Label>
-                    <Input
-                      id="curation-edit-measurement-id"
-                      value={editMeasurementId}
-                      onChange={(event) => setEditMeasurementId(event.target.value)}
-                    />
+                    <Label htmlFor="curation-edit-measurement">Measurement</Label>
+                    <Select value={editMeasurementId} onValueChange={setEditMeasurementId}>
+                      <SelectTrigger id="curation-edit-measurement" className="w-full">
+                        <SelectValue placeholder="Select measurement" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {selected.map((measurement) => (
+                          <SelectItem key={measurement.id} value={measurement.id}>
+                            {measurementLabel(measurement)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     <Label htmlFor="curation-edit-value">Numeric value</Label>
                     <Input
                       id="curation-edit-value"
@@ -398,6 +476,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               />
             </div>
           )}
+          {metricId ? (
+            <p className="text-sm text-muted-foreground">
+              {countLabel(selected.length, 'measurement')} selected
+            </p>
+          ) : null}
           {error && <p className="text-sm text-destructive">{error}</p>}
           {message && <p className="text-sm text-muted-foreground">{message}</p>}
         </CardContent>

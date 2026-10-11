@@ -112,6 +112,38 @@ describe('curation and metric mapping API clients', () => {
     expect(result.run_data_revisions).toEqual([{ run_id: runId, data_revision: '1' }]);
   });
 
+  it("reads a run's normalized measurements for curation selection", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        run_id: runId,
+        total: 1,
+        measurements: [
+          {
+            id: measurementId,
+            run_id: runId,
+            measurement_type_id: mappingResponse.current_metric.id,
+            variable_name: 'od_600',
+            variable_display_name: 'OD 600 (AU)',
+            unit: 'AU',
+            time_hours: 1.5,
+            value_numeric: 0.4,
+            quality: 'good',
+          },
+        ],
+      })
+    );
+
+    const result = await curationAPI.listRunMeasurements(runId);
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      `http://localhost:3100/api/data/normalized?run_id=${runId}`,
+      expect.objectContaining({ method: 'GET' })
+    );
+    expect(result.measurements).toEqual([
+      expect.objectContaining({ id: measurementId, time_hours: 1.5, value_numeric: 0.4 }),
+    ]);
+  });
+
   it('rejects invalid edit-value requests before sending', async () => {
     expect(() =>
       curationAPI.editValue(measurementId, {

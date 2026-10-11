@@ -6,6 +6,7 @@ import { CurationPanel } from '../curation-panel';
 vi.mock('@/lib/api/endpoints/curation', () => ({
   curationAPI: {
     listRunActions: vi.fn(),
+    listRunMeasurements: vi.fn(),
     markInvalid: vi.fn(),
     markSuspect: vi.fn(),
     restoreQuality: vi.fn(),
@@ -54,6 +55,18 @@ describe('CurationPanel reversal UX', () => {
       total: 1,
       actions: [curationAction],
       has_more: false,
+    } as never);
+    vi.mocked(curationAPI.listRunMeasurements).mockResolvedValue({
+      measurements: [
+        {
+          id: measurementId,
+          measurement_type_id: '99999999-9999-9999-9999-999999999991',
+          variable_display_name: 'OD 600 (AU)',
+          unit: 'AU',
+          time_hours: 1,
+          value_numeric: 0.5,
+        },
+      ],
     } as never);
     vi.mocked(curationAPI.markSuspect).mockResolvedValue(curationAction as never);
     vi.mocked(curationAPI.reverseAction).mockResolvedValue({
@@ -107,14 +120,14 @@ describe('CurationPanel reversal UX', () => {
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
     );
-    await userEvent.type(screen.getByPlaceholderText('UUIDs separated by commas'), measurementId);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
+    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
     await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
-    expect(curationAPI.markSuspect).toHaveBeenCalledWith({
-      measurement_ids: [measurementId],
-      reason: 'Review point',
-    });
+    expect(curationAPI.markSuspect).toHaveBeenCalledWith(
+      expect.objectContaining({ measurement_ids: [measurementId], reason: 'Review point' })
+    );
     expect(await screen.findByText('Curation action applied.')).toBeInTheDocument();
     expect(await screen.findByText('Data may be stale; please refresh.')).toBeInTheDocument();
     expect(onRunDataChanged).not.toHaveBeenCalled();
