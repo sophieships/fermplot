@@ -105,7 +105,7 @@ function ReferenceEditor({
             <DialogTitle>{reference ? 'Remove reference run' : 'Add reference run'}</DialogTitle>
             <DialogDescription>
               {reference
-                ? 'The reference interval remains in history. The run and its home experiment stay unchanged.'
+                ? 'The reference interval remains in history. The run and the experiment it belongs to stay unchanged.'
                 : 'The run is not moved, and it is not treated as a control.'}
             </DialogDescription>
           </DialogHeader>

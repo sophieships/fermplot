@@ -16,10 +16,10 @@ const messages: Record<string, string> = {
   ...SHARED_REFUSALS,
   experiment_transition_conflict: 'This action is not available in the experiment’s current state.',
   completion_requires_home_execution:
-    'An experiment needs at least one non-archived home run before it can be completed.',
+    'An experiment needs at least one run that is not archived before it can be completed.',
   completion_acknowledgment_required:
     'This experiment has incomplete response evidence. Acknowledge it and explain why you are completing the experiment.',
-  reference_home_overlap: 'A home run cannot also be a reference in the same experiment.',
+  reference_home_overlap: 'A run in this experiment cannot also be one of its references.',
   experiment_reference_capacity_exceeded:
     'An experiment can have at most 12 active references. Remove a reference before adding another.',
   reference_already_exists:

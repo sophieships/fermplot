@@ -119,7 +119,7 @@ export function StudyRunChoice({
                       <StatusBadge status={run.status} className="mt-1 text-xs" />
                       {home && (
                         <p className="text-muted-foreground text-xs">
-                          Already a home run in this experiment.
+                          Already in this experiment.
                         </p>
                       )}
                     </div>

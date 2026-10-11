@@ -163,7 +163,7 @@ function TransitionDialog({
                   {incomplete && (
                     <div className="space-y-2 rounded-md border p-3">
                       <p className="text-sm font-medium">
-                        The server refused this completion as incomplete evidence:
+                        This experiment&apos;s evidence is incomplete:
                       </p>
                       <ul className="list-disc space-y-1 pl-5 text-sm">
                         {incomplete.map((code) => (
