@@ -218,14 +218,13 @@ afterEach(() => {
 });
 
 describe('Upload into a planned unit', () => {
-  it('shows the study and unit context with the revision that will be checked', async () => {
+  it('shows the study and unit context', async () => {
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
 
     await chooseUnitDestination();
 
     const review = screen.getByTestId('upload-destination-review');
     expect(review).toHaveTextContent('Glucose feed screen');
-    expect(review).toHaveTextContent('record 3 · context 3');
     expect(review).toHaveTextContent('Reactor A');
     expect(review).toHaveTextContent('Order 1 · Treatment · Factorial · Bay 3');
     expect(screen.getByRole('radio', { name: /Reactor B/ })).toBeDisabled();
@@ -335,12 +334,17 @@ describe('Upload into a planned unit', () => {
     expect(mocks.toDestination).toHaveBeenCalledTimes(1);
     const first = lastUploadCall();
 
-    serveStudy(experiment({ record_revision: '5', context_revision: '5' }), [unit(unitId)]);
+    serveStudy(
+      experiment({ name: 'Glucose feed screen v2', record_revision: '5', context_revision: '5' }),
+      [unit(unitId)]
+    );
     await act(async () => {
       fireEvent.click(within(notice).getByRole('button', { name: 'Load latest context' }));
     });
     await waitFor(() =>
-      expect(screen.getByTestId('upload-destination-review')).toHaveTextContent('record 5')
+      expect(screen.getByTestId('upload-destination-review')).toHaveTextContent(
+        'Glucose feed screen v2'
+      )
     );
     mocks.toDestination.mockResolvedValueOnce(receipt('5'));
     await act(async () => {

@@ -88,12 +88,6 @@ export function UploadDestinationReview({
             <ExperimentStatusBadge status={context.experiment.status} className="h-5 px-2 py-0" />
           </span>
         </Fact>
-        <Fact label="Experiment revision checked on upload">
-          <span className="font-mono text-[13px] tabular-nums">
-            record {context.experiment.record_revision} · context{' '}
-            {context.experiment.context_revision}
-          </span>
-        </Fact>
         <Fact label="Planned unit">
           {plannedUnitLabel(context.unit)}
           <span className="text-muted-foreground block text-xs">
