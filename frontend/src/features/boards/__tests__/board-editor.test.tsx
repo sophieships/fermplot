@@ -368,7 +368,7 @@ describe('board commands', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
 
     expect(
-      await screen.findByText(/This board is now at revision 5; these edits were made against 4/)
+      await screen.findByText('Someone else changed this board. Nothing was saved.')
     ).toBeInTheDocument();
     const save = screen.getByRole('button', { name: 'Save board' });
     expect(save).toBeDisabled();
@@ -469,17 +469,68 @@ describe('board commands', () => {
     ).toBeInTheDocument();
   });
 
-  it('archives under the same revision precondition', async () => {
+  it('archives only after the user confirms, under the same revision precondition', async () => {
     vi.mocked(boardsAPI.archive).mockResolvedValue(
       boardReceipt({ operation: 'boards.archive' })
+    );
+    get.mockResolvedValueOnce(versionedBoard());
+    get.mockResolvedValue(
+      versionedBoard(
+        boardDetail([chartItem(), narrativeItem()], {
+          record_revision: 5,
+          state: 'archived',
+          archived_at: '2026-09-06T00:00:00Z',
+        })
+      )
     );
     await open();
 
     await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    await waitFor(() => expect(boardsAPI.archive).toHaveBeenCalled());
+    const dialog = screen.getByRole('alertdialog', { name: 'Archive this board?' });
+    expect(dialog).toHaveTextContent('An archived board cannot be edited or restored.');
+    expect(boardsAPI.archive).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Archive board' }));
+
+    expect(
+      await screen.findByText('This board is archived and takes no further edits.')
+    ).toBeInTheDocument();
+    expect(boardsAPI.archive).toHaveBeenCalledTimes(1);
     expect(boardsAPI.archive).toHaveBeenLastCalledWith(
       boardIds.board, expect.any(String), `"board:${boardIds.board}:4"`
     );
+    expect(toast.success).toHaveBeenCalledWith('Board archived');
+    expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the board active when the archive is cancelled', async () => {
+    await open();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' })
+    );
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(boardsAPI.archive).not.toHaveBeenCalled();
+  });
+
+  it('does not report its own save as someone else\'s change while the board reloads', async () => {
+    update.mockResolvedValue(boardReceipt());
+    get.mockResolvedValueOnce(versionedBoard());
+    get.mockResolvedValueOnce(
+      versionedBoard(boardDetail([chartItem(), narrativeItem()], { record_revision: 5 }))
+    );
+    get.mockReturnValue(new Promise(() => undefined));
+    await open();
+
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Board saved'));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument();
   });
 });
 
