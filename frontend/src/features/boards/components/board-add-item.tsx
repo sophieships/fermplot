@@ -16,7 +16,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
+import {
+  freshnessBadges,
+  KIND_LABELS,
+  NOT_PREPARED_LABEL,
+} from '@/features/artifacts/lib/artifact-display';
 import { useArtifactPages } from '@/features/artifacts/hooks/use-artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { ArtifactPayloadSchema, type ArtifactRead } from '@/lib/validation/artifacts.schema';
@@ -196,7 +200,7 @@ export function BoardAddItem({
                         />
                       ))
                     : null}
-                  {noEvidence ? <Badge variant="outline">No saved evidence yet</Badge> : null}
+                  {noEvidence ? <Badge variant="outline">{NOT_PREPARED_LABEL}</Badge> : null}
                   {already ? <Badge variant="outline">Already on this board</Badge> : null}
                   <Button
                     size="sm"

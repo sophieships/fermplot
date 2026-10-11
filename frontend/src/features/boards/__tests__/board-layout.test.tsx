@@ -100,7 +100,7 @@ describe.each(['light', 'dark'])('board editor in the %s theme', (initialTheme) 
     const narrative = await screen.findByRole('article', {
       name: 'Board item 2: Interpretation',
     });
-    expect(screen.getByTitle('Stale: the unit catalogue changed')).toBeInTheDocument();
+    expect(screen.getByTitle('Data changed: the unit catalogue changed')).toBeInTheDocument();
     expect(screen.getAllByText('Follows the artifact').length).toBeGreaterThan(0);
     expect(screen.getByText('Cites older evidence')).toBeInTheDocument();
     expect(within(narrative).getByText('Written by a person')).toBeInTheDocument();

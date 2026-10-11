@@ -163,7 +163,7 @@ describe('artifact authoring', () => {
     editor('markdown:v1');
     const select = await screen.findByLabelText('Preparation');
     expect(
-      await screen.findByText(/Narrative evidence is prepared inline/)
+      await screen.findByText(/Narrative artifacts cannot be prepared in the background/)
     ).toBeInTheDocument();
     expect(
       within(select).queryByRole('option', { name: 'Prepare in the background' })

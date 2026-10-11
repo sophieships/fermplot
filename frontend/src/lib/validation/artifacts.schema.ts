@@ -515,6 +515,17 @@ export const ArtifactMaterializationReadSchema = z
   })
   .strict();
 
+const ScopeCount = z.number().int().positive().nullable();
+
+export const ArtifactScopeSchema = z
+  .object({
+    run_count: ScopeCount,
+    metric_count: ScopeCount,
+    response_count: ScopeCount,
+    citation_count: ScopeCount,
+  })
+  .strict();
+
 export const ArtifactReadSchema = z
   .object({
     id: UuidSchema,
@@ -529,6 +540,7 @@ export const ArtifactReadSchema = z
     created_at: DatetimeSchema,
     archived_at: DatetimeSchema.nullable(),
     freshness: ArtifactFreshnessSchema.nullable(),
+    scope: ArtifactScopeSchema.nullable(),
   })
   .strict();
 
@@ -643,6 +655,7 @@ export type ArtifactFreshness = z.infer<typeof ArtifactFreshnessSchema>;
 export type ArtifactKindsRead = z.infer<typeof ArtifactKindsReadSchema>;
 export type ArtifactAttribution = z.infer<typeof ArtifactAttributionSchema>;
 export type ArtifactVersionRead = z.infer<typeof ArtifactVersionReadSchema>;
+export type ArtifactScope = z.infer<typeof ArtifactScopeSchema>;
 export type ArtifactMaterializationRead = z.infer<typeof ArtifactMaterializationReadSchema>;
 export type ArtifactRead = z.infer<typeof ArtifactReadSchema>;
 export type ArtifactPage = z.infer<typeof ArtifactPageSchema>;

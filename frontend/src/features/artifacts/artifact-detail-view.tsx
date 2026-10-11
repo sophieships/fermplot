@@ -1,7 +1,7 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isAPIError } from '@/lib/api/errors';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { useChartTheme } from '@/lib/chart-theme';
 import {
@@ -27,8 +28,8 @@ import { ArtifactEvidence } from './components/artifact-evidence';
 import { ArtifactHistory } from './components/artifact-history';
 import { ArtifactJobs } from './components/artifact-jobs';
 import { ArtifactVersionDialog } from './components/artifact-version-dialog';
-import { freshnessBadges, KIND_LABELS } from './lib/artifact-display';
-import { useArtifact } from './hooks/use-artifacts';
+import { freshnessBadges, KIND_LABELS, NOT_PREPARED_LABEL } from './lib/artifact-display';
+import { OPEN_REQUEST_STATES, useArtifact, useArtifactRequests } from './hooks/use-artifacts';
 import { useArtifactCommand } from './hooks/use-artifact-command';
 import { useReviewedRevision } from './hooks/use-reviewed-revision';
 
@@ -74,31 +75,15 @@ function SavedEvidence({
   return (
     <div className="space-y-4">
       <ArtifactEvidence rendering={rendered.rendering} render={DETAIL_RENDER} />
-      <section aria-label="Materialization identity">
-        <h3 className="text-muted-foreground mb-1 text-xs">Materialization</h3>
-        <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-          <div>
-            <dt className="text-muted-foreground text-xs">Payload hash</dt>
-            <dd className="break-all">{materialization.payload_hash}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground text-xs">Input vector hash</dt>
-            <dd className="break-all">{materialization.input_vector_hash}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground text-xs">Captured</dt>
-            <dd>{materialization.captured_at}</dd>
-          </div>
-          <div className="sm:col-span-2">
-            <dt className="text-muted-foreground text-xs">Dependency edges</dt>
-            <dd className="break-all">
-              {materialization.input_manifest.dependencies
-                .map((edge) => edge.edge_kind)
-                .join(', ') || 'none recorded'}
-            </dd>
-          </div>
-        </dl>
-      </section>
+      <p className="text-muted-foreground text-xs">
+        Captured{' '}
+        <time
+          dateTime={materialization.captured_at}
+          title={timestampTitle(materialization.captured_at)}
+        >
+          {formatTimestamp(materialization.captured_at)}
+        </time>
+      </p>
       {materialization.warnings.length > 0 ? (
         <Alert variant="warning">
           <AlertDescription>
@@ -118,10 +103,10 @@ function SavedEvidence({
 }
 
 export default function ArtifactDetailView({ artifactId }: { artifactId: string }) {
-  const router = useRouter();
   const query = useArtifact(artifactId);
   const command = useArtifactCommand(artifactId);
-  const [tab, setTab] = useState('evidence');
+  const requests = useArtifactRequests(artifactId, true);
+  const [tab, setTab] = useState('results');
 
   const { refetch: reload } = query;
   const refetch = useCallback(() => {
@@ -132,6 +117,18 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const revision = useReviewedRevision(query.data?.etag ?? null);
   const etag = revision.etag;
   const materialization = detail?.head_materialization ?? null;
+  const hasJobs = (requests.data?.items.length ?? 0) > 0;
+  const jobsOpen = (requests.data?.items ?? []).some((item) =>
+    OPEN_REQUEST_STATES.includes(item.state)
+  );
+  const jobsWereOpen = useRef(false);
+
+  // A finished job advances the head version, materialization and title together.
+  useEffect(() => {
+    if (jobsWereOpen.current && !jobsOpen) refetch();
+    jobsWereOpen.current = jobsOpen;
+  }, [refetch, jobsOpen]);
+  usePublishBreadcrumbTitle(detail?.artifact.title);
 
   // A command the reader ran themselves moves the revision; the next read is adopted
   // without a second review, because they are looking at its receipt.
@@ -170,7 +167,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
       <div className="space-y-5">
         <PageHeader
           title={artifact.title}
-          description={`${KIND_LABELS[artifact.kind]} · revision ${artifact.record_revision} · ${countLabel(artifact.version_count, 'version')}`}
+          description={`${KIND_LABELS[artifact.kind]} · ${countLabel(artifact.version_count, 'version')}`}
           actions={
             <div className="flex flex-wrap gap-2">
               <ArtifactVersionDialog
@@ -181,11 +178,11 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                 spec={detail.head_version?.spec ?? null}
               />
               <Button
-                variant="outline"
+                variant={artifact.freshness?.data_state === 'stale' ? 'default' : 'outline'}
                 disabled={archived || etag === null || revision.diverged || command.busy}
                 onClick={() => etag && void run(() => command.refresh(artifactId, 'inline', etag))}
               >
-                Refresh
+                Update data
               </Button>
               <Button
                 variant="outline"
@@ -204,7 +201,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                 <StatusMetaBadge key={badge.meta.label} meta={badge.meta} title={badge.title} />
               ))
             ) : (
-              <Badge variant="outline">No evidence yet</Badge>
+              <Badge variant="outline">{NOT_PREPARED_LABEL}</Badge>
             )}
           </div>
         </PageHeader>
@@ -245,17 +242,18 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
 
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
-            <TabsTrigger value="evidence">Evidence</TabsTrigger>
+            <TabsTrigger value="results">Results</TabsTrigger>
             <TabsTrigger value="history">History</TabsTrigger>
-            <TabsTrigger value="jobs">Preparation</TabsTrigger>
+            {hasJobs ? <TabsTrigger value="jobs">Jobs</TabsTrigger> : null}
           </TabsList>
 
-          <TabsContent value="evidence" className="pt-4">
+          <TabsContent value="results" className="pt-4">
             {materialization === null ? (
               <Alert variant="warning">
                 <AlertDescription>
-                  This artifact has no saved evidence yet. A background preparation may still be
-                  running.
+                  {hasJobs
+                    ? 'This artifact has no results yet. A background job may still be running.'
+                    : 'This artifact has no results yet.'}
                 </AlertDescription>
               </Alert>
             ) : (
@@ -271,22 +269,19 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
             />
           </TabsContent>
 
-          <TabsContent value="jobs" className="pt-4">
-            <ArtifactJobs
-              artifactId={artifactId}
-              active={tab === 'jobs'}
-              onSettled={refetch}
-              onOpenMaterialization={() => {
-                setTab('evidence');
-                void refetch();
-              }}
-            />
-          </TabsContent>
+          {hasJobs ? (
+            <TabsContent value="jobs" className="pt-4">
+              <ArtifactJobs
+                artifactId={artifactId}
+                query={requests}
+                onOpenMaterialization={() => {
+                  setTab('results');
+                  void refetch();
+                }}
+              />
+            </TabsContent>
+          ) : null}
         </Tabs>
-
-        <Button variant="ghost" size="sm" onClick={() => router.push('/artifacts')}>
-          Back to artifacts
-        </Button>
       </div>
     </PageContainer>
   );

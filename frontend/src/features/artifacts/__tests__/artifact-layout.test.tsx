@@ -30,7 +30,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/artifacts/a' }));
 vi.mock('../components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
@@ -64,7 +64,7 @@ describe('artifact detail layout', () => {
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('row').length).toBeGreaterThan(1);
     expect(screen.getByRole('region', { name: 'Provenance' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Evidence' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Results' })).toBeInTheDocument();
   });
 
   it('scrolls the wide table inside its own container rather than the page', async () => {
@@ -90,9 +90,9 @@ describe.each(['light', 'dark'])('artifact detail in the %s theme', (initialThem
     renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, { initialTheme });
     await screen.findByTestId('chart');
 
-    expect(screen.getByTitle('Stale: the unit catalogue changed')).toBeInTheDocument();
-    expect(screen.getByText('Current definition')).toBeInTheDocument();
-    expect(screen.getByText('Renderable')).toBeInTheDocument();
+    expect(screen.getByTitle('Data changed: the unit catalogue changed')).toHaveTextContent(
+      'Data changed'
+    );
 
     const qualityCell = within(screen.getByRole('table')).getAllByText('Suspect')[0];
     expect(qualityCell).toBeInTheDocument();

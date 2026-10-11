@@ -55,6 +55,7 @@ export function artifactRead(overrides: Partial<ArtifactRead> = {}): ArtifactRea
     created_at: '2026-09-01T00:00:00Z',
     archived_at: null,
     freshness: freshness(),
+    scope: { run_count: 1, metric_count: null, response_count: null, citation_count: null },
     ...overrides,
   };
 }

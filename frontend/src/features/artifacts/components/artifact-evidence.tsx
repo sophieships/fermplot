@@ -304,7 +304,7 @@ export function ArtifactEvidence({
           ))}
           {rendering.narrative.citations.length > 0 ? (
             <div>
-              <h3 className="text-muted-foreground text-xs">Cited evidence</h3>
+              <h3 className="text-muted-foreground text-xs">Cited artifacts</h3>
               <ul className="text-xs">
                 {rendering.narrative.citations.map((citation) => (
                   <li key={citation.materialization_id} className="break-all">

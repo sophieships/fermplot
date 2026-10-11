@@ -1,12 +1,12 @@
 import type { StatusMeta } from '@/lib/status';
+import { countLabel } from '@/lib/count-label';
 import type {
   ArtifactFreshness,
   ArtifactKindName,
   ArtifactRequestState,
+  ArtifactScope,
   DataState,
   DataStateReason,
-  DefinitionState,
-  RenderState,
 } from '@/lib/validation/artifacts.schema';
 
 export const KIND_LABELS: Record<ArtifactKindName, string> = {
@@ -17,20 +17,14 @@ export const KIND_LABELS: Record<ArtifactKindName, string> = {
 };
 
 export const DATA_STATE_LABELS: Record<DataState, string> = {
-  fresh: 'Fresh',
-  stale: 'Stale',
-  unavailable: 'Unavailable',
+  fresh: 'Up to date',
+  stale: 'Data changed',
+  unavailable: 'Data unavailable',
 };
 
-export const DEFINITION_STATE_LABELS: Record<DefinitionState, string> = {
-  current: 'Current definition',
-  older_version: 'Older definition',
-};
-
-export const RENDER_STATE_LABELS: Record<RenderState, string> = {
-  supported: 'Renderable',
-  unsupported: 'Unsupported payload',
-};
+export const OLDER_DEFINITION_LABEL = 'Shows an older version';
+export const UNSUPPORTED_LABEL = 'Cannot display';
+export const NOT_PREPARED_LABEL = 'No results yet';
 
 export const DATA_STATE_REASON_LABELS: Record<DataStateReason, string> = {
   run_changed: 'a consumed run changed',
@@ -81,36 +75,48 @@ export function freshnessReasons(freshness: ArtifactFreshness): string {
   return freshness.reasons.map((reason) => DATA_STATE_REASON_LABELS[reason]).join(', ');
 }
 
-/** One badge per axis; the label carries the meaning so the colour is never the only signal. */
+/**
+ * At most one badge, and only when something needs attention; the most severe state names
+ * the badge and the title lists every state that applies.
+ */
 export function freshnessBadges(freshness: ArtifactFreshness): { meta: StatusMeta; title: string }[] {
   const reasons = freshnessReasons(freshness);
+  const problems: { meta: StatusMeta; label: string; detail: string }[] = [];
+  if (freshness.render_state === 'unsupported') {
+    problems.push({ meta: BLOCKED, label: UNSUPPORTED_LABEL, detail: UNSUPPORTED_LABEL });
+  }
+  if (freshness.data_state !== 'fresh') {
+    const label = DATA_STATE_LABELS[freshness.data_state];
+    problems.push({
+      meta: freshness.data_state === 'stale' ? CAUTION : BLOCKED,
+      label,
+      detail: reasons ? `${label}: ${reasons}` : label,
+    });
+  }
+  if (freshness.definition_state === 'older_version') {
+    problems.push({ meta: CAUTION, label: OLDER_DEFINITION_LABEL, detail: OLDER_DEFINITION_LABEL });
+  }
+  const [first] = problems;
+  if (!first) return [];
   return [
     {
-      meta: {
-        ...(freshness.data_state === 'fresh'
-          ? GOOD
-          : freshness.data_state === 'stale'
-            ? CAUTION
-            : BLOCKED),
-        label: DATA_STATE_LABELS[freshness.data_state],
-      },
-      title: reasons ? `${DATA_STATE_LABELS[freshness.data_state]}: ${reasons}` : DATA_STATE_LABELS[freshness.data_state],
-    },
-    {
-      meta: {
-        ...(freshness.definition_state === 'current' ? NEUTRAL : CAUTION),
-        label: DEFINITION_STATE_LABELS[freshness.definition_state],
-      },
-      title: DEFINITION_STATE_LABELS[freshness.definition_state],
-    },
-    {
-      meta: {
-        ...(freshness.render_state === 'supported' ? NEUTRAL : BLOCKED),
-        label: RENDER_STATE_LABELS[freshness.render_state],
-      },
-      title: RENDER_STATE_LABELS[freshness.render_state],
+      meta: { ...first.meta, label: first.label },
+      title: problems.map((problem) => problem.detail).join('; '),
     },
   ];
+}
+
+/** What the head definition covers, in counts; empty when it names nothing explicitly. */
+export function scopeLabel(scope: ArtifactScope | null): string {
+  if (!scope) return '';
+  return [
+    scope.run_count === null ? null : countLabel(scope.run_count, 'run'),
+    scope.metric_count === null ? null : countLabel(scope.metric_count, 'metric'),
+    scope.response_count === null ? null : countLabel(scope.response_count, 'response'),
+    scope.citation_count === null ? null : countLabel(scope.citation_count, 'citation'),
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
 }
 
 export function requestStateMeta(state: ArtifactRequestState): StatusMeta {

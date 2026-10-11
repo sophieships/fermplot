@@ -106,7 +106,7 @@ describe('placing a saved artifact', () => {
   it('refuses an artifact with no saved evidence and says why', async () => {
     await openEditor();
     const row = screen.getByText('Never prepared').closest('li') as HTMLElement;
-    expect(within(row).getByText('No saved evidence yet')).toBeInTheDocument();
+    expect(within(row).getByText('No results yet')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Add' })).toBeDisabled();
   });
 
@@ -329,7 +329,7 @@ describe('authoring a narrative against board evidence', () => {
       'The treated runs ran higher.'
     );
     await userEvent.selectOptions(
-      within(dialog).getByRole('combobox', { name: /Cited evidence/ }),
+      within(dialog).getByRole('combobox', { name: /Cited artifacts/ }),
       boardIds.chart
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save narrative and place it' }));

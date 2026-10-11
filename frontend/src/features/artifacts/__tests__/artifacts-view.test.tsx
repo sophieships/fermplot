@@ -66,7 +66,7 @@ describe('artifacts list', () => {
     ).toBeInTheDocument();
   });
 
-  it('names each freshness axis in words beside its colour', async () => {
+  it('shows one status, the most severe, and lists every problem in its title', async () => {
     list.mockResolvedValue(
       page([
         artifactRead({
@@ -81,20 +81,44 @@ describe('artifacts list', () => {
     );
     renderWithProviders(<ArtifactsView />);
     const row = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
-    expect(row.getByText('Stale')).toBeInTheDocument();
-    expect(row.getByText('Older definition')).toBeInTheDocument();
-    expect(row.getByText('Unsupported payload')).toBeInTheDocument();
-    expect(row.getByTitle('Stale: a consumed run changed')).toBeInTheDocument();
+    expect(row.getByText('Cannot display')).toBeInTheDocument();
+    expect(
+      row.getByTitle('Cannot display; Data changed: a consumed run changed; Shows an older version')
+    ).toBeInTheDocument();
   });
 
-  it('says an artifact has no evidence yet instead of showing a blank cell', async () => {
+  it('shows no status for an artifact whose data, version and display are all current', async () => {
+    list.mockResolvedValue(page([artifactRead()]));
+    renderWithProviders(<ArtifactsView />);
+    const row = await screen.findByRole('row', { name: /Synthetic titer/ });
+    const status = within(row).getAllByRole('cell')[3];
+    expect(status).toHaveTextContent(/^$/);
+  });
+
+  it('says what each artifact covers, when it was created and by whom', async () => {
+    list.mockResolvedValue(
+      page([
+        artifactRead({
+          scope: { run_count: 3, metric_count: 1, response_count: null, citation_count: null },
+          created_at: '2026-09-15T12:00:00Z',
+        }),
+      ])
+    );
+    renderWithProviders(<ArtifactsView />);
+    const row = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
+    expect(row.getByText('3 runs · 1 metric')).toBeInTheDocument();
+    expect(row.getByText(/^15 Sept? 2026$/)).toBeInTheDocument();
+    expect(row.getByText('Sophie')).toBeInTheDocument();
+  });
+
+  it('says an artifact has no results yet instead of showing a blank cell', async () => {
     list.mockResolvedValue(
       page([
         artifactRead({ head_materialization_id: null, freshness: null, version_count: 1 }),
       ])
     );
     renderWithProviders(<ArtifactsView />);
-    expect(await screen.findByText('No evidence yet')).toBeInTheDocument();
+    expect(await screen.findByText('No results yet')).toBeInTheDocument();
   });
 
   it('asks the server to narrow by state, kind and data freshness', async () => {
@@ -110,7 +134,7 @@ describe('artifacts list', () => {
     await user.selectOptions(screen.getByLabelText('Kind'), 'kpi:v1');
     await waitFor(() => expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'kpi:v1' }));
 
-    await user.selectOptions(screen.getByLabelText('Data freshness'), 'stale');
+    await user.selectOptions(screen.getByLabelText('Data'), 'stale');
     await waitFor(() =>
       expect(list.mock.calls.at(-1)?.[0]).toMatchObject({
         state: 'archived',
@@ -121,7 +145,7 @@ describe('artifacts list', () => {
     expect(screen.getByText(/a scan in progress, not the end/)).toBeInTheDocument();
   });
 
-  it('narrows by definition across the loaded pages and says that is what it did', async () => {
+  it('narrows by version across the loaded pages and says that is what it did', async () => {
     list.mockResolvedValue(
       page([
         artifactRead(),
@@ -136,7 +160,7 @@ describe('artifacts list', () => {
     renderWithProviders(<ArtifactsView />);
     await screen.findByText('Synthetic titer');
 
-    await user.selectOptions(screen.getByLabelText('Definition'), 'older_version');
+    await user.selectOptions(screen.getByLabelText('Display'), 'older_version');
     await waitFor(() => expect(screen.queryByText('Synthetic titer')).not.toBeInTheDocument());
     expect(screen.getByText('Older definition artifact')).toBeInTheDocument();
     expect(list.mock.calls.at(-1)?.[0]).not.toHaveProperty('definition');
@@ -147,7 +171,7 @@ describe('artifacts list', () => {
     list.mockResolvedValue(page([], 'scan-2'));
     const user = userEvent.setup();
     renderWithProviders(<ArtifactsView />);
-    await user.selectOptions(screen.getByLabelText('Data freshness'), 'unavailable');
+    await user.selectOptions(screen.getByLabelText('Data'), 'unavailable');
     expect(
       await screen.findByText('No artifact matched in the pages read so far. Load more to keep looking.')
     ).toBeInTheDocument();
