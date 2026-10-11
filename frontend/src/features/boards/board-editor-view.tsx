@@ -1,7 +1,7 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { PublicationDialog } from '@/features/reports/components/publication-dialog';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -18,7 +18,6 @@ import {
   type BoardMode,
 } from '@/lib/validation/boards.schema';
 import { cn } from '@/lib/utils';
-import { countLabel } from '@/lib/count-label';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
 import { BoardNarrativeComposer } from './components/board-narrative-composer';
@@ -38,7 +37,7 @@ import { useBoard, useItemMaterializations } from './hooks/use-boards';
 import { useBoardCommand } from './hooks/use-board-command';
 
 export default function BoardEditorView({ boardId }: { boardId: string }) {
-  const router = useRouter();
+  const notesId = useId();
   const query = useBoard(boardId);
   const command = useBoardCommand(boardId);
   const [draft, setDraft] = useState<BoardDraft | null>(null);
@@ -106,6 +105,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
     setInvalid([]);
     const receipt = await command.update(boardId, parsed.data, etag);
     if (receipt) {
+      toast.success('Board saved');
       const reloaded = await query.refetch();
       const next = reloaded.data?.data;
       if (next) {
@@ -113,6 +113,10 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
         setLoadedRevision(next.board.record_revision);
       }
     }
+  };
+
+  const archive = async () => {
+    if (etag && (await command.archive(boardId, etag))) toast.success('Board archived');
   };
 
   if (query.isPending || !draft || !detail) {
@@ -141,6 +145,19 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const archived = board.state === 'archived';
   const dirty = saved !== null && draftChanged(saved, draft);
   const full = items.length >= BOARD_ITEM_LIMIT;
+  const publishable = draft.mode === 'document';
+  const notes = [
+    ...(publishable ? [] : ['Only document boards can be published.']),
+    ...(dirty
+      ? [
+          publishable
+            ? 'Save or cancel the changes before publishing or archiving.'
+            : 'Save or cancel the changes before archiving.',
+        ]
+      : []),
+  ];
+  const agentAuthored =
+    board.authorship === 'agent' || board.creator.credential_kind === 'delegated';
 
   return (
     <PageContainer>
@@ -151,56 +168,80 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           </p>
         )}
         <PageHeader
+          className="bg-background sticky top-0 z-10 py-2"
           title={board.title}
-          description={`${MODE_LABELS[board.mode]} · revision ${board.record_revision} · ${countLabel(board.item_count, 'item')}`}
           actions={
-            <div className="flex flex-wrap gap-2">
-              {draft.mode === 'document' ? (
+            <div className="flex flex-col items-end gap-1">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {dirty ? (
+                  <>
+                    <span className="text-muted-foreground text-xs">Unsaved changes</span>
+                    <Button disabled={moveOutOfDate || command.busy} onClick={() => void save()}>
+                      {command.busy ? 'Saving…' : 'Save board'}
+                    </Button>
+                    <Button variant="ghost" disabled={command.busy} onClick={adopt}>
+                      Cancel
+                    </Button>
+                  </>
+                ) : null}
                 <PublicationDialog
                   boardId={boardId}
                   title={board.title}
-                  disabled={archived || dirty || moveOutOfDate || command.busy || etag === null}
+                  disabled={
+                    !publishable ||
+                    archived ||
+                    dirty ||
+                    moveOutOfDate ||
+                    command.busy ||
+                    etag === null
+                  }
+                  describedBy={notes.length ? notesId : undefined}
                 />
+                <BoardAddItem
+                  items={items}
+                  disabled={archived || full}
+                  onPlace={(placed) =>
+                    setItems([...items, placedItem({ ...placed, itemKey: nextItemKey(items) })])
+                  }
+                />
+                <BoardNarrativeComposer
+                  items={items}
+                  disabled={archived || full}
+                  onComposed={(narrative) =>
+                    setItems([
+                      ...items,
+                      placedItem({
+                        ...narrative,
+                        kind: 'markdown:v1',
+                        itemKey: nextItemKey(items),
+                      }),
+                    ])
+                  }
+                />
+                <Button
+                  variant="outline"
+                  disabled={archived || dirty || etag === null || command.busy}
+                  aria-describedby={dirty ? notesId : undefined}
+                  onClick={() => void archive()}
+                >
+                  Archive
+                </Button>
+              </div>
+              {notes.length ? (
+                <p id={notesId} className="text-muted-foreground text-right text-xs">
+                  {notes.join(' ')}
+                </p>
               ) : null}
-              <BoardAddItem
-                items={items}
-                disabled={archived || full}
-                onPlace={(placed) =>
-                  setItems([
-                    ...items,
-                    placedItem({ ...placed, itemKey: nextItemKey(items) }),
-                  ])
-                }
-              />
-              <BoardNarrativeComposer
-                items={items}
-                disabled={archived || full}
-                onComposed={(narrative) =>
-                  setItems([
-                    ...items,
-                    placedItem({
-                      ...narrative,
-                      kind: 'markdown:v1',
-                      itemKey: nextItemKey(items),
-                    }),
-                  ])
-                }
-              />
-              <Button
-                variant="outline"
-                disabled={archived || dirty || etag === null || command.busy}
-                onClick={() => etag && void command.archive(boardId, etag)}
-              >
-                Archive
-              </Button>
             </div>
           }
         >
           <div className="mt-2 flex flex-wrap gap-1">
             {archived ? <Badge variant="outline">Archived</Badge> : null}
-            <Badge variant="outline" title={authorshipNote(board.creator)}>
-              {authorshipLabel(board.authorship, board.creator)}
-            </Badge>
+            {agentAuthored ? (
+              <Badge variant="outline" title={authorshipNote(board.creator)}>
+                {authorshipLabel(board.authorship, board.creator)}
+              </Badge>
+            ) : null}
             {board.template ? (
               <Badge variant="outline">
                 From {board.template.key} v{board.template.version}
@@ -251,14 +292,6 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           </Alert>
         ) : null}
 
-        {command.receipt ? (
-          <Alert variant="success">
-            <AlertDescription>
-              Committed as receipt {command.receipt.receipt_id} ({command.receipt.operation}).
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
         {invalid.length > 0 ? (
           <Alert variant="error">
             <AlertDescription>
@@ -300,7 +333,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
 
         {items.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            This board holds nothing yet. Add a saved artifact, or start from a template.
+            This board holds nothing yet. Add an artifact or a narrative.
           </p>
         ) : (
           <div
@@ -345,25 +378,6 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
             ))}
           </div>
         )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            disabled={archived || !dirty || moveOutOfDate || command.busy}
-            onClick={() => void save()}
-          >
-            {command.busy ? 'Saving…' : 'Save board'}
-          </Button>
-          <Button variant="ghost" disabled={!dirty || command.busy} onClick={adopt}>
-            Cancel
-          </Button>
-          {dirty ? (
-            <span className="text-muted-foreground text-xs">Unsaved changes.</span>
-          ) : null}
-        </div>
-
-        <Button variant="ghost" size="sm" onClick={() => router.push('/boards')}>
-          Back to boards
-        </Button>
       </div>
     </PageContainer>
   );
