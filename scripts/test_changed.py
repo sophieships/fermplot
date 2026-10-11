@@ -397,6 +397,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mode", action="store_true", help="print mode=fast or mode=full")
     args = parser.parse_args(argv)
 
+    if args.mode and args.github and os.environ.get("EVENT_NAME") != "pull_request":
+        print("full lanes: only a pull request may take the fast gate", file=sys.stderr)
+        print("mode=full")
+        return 0
     if args.paths_from_stdin:
         paths: list[str] | None = [line.strip() for line in sys.stdin if line.strip()]
     elif args.github:

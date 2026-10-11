@@ -86,6 +86,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # A push diffs against main's last green run, which needs the Actions API.
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
 
       # The audit runs where a pull request changes what is installed, and weekly in
