@@ -118,11 +118,15 @@ Each reservation is traced through the id it reserved with:
   `screening-imports/<id>` directory and no file named by a `cleanup_failed` upload
   audit event for `<id>`. The release runs the writer's own abandon, which re-checks
   those paths under the file exclusion.
-- `needs_operator`, with a `reason`: `writer_files_present` (files remain, which includes
-  every committed corpus-loader entry, whose request id is its source directory),
+- `needs_operator`, with a `reason`: `writer_files_present` (files remain),
   `retained_file_missing` (the row exists but a file it names does not), or the refusal
-  code from the finish or abandon. The reservation keeps its charge. Inspect the named
-  files, remove what no row references, and run the command again.
+  code from the finish or abandon. The reservation keeps its charge.
+
+A corpus-loader entry reserves with its source id, so `<id>` is its source directory. A
+committed entry is always `writer_files_present`: the reservation does not record which
+of the directory's files it admitted, so the command cannot prove the publish and lists
+it instead. For any other `writer_files_present`, remove the files no uploaded-file row
+references and run the command again.
 
 ## Backup bundle
 
