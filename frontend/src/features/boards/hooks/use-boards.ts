@@ -70,3 +70,10 @@ export function useTemplates() {
     staleTime: 5 * 60 * 1000,
   });
 }
+
+/** The title of the starter template a board was made from, looked up by its key. */
+export function useTemplateTitle(): (key: string) => string {
+  const templates = useTemplates().data?.templates;
+  return (key) =>
+    templates?.find((template) => template.key === key)?.title ?? 'a starter template';
+}

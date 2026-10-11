@@ -30,7 +30,7 @@ import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import type { BoardMode, BoardRead, BoardState } from '@/lib/validation/boards.schema';
 import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
-import { useBoardPages } from './hooks/use-boards';
+import { useBoardPages, useTemplateTitle } from './hooks/use-boards';
 import { useBoardCommand } from './hooks/use-board-command';
 
 function NewBoard() {
@@ -94,7 +94,13 @@ function NewBoard() {
   );
 }
 
-function BoardRow({ board }: { board: BoardRead }) {
+function BoardRow({
+  board,
+  templateTitle,
+}: {
+  board: BoardRead;
+  templateTitle: (key: string) => string;
+}) {
   return (
     <TableRow>
       <TableCell className="align-top">
@@ -113,9 +119,7 @@ function BoardRow({ board }: { board: BoardRead }) {
               {authorshipLabel(board.authorship, board.creator)}
             </Badge>
           {board.template ? (
-            <Badge variant="outline">
-              {board.template.key} v{board.template.version}
-            </Badge>
+            <Badge variant="outline">From {templateTitle(board.template.key)}</Badge>
           ) : null}
         </span>
       </TableCell>
@@ -128,6 +132,7 @@ export default function BoardsView() {
   const [state, setState] = useState<BoardState | ''>('active');
   const query = useBoardPages(state === '' ? undefined : state);
   const boards = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
+  const templateTitle = useTemplateTitle();
 
   return (
     <PageContainer fill>
@@ -188,7 +193,7 @@ export default function BoardsView() {
               </TableHeader>
               <TableBody>
                 {boards.map((board) => (
-                  <BoardRow key={board.id} board={board} />
+                  <BoardRow key={board.id} board={board} templateTitle={templateTitle} />
                 ))}
               </TableBody>
             </Table>

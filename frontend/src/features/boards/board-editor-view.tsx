@@ -44,13 +44,14 @@ import {
   toDocument,
   withoutItem,
 } from './lib/board-document';
-import { useBoard, useItemMaterializations } from './hooks/use-boards';
+import { useBoard, useItemMaterializations, useTemplateTitle } from './hooks/use-boards';
 import { useBoardCommand } from './hooks/use-board-command';
 
 export default function BoardEditorView({ boardId }: { boardId: string }) {
   const notesId = useId();
   const query = useBoard(boardId);
   const command = useBoardCommand(boardId);
+  const templateTitle = useTemplateTitle();
   const [draft, setDraft] = useState<BoardDraft | null>(null);
   const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
   const [invalid, setInvalid] = useState<string[]>([]);
@@ -278,9 +279,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               </Badge>
             ) : null}
             {board.template ? (
-              <Badge variant="outline">
-                From {board.template.key} v{board.template.version}
-              </Badge>
+              <Badge variant="outline">From {templateTitle(board.template.key)}</Badge>
             ) : null}
           </div>
         </PageHeader>
