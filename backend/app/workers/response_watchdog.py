@@ -24,6 +24,7 @@ from app.models.domain import (
     ScientificPreviewAttempt,
 )
 from app.services.scientific_admission import expire_preparations
+from app.workers.attempt_updates import bound_control_session
 from app.workers.artifact_control import (
     finalize_attempt as finalize_artifact_attempt,
     stop_artifact_backend,
@@ -31,7 +32,6 @@ from app.workers.artifact_control import (
 from app.workers.preview_control import finalize_preview, stop_preview_backend
 from app.workers.process_identity import ChildHandle, HostIdentity
 from app.workers.response_control import (
-    bound_control_session,
     finalize_attempt,
     stop_registered_backend,
     supervisor_alive,

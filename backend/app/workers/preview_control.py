@@ -11,40 +11,26 @@ import threading
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, func, select, text, update
+from sqlalchemy import Connection, Engine, func, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import PreviewClaim, ResponsePreview
 from app.services.retained_storage import RetainedStorageError
+from app.workers.attempt_updates import (
+    bound_control_session,
+    clear_attempt_backend,
+    register_attempt_backend,
+    update_unfinished_attempt,
+)
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import (
     AttemptRefused,
-    bound_control_session,
     stop_registered_backend,
 )
 
 PREVIEW_APPLICATION_PREFIX = "fermplot-response-preview"
-
-
-def _fenced_preview_update(
-    db: Session, preview_id: UUID, token: UUID, values: dict, *, uncancelled: bool = False
-) -> bool:
-    fence = [
-        ScientificPreviewAttempt.id == preview_id,
-        ScientificPreviewAttempt.token == token,
-        ScientificPreviewAttempt.finished_at.is_(None),
-    ]
-    if uncancelled:
-        fence.append(ScientificPreviewAttempt.cancel_requested_at.is_(None))
-    result = db.execute(
-        update(ScientificPreviewAttempt)
-        .where(*fence)
-        .values(**values)
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount == 1
 
 
 def claim_next_preview(
@@ -99,12 +85,13 @@ def record_preview_child(
     whose caller has already disconnected or whose deadline has passed.
     """
     bound_control_session(db)
-    matched = _fenced_preview_update(
+    matched = update_unfinished_attempt(
         db,
+        ScientificPreviewAttempt,
         claim.preview_id,
         claim.token,
         {"child_pid": child_pid, "child_start_ticks": child_start_ticks},
-        uncancelled=True,
+        ScientificPreviewAttempt.cancel_requested_at.is_(None),
     )
     db.commit()
     return matched
@@ -226,43 +213,23 @@ class PreviewGuard:
 
     def register_backend(self, connection: Connection) -> None:
         """Name the scientific connection and record its PID and start time."""
-        application_name = f"{PREVIEW_APPLICATION_PREFIX}:{self.claim.preview_id}"
-        connection.execute(
-            text("SELECT set_config('application_name', :name, false)"),
-            {"name": application_name},
-        )
-        pid, backend_start = connection.execute(
-            text("SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()")
-        ).one()
-        with Session(self._control) as db:
-            bound_control_session(db)
-            matched = _fenced_preview_update(
-                db,
-                self.claim.preview_id,
-                self.claim.token,
-                {
-                    "backend_pid": pid,
-                    "backend_start": backend_start,
-                    "backend_application_name": application_name,
-                },
-                uncancelled=True,
-            )
-            db.commit()
-        if not matched:
+        if not register_attempt_backend(
+            self._control,
+            connection,
+            ScientificPreviewAttempt,
+            self.claim.preview_id,
+            self.claim.token,
+            f"{PREVIEW_APPLICATION_PREFIX}:{self.claim.preview_id}",
+            ScientificPreviewAttempt.cancel_requested_at.is_(None),
+        ):
             raise AttemptRefused("preview_cancelled")
         self.check_active()
 
     def clear_backend(self) -> None:
         """Forget the backend identity after its snapshot connection has closed."""
-        with Session(self._control) as db:
-            bound_control_session(db)
-            _fenced_preview_update(
-                db,
-                self.claim.preview_id,
-                self.claim.token,
-                {"backend_pid": None, "backend_start": None, "backend_application_name": None},
-            )
-            db.commit()
+        clear_attempt_backend(
+            self._control, ScientificPreviewAttempt, self.claim.preview_id, self.claim.token
+        )
 
 
 PREVIEW_STORAGE_REFUSALS = {

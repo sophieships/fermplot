@@ -42,8 +42,9 @@ from app.services.command_receipts import is_bounded_wait_error
 from app.services.initiating_authority import restore_initiating_authority
 from app.services.report_exports import MEDIA_TYPES, download_filename
 from app.services.report_publications import load_publication_manifest
+from app.workers.attempt_updates import bound_control_session
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import AttemptRefused, bound_control_session
+from app.workers.response_control import AttemptRefused
 
 MAX_ATTEMPTS = 3
 DEFAULT_LEASE_SECONDS = 30

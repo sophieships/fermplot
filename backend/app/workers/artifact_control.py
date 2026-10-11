@@ -19,7 +19,7 @@ from time import monotonic
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import Connection, Engine, func, select, text
+from sqlalchemy import Connection, Engine, func, select
 from sqlalchemy.orm import Session
 from pydantic import TypeAdapter
 
@@ -50,11 +50,15 @@ from app.services.scientific_admission import (
 )
 from app.services.audit_context import AuditContext
 from app.services.initiating_authority import restore_initiating_authority
-from app.workers.attempt_updates import update_unfinished_attempt
+from app.workers.attempt_updates import (
+    bound_control_session,
+    clear_attempt_backend,
+    register_attempt_backend,
+    update_unfinished_attempt,
+)
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import (
     AttemptRefused,
-    bound_control_session,
     stop_registered_backend,
 )
 
@@ -310,44 +314,22 @@ class ArtifactAttemptGuard:
         Raises:
             AttemptRefused: The attempt was cancelled or superseded while registering.
         """
-        application_name = f"{BACKEND_APPLICATION_PREFIX}:{self.claim.attempt_id}"
-        connection.execute(
-            text("SELECT set_config('application_name', :name, false)"),
-            {"name": application_name},
-        )
-        pid, backend_start = connection.execute(
-            text("SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()")
-        ).one()
-        with Session(self._control) as db:
-            bound_control_session(db)
-            matched = update_unfinished_attempt(
-                db,
-                ArtifactMaterializationAttempt,
-                self.claim.attempt_id,
-                self.claim.token,
-                {
-                    "backend_pid": pid,
-                    "backend_start": backend_start,
-                    "backend_application_name": application_name,
-                },
-            )
-            db.commit()
-        if not matched:
+        if not register_attempt_backend(
+            self._control,
+            connection,
+            ArtifactMaterializationAttempt,
+            self.claim.attempt_id,
+            self.claim.token,
+            f"{BACKEND_APPLICATION_PREFIX}:{self.claim.attempt_id}",
+        ):
             raise AttemptRefused("lease_expired")
         self.check_active()
 
     def clear_backend(self) -> None:
         """Forget the backend identity after its snapshot connection has closed."""
-        with Session(self._control) as db:
-            bound_control_session(db)
-            update_unfinished_attempt(
-                db,
-                ArtifactMaterializationAttempt,
-                self.claim.attempt_id,
-                self.claim.token,
-                {"backend_pid": None, "backend_start": None, "backend_application_name": None},
-            )
-            db.commit()
+        clear_attempt_backend(
+            self._control, ArtifactMaterializationAttempt, self.claim.attempt_id, self.claim.token
+        )
 
 
 def stop_artifact_backend(db: Session, attempt_id: UUID, token: UUID, *, terminate: bool) -> bool:

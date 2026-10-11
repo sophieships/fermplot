@@ -35,6 +35,7 @@ from app.models.domain import REPORT_EXPORT_FILE_MAX_BYTES
 from app.schemas.report_publication import PublicationManifest
 from app.services.artifact_canonical import canonical_digest
 from app.services.command_receipts import is_bounded_wait_error
+from app.workers.child_process import FramedReader
 from app.workers.export_control import (
     DEFAULT_HEARTBEAT_SECONDS,
     DEFAULT_LEASE_SECONDS,
@@ -58,6 +59,10 @@ logger = logging.getLogger(__name__)
 DATA_LIMIT_BYTES = 1024**3
 TERMINATE_GRACE_SECONDS = 5.0
 KILL_WAIT_SECONDS = 10.0
+_FRAMING_REFUSALS = {
+    "frame_too_large": "render_failed",
+    "frame_deadline_exceeded": "deadline_exceeded",
+}
 TREE_WAIT_SECONDS = 15.0
 PERMANENT_RENDER_CODES = frozenset(
     {"manifest_invalid", "output_too_large", "browser_failed", "render_failed"}
@@ -333,34 +338,40 @@ class ExportSupervisor:
         now = datetime.now(timezone.utc)
         deadline = monotonic() + max((claim.wall_deadline_at - now).total_seconds(), 0)
         next_heartbeat = monotonic() + self.heartbeat_seconds
-        report: dict | None = None
-        buffer = bytearray()
-        while True:
-            timeout = max(0.0, min(deadline, next_heartbeat) - monotonic())
-            readable, _, _ = select.select([process.stdout, handle.fd], [], [], min(timeout, 0.5))
-            if process.stdout in readable:
-                buffer.extend(os.read(process.stdout.fileno(), 4096))
-                if len(buffer) > 16_384:
-                    return None, "render_failed"
-                while b"\n" in buffer:
-                    line, _, remainder = buffer.partition(b"\n")
-                    buffer = bytearray(remainder)
-                    if line.startswith(b"{"):
-                        report = json.loads(line)
-            if handle.fd in readable or process.poll() is not None:
-                return report, None
+
+        def control() -> str | None:
+            nonlocal next_heartbeat
             if self.stopping.is_set():
-                return None, "worker_stopped"
+                return "worker_stopped"
             moment = monotonic()
-            if moment >= deadline:
-                return None, "deadline_exceeded"
-            if moment >= next_heartbeat:
-                with Session(self._engine) as db:
-                    renewed = heartbeat_attempt(db, claim, lease_seconds=self._lease_seconds)
-                    reason = None if renewed else attempt_refused(db, claim)
-                if not renewed:
-                    return None, reason or "lease_expired"
-                next_heartbeat = moment + self.heartbeat_seconds
+            if moment < next_heartbeat:
+                return None
+            with Session(self._engine) as db:
+                renewed = heartbeat_attempt(db, claim, lease_seconds=self._lease_seconds)
+                reason = None if renewed else attempt_refused(db, claim)
+            if not renewed:
+                return reason or "lease_expired"
+            next_heartbeat = moment + self.heartbeat_seconds
+            return None
+
+        report: dict | None = None
+        reader = FramedReader(process.stdout.fileno(), chunk_bytes=4096)
+        while True:
+            line, refusal = reader.read(
+                deadline=deadline,
+                limit=16_384 - 1,  # 16 KiB including the LF
+                exit_fd=handle.fd,
+                poll=control,
+                poll_interval=min(self.heartbeat_seconds, 0.5),
+            )
+            if line is not None:
+                if line.startswith(b"{"):
+                    report = json.loads(line)
+            elif refusal in (None, "frame_incomplete"):
+                if process.poll() is not None:
+                    return report, None
+            else:
+                return None, _FRAMING_REFUSALS.get(refusal, refusal)
 
     def _terminate_tree(self, process: subprocess.Popen, handle: ChildHandle | None) -> bool:
         """End the child's whole session and return whether it is proven empty."""
