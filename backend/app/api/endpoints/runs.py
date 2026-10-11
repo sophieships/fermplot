@@ -5,24 +5,15 @@ import math
 import hashlib
 import json
 from datetime import datetime
-from collections.abc import Iterable
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy import (
-    Float,
-    and_,
-    case,
-    cast,
     func,
-    literal,
-    null,
-    select,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
@@ -41,9 +32,6 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.measurement_identity import (
-    metric_filter,
-)
 from app.core.performance import performance_phase
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -59,10 +47,7 @@ from app.db.database import (
 )
 from app.models.domain import (
     AuditAction,
-    DataSource,
     Measurement,
-    MeasurementType,
-    MetricMapping,
     ProcessPhase,
     Run,
     RunEvent,
@@ -76,10 +61,8 @@ from app.schemas.series import (
 from app.schemas.runs import (
     ARCHIVED_RUN_STATUS,
     MAX_SEED,
-    MAX_SUMMARY_COLUMNS,
     MAX_SUMMARY_RUNS,
     MIN_SEED,
-    SPARKLINE_MAX_POINTS,
     RunComparisonAlignment,
     RunComparisonMetric,
     RunComparisonMissingSeries,
@@ -103,14 +86,12 @@ from app.schemas.runs import (
     RunSortField,
     RunSortOrder,
     RunSummary,
-    RunSummaryAggregation,
     RunSummaryColumn,
     RunSummaryEntry,
     RunSummaryMetric,
     RunSummaryMetricValue,
     RunSummaryQuality,
     RunSummaryResponse,
-    RunSummarySparkline,
     RunUpdate,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
@@ -122,12 +103,6 @@ from app.services.audit_snapshots import (
 )
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
-from app.services.retained_measurements import (
-    retained_cte,
-    measurement_series_statement,
-    SERIES_COLUMNS,
-    ORIGIN_COLUMNS,
-)
 from app.services.series_queries import (
     SeriesScope,
     SeriesSelection,
@@ -167,6 +142,14 @@ from app.services.run_discovery import (
     run_discovery_filters,
     run_sort_criteria,
     run_summary_columns,
+)
+from app.services.run_summaries import (
+    parse_summary_columns,
+    summary_mappings_to_review,
+    summary_metric_aggregates,
+    summary_metric_reference,
+    summary_quality_counts,
+    summary_sparklines,
 )
 from app.services.run_temporal_boundaries import declare_run_origin
 
@@ -550,261 +533,6 @@ def list_run_facets(
     )
 
 
-def _parse_summary_columns(
-    columns: list[str] | None,
-) -> list[tuple[str, RunSummaryAggregation]]:
-    """Parse `metric:<code>:<aggregation>` column specs into (code, aggregation) pairs."""
-    parsed: list[tuple[str, RunSummaryAggregation]] = []
-    allowed: tuple[RunSummaryAggregation, ...] = ("last", "mean", "min", "max")
-    for spec in columns or []:
-        parts = spec.split(":")
-        if len(parts) != 3 or parts[0] != "metric":
-            raise HTTPException(
-                status_code=422,
-                detail="columns entries must look like metric:<code>:<aggregation>",
-            )
-        _, code, aggregation = parts
-        if not code.strip():
-            raise HTTPException(status_code=422, detail="columns entries need a metric code")
-        if aggregation not in allowed:
-            raise HTTPException(
-                status_code=422,
-                detail=f"aggregation must be one of: {', '.join(allowed)}",
-            )
-        pair: tuple[str, RunSummaryAggregation] = (code.strip(), aggregation)
-        if pair not in parsed:
-            parsed.append(pair)
-    if len(parsed) > MAX_SUMMARY_COLUMNS:
-        raise HTTPException(
-            status_code=422,
-            detail=f"at most {MAX_SUMMARY_COLUMNS} metric columns per request",
-        )
-    return parsed
-
-
-def _summary_measurement_query(
-    db: Session,
-    actor: Principal,
-    run_ids: list,
-    codes: list[str],
-    type_ids: Iterable[UUID],
-    *,
-    quality_filter: bool = True,
-):
-    """Base query over the curated measurements of some runs, for some metric codes."""
-    return scope_workspace_query(
-        db.query(Measurement.run_id.label("run_id")),
-        Measurement.workspace_id,
-        actor,
-    ).filter(
-        Measurement.run_id.in_(run_ids),
-        metric_filter(codes, type_ids),
-        *([Measurement.quality.in_(DEFAULT_QUALITY_FILTER)] if quality_filter else []),
-    )
-
-
-def _summary_quality_counts(db: Session, actor: Principal, run_ids: list) -> dict:
-    """Curated measurement counts per run and quality flag, in one grouped scan."""
-    rows = (
-        scope_workspace_query(
-            db.query(
-                Measurement.run_id.label("run_id"),
-                Measurement.quality.label("quality"),
-                func.count().label("count"),
-            ),
-            Measurement.workspace_id,
-            actor,
-        )
-        .filter(Measurement.run_id.in_(run_ids))
-        .group_by(Measurement.run_id, Measurement.quality)
-        .all()
-    )
-    counts: dict[str, dict[str, int]] = {}
-    for row in rows:
-        counts.setdefault(str(row.run_id), {})[row.quality] = row.count
-    return counts
-
-
-def _summary_mappings_to_review(db: Session, actor: Principal, run_ids: list) -> dict:
-    """Unconfirmed metric mappings per run, across every data source the run has."""
-    rows = (
-        scope_workspace_query(
-            db.query(
-                DataSource.run_id.label("run_id"),
-                func.count(MetricMapping.id).label("count"),
-            ),
-            DataSource.workspace_id,
-            actor,
-        )
-        .join(MetricMapping, MetricMapping.data_source_id == DataSource.id)
-        .filter(
-            DataSource.run_id.in_(run_ids),
-            MetricMapping.is_confirmed.is_(False),
-        )
-        .group_by(DataSource.run_id)
-        .all()
-    )
-    return {str(row.run_id): row.count for row in rows}
-
-
-def _summary_metric_aggregates(
-    db: Session,
-    actor: Principal,
-    run_ids: list,
-    codes: list[str],
-    measurement_type_ids: Iterable[UUID],
-    catalog_fingerprint: str,
-) -> dict:
-    """Every requested aggregation of every requested metric, in one grouped scan."""
-    if not codes:
-        return {}
-    domain = measurement_series_statement(
-        [
-            _summary_measurement_query(
-                db, actor, run_ids, codes, measurement_type_ids, quality_filter=False
-            ).whereclause,
-        ],
-        catalog_fingerprint=catalog_fingerprint,
-    ).cte("summary_measurement_domain")
-    usable = and_(
-        domain.c.value_numeric.isnot(None),
-        domain.c.value_numeric != cast(literal("NaN"), Float),
-        domain.c.quality.in_(DEFAULT_QUALITY_FILTER),
-    )
-    native = (
-        select(
-            *(domain.c[name] for name in SERIES_COLUMNS),
-            domain.c.variable_name,
-            domain.c.ineligibility_reason,
-            func.count().label("row_count"),
-            func.count().filter(usable).label("value_count"),
-            func.min(domain.c.value_numeric).filter(usable).label("min"),
-            func.max(domain.c.value_numeric).filter(usable).label("max"),
-            func.avg(domain.c.value_numeric).filter(usable).label("mean"),
-            func.array_agg(
-                aggregate_order_by(
-                    domain.c.value_numeric,
-                    domain.c.time_hours.desc(),
-                    *(domain.c[name] for name in ORIGIN_COLUMNS),
-                )
-            )
-            .filter(usable)[1]
-            .label("last"),
-        )
-        .group_by(
-            *(domain.c[name] for name in SERIES_COLUMNS),
-            domain.c.variable_name,
-            domain.c.ineligibility_reason,
-        )
-        .cte("summary_native_series")
-    )
-    eligible = native.c.ineligibility_reason.is_(None)
-    series_count = func.count().filter(eligible)
-    statement = select(
-        native.c.run_id,
-        native.c.variable_name.label("code"),
-        series_count.label("series_count"),
-        func.coalesce(func.sum(native.c.row_count).filter(~eligible), 0).label("excluded_count"),
-        func.coalesce(func.sum(native.c.value_count).filter(eligible), 0).label("value_count"),
-        *(
-            case(
-                (series_count == 1, func.max(native.c[name]).filter(eligible)), else_=null()
-            ).label(name)
-            for name in ("min", "max", "mean", "last", "unit")
-        ),
-    ).group_by(native.c.run_id, native.c.variable_name)
-    aggregates = {}
-    for row in db.execute(statement):
-        reason = (
-            "multiple_series"
-            if row.series_count > 1
-            else (
-                "no_eligible_series"
-                if row.series_count == 0
-                else "no_numeric_measurements"
-                if row.value_count == 0
-                else None
-            )
-        )
-        aggregates[(str(row.run_id), row.code)] = {
-            "min": row.min,
-            "max": row.max,
-            "mean": row.mean,
-            "last": row.last,
-            "unit": row.unit,
-            "series_count": row.series_count,
-            "numeric_observation_count": row.value_count,
-            "unavailable_reason": reason,
-            "excluded_observation_count": row.excluded_count,
-        }
-    return aggregates
-
-
-def _summary_metric_reference(db: Session, codes: list[str]) -> tuple[dict, dict]:
-    """Type ids and display names for requested codes, in one reference query."""
-    if not codes:
-        return {}, {}
-    rows = (
-        db.query(MeasurementType.code, MeasurementType.id, MeasurementType.name)
-        .filter(MeasurementType.code.in_(codes))
-        .all()
-    )
-    return (
-        {row.code: row.id for row in rows},
-        {row.code: row.name for row in rows},
-    )
-
-
-def _summary_sparklines(
-    db: Session,
-    actor: Principal,
-    run_ids: list,
-    code: str,
-    measurement_type_ids: Iterable[UUID],
-    catalog_fingerprint: str,
-) -> dict:
-    """Load SQL-decimated headline series for a page of runs in one statement."""
-    filtered = measurement_series_statement(
-        [
-            _summary_measurement_query(
-                db, actor, run_ids, [code], measurement_type_ids
-            ).whereclause,
-        ],
-        catalog_fingerprint=catalog_fingerprint,
-    ).cte("sparkline_filtered_measurements")
-    points = retained_cte(filtered, SPARKLINE_MAX_POINTS, with_cadence=False)
-    rows = db.execute(
-        select(
-            points.c.run_id,
-            points.c.unit,
-            points.c.time_hours,
-            Measurement.value_numeric.label("value"),
-            points.c.original_point_count,
-        )
-        .select_from(points)
-        .join(Measurement, Measurement.id == points.c.measurement_id)
-        .order_by(
-            points.c.run_id,
-            points.c.time_hours,
-            *(points.c[name] for name in ORIGIN_COLUMNS),
-            points.c.measurement_id,
-        )
-    ).all()
-
-    sparklines: dict[str, RunSummarySparkline] = {}
-    for row in rows:
-        run_id = str(row.run_id)
-        sparkline = sparklines.get(run_id)
-        if sparkline is None:
-            sparkline = RunSummarySparkline(
-                times=[], values=[], original_point_count=row.original_point_count
-            )
-            sparklines[run_id] = sparkline
-        sparkline.times.append(row.time_hours)
-        sparkline.values.append(row.value)
-    return sparklines
-
-
 @router.get(
     "/runs/summary",
     response_model=RunSummaryResponse,
@@ -834,7 +562,7 @@ def get_run_summaries(
             status_code=422,
             detail=f"at most {MAX_SUMMARY_RUNS} run ids per request",
         )
-    requested = _parse_summary_columns(columns)
+    requested = parse_summary_columns(columns)
     candidates = [code.strip() for code in (sparkline or "").split(",") if code.strip()]
 
     visible = [
@@ -848,11 +576,11 @@ def get_run_summaries(
         return RunSummaryResponse()
 
     catalog_fingerprint = scientific_catalog_fingerprint(db)
-    quality = _summary_quality_counts(db, actor, visible)
-    mappings = _summary_mappings_to_review(db, actor, visible)
+    quality = summary_quality_counts(db, actor, visible)
+    mappings = summary_mappings_to_review(db, actor, visible)
     codes = sorted({code for code, _ in requested} | set(candidates))
-    type_ids, names = _summary_metric_reference(db, codes)
-    aggregates = _summary_metric_aggregates(
+    type_ids, names = summary_metric_reference(db, codes)
+    aggregates = summary_metric_aggregates(
         db, actor, visible, codes, type_ids.values(), catalog_fingerprint
     )
     present_codes = {
@@ -868,7 +596,7 @@ def get_run_summaries(
         if headline and aggregates.get((str(run_id), headline), {}).get("series_count") == 1
     ]
     sparklines = (
-        _summary_sparklines(
+        summary_sparklines(
             db, actor, eligible_headline_runs, headline, headline_type_ids, catalog_fingerprint
         )
         if headline and eligible_headline_runs
