@@ -1,7 +1,6 @@
 import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ValidationError } from '../../errors';
 import { analysisAPI } from '../analysis';
 
 global.fetch = vi.fn();
@@ -52,27 +51,6 @@ describe('analysis API client', () => {
 
   beforeEach(() => {
     mockFetch.mockReset();
-  });
-
-  it('validates and posts a run-scoped analysis run', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(analysisRunResponse));
-
-    const created = await analysisAPI.create({ run_id: runId, quality: 'good,suspect' });
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:3100/api/analysis-runs',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ run_id: runId, quality: 'good,suspect' }),
-      })
-    );
-    expect(created.status).toBe('completed');
-    expect(created.quality_filter).toEqual(['good', 'suspect']);
-  });
-
-  it('rejects a create request without a run id before sending', () => {
-    expect(() => analysisAPI.create({ run_id: '' })).toThrow(ValidationError);
-    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -127,10 +105,6 @@ describe('analysis API client', () => {
     );
 
     await expect(analysisAPI.recompute(runId, { quality: 'good' })).rejects.toThrow();
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-
-    mockFetch.mockClear();
-    await expect(analysisAPI.create({ run_id: runId })).rejects.toThrow();
     expect(mockFetch).toHaveBeenCalledTimes(1);
 
     mockFetch.mockClear();

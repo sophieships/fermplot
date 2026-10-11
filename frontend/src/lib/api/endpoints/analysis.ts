@@ -1,6 +1,4 @@
 import {
-  type AnalysisRunCreate,
-  AnalysisRunCreateSchema,
   type AnalysisRunListResponse,
   AnalysisRunListResponseSchema,
   type AnalysisRunRead,
@@ -40,13 +38,6 @@ interface DerivedMetricsParams {
 }
 
 export const analysisAPI = {
-  create: (data: AnalysisRunCreate, config: RequestConfig = {}) =>
-    apiClient.post<AnalysisRunRead>('/analysis-runs', parseRequest(AnalysisRunCreateSchema, data), {
-      ...config,
-      retry: SINGLE_ATTEMPT,
-      schema: AnalysisRunReadSchema,
-    }),
-
   list: (params?: AnalysisRunsListParams, config: RequestConfig = {}) =>
     apiClient.get<AnalysisRunListResponse>('/analysis-runs', {
       ...config,
