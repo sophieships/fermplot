@@ -4,12 +4,11 @@ import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
 import { usersAPI } from '@/lib/api/endpoints/users';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
+import { ACCESS_REQUESTS_KEY } from '@/hooks/use-pending-access-request-count';
 import type {
   AccessRequestStatus,
   ApproveAccessRequestBody,
 } from '@/lib/validation/access-request.schema';
-
-export const ACCESS_REQUESTS_KEY = ['access-requests'] as const;
 
 function errorMessage(error: unknown, action: string): string {
   if (isAPIError(error)) {
@@ -36,24 +35,6 @@ export function useAccessRequests(status: AccessRequestStatus, { enabled = true 
     // Off for non-admins: the request would only 403.
     enabled,
   });
-}
-
-// The admin page shares this query key, so an approve or decline there updates the badge through invalidation.
-const PENDING_COUNT_REFRESH_MS = 60_000;
-
-/** Pending sign-up count for the sidebar badge; `null` until known (and when disabled), so "not known" is not shown as 0. */
-export function usePendingAccessRequestCount({ enabled = true } = {}): number | null {
-  const { data } = useQuery({
-    queryKey: [...ACCESS_REQUESTS_KEY, 'pending'],
-    queryFn: () => accessRequestsAPI.list('pending'),
-    enabled,
-    // The badge's own staleTime, matched to the poll: under the app-wide 5-minute default every
-    // sidebar remount re-asked. staleTime is per observer, so the admin page's is unaffected.
-    staleTime: PENDING_COUNT_REFRESH_MS,
-    refetchInterval: enabled ? PENDING_COUNT_REFRESH_MS : false,
-    refetchIntervalInBackground: false,
-  });
-  return data?.total ?? null;
 }
 
 export function useAccessRequestMutations() {
