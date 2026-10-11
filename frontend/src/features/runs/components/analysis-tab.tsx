@@ -22,7 +22,6 @@ import {
   analysisErrorMessage,
   useRunAnalysis,
 } from '@/features/runs/hooks/use-run-analysis';
-import { DEFAULT_QUALITY_FILTER } from '@/lib/quality';
 import type { AnalysisWarning, DerivedMetricRead } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { countLabel } from '@/lib/count-label';
@@ -132,8 +131,9 @@ interface AnalysisTabProps {
 }
 
 export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
-  const [quality, setQuality] = useState<readonly Quality[]>(DEFAULT_QUALITY_FILTER);
+  const [selection, setSelection] = useState<{ runId: string; quality: readonly Quality[] } | null>(null);
   const {
+    quality,
     metrics,
     requestedQualityFilter,
     analysisRuns,
@@ -146,27 +146,21 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
     historyError,
     refetch,
     canRunAnalysis,
-    runAnalysis,
     recompute,
-  } = useRunAnalysis(runId, quality);
+  } = useRunAnalysis(runId, selection?.runId === runId ? selection.quality : null);
 
-  const isWriting = runAnalysis.isPending || recompute.isPending;
+  const isWriting = recompute.isPending;
   const writeBlockedReason = canRunAnalysis ? undefined : ANALYSIS_WRITE_DENIED;
   // The server's echo once it has answered, so the note describes the rows on screen.
   const requested = requestedQualityFilter ?? quality;
   const otherFilters = computedElsewhere(requested, analysisRuns);
 
   function toggleQuality(value: Quality, checked: boolean) {
-    setQuality((current) => {
-      if (checked) {
-        return QUALITY_OPTIONS.filter(
-          (option) => option.value === value || current.includes(option.value)
-        ).map((option) => option.value);
-      }
-      // The endpoint 422s on an empty filter, so the last selected value cannot be unchecked.
-      if (current.length === 1) return current;
-      return current.filter((selected) => selected !== value);
-    });
+    const next = checked
+      ? QUALITY_OPTIONS.filter((option) => option.value === value || quality.includes(option.value))
+          .map((option) => option.value)
+      : quality.length === 1 ? quality : quality.filter((selected) => selected !== value);
+    setSelection({ runId, quality: next });
   }
 
   function emptyMetricsMessage(): string {
@@ -182,7 +176,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
       return `No derived metrics were computed for quality ${filterLabel(requested)}.`;
     }
     const window = historyHasMore ? ` Only the ${historyLimit} most recent runs were checked.` : '';
-    return `This run has analysis runs but no materialized metrics for quality ${filterLabel(requested)}. Recompute writes them.${window}`;
+    return `This run has analysis runs but no materialized metrics for quality ${filterLabel(requested)}. Run analysis to compute and display them.${window}`;
   }
 
   function errorBody(what: string, error: unknown): React.ReactElement {
@@ -344,21 +338,11 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
             <div className="flex flex-wrap items-center gap-2">
               <span title={writeBlockedReason}>
                 <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!canRunAnalysis || isWriting}
-                  onClick={() => runAnalysis.mutate()}
-                >
-                  Run analysis
-                </Button>
-              </span>
-              <span title={writeBlockedReason}>
-                <Button
                   size="sm"
                   disabled={!canRunAnalysis || isWriting}
                   onClick={() => recompute.mutate()}
                 >
-                  Recompute
+                  Run analysis
                 </Button>
               </span>
             </div>
@@ -371,8 +355,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
           </p>
           {otherFilters.length > 0 && (
             <p className="text-sm text-muted-foreground" data-testid="analysis-filter-mismatch">
-              This run also has an analysis run recorded over {otherFilters.join('; ')} — recompute
-              under that filter to materialize its metrics.
+              This run also has an analysis run recorded over {otherFilters.join('; ')} — select that filter to view its metrics.
             </p>
           )}
           {metricsBody}

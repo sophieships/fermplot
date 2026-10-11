@@ -35,7 +35,6 @@ const { toast } = await import('sonner');
 
 const listDerived = vi.mocked(analysisAPI.derivedMetrics);
 const listRuns = vi.mocked(analysisAPI.list);
-const createRun = vi.mocked(analysisAPI.create);
 const recompute = vi.mocked(analysisAPI.recompute);
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -180,11 +179,9 @@ describe('AnalysisTab', () => {
     renderTab();
 
     const run = await screen.findByRole('button', { name: 'Run analysis' });
-    const recomputeButton = screen.getByRole('button', { name: 'Recompute' });
     expect(run).toBeDisabled();
-    expect(recomputeButton).toBeDisabled();
     const reason = 'Running analysis needs the scientist role in this workspace.';
-    expect(screen.getAllByTitle(reason)).toHaveLength(2);
+    expect(screen.getAllByTitle(reason)).toHaveLength(1);
     expect(screen.getByText(reason)).toBeInTheDocument();
     expect(await screen.findByText('OD 600')).toBeInTheDocument();
   });
@@ -299,7 +296,7 @@ describe('AnalysisTab', () => {
     renderTab();
 
     await screen.findByTestId('analysis-metrics-empty');
-    await userEvent.click(screen.getByRole('button', { name: 'Recompute' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Run analysis' }));
 
     expect(await screen.findByText('OD 600')).toBeInTheDocument();
     expect(recompute).toHaveBeenCalledWith(runId, { quality: 'good,suspect' });
@@ -322,7 +319,7 @@ describe('AnalysisTab', () => {
     });
     renderTab();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Recompute' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
 
     await waitFor(() =>
       expect(toast.warning).toHaveBeenCalledWith(
@@ -333,15 +330,32 @@ describe('AnalysisTab', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('refreshes both queries after running an analysis', async () => {
-    createRun.mockResolvedValue(analysisRun());
+  it('computes and displays metrics with one Run analysis click', async () => {
+    recompute.mockResolvedValue({ analysis_run: analysisRun(), metrics: [metric()] });
+    listDerived.mockResolvedValueOnce(derivedResponse([])).mockResolvedValue(derivedResponse([metric()]));
     renderTab();
+    await screen.findByTestId('analysis-metrics-empty');
+    await userEvent.click(screen.getByRole('button', { name: 'Run analysis' }));
+    expect(await screen.findByText('OD 600')).toBeInTheDocument();
+    expect(recompute).toHaveBeenCalledWith(runId, { quality: 'good,suspect' });
+    expect(recompute).toHaveBeenCalledTimes(1);
+  });
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
-
-    await waitFor(() => expect(listRuns).toHaveBeenCalledTimes(2));
-    expect(createRun).toHaveBeenCalledWith({ run_id: runId, quality: 'good,suspect' });
-    expect(listDerived).toHaveBeenCalledTimes(2);
+  it('opens the latest completed filter and preserves a later explicit choice', async () => {
+    listRuns.mockResolvedValue(runsResponse([
+      analysisRun({ status: 'failed', quality_filter: ['bad'] }),
+      analysisRun({ quality_filter: ['good'] }),
+    ]));
+    listDerived.mockImplementation(async (_id, params) =>
+      derivedResponse(params?.quality === 'good' ? [metric()] : [], params?.quality === 'good' ? ['good'] : ['good', 'suspect'])
+    );
+    renderTab();
+    expect(await screen.findByText('OD 600')).toBeInTheDocument();
+    expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good' });
+    expect(screen.getByRole('checkbox', { name: 'Suspect' })).not.toBeChecked();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Suspect' }));
+    await waitFor(() => expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good,suspect' }));
+    expect(screen.getByRole('checkbox', { name: 'Suspect' })).toBeChecked();
   });
 
   it('reports a rejected write as a permission toast', async () => {
@@ -351,7 +365,7 @@ describe('AnalysisTab', () => {
     );
     renderTab();
 
-    const recomputeButton = await screen.findByRole('button', { name: 'Recompute' });
+    const recomputeButton = await screen.findByRole('button', { name: 'Run analysis' });
     expect(recomputeButton).toBeEnabled();
     await userEvent.click(recomputeButton);
 
@@ -397,7 +411,7 @@ describe('AnalysisTab', () => {
     renderTab();
 
     expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
-      'Recompute writes them.'
+      'Run analysis to compute and display them.'
     );
     expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
   });
@@ -439,7 +453,7 @@ describe('AnalysisTab', () => {
     );
     renderTab();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Recompute' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('Analysis requires at least one measurement')
@@ -451,7 +465,7 @@ describe('AnalysisTab', () => {
     state.workspaceRole = 'technician';
     renderTab();
 
-    expect(await screen.findByRole('button', { name: 'Recompute' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Run analysis' })).toBeEnabled();
     expect(
       screen.queryByText('Running analysis needs the scientist role in this workspace.')
     ).not.toBeInTheDocument();
@@ -461,7 +475,7 @@ describe('AnalysisTab', () => {
     state.workspaceRole = 'auditor';
     renderTab();
 
-    expect(await screen.findByRole('button', { name: 'Recompute' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Run analysis' })).toBeEnabled();
   });
 
   it('waits for the history before claiming the run has no analysis', async () => {
@@ -473,9 +487,7 @@ describe('AnalysisTab', () => {
     );
     renderTab();
 
-    const empty = await screen.findByTestId('analysis-metrics-empty');
-    expect(empty).toHaveTextContent('The analysis history has not loaded yet');
-    expect(empty).not.toHaveTextContent('No analysis yet for this run.');
+    expect(screen.queryByTestId('analysis-metrics-empty')).not.toBeInTheDocument();
 
     resolveHistory(runsResponse([]));
     await waitFor(() =>
@@ -489,7 +501,7 @@ describe('AnalysisTab', () => {
     recompute.mockRejectedValue(new TimeoutError('Request timed out after 30000ms', 30000));
     renderTab();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Recompute' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
@@ -523,7 +535,7 @@ describe('AnalysisTab', () => {
     recompute.mockReturnValue(new Promise(() => {}) as ReturnType<typeof recompute>);
     renderTab();
 
-    const button = await screen.findByRole('button', { name: 'Recompute' });
+    const button = await screen.findByRole('button', { name: 'Run analysis' });
     await userEvent.click(button);
     expect(button).toBeDisabled();
     await userEvent.click(button);

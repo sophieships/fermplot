@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AnalysisRunCreateSchema,
   AnalysisRunListResponseSchema,
   AnalysisRunReadSchema,
   DerivedMetricListResponseSchema,
@@ -77,15 +76,6 @@ describe('analysis run schemas', () => {
     const result = AnalysisRunReadSchema.safeParse({ ...analysisRun, quality_filter: ['great'] });
 
     expect(result.success).toBe(false);
-  });
-
-  it('requires a run id on a create request', () => {
-    expect(AnalysisRunCreateSchema.parse({ run_id: runId, quality: 'good,suspect' })).toEqual({
-      run_id: runId,
-      quality: 'good,suspect',
-    });
-    expect(AnalysisRunCreateSchema.safeParse({ quality: 'good' }).success).toBe(false);
-    expect(AnalysisRunCreateSchema.safeParse({ run_id: 'not-a-uuid' }).success).toBe(false);
   });
 });
 

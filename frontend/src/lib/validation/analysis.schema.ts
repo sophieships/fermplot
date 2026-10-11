@@ -36,12 +36,6 @@ export const AnalysisRunListResponseSchema = z.object({
 
 export const AnalysisRunReadSchema = AnalysisRunListItemSchema;
 
-export const AnalysisRunCreateSchema = z.object({
-  run_id: z.string().uuid(),
-  quality: z.string().min(1).optional(),
-  parameters: z.record(z.string(), z.unknown()).optional(),
-});
-
 export const DerivedMetricRecomputeRequestSchema = z.object({
   quality: z.string().min(1).optional(),
   parameters: z.record(z.string(), z.unknown()).optional(),
@@ -91,7 +85,6 @@ export type AnalysisWarning = z.infer<typeof AnalysisWarningSchema>;
 export type AnalysisRunListItem = z.infer<typeof AnalysisRunListItemSchema>;
 export type AnalysisRunListResponse = z.infer<typeof AnalysisRunListResponseSchema>;
 export type AnalysisRunRead = z.infer<typeof AnalysisRunReadSchema>;
-export type AnalysisRunCreate = z.infer<typeof AnalysisRunCreateSchema>;
 export type DerivedMetricRecomputeRequest = z.infer<typeof DerivedMetricRecomputeRequestSchema>;
 export type DerivedMetricRead = z.infer<typeof DerivedMetricReadSchema>;
 export type DerivedMetricListResponse = z.infer<typeof DerivedMetricListResponseSchema>;
