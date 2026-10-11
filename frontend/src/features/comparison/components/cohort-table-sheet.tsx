@@ -87,9 +87,7 @@ export function CohortTableSheet({
         helper.accessor('observationOrigin', {
           id: 'origin',
           header: 'Observation origin',
-          cell: ({ getValue }) => (
-            <span title={JSON.stringify(getValue())}>{observationOriginLabel(getValue())}</span>
-          ),
+          cell: ({ getValue }) => observationOriginLabel(getValue()),
         }),
       ]),
     [xMode, clockOriginMs]
@@ -115,20 +113,6 @@ export function CohortTableSheet({
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
-          <details className="mb-3 text-xs">
-            <summary className="cursor-pointer">Series identity and coordinate evidence</summary>
-            <pre className="mt-2 max-w-full overflow-x-auto rounded border p-2">
-              {JSON.stringify(
-                panel?.series.map((entry) => ({
-                  series_id: entry.seriesId,
-                  acquisition_id: entry.acquisitionId,
-                  descriptor: entry.descriptor,
-                })),
-                null,
-                2
-              )}
-            </pre>
-          </details>
           <table className="w-full border-collapse text-sm">
             <thead>
               {table.getHeaderGroups().map((headerGroup) => (
