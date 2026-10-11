@@ -31,8 +31,9 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.metric_mappings import (
-    DimensionlessReviewPreview,
+    DimensionlessReviewAvailability,
     DimensionlessReviewConfirm,
+    DimensionlessReviewPreview,
     DimensionlessReviewResult,
     MappingConfirmationState,
     MappingResolutionMethod,
@@ -48,7 +49,9 @@ from app.schemas.metric_mappings import (
     MetricMappingUpdate,
 )
 from app.services.dimensionless_review import (
-    prepare_dimensionless_review, confirm_dimensionless_review,
+    confirm_dimensionless_review,
+    prepare_dimensionless_review,
+    unitless_reviewable_metric_ids,
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
@@ -721,6 +724,19 @@ def _unit_review_run(db: Session, run_id: UUID, principal: Principal) -> Run:
 
 
 @router.get(
+    "/runs/{run_id}/dimensionless-review", response_model=DimensionlessReviewAvailability,
+)
+@limiter.limit(DATA_LIMIT)
+def list_dimensionless_review_metrics(
+    request: Request, run_id: UUID,
+    principal: Principal = Depends(require_workspace_viewer), db: Session = Depends(get_db),
+):
+    """List the metrics whose missing source units an admin may confirm on this run."""
+    _unit_review_run(db, run_id, principal)
+    return DimensionlessReviewAvailability(metric_ids=unitless_reviewable_metric_ids(db))
+
+
+@router.get(
     "/runs/{run_id}/dimensionless-review/{metric_id}", response_model=DimensionlessReviewPreview,
 )
 @limiter.limit(DATA_LIMIT)
@@ -751,7 +767,8 @@ def post_dimensionless_review(
     run = _unit_review_run(db, run_id, principal)
     try:
         result = confirm_dimensionless_review(
-            db, run, metric_id, digest=payload.manifest_digest, actor=str(principal.id),
+            db, run, metric_id, digest=payload.manifest_digest,
+            ctx=AuditContext.from_request(request, principal),
         )
     except (ValueError, TimeoutError) as exc:
         db.rollback()

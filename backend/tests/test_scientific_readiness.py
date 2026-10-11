@@ -12,6 +12,7 @@ from app.db.database import SessionLocal
 from app.db.scientific_readiness import write_inventory
 from app.models.domain import AssayResult, DataSource, IngestionJob, UploadedFile, Sample, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, measurement_ineligibility_reason
 from app.services.scientific_readiness import ReadinessInventory, apply_readiness_batch, readiness_digest, readiness_counts
@@ -71,7 +72,7 @@ def _batch(db, historical):
 def _apply(db, batch, plan, *, repair=False):
     return apply_readiness_batch(
         db, batch, plan, expected_digest=readiness_digest(batch.model_dump(mode="json")),
-        actor="Readiness test", reason="Reviewed synthetic evidence", enqueue_repair=repair,
+        ctx=AuditContext(actor_name="Readiness test", source="test"), reason="Reviewed synthetic evidence", enqueue_repair=repair,
         deadline=monotonic() + 10,
     )
 

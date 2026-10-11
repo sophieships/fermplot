@@ -175,6 +175,7 @@
   "POST /api/boards/{board_id}/publish": "workspace_scientist",
   "GET /api/report-publications": "workspace_viewer",
   "GET /api/report-publications/{publication_id}": "workspace_viewer",
+  "GET /api/runs/{run_id}/dimensionless-review": "workspace_viewer",
   "GET /api/runs/{run_id}/dimensionless-review/{metric_id}": "workspace_admin",
   "POST /api/runs/{run_id}/dimensionless-review/{metric_id}": "workspace_admin"
 }

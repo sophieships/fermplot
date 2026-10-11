@@ -13,6 +13,7 @@ from app.core.authorization import get_authorization_context
 from app.db.database import SessionLocal
 from app.main import app
 from app.models.domain import (
+    AuditLog,
     Measurement,
     MeasurementNormalized,
     MeasurementType,
@@ -31,8 +32,40 @@ from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 
+def register_unitless_plan(codes):
+    """Activate a synthetic catalogue plan approving only ``codes`` as dimensionless."""
+    with SessionLocal() as db:
+        metrics = db.scalars(select(MeasurementType)).all()
+        plan = PilotCataloguePlan.model_validate_json(json.dumps(
+            {
+                "schema_version": 1,
+                "expected_catalogue_digest": catalogue_snapshot(
+                    metrics, db.scalars(select(Unit)).all(), db.scalars(select(UnitAlias)).all()
+                )["catalogue_digest"],
+                "reviewer": "Synthetic unit review fixture",
+                "reviewed_at": datetime.now(timezone.utc).isoformat(),
+                "metrics": [
+                    {
+                        "metric_id": str(metric.id),
+                        "canonical_unit_id": None,
+                        "dimensionless": True,
+                        "source_unit_ids": [],
+                        "rationale": "Explicit synthetic unitless catalogue approval",
+                    }
+                    for metric in metrics
+                    if metric.code in codes
+                ],
+            }
+        ))
+        register_pilot_plan(db, plan=plan, operator="unit review test", activate=True)
+        db.commit()
+
+
 @pytest.fixture
 def unitless(requires_postgres, monkeypatch, tmp_path, client, principal_factory, request):
+    options = getattr(request, "param", {})
+    sample = options.get("sample", False)
+    approved = options.get("approved", ("ph", "od_600"))
     api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path / "uploads"))
     with SessionLocal() as db:
@@ -42,7 +75,7 @@ def unitless(requires_postgres, monkeypatch, tmp_path, client, principal_factory
         assert len(metrics) == 2
         for metric in metrics:
             metric.is_reviewed = True
-        if getattr(request, "param", None) == "sample":
+        if sample:
             canonical = {
                 "product": "kg",
                 "do": "%",
@@ -71,7 +104,7 @@ def unitless(requires_postgres, monkeypatch, tmp_path, client, principal_factory
         db.commit()
     run_id = UUID(create_run("unitless first upload"))
     csv = "Time (h),OD 600,pH\n0,0.1,7\n1,0.2,6.8\n"
-    if getattr(request, "param", None) == "sample":
+    if sample:
         csv = (Path(__file__).parents[1] / "sample-data/v2/qa/run_1001_clean.csv").read_text()
     ingest(client, api_key, "unitless.csv", csv, str(run_id))
     with SessionLocal() as db:
@@ -80,32 +113,11 @@ def unitless(requires_postgres, monkeypatch, tmp_path, client, principal_factory
         metrics = db.scalars(select(MeasurementType)).all()
         chosen = [metric for metric in metrics if metric.code in ("ph", "od_600")]
         metric_ids = {metric.code: metric.id for metric in chosen}
-        plan = PilotCataloguePlan.model_validate_json(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "expected_catalogue_digest": catalogue_snapshot(
-                        metrics, db.scalars(select(Unit)).all(), db.scalars(select(UnitAlias)).all()
-                    )["catalogue_digest"],
-                    "reviewer": "Synthetic unit review fixture",
-                    "reviewed_at": datetime.now(timezone.utc).isoformat(),
-                    "metrics": [
-                        {
-                            "metric_id": str(metric.id),
-                            "canonical_unit_id": None,
-                            "dimensionless": True,
-                            "source_unit_ids": [],
-                            "conversions": [],
-                            "rationale": "Explicit synthetic unitless catalogue approval",
-                        }
-                        for metric in chosen
-                    ],
-                }
-            )
-        )
-        register_pilot_plan(db, plan=plan, operator="unit review test", activate=True)
-        db.commit()
-    principal = principal_factory("admin", workspace_id=workspace_id, principal_type="user")
+    if approved:
+        register_unitless_plan(approved)
+    principal = principal_factory(
+        "admin", workspace_id=workspace_id, principal_type="user", display_name="Ada Admin"
+    )
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     app.dependency_overrides[require_auth] = lambda: principal
     app.dependency_overrides[get_authorization_context] = lambda: principal
@@ -224,7 +236,7 @@ def test_foreign_run_is_hidden(client, unitless):
     assert response.json()["detail"] == {"code": "not_found"}
 
 
-@pytest.mark.parametrize("unitless", ["sample"], indirect=True)
+@pytest.mark.parametrize("unitless", [{"sample": True}], indirect=True)
 def test_first_run_sample_exposes_ph_and_od_only_after_explicit_review(client, unitless):
     run_id, ids, _ = unitless
     data_url = f"/api/runs/{run_id}/data?series_representation=acquisition-v1"
@@ -247,3 +259,48 @@ def test_first_run_sample_exposes_ph_and_od_only_after_explicit_review(client, u
     assert after.status_code == 200, after.text
     assert len(after.json()["variables"]) == 17
     assert after.json()["eligibility_exclusions"] == []
+
+
+def _reviews(run_id):
+    with SessionLocal() as db:
+        return [
+            row.measurement_metadata[REVIEW_KEY]
+            for row in db.scalars(select(Measurement).where(Measurement.run_id == run_id))
+            if REVIEW_KEY in (row.measurement_metadata or {})
+        ]
+
+
+@pytest.mark.parametrize("unitless", [{"approved": ("ph",)}, {"approved": ()}], indirect=True)
+def test_metric_without_catalogue_approval_is_not_offered_and_stays_withheld(
+    client, unitless, request
+):
+    run_id, ids, _ = unitless
+    approved = request.node.callspec.params["unitless"]["approved"]
+    offered = client.get(f"/api/runs/{run_id}/dimensionless-review")
+    assert offered.status_code == 200, offered.text
+    assert set(offered.json()["metric_ids"]) == {str(ids[code]) for code in approved}
+    url = f"/api/runs/{run_id}/dimensionless-review/{ids['od_600']}"
+    assert client.get(url).status_code == 409
+    response = client.post(url, json={"manifest_digest": "0" * 64, "dimensionless": True})
+    assert response.status_code == 409, response.text
+    data = client.get(f"/api/runs/{run_id}/data?series_representation=acquisition-v1").json()
+    assert "od_600" in {row["variable_name"] for row in data["eligibility_exclusions"]}
+    assert _reviews(run_id) == []
+
+
+def test_confirmation_audit_names_the_admin_and_request(client, unitless):
+    run_id, ids, principal = unitless
+    url = f"/api/runs/{run_id}/dimensionless-review/{ids['ph']}"
+    digest = client.get(url).json()["manifest_digest"]
+    confirmed = client.post(url, json={"manifest_digest": digest, "dimensionless": True})
+    assert confirmed.status_code == 200, confirmed.text
+    with SessionLocal() as db:
+        (audit,) = db.scalars(
+            select(AuditLog).where(
+                AuditLog.target_id == str(run_id),
+                AuditLog.after_json["operation"].astext == "scientific_unit_readiness",
+            )
+        ).all()
+    assert audit.actor == principal.display_name
+    assert audit.request_id == confirmed.headers["X-Request-ID"]
+    assert {review["actor"] for review in _reviews(run_id)} == {principal.display_name}

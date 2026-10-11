@@ -15,6 +15,7 @@ from app.db._files import read_bounded_text, write_private_text
 from app.db.transaction_budget import transaction_budget
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_readiness import ReadinessBatch
+from app.services.audit_context import AuditContext
 from app.services.scientific_readiness import (
     ReadinessInventory,
     apply_readiness_batch,
@@ -136,7 +137,11 @@ def main() -> int:
                             batch,
                             plan,
                             expected_digest=args.expected_digest,
-                            actor=args.actor,
+                            ctx=AuditContext(
+                                actor_name=args.actor.strip(),
+                                source="system",
+                                request_id=args.expected_digest[:32],
+                            ),
                             reason=args.reason,
                             enqueue_repair=args.enqueue_repair,
                             deadline=monotonic() + timeout_ms / 1000,

@@ -6,6 +6,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.models.domain import Measurement, Run
+from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.services.audit_context import AuditContext
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
 from app.services.scientific_readiness import (
     BATCH_SIZE,
@@ -16,12 +18,24 @@ from app.services.scientific_readiness import (
 )
 
 
+def _active_catalogue(db: Session, *, lock: bool = False) -> PilotCataloguePlan | None:
+    active = active_plan(db, lock=lock)
+    return registered_plan(active.registration) if active is not None else None
+
+
+def unitless_reviewable_metric_ids(db: Session) -> list[UUID]:
+    """Return the metrics the active reviewed catalogue approves as dimensionless."""
+    plan = _active_catalogue(db)
+    if plan is None:
+        return []
+    return sorted(item.metric_id for item in plan.metrics if item.dimensionless)
+
+
 def prepare_dimensionless_review(db: Session, run: Run, metric_id: UUID, *, lock: bool = False):
     """Pin at most one existing operator-review batch for an approved unitless metric."""
-    active = active_plan(db, lock=lock)
-    if active is None:
+    plan = _active_catalogue(db, lock=lock)
+    if plan is None:
         raise ValueError("An active reviewed scientific catalogue is required.")
-    plan = registered_plan(active.registration)
     approval = next((item for item in plan.metrics if item.metric_id == metric_id), None)
     if approval is None or not approval.dimensionless:
         raise ValueError("This metric is not approved as unitless in the scientific catalogue.")
@@ -32,9 +46,8 @@ def prepare_dimensionless_review(db: Session, run: Run, metric_id: UUID, *, lock
         Measurement.measurement_type_id == metric_id,
     )
     # Select withheld rows before the limit so an approved batch does not mask the next one.
-    reason = list(query.selected_columns)[-1]
     rows = db.execute(
-        query.where(reason == "reported_unit_missing")
+        query.where(query.selected_columns.unit_reason == "reported_unit_missing")
         .order_by(Measurement.id)
         .limit(BATCH_SIZE)
         .execution_options(populate_existing=True)
@@ -59,7 +72,7 @@ def confirm_dimensionless_review(
     metric_id: UUID,
     *,
     digest: str,
-    actor: str,
+    ctx: AuditContext,
 ):
     """Revalidate the displayed batch and publish through the existing audited review path."""
     plan, batch, current_digest, deadline, _ = prepare_dimensionless_review(
@@ -75,7 +88,7 @@ def confirm_dimensionless_review(
         batch,
         plan,
         expected_digest=digest,
-        actor=actor,
+        ctx=ctx,
         reason="Workspace admin explicitly confirmed these source observations as unitless.",
         enqueue_repair=False,
         deadline=deadline,

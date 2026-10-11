@@ -155,6 +155,12 @@ class MetricMappingConfirmRequest(BaseModel):
     note: Optional[str] = Field(None, max_length=500)
 
 
+class DimensionlessReviewAvailability(BaseModel):
+    """Metrics the active reviewed catalogue approves as dimensionless."""
+
+    metric_ids: list[UUID]
+
+
 class DimensionlessReviewPreview(BaseModel):
     """Identity and size of the exact source-unit batch shown for confirmation."""
 

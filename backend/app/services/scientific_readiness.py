@@ -213,7 +213,7 @@ class ReadinessInventory:
                     Measurement,
                     MeasurementNormalized,
                     catalogue_fingerprint=self.catalogue_fingerprint,
-                ),
+                ).label("unit_reason"),
             )
             .outerjoin(Run, Run.id == Measurement.run_id)
             .outerjoin(
@@ -499,7 +499,7 @@ def apply_readiness_batch(
     plan: PilotCataloguePlan,
     *,
     expected_digest: str,
-    actor: str,
+    ctx: AuditContext,
     reason: str,
     enqueue_repair: bool,
     deadline: float,
@@ -513,7 +513,7 @@ def apply_readiness_batch(
     digest = readiness_digest(batch.model_dump(mode="json"))
     if digest != expected_digest:
         raise ValueError("Reviewed manifest digest does not match")
-    if not actor.strip() or not reason.strip():
+    if not ctx.actor_name.strip() or not reason.strip():
         raise ValueError("Operator identity and review reason are required")
     if batch.run_id is None:
         raise ValueError("An orphan observation has no run revision for a scoped apply")
@@ -597,7 +597,7 @@ def apply_readiness_batch(
             "catalogue_fingerprint": batch.catalogue_fingerprint,
             "manifest_digest": digest,
             "reason": reason.strip(),
-            "actor": actor.strip(),
+            "actor": ctx.actor_name.strip(),
         }
         if isinstance(observation, Measurement):
             review.update(
@@ -648,7 +648,7 @@ def apply_readiness_batch(
             job = enqueue_reprocess_job(
                 db,
                 data_source_id=str(source_id),
-                actor=actor.strip(),
+                actor=ctx.actor_name.strip(),
                 workspace_id=batch.workspace_id,
             )
             queued.append(str(job.id))
@@ -674,7 +674,7 @@ def apply_readiness_batch(
     }
     if not log_event(
         db,
-        ctx=AuditContext(actor_name=actor.strip(), source="system", request_id=digest[:32]),
+        ctx=ctx,
         action=AuditAction.UPDATE,
         target_type=TargetType.RUN,
         target_id=str(batch.run_id),
