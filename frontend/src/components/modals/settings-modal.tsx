@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { canManageAgentCredentials } from '@/features/settings/lib/credential-management';
+import { canManageAgentCredentials } from '@/lib/credential-management';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 

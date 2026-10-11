@@ -44,7 +44,7 @@ import {
   useAgentCredentials,
   useCredentialCommands,
 } from './hooks/use-agent-credentials';
-import { canManageAgentCredentials } from './lib/credential-management';
+import { canManageAgentCredentials } from '@/lib/credential-management';
 import { formatTimestamp } from '@/lib/format-timestamp';
 
 function when(iso: string | null): string {
