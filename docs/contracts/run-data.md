@@ -338,11 +338,7 @@ values a default scientific read shows.
 
 ## Immutable response field ownership amendment (2026-08-30)
 
-Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
-implementation tracked by `#641`. This section states a requirement that upcoming
-work must satisfy, **not** current behavior: the `?rev=N` body today carries
-`run_name` and `run_metadata`, both of which can change with no revision
-increment, while the response is served as immutable for a year.
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
 
 - Every field of a response addressed by, and cached under, a revision counter
   must name the counter that owns it. A field with no owning counter has no place

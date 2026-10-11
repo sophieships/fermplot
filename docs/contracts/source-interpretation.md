@@ -11,16 +11,11 @@ run-data and comparison contracts: those define what is returned for a given
 `time_hours` or `ts_utc`, this one defines what those values mean.
 
 The sections below record decisions taken on 2026-08-30 that adopt the
-2026-08-29 external audit's recommended semantics. They are **requirements that
-upcoming work must satisfy, not descriptions of the system as it stands today**;
-each names the issue that tracks its implementation. Until that issue closes, no
-other document may cite these sections as evidence of delivered behavior.
+2026-08-29 external audit's recommended semantics.
 
 ## Timestamp interpretation
 
-Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
-implementation tracked by `#632`. The current parsers read a naïve source
-timestamp as if it were UTC and ignore the upload's declared timezone.
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
 
 - A naïve source timestamp is localized in the upload's validated IANA timezone
   and then converted to UTC. That validated zone, not the server's zone and not
@@ -48,10 +43,7 @@ timestamp as if it were UTC and ignore the upload's declared timezone.
 
 ## Run time origin
 
-Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
-implementation tracked by `#633`. Today `time_hours` is computed against the
-minimum timestamp of the file being processed, and a relative-only run takes its
-start date from when the upload happened.
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
 
 - For timestamp-derived data, canonical relative time is
   `(ts_utc - run_origin_ts_utc) / 3600`, evaluated against one explicit run
