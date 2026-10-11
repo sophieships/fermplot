@@ -39,7 +39,7 @@ import {
   SAMPLE_ROLE_LABELS,
   blockLabel,
   jobFailureText,
-} from '../lib/results-display';
+} from '@/lib/results-display';
 import { countLabel } from '@/lib/count-label';
 
 const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;

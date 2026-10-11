@@ -3,7 +3,7 @@ import {
   cellDisplay,
   freshnessDetail,
   SAMPLE_ROLE_LABELS,
-} from '@/features/experiments/lib/results-display';
+} from '@/lib/results-display';
 import { NO_VALUE } from '@/lib/format-measurement';
 import type { ResponseTablePayload } from '@/lib/validation/artifacts.schema';
 import type {

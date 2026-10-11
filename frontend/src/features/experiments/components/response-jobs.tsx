@@ -14,7 +14,7 @@ import {
   useResponseJob,
   useResponseJobs,
 } from '../hooks/use-response-jobs';
-import { JOB_STATE_LABELS, jobFailureText } from '../lib/results-display';
+import { JOB_STATE_LABELS, jobFailureText } from '@/lib/results-display';
 
 const STATE_FILTERS: readonly ResponseJobState[] = [
   'queued',

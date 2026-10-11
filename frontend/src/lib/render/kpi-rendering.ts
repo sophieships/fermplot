@@ -1,4 +1,4 @@
-import { SAMPLE_ROLE_LABELS } from '@/features/experiments/lib/results-display';
+import { SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
