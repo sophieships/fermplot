@@ -125,3 +125,20 @@ limiter.
 
 The 64 KiB request ceiling reads the declared `Content-Length`; a request that declares no
 length is bounded by the server's own body limits instead.
+
+## Amendment — 2026-09-20: a series response follows the requested metric order
+
+A `series` query that names `metric_ids` returns its series grouped by run in the order those
+metric UUIDs were requested, not in alphabetical order of the stored metric codes. Metrics the
+request did not name — it named none, or a run carries a series outside the named set — keep the
+existing code order behind the named ones. The saved evidence of a comparison is therefore drawn
+in the order the reader chose, and an artifact's charts appear in the order its title names them.
+
+This governs `POST /api/scientific-queries` and the artifact preparation built on it. It does not
+reach `GET /api/runs/{run_id}/data`, whose `metrics` selector remains a filter that does not
+reorder `variables` (`docs/contracts/run-data.md`).
+
+The order is a presentation order. It reaches an artifact's `payload_hash`, which is the digest of
+the rendered evidence, and no other hash: `input_vector_hash`, `presentation_hash`,
+`definition_hash` and therefore `dedup_key` are all computed from order-independent inputs, so
+evidence prepared before this amendment keeps its stored payload, its digest and its freshness.

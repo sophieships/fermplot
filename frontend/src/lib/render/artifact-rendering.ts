@@ -2,7 +2,6 @@ import type { ChartGapSpan } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import type { FlaggedPoint } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
-import type { Quality } from '@/lib/validation/common.schema';
 import type {
   ArtifactKindName,
   NarrativeBlock,
@@ -27,6 +26,9 @@ export interface RenderOptions {
 
 /** The zone saved evidence is rendered in unless a caller names another. */
 export const DEFAULT_RENDER_TIME_ZONE = 'UTC';
+
+/** Canvas height for saved evidence, on the artifact page and on a board alike. */
+export const EVIDENCE_CHART_HEIGHT_PX = 320;
 
 /** What a view declares; the theme is read from the running document, never from a payload. */
 export type EvidenceRenderOptions = Omit<RenderOptions, 'theme'>;
@@ -92,16 +94,19 @@ export interface RenderChartSeries {
 export interface RenderChart {
   key: string;
   metricName: string;
+  /** The metric as it is headed on screen: its name carrying its unit exactly once. */
+  metricLabel: string;
   unit: string | null;
   frame: SeriesFrame;
   anchorEventType: string | null;
+  /** What the x axis measures, in words. */
+  xAxisLabel: string;
   xDomain: [number, number];
   xMode: 'relative' | 'clock';
   clockOriginMs: number | null;
   series: RenderChartSeries[];
   eventBands: MetricPanelEventBand[];
   phaseBands: MetricPanelEventBand[];
-  qualityFilter: Quality[];
 }
 
 export interface RenderKpi {

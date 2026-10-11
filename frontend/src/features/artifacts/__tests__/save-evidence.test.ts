@@ -109,6 +109,27 @@ describe('save evidence from Compare', () => {
     });
   });
 
+  it('saves the metric identities in the order Compare plotted them', () => {
+    const base = comparison();
+    const metricIds = [
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+    ];
+    const plotted = comparison({
+      request: { ...base.request, metrics: ['product_concentration', 'agitation'] },
+      series: base.series.map((series, index) => ({
+        ...series,
+        variable_name: index === 0 ? 'agitation' : 'product_concentration',
+        descriptor: { ...series.descriptor, metric_id: metricIds[index] },
+      })),
+    } as unknown as Partial<RunComparisonResponse>);
+
+    const { draft } = compareEvidenceDraft(selection({ comparison: plotted }));
+    const built = buildArtifactSpec(draft);
+    if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
+    expect(built.spec.query.metric_ids).toEqual([metricIds[1], metricIds[0]]);
+  });
+
   it('lists a run the library has not named by its place in the cohort', () => {
     const runIds = payload.series.map((series) => series.run_id);
     const { draft, summary } = compareEvidenceDraft(

@@ -172,6 +172,21 @@ def test_series_query_and_legacy_comparison_agree_on_one_fixture(queries):
     assert typed.headers["cache-control"] == "private, no-store"
 
 
+def test_series_follow_the_requested_metric_order(queries):
+    codes = _metric_codes(queries)
+    for requested in (queries.metric_ids, list(reversed(queries.metric_ids))):
+        response = queries.client.post(
+            "/api/scientific-queries",
+            json=_series_body(
+                queries, metric_ids=[str(metric_id) for metric_id in requested]
+            ),
+        )
+        assert response.status_code == 200, response.text
+        wanted = [codes[queries.metric_ids.index(metric_id)] for metric_id in requested]
+        first_run = [item["variable_name"] for item in response.json()["series"]][: len(codes)]
+        assert first_run == wanted
+
+
 def test_expected_revision_and_fingerprint_mismatch_keeps_the_legacy_refusal(queries):
     codes = _metric_codes(queries)
     current = queries.client.post("/api/runs/compare", json=_compare_body(queries, codes))

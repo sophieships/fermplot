@@ -117,7 +117,11 @@ describe('narrative citation pins', () => {
     serve(boardIds.refreshedChart, boardIds.narrative, boardIds.chart);
     await open();
 
-    expect(screen.getByText(`Shows materialization ${boardIds.refreshedChart}`)).toBeInTheDocument();
+    expect(artifactsAPI.materialization).toHaveBeenCalledWith(
+      boardIds.refreshedChart,
+      expect.anything()
+    );
+    expect(screen.queryByText(new RegExp(boardIds.refreshedChart))).not.toBeInTheDocument();
     const citations = screen.getByRole('region', { name: 'Citations of Interpretation' });
     expect(within(citations).getByText('Cites older evidence')).toBeInTheDocument();
     expect(

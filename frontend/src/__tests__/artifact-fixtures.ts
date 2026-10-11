@@ -45,6 +45,16 @@ export function artifactFixture(name: string): unknown {
   return variant ? variant(SeriesPayloadSchema.parse(document)) : document;
 }
 
+/** The timeseries fixture with one reading flagged: a table states a quality only when it
+ *  is not good, so a view asserting on that badge needs a payload that carries one. */
+export function flaggedSeriesFixture(): Record<string, unknown> {
+  const document = artifactFixture('timeseries-v1') as {
+    series: { qualities: string[] }[];
+  };
+  document.series[0].qualities = ['good', 'suspect', 'good'];
+  return document as unknown as Record<string, unknown>;
+}
+
 /** Return stored fixtures and generated cases so the validation inventory cannot skip either. */
 export function artifactFixtureNames(): string[] {
   return [

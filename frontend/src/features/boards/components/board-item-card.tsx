@@ -5,9 +5,9 @@ import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import {
   DEFAULT_RENDER_TIME_ZONE,
+  EVIDENCE_CHART_HEIGHT_PX,
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
 import { RENDERER_PROFILE, type ArtifactMaterializationRead } from '@/lib/validation/artifacts.schema';
@@ -48,14 +48,14 @@ const GRID_SPAN: Record<number, string> = {
 const ITEM_RENDER: Record<BoardMode, EvidenceRenderOptions> = {
   grid: {
     width: 560,
-    height: PANEL_CHART_HEIGHT_PX,
+    height: EVIDENCE_CHART_HEIGHT_PX,
     locale: 'en-US',
     timeZone: DEFAULT_RENDER_TIME_ZONE,
     profile: RENDERER_PROFILE,
   },
   document: {
     width: 880,
-    height: PANEL_CHART_HEIGHT_PX,
+    height: EVIDENCE_CHART_HEIGHT_PX,
     locale: 'en-US',
     timeZone: DEFAULT_RENDER_TIME_ZONE,
     profile: RENDERER_PROFILE,
@@ -130,9 +130,6 @@ export function BoardItemCard({
             </Badge>
           ) : null}
         </div>
-        <p className="text-muted-foreground text-xs break-all">
-          Shows materialization {item.shownMaterializationId}
-        </p>
       </header>
 
       <BoardItemEvidence result={result} title={item.title} render={ITEM_RENDER[mode]} />

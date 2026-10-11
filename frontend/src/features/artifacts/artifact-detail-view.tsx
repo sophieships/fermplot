@@ -11,10 +11,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isAPIError } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { useChartTheme } from '@/lib/chart-theme';
 import {
   DEFAULT_RENDER_TIME_ZONE,
+  EVIDENCE_CHART_HEIGHT_PX,
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
@@ -34,7 +34,7 @@ import { useReviewedRevision } from './hooks/use-reviewed-revision';
 
 const DETAIL_RENDER: EvidenceRenderOptions = {
   width: 880,
-  height: PANEL_CHART_HEIGHT_PX,
+  height: EVIDENCE_CHART_HEIGHT_PX,
   locale: 'en-US',
   timeZone: DEFAULT_RENDER_TIME_ZONE,
   profile: RENDERER_PROFILE,
