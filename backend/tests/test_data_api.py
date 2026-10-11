@@ -67,7 +67,7 @@ def test_get_file_data_filters_by_quality():
 
     result = get_file_data(
         request=make_request(path="/api/data/file-1?quality=good"),
-        file_id="file-1",
+        file_id="7a1c0d4e-2b3f-4c5d-8e6f-901a2b3c4d5e",
         quality="good",
         actor=MagicMock(),
         db=db,
@@ -157,7 +157,7 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
 
     result = get_normalized_data(
         request=make_request(path="/api/data/normalized?run_id=run-1&quality=suspect"),
-        run_id="run-1",
+        run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
         quality="suspect",
         actor=MagicMock(),
         db=db,
@@ -182,7 +182,7 @@ def test_get_normalized_data_rejects_invalid_quality_filter():
     with pytest.raises(HTTPException) as exc:
         get_normalized_data(
             request=make_request(path="/api/data/normalized?run_id=run-1&quality=questionable"),
-            run_id="run-1",
+            run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
             quality="questionable",
             actor=MagicMock(),
             db=db,

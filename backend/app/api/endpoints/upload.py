@@ -34,6 +34,7 @@ from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
+    parse_id_or_not_found,
     require_workspace_technician,
     workspace_not_found,
 )
@@ -281,12 +282,7 @@ def _find_duplicate_datasource(
 
 def _get_run_or_404(db: Session, run_id: str) -> Run:
     """Fetch a run by ID or raise 404."""
-    try:
-        run_uuid = uuid.UUID(run_id)
-    except ValueError as exc:
-        if workspace_enforcement_enabled():
-            raise workspace_not_found(f"Run {run_id} not found") from exc
-        raise HTTPException(404, f"Run {run_id} not found") from exc
+    run_uuid = parse_id_or_not_found(run_id, f"Run {run_id} not found")
 
     run = db.query(Run).filter(Run.id == run_uuid).first()
     if run is None:

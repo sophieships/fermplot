@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any, TypeVar
+from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Query, Session
@@ -150,6 +151,17 @@ def workspace_not_found(legacy_detail: Any) -> HTTPException:
         else legacy_detail
     )
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+
+
+def parse_id_or_not_found(object_id: str | UUID, legacy_detail: Any) -> UUID:
+    """Parse a requested object id, answering a malformed one as a hidden object."""
+    if isinstance(object_id, UUID):
+        return object_id
+    try:
+        return UUID(object_id)
+    except ValueError as exc:
+        # Unparsed, a malformed id reaches Postgres as an invalid uuid literal and 500s.
+        raise workspace_not_found(legacy_detail) from exc
 
 
 def get_scoped_object_or_404(

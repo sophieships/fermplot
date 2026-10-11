@@ -43,6 +43,7 @@ from app.services.scientific_catalog import (
 from app.core.auth import workspace_enforcement_enabled
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.authorization import (
+    parse_id_or_not_found,
     require_workspace_admin,
     require_workspace_scientist,
     require_workspace_technician,
@@ -895,12 +896,7 @@ def _get_scoped_run_or_404(
     attributes, so a concurrent write would make the audit row's ``after`` describe a
     state the run was never in.
     """
-    try:
-        scoped_id = run_id if isinstance(run_id, UUID) else UUID(str(run_id))
-    except ValueError as exc:
-        # A malformed id must look like a hidden run; unparsed it reaches Postgres as an
-        # invalid uuid literal and 500s.
-        raise workspace_not_found("Run not found") from exc
+    scoped_id = parse_id_or_not_found(run_id, "Run not found")
     query = scope_workspace_query(db.query(Run), Run.workspace_id, actor).filter(
         Run.id == scoped_id
     )
