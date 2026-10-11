@@ -329,6 +329,19 @@ it('adds separately labeled references with an explicit display order', async ()
     position: 2,
   }, expect.any(String), '1', expect.any(Object));
 });
+it('says why Add reference run is unavailable at the reference limit', async () => {
+  vi.mocked(experimentActionsAPI.references).mockResolvedValue({
+    data: { references: [], total: 12, limit: 20, offset: 0 },
+    etag: `"experiment:${id}:1"`,
+  });
+  renderWithProviders(<ExperimentReferences experiment={experiment} active />);
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Reference runs' })).toHaveTextContent(
+      'An experiment can have at most 12 active references. Remove one to add another.'
+    )
+  );
+  expect(screen.getByRole('button', { name: 'Add reference run' })).toBeDisabled();
+});
 it('names what a follow-up copies and what stays with the source', async () => {
   renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
   const user = userEvent.setup();

@@ -343,6 +343,26 @@ it('clears assignment editors and denied run data after a successful load', asyn
   expect(screen.queryByRole('button', { name: 'Compare 3 runs' })).toBeNull();
 });
 
+it('says in the row why a running or archived run cannot be unassigned', async () => {
+  auth.principal = { active_workspace: { role: 'scientist' } };
+  serveRuns([
+    run(1),
+    { ...run(2), status: RunStatus.RUNNING },
+    { ...run(3), status: RunStatus.ARCHIVED },
+  ]);
+  const user = userEvent.setup();
+  renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+  await user.click(await screen.findByRole('tab', { name: 'Runs' }));
+  await screen.findByRole('link', { name: 'Run 1' });
+
+  const [completed, running, archived] = runRows();
+  expect(within(completed).getByRole('button', { name: 'Unassign Run 1' })).toBeEnabled();
+  expect(running).toHaveTextContent('Unassign after the run ends');
+  expect(within(running).queryByRole('button', { name: 'Unassign Run 2' })).toBeNull();
+  expect(archived).toHaveTextContent('Archived runs cannot be unassigned');
+  expect(within(archived).queryByRole('button', { name: 'Unassign Run 3' })).toBeNull();
+});
+
 it('warns when a run refetch fails and recovers through Retry', async () => {
   const user = userEvent.setup();
   renderWithProviders(

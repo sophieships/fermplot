@@ -224,22 +224,22 @@ export function DesignFactorsPanel({
                   </Button>
                 ) : (
                   <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={
-                        !snapshot.data.factors.some((factor) => !factor.retired_at) || !catalog.data
-                      }
-                      onClick={() =>
-                        begin(
-                          snapshot.data.factors
-                            .filter((factor) => !factor.retired_at)
-                            .map((factor) => factorDraft(factor))
-                        )
-                      }
-                    >
-                      Edit page
-                    </Button>
+                    {snapshot.data.factors.some((factor) => !factor.retired_at) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!catalog.data}
+                        onClick={() =>
+                          begin(
+                            snapshot.data.factors
+                              .filter((factor) => !factor.retired_at)
+                              .map((factor) => factorDraft(factor))
+                          )
+                        }
+                      >
+                        Edit page
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       disabled={atCapacity || !catalog.data}
