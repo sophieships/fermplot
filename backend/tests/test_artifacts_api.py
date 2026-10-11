@@ -122,6 +122,32 @@ def test_every_kind_survives_create_version_refresh_and_archive_unchanged(artifa
         assert (head["payload_hash"], head["payload"]) == frozen[name][1:]
 
 
+def test_the_listing_counts_what_each_head_definition_covers(artifact_study):
+    runs = len(artifact_study.run_ids)
+    chart_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
+    table_id = _created_artifact(artifact_study, _table_spec(artifact_study))
+    kpi_id = _created_artifact(artifact_study, _kpi_spec(artifact_study))
+    cited = _detail(artifact_study, chart_id)["head_materialization"]["id"]
+    narrative_id = _created_artifact(artifact_study, _markdown_spec(cited))
+
+    listed = artifact_study.client.get("/api/artifacts", params={"limit": 100})
+    assert listed.status_code == 200, listed.text
+    scopes = {UUID(item["id"]): item["scope"] for item in listed.json()["items"]}
+    assert scopes[chart_id] == {
+        "run_count": runs, "metric_count": 1, "response_count": None, "citation_count": None
+    }
+    assert scopes[table_id] == {
+        "run_count": runs, "metric_count": None, "response_count": None, "citation_count": None
+    }
+    assert scopes[kpi_id] == {
+        "run_count": runs, "metric_count": None, "response_count": 1, "citation_count": None
+    }
+    assert scopes[narrative_id] == {
+        "run_count": None, "metric_count": None, "response_count": None, "citation_count": 1
+    }
+    assert _detail(artifact_study, kpi_id)["artifact"]["scope"] == scopes[kpi_id]
+
+
 def test_table_and_kpi_kinds_never_read_an_observation_table(artifact_study):
     from app.db import database as database_module
 
