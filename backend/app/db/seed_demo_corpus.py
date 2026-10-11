@@ -34,6 +34,7 @@ from typing import Any, Protocol
 
 from app.core.csv_processor import CSVProcessor
 from app.db.ensure_demo_workspace import demo_workspace_slug
+from app.db.reprocess_uploads import IN_FLIGHT_JOB_STATUSES
 
 DEFAULT_BASE_URL = "https://alpha.fermplot.com"
 DEFAULT_SSH_HOST = "fermplot-alpha"
@@ -66,7 +67,6 @@ DEFAULT_PACE_SECONDS = 13.0
 DEFAULT_RETRY_AFTER_SECONDS = 60.0
 MAX_RATE_LIMIT_RETRIES = 4
 RUN_PAGE_LIMIT = 200
-IN_FLIGHT_JOB_STATUSES = frozenset({"pending", "running"})
 DEFAULT_INGESTION_POLL_SECONDS = 5.0
 DEFAULT_INGESTION_TIMEOUT_SECONDS = 10 * 60
 
