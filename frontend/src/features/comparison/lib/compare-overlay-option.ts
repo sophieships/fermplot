@@ -211,7 +211,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
 
   const plotted = axes.flat();
   const xDomain = cohortXDomain(plotted) ?? input.xDomain;
-  const events = plotted.every((panel) => panel.canUseRunAnnotations)
+  const events = plotted.some((panel) => panel.canUseRunAnnotations)
     ? overlayEventSeries(input)
     : undefined;
 
