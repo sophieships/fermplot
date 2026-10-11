@@ -1,4 +1,4 @@
-"""Admit unit edits to the audit log.
+"""Admit unit and system-setting edits to the audit log.
 
 Revision ID: admin_audit_targets_20261011_01
 Revises: projected_instants_20261011_01
@@ -31,9 +31,9 @@ def _audit_targets(values: tuple[str, ...]) -> None:
 
 
 def upgrade() -> None:
-    """Add the unit audit target."""
+    """Add the unit and system-setting audit targets."""
     op.execute("SET LOCAL lock_timeout = '5s'")
-    _audit_targets((*PREVIOUS_TARGET_TYPES, "unit"))
+    _audit_targets((*PREVIOUS_TARGET_TYPES, "system_setting", "unit"))
 
 
 def downgrade() -> None:
