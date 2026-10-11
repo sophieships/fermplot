@@ -189,6 +189,10 @@ class APIClient {
         fetch(interceptedConfig.url, {
           ...interceptedConfig,
           signal: combineSignals(controller.signal, interceptedConfig.signal),
+        }).catch((error: unknown) => {
+          // Fetch rejects with a TypeError only when no response arrived; its message
+          // differs per engine (WebKit says "Load failed").
+          throw error instanceof TypeError ? new NetworkError('Network request failed', error) : error;
         }),
         timeoutPromise,
       ]);
@@ -209,20 +213,7 @@ class APIClient {
 
       return interceptedResponse;
     } catch (error) {
-      const interceptedError = await interceptors.applyErrorInterceptors(
-        error as Error,
-        interceptedConfig
-      );
-
-      if (interceptedError instanceof APIError || interceptedError instanceof TimeoutError) {
-        throw interceptedError;
-      }
-
-      if (interceptedError instanceof TypeError && interceptedError.message.includes('fetch')) {
-        throw new NetworkError('Network request failed', interceptedError);
-      }
-
-      throw interceptedError;
+      throw await interceptors.applyErrorInterceptors(error as Error, interceptedConfig);
     } finally {
       cancelTimeout();
     }
