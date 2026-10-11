@@ -762,9 +762,9 @@ describe('CompareView', () => {
     expect(screen.getByTestId('metric-panel')).toHaveTextContent('1 of 2 runs');
   });
 
-  it('stops offering Add runs at the cap and says why', async () => {
+  it.each([12, 13])('stops offering Add runs with %i runs and says why', async (count) => {
     const ids = Array.from(
-      { length: 12 },
+      { length: count },
       (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
     );
     mockSearchParams = new URLSearchParams(`runs=${ids.join(',')}`);

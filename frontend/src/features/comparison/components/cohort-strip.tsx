@@ -35,7 +35,7 @@ export function CohortStrip({ runs, cap, slotColor, onRemove, onAddRuns }: Cohor
       ))}
       <AddRunsButton onClick={onAddRuns} disabled={full} describedBy={full ? countId : undefined} />
       <span id={countId} className="text-xs whitespace-nowrap text-muted-foreground">
-        {runs.length === cap ? (
+        {full ? (
           <>
             Maximum <span className="font-mono tabular-nums">{cap}</span> runs
           </>
