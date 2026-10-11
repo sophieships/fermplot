@@ -241,6 +241,7 @@ PREVIEW_STORAGE_REFUSALS = {
     "retained_context_limit": "preview_payload_too_large",
     "retained_record_limit": "preview_payload_too_large",
     "retained_source_limit": "preview_payload_too_large",
+    "retained_catalogue_unapproved": "preview_catalogue_changed",
 }
 
 
