@@ -544,3 +544,54 @@ def test_load_sidecar_validates_the_generated_document(tmp_path):
     )
     with pytest.raises(Exception):
         load_sidecar(path)
+
+
+def _sidecar_with(edit) -> StudiesSidecar:
+    document = _sidecar().model_dump()
+    edit(document)
+    return StudiesSidecar.model_validate(document)
+
+
+def test_study_plan_refuses_a_non_finite_condition_before_any_command():
+    def nan_recorded(document):
+        document["studies"][0]["units"][0]["recorded"]["Temp"] = float("nan")
+
+    sidecar = _sidecar_with(nan_recorded)
+    api = FakeStudyApi()
+    runs = resolve_corpus_runs(api, sidecar)
+    with pytest.raises(ValueError, match="decimal strings"):
+        build_study_plan(sidecar, runs, {"metrics": METRIC_IDS, "units": UNIT_IDS})
+    assert all(call[0] == "GET" for call in api.calls)
+
+
+def test_apply_study_plan_refuses_two_studies_binding_one_run_before_any_command(tmp_path):
+    def camp_binds_demo_run(document):
+        document["studies"][1]["units"][0]["corpus_run_key"] = "demo:U01"
+
+    sidecar = _sidecar_with(camp_binds_demo_run)
+    api = FakeStudyApi()
+    plan = build_study_plan(
+        sidecar, resolve_corpus_runs(api, sidecar), {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    )
+    path = tmp_path / "journal.json"
+    journal = Journal(path, {"plan_digest": "d", "mode": "studies"})
+    with pytest.raises(ValueError, match="demo and camp both bind run"):
+        apply_study_plan(api, plan, journal)
+    assert all(call[0] == "GET" for call in api.calls)
+    assert journal.data["steps"] == {}
+    assert not path.exists()
+
+
+def test_apply_study_plan_lets_studies_share_a_reference_run(tmp_path):
+    def camp_references_demo_reference(document):
+        document["studies"][1]["references"] = [
+            {"corpus_run_key": "history:X-0001", "label": "Reference", "position": 1}
+        ]
+
+    sidecar = _sidecar_with(camp_references_demo_reference)
+    api = FakeStudyApi()
+    plan = build_study_plan(
+        sidecar, resolve_corpus_runs(api, sidecar), {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    )
+    results = apply_study_plan(api, plan, Journal(tmp_path / "j.json", {"plan_digest": "d"}))
+    assert [r["references"] for r in results] == [1, 1]

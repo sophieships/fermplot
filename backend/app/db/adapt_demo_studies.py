@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import time
+import uuid
 from collections import defaultdict
 from pathlib import Path
 
@@ -544,6 +545,10 @@ def _study_commands(study: StudyDefinition, runs: dict[str, dict], catalog: dict
                     **_condition_value(value),
                 }
             )
+    if conditions:
+        ConditionBatch.model_validate(
+            {"assignments": _condition_assignments(conditions, *_placeholder_ids(study))}
+        )
     references = [
         {
             "run_id": runs[reference.corpus_run_key]["id"],
@@ -589,6 +594,33 @@ def _study_commands(study: StudyDefinition, runs: dict[str, dict], catalog: dict
     }
 
 
+def _placeholder_ids(study: StudyDefinition) -> tuple[dict[str, str], dict[str, str]]:
+    def identity(kind: str, name: str) -> str:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"study:{study.key}:{kind}:{name}"))
+
+    return (
+        {unit.label: identity("unit", unit.label) for unit in study.units},
+        {factor.name: identity("factor", factor.name) for factor in study.factors},
+    )
+
+
+def _condition_assignments(
+    conditions: list[dict], unit_ids: dict[str, str], factor_ids: dict[str, str]
+) -> list[dict]:
+    assignments = []
+    for cell in conditions:
+        assignment = {
+            "unit_id": unit_ids[cell["unit_label"]],
+            "factor_id": factor_ids[cell["factor"]],
+            "kind": cell["kind"],
+        }
+        for field in ("value_numeric", "value_categorical", "provenance"):
+            if field in cell:
+                assignment[field] = cell[field]
+        assignments.append(assignment)
+    return assignments
+
+
 def _catalog_id(table: dict[str, str], key: str, what: str, study_key: str) -> str:
     try:
         return table[key]
@@ -603,6 +635,15 @@ def apply_study_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[
     results = []
     existing = api.page("/api/experiments", "experiments")
     runs = {run["id"]: run for run in api.page("/api/runs", "runs")}
+    bound_by: dict[str, str] = {}
+    for study in plan:
+        for run in study["runs"]:
+            other = bound_by.setdefault(run["id"], study["key"])
+            if other != study["key"]:
+                raise ValueError(
+                    f"Studies {other} and {study['key']} both bind run {run['id']}; "
+                    "a run belongs to one study"
+                )
     for study in plan:
         prefix = f"study:{study['key']}"
         saved = journal.data["steps"].get(prefix + ":create", {})
@@ -665,17 +706,7 @@ def _apply_study(
         )
     if study["conditions"]:
         factor_ids = {f["name"]: f["id"] for f in api.page(path + "/factors", "factors")}
-        assignments = []
-        for cell in study["conditions"]:
-            assignment = {
-                "unit_id": unit_ids[cell["unit_label"]],
-                "factor_id": factor_ids[cell["factor"]],
-                "kind": cell["kind"],
-            }
-            for field in ("value_numeric", "value_categorical", "provenance"):
-                if field in cell:
-                    assignment[field] = cell[field]
-            assignments.append(assignment)
+        assignments = _condition_assignments(study["conditions"], unit_ids, factor_ids)
         ConditionBatch.model_validate({"assignments": assignments})
         journal.command(
             api,
