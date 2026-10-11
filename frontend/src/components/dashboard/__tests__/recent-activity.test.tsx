@@ -149,6 +149,22 @@ describe('RecentActivity', () => {
     expect(timestamps.every((timestamp) => timestamp >= '2026-08-11')).toBe(true);
   });
 
+  it('prints each timestamp in the en-GB form and an unparseable one as a dash', () => {
+    mocks.activity.runs = [
+      run('r1', 'Fed-batch A', '2025-02-19T12:00:00Z'),
+      run('r2', 'Fed-batch B', 'not-a-date'),
+    ];
+    render(<RecentActivity />);
+
+    const timeOf = (name: string) =>
+      screen
+        .getAllByRole('listitem')
+        .find((item) => item.textContent?.includes(name))
+        ?.querySelector('time')?.textContent;
+    expect(timeOf('Fed-batch A')).toMatch(/^19 Feb 2025, \d{2}:\d{2} .+$/);
+    expect(timeOf('Fed-batch B')).toBe('--');
+  });
+
   it('renders an analysis run with no run to link to as plain text', () => {
     mocks.activity.analysisRuns = [analysisRun('a1', '2026-08-13T08:00:00Z', { run_id: null })];
     render(<RecentActivity />);
