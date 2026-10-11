@@ -60,7 +60,7 @@ describe('RunsTable pages', () => {
     expect(cells[1]).toHaveTextContent('mAb-1 · Basel');
     expect(cells[2]).toHaveTextContent('Aborted');
     expect(cells[3]).toHaveTextContent('15 Jan 2024');
-    expect(cells[4]).toHaveTextContent('1 d 12 h');
+    expect(cells[4]).toHaveTextContent('36 h');
     expect(
       within(missing)
         .getAllByRole('cell')
