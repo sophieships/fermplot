@@ -46,7 +46,7 @@ export function KeyboardShortcutsModal() {
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Keyboard Shortcuts</DialogTitle>
+          <DialogTitle>Keyboard shortcuts</DialogTitle>
           {/* sr-only, not removed: Radix warns when a Dialog has no Description. */}
           <DialogDescription className="sr-only">
             Keyboard shortcuts, grouped by category.

@@ -115,7 +115,7 @@ export default function AccessRequestsView(): React.ReactElement {
 
   return (
     <PageContainer className="flex flex-col gap-6">
-      <PageHeader title="Access Requests" />
+      <PageHeader title="Access requests" />
 
       <Tabs value={status} onValueChange={(value) => setStatus(value as AccessRequestStatus)}>
         <TabsList>

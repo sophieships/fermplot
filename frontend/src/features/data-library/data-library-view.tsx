@@ -170,7 +170,7 @@ function DataLibraryContent(): React.ReactElement {
   return (
     <PageContainer className="space-y-6">
       <PageHeader
-        title="Data Library"
+        title="Data library"
         actions={
           <>
             <Button asChild variant="outline" size="sm">

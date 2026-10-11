@@ -69,7 +69,7 @@ describe('route group layouts', () => {
     render(<NotFound />);
 
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    expect(screen.getByText('Page Not Found')).toBeInTheDocument();
+    expect(screen.getByText('Page not found')).toBeInTheDocument();
   });
 
   it('declares every font variable on <html> so Tailwind preflight can read them', () => {

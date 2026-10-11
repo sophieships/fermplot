@@ -373,7 +373,7 @@ export default function FileUpload({
               htmlFor="file-kind-select"
               className="block text-sm font-medium text-foreground mb-1"
             >
-              File Kind
+              File kind
             </label>
             <select
               id="file-kind-select"
@@ -394,7 +394,7 @@ export default function FileUpload({
               htmlFor="timezone-select"
               className="block text-sm font-medium text-foreground mb-1"
             >
-              Data Timezone
+              Data timezone
             </label>
             <select
               id="timezone-select"
@@ -610,7 +610,7 @@ function ResolutionStatusDisplay({
 
   return (
     <div className="mt-4 border-t border-current/25 pt-3 text-xs">
-      <div className="font-medium mb-2">Metric Resolution</div>
+      <div className="font-medium mb-2">Metric resolution</div>
       {hasAutoCreated && (
         <div className="mb-2">
           <span className="font-medium">Auto-created:</span> {status.auto_created.join(', ')}

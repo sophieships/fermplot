@@ -245,7 +245,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Assay Results</CardTitle>
+          <CardTitle>Assay results</CardTitle>
         </CardHeader>
         <CardContent>
           {!loading && !error && (samplesTruncated || resultsTruncated) && (

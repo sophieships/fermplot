@@ -24,7 +24,7 @@ export function ExperimentNotFound() {
         href="/experiments"
         className="text-primary underline underline-offset-4 hover:text-primary/80"
       >
-        Back to Experiments
+        Back to experiments
       </Link>
     </div>
   );

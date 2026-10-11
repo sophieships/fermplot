@@ -53,7 +53,7 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
         {summary}
         <Button asChild variant="link" size="sm" className="h-auto p-0">
           <Link href={`/runs/${runId}?tab=analysis`} data-testid="open-analysis-tab">
-            Open Analysis
+            Open analysis
           </Link>
         </Button>
       </dd>
@@ -107,13 +107,13 @@ export function OverviewTab({ run }: { run: RunDetail }) {
               <dd className={detailValueClassName}>{run.timezone ?? '--'}</dd>
             </div>
             <div className={detailItemClassName}>
-              <dt className={detailLabelClassName}>Start Time</dt>
+              <dt className={detailLabelClassName}>Start time</dt>
               <dd className={detailValueClassName} title={timestampTitle(run.run_start_ts_utc)}>
                 {formatTimestamp(run.run_start_ts_utc)}
               </dd>
             </div>
             <div className={detailItemClassName}>
-              <dt className={detailLabelClassName}>End Time</dt>
+              <dt className={detailLabelClassName}>End time</dt>
               <dd className={detailValueClassName} title={timestampTitle(run.run_end_ts_utc)}>
                 {formatTimestamp(run.run_end_ts_utc)}
               </dd>

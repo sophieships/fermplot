@@ -379,7 +379,7 @@ describe('Upload into a planned unit', () => {
     );
     const first = lastUploadCall();
     expect(screen.getByRole('button', { name: 'Remove data.csv' })).toBeDisabled();
-    expect(screen.getByLabelText('File Kind')).toBeDisabled();
+    expect(screen.getByLabelText('File kind')).toBeDisabled();
     expect(screen.getByRole('radio', { name: /Reactor A/ })).toBeDisabled();
     expect(screen.getByRole('radio', { name: 'A new run on its own' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Upload into planned unit' })).toBeDisabled();

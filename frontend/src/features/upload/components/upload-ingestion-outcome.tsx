@@ -20,7 +20,7 @@ export function UploadQueuedAlert({
       <AlertDescription className="block">
         <p>
           {acceptedUpload.filename} is safely stored. You can leave this page; its durable progress
-          remains in Recent uploads and the Data Library.
+          remains in Recent uploads and the data library.
         </p>
         {acceptedUpload.destination && (
           <>
@@ -94,7 +94,7 @@ export function UploadIngestionFailureAlert({
             </button>
           )}
           <Link href="/data-library" className="font-medium underline underline-offset-4">
-            Open Data Library
+            Open data library
           </Link>
         </div>
       </AlertDescription>

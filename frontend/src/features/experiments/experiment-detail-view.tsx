@@ -140,7 +140,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
             <Button variant="outline" size="sm" asChild>
               <Link href={experimentRunsHref(experiment.id)}>
                 <IconRoute2 aria-hidden="true" />
-                View in Runs
+                View in runs
               </Link>
             </Button>
           </div>

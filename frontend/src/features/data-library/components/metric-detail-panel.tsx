@@ -18,8 +18,8 @@ interface MetricDetailPanelProps {
 }
 
 const CATEGORY_LABELS: Record<MeasurementCategory, string> = {
-  process_variable: 'Process Variable',
-  offline_assay: 'Offline Assay',
+  process_variable: 'Process variable',
+  offline_assay: 'Offline assay',
   calculated: 'Calculated',
   derived: 'Derived',
 };
@@ -84,7 +84,7 @@ export function MetricDetailPanel({
                   disabled={isReviewing}
                 >
                   <IconCheck className="h-4 w-4 mr-2" />
-                  Mark Reviewed
+                  Mark reviewed
                 </Button>
               )}
               <Button variant="outline" size="sm" onClick={() => onEdit(metric)}>
@@ -106,7 +106,7 @@ export function MetricDetailPanel({
           {!metric.is_reviewed && (
             <Badge variant="outline" className="border-warning/30 bg-warning-bg text-warning">
               <IconAlertCircle className="h-3 w-3 mr-1" />
-              Needs Review
+              Needs review
             </Badge>
           )}
           {metric.is_reviewed && (
@@ -133,18 +133,18 @@ export function MetricDetailPanel({
           <div>
             <dt className="text-muted-foreground">Type</dt>
             <dd className="font-medium">
-              {metric.is_timeseries ? 'Time Series' : 'Point Measurement'}
+              {metric.is_timeseries ? 'Time series' : 'Point measurement'}
             </dd>
           </div>
           {metric.molar_mass != null && (
             <div>
-              <dt className="text-muted-foreground">Molar Mass</dt>
+              <dt className="text-muted-foreground">Molar mass</dt>
               <dd className="font-medium">{metric.molar_mass} g/mol</dd>
             </div>
           )}
           {(metric.validation_min != null || metric.validation_max != null) && (
             <div>
-              <dt className="text-muted-foreground">Valid Range</dt>
+              <dt className="text-muted-foreground">Valid range</dt>
               <dd className="font-medium">
                 {metric.validation_min != null ? metric.validation_min : '-∞'} to{' '}
                 {metric.validation_max != null ? metric.validation_max : '∞'}
@@ -155,7 +155,7 @@ export function MetricDetailPanel({
       </section>
 
       <section>
-        <h3 className="text-sm font-medium mb-2">Alternative Names</h3>
+        <h3 className="text-sm font-medium mb-2">Alternative names</h3>
         {metric.alternative_names.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {metric.alternative_names.map((name) => (

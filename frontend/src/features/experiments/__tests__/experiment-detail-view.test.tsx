@@ -163,7 +163,7 @@ describe('Experiment page', () => {
     );
     const facts = screen.getByTestId('experiment-detail-facts');
     expect(facts).toHaveTextContent('3 runs');
-    expect(screen.getByRole('link', { name: 'View in Runs' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'View in runs' })).toHaveAttribute(
       'href',
       `/runs?experiment_id=${experimentId}`
     );
@@ -260,7 +260,7 @@ describe('Experiment page', () => {
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
     expect(await screen.findByText('Experiment not found')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to Experiments' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Back to experiments' })).toHaveAttribute(
       'href',
       '/experiments'
     );

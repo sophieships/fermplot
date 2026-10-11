@@ -76,7 +76,7 @@ export function DestinationUploadFailureAlert({
               Check Recent uploads
             </a>
             <Link href="/data-library" className="text-sm font-medium underline underline-offset-4">
-              Open Data Library
+              Open data library
             </Link>
           </div>
         </AlertDescription>

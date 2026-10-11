@@ -74,7 +74,7 @@ export function EventsTab({ runId }: { runId: string }) {
           <TableHead>Type</TableHead>
           <TableHead>Timestamp</TableHead>
           <TableHead>Description</TableHead>
-          <TableHead>Created By</TableHead>
+          <TableHead>Created by</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>

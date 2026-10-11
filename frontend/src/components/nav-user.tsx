@@ -143,8 +143,8 @@ export function NavUser(): React.ReactElement {
                   {principalInitials}
                 </AvatarFallback>
               </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{principal.display_name}</span>
+              <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                <span className="font-medium break-words">{principal.display_name}</span>
                 {principal.email && (
                   <span className="text-muted-foreground truncate text-xs">{principal.email}</span>
                 )}
