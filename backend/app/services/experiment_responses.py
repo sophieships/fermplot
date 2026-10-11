@@ -1,10 +1,11 @@
 """Atomic response definition authoring with immutable spec versions."""
 
+from collections.abc import Collection
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, Select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -59,6 +60,21 @@ def latest_spec_version(db: Session, response_id: UUID) -> ExperimentResponseSpe
         .order_by(ExperimentResponseSpecVersion.version.desc())
         .limit(1)
     ).scalar_one()
+
+
+def latest_spec_versions(
+    response_ids: Collection[UUID],
+) -> Select[tuple[ExperimentResponseSpecVersion]]:
+    """Select the active (highest) spec version of each named response, one row apiece."""
+    return (
+        select(ExperimentResponseSpecVersion)
+        .where(ExperimentResponseSpecVersion.response_id.in_(response_ids))
+        .distinct(ExperimentResponseSpecVersion.response_id)
+        .order_by(
+            ExperimentResponseSpecVersion.response_id,
+            ExperimentResponseSpecVersion.version.desc(),
+        )
+    )
 
 
 def check_response_visibility(

@@ -7,7 +7,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import no_store_route, planning_command_errors, preparation_errors
+from app.api.command_routes import (
+    no_store_route, planning_command_errors, preparation_errors, run_scoped_command,
+)
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import active_workspace, require_workspace_scientist
 from app.core.capabilities import require_capability_enabled
@@ -28,7 +30,7 @@ from app.schemas.delegated_credentials import (
     DelegatedCredentialSummary,
 )
 from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandRequest, CommandResult, execute_command
+from app.services.command_receipts import CommandRequest, CommandResult
 from app.services.delegated_credentials import (
     DelegatedCredentialLimitReached,
     create_credential,
@@ -149,22 +151,22 @@ def post_api_token(
         )
 
     try:
-        with planning_command_errors():
-            outcome = execute_command(
-                db,
-                actor=actor,
-                audit=AuditContext.from_request(request, actor),
-                minimum_role=MANAGEMENT_ROLE,
-                capability="agent_access",
-                request=CommandRequest(
-                    operation="delegated_credential.create",
-                    idempotency_key=key,
-                    path={},
-                    body=body.model_dump(mode="json"),
-                ),
-                handler=handler,
-                check_visibility=lambda: None,
-            )
+        outcome = run_scoped_command(
+            request,
+            db,
+            actor,
+            CommandRequest(
+                operation="delegated_credential.create",
+                idempotency_key=key,
+                path={},
+                body=body.model_dump(mode="json"),
+            ),
+            handler=handler,
+            check_visibility=lambda: None,
+            minimum_role=MANAGEMENT_ROLE,
+            capability="agent_access",
+            errors=planning_command_errors,
+        )
     except DelegatedCredentialLimitReached as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=CREDENTIAL_LIMIT_DETAIL

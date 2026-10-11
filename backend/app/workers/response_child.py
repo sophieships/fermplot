@@ -33,6 +33,7 @@ from app.db.transaction_budget import TransactionBudgetExceeded, transaction_bud
 from app.models.domain import Experiment, ExperimentResponseSpecVersion, ResponseJob, Run
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.command_receipts import is_bounded_wait_error
+from app.services.experiment_responses import latest_spec_version
 from app.services.initiating_authority import restore_initiating_authority
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
 from app.services.retained_execution import (
@@ -235,13 +236,7 @@ def _resolve_attempt(control: Engine, claimed: ClaimedAttempt):
         if plan is None or plan.registration.id != job.plan_registration_id:
             raise AttemptRefused("plan_changed")
         version = db.get(ExperimentResponseSpecVersion, job.spec_version_id)
-        latest = db.execute(
-            select(ExperimentResponseSpecVersion.id)
-            .where(ExperimentResponseSpecVersion.response_id == job.response_id)
-            .order_by(ExperimentResponseSpecVersion.version.desc())
-            .limit(1)
-        ).scalar_one()
-        if version is None or latest != version.id:
+        if version is None or latest_spec_version(db, job.response_id).id != version.id:
             raise AttemptRefused("spec_version_stale")
         spec = ScientificSpecV1.model_validate_json(json.dumps(version.spec))
         catalogue_plan = registered_plan(plan.registration)

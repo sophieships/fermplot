@@ -21,12 +21,12 @@ from app.schemas.common import CommandReceiptRead
 from app.services.audit_context import AuditContext
 from app.services.artifacts import InputsChanged
 from app.services.command_receipts import (
+    _execute_command,
     CommandBusyError,
     CommandContext,
     CommandOutcome,
     CommandRequest,
     CommandResult,
-    execute_command,
     IdempotencyKeyMismatchError,
     PreconditionFailedError,
     PreconditionRequiredError,
@@ -261,12 +261,16 @@ def run_scoped_command(
     handler: Callable[[CommandContext], CommandResult],
     check_visibility: Callable[[], None],
     minimum_role: str,
-    capability: CapabilityName,
+    capability: CapabilityName | None,
     errors: ErrorPolicy,
 ) -> CommandOutcome:
-    """Forward a command and request attribution under its domain's HTTP error policy."""
+    """Forward a command and request attribution under its domain's HTTP error policy.
+
+    A null capability is reserved for the one control command that stays available while
+    its capability is disabled.
+    """
     with errors():
-        return execute_command(
+        return _execute_command(
             db,
             capability=capability,
             actor=actor,

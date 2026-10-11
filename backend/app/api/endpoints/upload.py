@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.api.command_routes import command_errors
+from app.api.command_routes import command_errors, run_scoped_command
 from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     active_workspace,
@@ -76,7 +76,6 @@ from app.services.command_receipts import (
     CommandRequest,
     CommandResult,
     ExperimentResultReference,
-    execute_command,
 )
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.retained_storage import (
@@ -790,30 +789,30 @@ def _queue_destination_upload(
         )
 
     try:
-        with command_errors():
-            outcome = execute_command(
-                db,
-                actor=actor,
-                audit=AuditContext.from_request(request, actor),
-                minimum_role="technician",
-                capability="planning",
-                request=command,
-                handler=handler,
-                check_visibility=lambda: check_destination_visibility(
-                    db, workspace_id, destination
-                ),
-            )
-            committed = not outcome.replayed
-            receipt = outcome.receipt
-            apply_receipt_headers(response, receipt, replayed=outcome.replayed)
-            payload = UploadDestinationAccepted(
-                receipt_id=receipt.id,
-                job_id=receipt.result_id,
-                destination=destination,
-                expected_record_revision=str(receipt.result_record_revision),
-                expected_context_revision=str(receipt.result_context_revision),
-            )
-            return payload, stored_path
+        outcome = run_scoped_command(
+            request,
+            db,
+            actor,
+            command,
+            handler=handler,
+            check_visibility=lambda: check_destination_visibility(
+                db, workspace_id, destination
+            ),
+            minimum_role="technician",
+            capability="planning",
+            errors=command_errors,
+        )
+        committed = not outcome.replayed
+        receipt = outcome.receipt
+        apply_receipt_headers(response, receipt, replayed=outcome.replayed)
+        payload = UploadDestinationAccepted(
+            receipt_id=receipt.id,
+            job_id=receipt.result_id,
+            destination=destination,
+            expected_record_revision=str(receipt.result_record_revision),
+            expected_context_revision=str(receipt.result_context_revision),
+        )
+        return payload, stored_path
     finally:
         if not committed:
             _cleanup_upload_file(stored_path, workspace_id, file_id)

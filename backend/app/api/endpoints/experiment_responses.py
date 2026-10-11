@@ -53,17 +53,14 @@ from app.services.response_history import (
     check_history_visibility, read_response_history, read_response_diff,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import (
-    CommandOutcome,
-    CommandRequest,
-    execute_response_job_cancellation,
-)
+from app.services.command_receipts import CommandOutcome, CommandRequest
 
 
 from app.schemas.study_summary import PreparedSummary, SummaryOptions
 from app.schemas.experiment_design import ConditionKindInput
-from app.services.experiment_responses import check_response_visibility, edit_responses
+from app.services.experiment_responses import (
+    check_response_visibility, edit_responses, latest_spec_versions,
+)
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import read_study_matrix
 from app.services.study_summary import read_study_summary
@@ -128,21 +125,6 @@ def _job_visibility(
     visible_job(db, active_workspace(actor).id, job_id)
 
 
-def _latest_versions(
-    db: Session, response_ids: list[UUID]
-) -> dict[UUID, ExperimentResponseSpecVersion]:
-    latest = (
-        select(ExperimentResponseSpecVersion)
-        .where(ExperimentResponseSpecVersion.response_id.in_(response_ids))
-        .distinct(ExperimentResponseSpecVersion.response_id)
-        .order_by(
-            ExperimentResponseSpecVersion.response_id,
-            ExperimentResponseSpecVersion.version.desc(),
-        )
-    )
-    return {row.response_id: row for row in db.execute(latest).scalars()}
-
-
 def _response_read(
     row: ExperimentResponseDefinition, version: ExperimentResponseSpecVersion
 ) -> ResponseDefinitionRead:
@@ -203,7 +185,10 @@ def get_responses(
         .limit(limit)
         .all()
     )
-    versions = _latest_versions(db, [row.id for row in rows])
+    versions = {
+        version.response_id: version
+        for version in db.scalars(latest_spec_versions([row.id for row in rows]))
+    }
     return ResponseListResponse(
         responses=[_response_read(row, versions[row.id]) for row in rows],
         total=total,
@@ -453,21 +438,23 @@ def post_cancel(
     db: Session = Depends(get_db),
 ):
     """Cancel a job at its expected control revision; a terminal job is a successful no-op."""
-    with planning_command_errors():
-        outcome = execute_response_job_cancellation(
-            db,
-            actor=actor,
-            audit=AuditContext.from_request(request, actor),
-            request=CommandRequest(
-                operation="response_job.cancel",
-                idempotency_key=key,
-                path={"job_id": str(job_id)},
-                body={},
-                precondition=if_match,
-            ),
-            handler=lambda context: cancel_job(db, context, job_id),
-            check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
-        )
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation="response_job.cancel",
+            idempotency_key=key,
+            path={"job_id": str(job_id)},
+            body={},
+            precondition=if_match,
+        ),
+        handler=lambda context: cancel_job(db, context, job_id),
+        check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
+        minimum_role="scientist",
+        capability=None,
+        errors=planning_command_errors,
+    )
     return _job_receipt(response, outcome)
 
 

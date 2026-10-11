@@ -21,6 +21,7 @@ from app.core.payload_limits import ARTIFACT_SPEC_BYTES
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as ARTIFACT_PAYLOAD_BYTES
 from app.models.base import Base
 from app.models.core import vocabulary_check
+from app.models.responses import INITIATING_AUTHORITY_CHECK
 
 
 class ArtifactKind(StrEnum):
@@ -125,17 +126,10 @@ def _artifact_edge_shape() -> str:
 
 
 _ARTIFACT_EDGE_SHAPE = _artifact_edge_shape()
-_ARTIFACT_AUTHORITY = (
-    "(credential_kind = 'session' AND principal_type = 'user' AND session_id IS NOT NULL "
-    "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL) OR "
-    "(credential_kind = 'api_key' AND principal_type = 'service' AND session_id IS NULL "
-    "AND credential_expires_at IS NULL AND api_key_fingerprint IS NOT NULL "
-    "AND api_key_fingerprint ~ '^[0-9a-f]{64}$') OR "
-    "(credential_kind = 'development' AND session_id IS NULL "
-    "AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL) OR "
+_ARTIFACT_AUTHORITY = INITIATING_AUTHORITY_CHECK + (
     # An agent acting under a human's delegation attributes the work to that human
     # and carries the delegation's own expiry, with no session and no api key.
-    "(credential_kind = 'delegated' AND principal_type = 'user' AND session_id IS NULL "
+    " OR (credential_kind = 'delegated' AND principal_type = 'user' AND session_id IS NULL "
     "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL)"
 )
 

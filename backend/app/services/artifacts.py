@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
@@ -58,6 +58,7 @@ from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.experiment_responses import latest_spec_versions
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 
@@ -220,26 +221,14 @@ def read_input_vector(
     active: dict[UUID, UUID] = {}
     retired: set[UUID] = set()
     if responses:
-        newest = (
-            select(
-                ExperimentResponseSpecVersion.response_id,
-                func.max(ExperimentResponseSpecVersion.version).label("version"),
-            )
-            .where(ExperimentResponseSpecVersion.response_id.in_(responses))
-            .group_by(ExperimentResponseSpecVersion.response_id)
-            .subquery()
-        )
+        newest = latest_spec_versions(responses).subquery()
         response_statement = (
             select(
                 ExperimentResponseSpecVersion.response_id,
                 ExperimentResponseSpecVersion.id,
                 ExperimentResponseDefinition.retired_at,
             )
-            .join(
-                newest,
-                (newest.c.response_id == ExperimentResponseSpecVersion.response_id)
-                & (newest.c.version == ExperimentResponseSpecVersion.version),
-            )
+            .join(newest, newest.c.id == ExperimentResponseSpecVersion.id)
             .join(
                 ExperimentResponseDefinition,
                 ExperimentResponseDefinition.id == ExperimentResponseSpecVersion.response_id,

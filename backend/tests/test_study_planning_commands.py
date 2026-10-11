@@ -4,12 +4,13 @@ from datetime import datetime, timedelta, timezone
 from time import monotonic
 from uuid import uuid4
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 import pytest
 
+from app.api.command_routes import http_errors, run_scoped_command
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     COMPANY_SCIENTIST_USER_ID,
@@ -39,8 +40,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.experiments import ExperimentCreate
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandBusyError, CommandRequest, execute_command
+from app.services.command_receipts import CommandBusyError, CommandRequest
 from app.services.experiments import create_experiment
 from scripts.synth_data.demo_reset import reset_workspace
 
@@ -59,6 +59,8 @@ from tests.planning_fixtures import (
 )
 
 pytestmark = pytest.mark.integration
+
+_REQUEST = Request({"type": "http", "headers": [], "client": None})
 
 
 def test_create_replay_edit_noop_and_activity_commit_as_one(planning):
@@ -336,15 +338,13 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
             return result
 
         with pytest.raises(CommandBusyError):
-            execute_command(
-                db,
-                capability="planning",
-                actor=actor,
-                audit=AuditContext.test(actor),
-                minimum_role="scientist",
-                request=command,
-                check_visibility=lambda: None,
+            run_scoped_command(
+                _REQUEST, db, actor, command,
                 handler=slow_handler,
+                check_visibility=lambda: None,
+                minimum_role="scientist",
+                capability="planning",
+                errors=http_errors,
             )
         assert db.execute(text("SHOW statement_timeout")).scalar_one() == "0"
         db.rollback()
@@ -540,15 +540,13 @@ def test_live_authority_locks_prevent_revocation_during_publication(planning, re
             revoker.rollback()
             return create_experiment(db, context)
 
-        outcome = execute_command(
-            db,
-            capability="planning",
-            actor=actor,
-            audit=AuditContext.test(actor),
-            minimum_role="scientist",
-            request=command,
-            check_visibility=lambda: None,
+        outcome = run_scoped_command(
+            _REQUEST, db, actor, command,
             handler=handler,
+            check_visibility=lambda: None,
+            minimum_role="scientist",
+            capability="planning",
+            errors=http_errors,
         )
         assert outcome.receipt.status_code == 201
     assert _counts(engine) == (1, 1, 1, 1)
@@ -578,15 +576,13 @@ def test_access_expiring_during_command_cannot_publish(planning):
             return result
 
         with pytest.raises(HTTPException) as caught:
-            execute_command(
-                db,
-                capability="planning",
-                actor=actor,
-                audit=AuditContext.test(actor),
-                minimum_role="scientist",
-                request=command,
-                check_visibility=lambda: None,
+            run_scoped_command(
+                _REQUEST, db, actor, command,
                 handler=handler,
+                check_visibility=lambda: None,
+                minimum_role="scientist",
+                capability="planning",
+                errors=http_errors,
             )
         assert caught.value.status_code == 401
     assert _counts(engine) == (0, 0, 0, 0)

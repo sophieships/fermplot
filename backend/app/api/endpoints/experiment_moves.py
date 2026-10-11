@@ -3,7 +3,9 @@
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import batch_validation_route, command_receipt, move_command_errors
+from app.api.command_routes import (
+    batch_validation_route, command_receipt, move_command_errors, run_scoped_command,
+)
 from app.core.authorization import (
     active_workspace, get_authorization_context, require_workspace_scientist,
 )
@@ -14,11 +16,7 @@ from app.schemas.auth import Principal
 from app.schemas.experiment_moves import (
     ExecutionMoveBatch, MoveCommandReceiptRead, MoveExperimentReference, MoveResultRead,
 )
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import (
-    CommandRequest,
-    execute_command,
-)
+from app.services.command_receipts import CommandRequest
 from app.services.experiment_moves import check_move_visibility, move_executions
 
 router = APIRouter(route_class=batch_validation_route())
@@ -48,17 +46,15 @@ def post_moves(
 ):
     """Move stopped executions together using the exact supplied parent revisions."""
     values = body.model_dump(mode="json")
-    with move_command_errors():
-        outcome = execute_command(
-            db,
-            capability="planning", actor=actor, audit=AuditContext.from_request(request, actor),
-            minimum_role="scientist",
-            request=CommandRequest(
-                operation="experiment.runs.move", idempotency_key=key, path={}, body=values,
-            ),
-            check_visibility=lambda: check_move_visibility(db, active_workspace(actor).id, values),
-            handler=lambda context: move_executions(db, context),
-        )
+    outcome = run_scoped_command(
+        request, db, actor,
+        CommandRequest(
+            operation="experiment.runs.move", idempotency_key=key, path={}, body=values,
+        ),
+        handler=lambda context: move_executions(db, context),
+        check_visibility=lambda: check_move_visibility(db, active_workspace(actor).id, values),
+        minimum_role="scientist", capability="planning", errors=move_command_errors,
+    )
     receipt = outcome.receipt
     apply_receipt_headers(response, receipt, replayed=outcome.replayed)
     return command_receipt(
