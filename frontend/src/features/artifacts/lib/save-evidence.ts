@@ -178,7 +178,7 @@ export function resultsEvidenceDraft(selection: ResultsSelection): EvidenceHando
   const chosen = matrix.selection.run_ids;
   if (chosen === null) {
     refusals.push(
-      `This view is showing the study's own cohort, not a chosen run list, so the artifact follows that cohort and moves as runs join or leave it. Enter the ${matrix.resolved_run_ids.length} run IDs on screen under Run IDs to pin the cohort you are looking at.`
+      `This view is showing the experiment's own cohort, not a chosen run list, so the artifact follows that cohort and moves as runs join or leave it. Enter the ${matrix.resolved_run_ids.length} run IDs on screen under Run IDs to pin the cohort you are looking at.`
     );
   }
   const draft: ResponseTableDraft = {

@@ -193,7 +193,7 @@ function selectFile(name = 'data.csv'): void {
 
 async function chooseUnitDestination() {
   fireEvent.click(
-    screen.getByRole('radio', { name: 'A new run bound to a planned unit in a study' })
+    screen.getByRole('radio', { name: 'A new run bound to a planned unit in an experiment' })
   );
   fireEvent.click(await screen.findByRole('radio', { name: /Glucose feed screen/ }));
   fireEvent.click(await screen.findByRole('radio', { name: /Reactor A/ }));
@@ -277,7 +277,7 @@ describe('Upload into a planned unit', () => {
 
     const bound = screen.getByTestId('destination-bound');
     expect(bound).toHaveTextContent('data.csv is now a run in Reactor A of Glucose feed screen');
-    expect(bound).toHaveTextContent('Study revision 4');
+    expect(bound).toHaveTextContent('Experiment revision 4');
     expect(bound).toHaveTextContent('Rows Processed:3');
     expect(bound).toHaveTextContent('Columns Detected:2');
     expect(screen.queryByTestId('upload-destination-review')).toBeNull();
@@ -285,7 +285,7 @@ describe('Upload into a planned unit', () => {
       'href',
       `/runs/${runId}`
     );
-    expect(within(bound).getByRole('link', { name: 'Open study' })).toHaveAttribute(
+    expect(within(bound).getByRole('link', { name: 'Open experiment' })).toHaveAttribute(
       'href',
       `/experiments/${experimentId}`
     );

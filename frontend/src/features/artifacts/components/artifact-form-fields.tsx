@@ -180,7 +180,7 @@ function TableFields({
       />
       <RunChecklist
         legend="Runs"
-        hint="Leave empty to keep the study's own cohort."
+        hint="Leave empty to keep the experiment's own cohort."
         value={draft.runIds}
         onChange={(runIds) => onChange({ runIds })}
       />

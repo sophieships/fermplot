@@ -161,11 +161,11 @@ export function ScreeningPreviewReview({
             {failure.kind === 'rejected'
               ? failure.message
               : failure.kind === 'stale'
-                ? `The study changed since this preview${failure.currentRevision ? ` (it is now at revision ${failure.currentRevision})` : ''}. Preview the file again against the study as it stands.`
+                ? `The experiment changed since this preview${failure.currentRevision ? ` (it is now at revision ${failure.currentRevision})` : ''}. Preview the file again against the experiment as it stands.`
                 : failure.kind === 'busy'
                   ? SHARED_REFUSALS.command_busy
                   : failure.kind === 'denied'
-                    ? 'You can no longer import into this study.'
+                    ? 'You can no longer import into this experiment.'
                     : 'The commit may or may not have been admitted. Send the same commit again: the key it carries makes a repeat harmless.'}
           </AlertDescription>
         </Alert>

@@ -227,7 +227,7 @@ describe('binding, preview and instantiation', () => {
 
     expect(
       await screen.findByText(
-        'One bound run, study, metric or response is not visible in this workspace. Nothing was prepared and no board was created.'
+        'One bound run, experiment, metric or response is not visible in this workspace. Nothing was prepared and no board was created.'
       )
     ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();

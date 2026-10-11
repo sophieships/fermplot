@@ -74,7 +74,7 @@ export function commitBlockMessage(block: NonNullable<CommitBlock>): string {
     case 'problems':
       return `${block.total.toLocaleString('en-GB')} ${block.total === 1 ? 'problem blocks' : 'problems block'} this import. An import is all or nothing: fix the file or the mapping and preview it again.`;
     case 'expired':
-      return 'This preview expired. Preview the same file again to revalidate it against the study as it stands now.';
+      return 'This preview expired. Preview the same file again to revalidate it against the experiment as it stands now.';
     case 'already':
       return `This batch is already ${block.state}. A repeat commit never appends a second set of rows.`;
   }
@@ -107,7 +107,7 @@ const REFUSALS: Record<string, string> = {
   retained_source_changed: 'The retained file no longer matches the preview. Preview it again.',
   retained_source_missing: 'The retained file is gone. Preview the file again.',
   screening_import_running: 'This batch is already publishing. Watch its status rather than committing again.',
-  experiment_not_editable: 'This study is completed or archived and takes no import.',
+  experiment_not_editable: 'This experiment is completed or archived and takes no import.',
   scientific_catalogue_changed:
     'The metric catalogue changed while this commit was admitted. Preview the file again.',
 };
@@ -119,8 +119,8 @@ export const SCREENING_FAILURE_CODE: Record<string, string> = {
   mapping_changed: 'The mapping no longer matches the admitted batch.',
   retained_source_changed: 'The retained file changed after the commit was admitted.',
   retained_source_missing: 'The retained file is gone.',
-  experiment_revision_changed: 'The study changed after the commit was admitted.',
-  experiment_not_editable: 'The study stopped being editable before publication.',
+  experiment_revision_changed: 'The experiment changed after the commit was admitted.',
+  experiment_not_editable: 'The experiment stopped being editable before publication.',
   authority_revoked: 'The importing credential lost authority over this workspace.',
   catalogue_changed: 'The metric catalogue changed during publication.',
   item_count_mismatch: 'The retained file no longer holds the admitted rows.',
@@ -169,7 +169,7 @@ export function previewFailureMessage(failure: ScreeningFailure): string {
     case 'denied':
       return 'Preview access is unavailable. Retry the preview after access is restored.';
     case 'stale':
-      return 'The study changed while previewing. Retry the preview against its current revision.';
+      return 'The experiment changed while previewing. Retry the preview against its current revision.';
     case 'busy':
       return `${SHARED_REFUSALS.command_busy} Retry the preview.`;
     case 'rejected':

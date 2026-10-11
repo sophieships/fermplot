@@ -42,7 +42,7 @@ export function DestinationUploadSection({
         {(
           [
             ['run', 'A new run on its own'],
-            ['unit', 'A new run bound to a planned unit in a study'],
+            ['unit', 'A new run bound to a planned unit in an experiment'],
           ] as const
         ).map(([mode, label]) => (
           <label key={mode} className="flex items-center gap-2 text-sm">

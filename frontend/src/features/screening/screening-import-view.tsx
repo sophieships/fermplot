@@ -142,7 +142,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
               href={`/experiments/${encodeURIComponent(experimentId)}`}
               className="text-primary underline underline-offset-4"
             >
-              {experiment.data?.name ?? 'this study'}
+              {experiment.data?.name ?? 'this experiment'}
             </Link>
             . At most {SCREENING_MAX_ROWS.toLocaleString('en-GB')} rows, committed all at once or
             not at all.
@@ -167,7 +167,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
             {!mayPreview && (
               <Alert variant="info">
                 <AlertDescription>
-                  You can read this study&apos;s imports but not create one.
+                  You can read this experiment&apos;s imports but not create one.
                 </AlertDescription>
               </Alert>
             )}

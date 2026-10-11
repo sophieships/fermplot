@@ -124,7 +124,7 @@ describe('screening import — availability', () => {
     permitted.current = new Set(['screening.imports.read']);
     view();
     expect(screen.getByTestId('screening-preview-submit')).toBeDisabled();
-    expect(screen.getByText(/read this study's imports but not create one/i)).toBeInTheDocument();
+    expect(screen.getByText(/read this experiment's imports but not create one/i)).toBeInTheDocument();
   });
 });
 
@@ -317,7 +317,7 @@ describe('screening import — recovery', () => {
     vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state: 'running' }));
     view();
     expect(await screen.findByTestId('batch-state-text')).toHaveTextContent(
-      'A refusal leaves no partial study'
+      'A refusal leaves no partial experiment'
     );
     expect(screeningImportsAPI.batch).toHaveBeenCalledWith(ids.batch, expect.anything());
     expect(screen.queryByTestId('screening-preview-submit')).toBeNull();
@@ -489,7 +489,7 @@ it.each([
   ['transport', new NetworkError('offline'), 'The preview could not be verified.'],
   ['server', new APIError(500, 'Server Error'), 'The preview could not be verified.'],
   ['decoding', new ValidationError('invalid', []), 'The preview could not be verified.'],
-  ['stale', new APIError(412, 'Stale'), 'The study changed while previewing.'],
+  ['stale', new APIError(412, 'Stale'), 'The experiment changed while previewing.'],
   ['busy', new APIError(409, 'Busy', { detail: { code: 'command_busy' } }), 'Another command is still running'],
   ['denied', new APIError(403, 'Forbidden'), 'Preview access is unavailable.'],
 ])('explains a %s preview failure with preview-specific retry text', async (_kind, error, message) => {
@@ -610,7 +610,7 @@ it('links a mismatched recovery batch to its actual study', async () => {
   searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
   vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ experiment_id: ids.unit, state: 'running' }));
   view();
-  expect(await screen.findByRole('link', { name: 'Open this import in its study' })).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: 'Open this import in its experiment' })).toHaveAttribute(
     'href', `/experiments/${ids.unit}/imports?batch=${ids.batch}`
   );
   expect(screen.queryByTestId('batch-state-text')).toBeNull();

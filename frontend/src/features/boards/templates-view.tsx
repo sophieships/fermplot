@@ -45,7 +45,7 @@ const PREVIEW_RENDER: EvidenceRenderOptions = {
   profile: RENDERER_PROFILE,
 };
 const NOT_FOUND =
-  'One bound run, study, metric or response is not visible in this workspace. Nothing was prepared and no board was created.';
+  'One bound run, experiment, metric or response is not visible in this workspace. Nothing was prepared and no board was created.';
 
 function slotHint(slot: TemplateSlotRead): string {
   const bounds =

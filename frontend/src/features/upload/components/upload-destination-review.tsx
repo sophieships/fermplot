@@ -16,7 +16,7 @@ import {
 /** Why the read context cannot be uploaded into, or null when it can. */
 export function destinationContextBlock(context: UploadDestinationContext): string | null {
   if (!experimentAcceptsUploads(context.experiment.status))
-    return `${humanizeCode(context.experiment.status)} studies do not take uploads.`;
+    return `${humanizeCode(context.experiment.status)} experiments do not take uploads.`;
   const eligibility = unitEligibility(context.unit);
   if (eligibility === 'retired') return 'This planned unit has been retired. Choose another unit.';
   if (eligibility === 'has_execution')
@@ -82,13 +82,13 @@ export function UploadDestinationReview({
         </Button>
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-        <Fact label="Study">
+        <Fact label="Experiment">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium">{experimentDisplayName(context.experiment)}</span>
             <ExperimentStatusBadge status={context.experiment.status} className="h-5 px-2 py-0" />
           </span>
         </Fact>
-        <Fact label="Study revision checked on upload">
+        <Fact label="Experiment revision checked on upload">
           <span className="font-mono text-[13px] tabular-nums">
             record {context.experiment.record_revision} · context{' '}
             {context.experiment.context_revision}

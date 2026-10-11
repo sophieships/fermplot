@@ -21,7 +21,7 @@ const STATE_CLASS: Record<ScreeningBatch['state'], string> = {
 const STATE_TEXT: Record<ScreeningBatch['state'], string> = {
   previewed: 'Nothing is written until this batch is committed.',
   queued: 'Waiting for a worker. Nothing is written yet.',
-  running: 'Publishing in one transaction. A refusal leaves no partial study.',
+  running: 'Publishing in one transaction. A refusal leaves no partial experiment.',
   published: 'The result manifest is permanent.',
   failed: 'Nothing from this batch was written.',
 };
@@ -43,7 +43,7 @@ function ResultManifest({ result }: { result: ScreeningResult }) {
       </dl>
       {study.record_revision && study.context_revision && (
         <p className="text-muted-foreground text-sm">
-          The study advanced to record revision{' '}
+          The experiment advanced to record revision{' '}
           <span className="font-mono tabular-nums">{study.record_revision}</span> and context
           revision <span className="font-mono tabular-nums">{study.context_revision}</span>.
         </p>
@@ -124,10 +124,10 @@ export function ScreeningBatchStatus({ batchId, experimentId }: { batchId: strin
   const data = batch.data;
   if (data.experiment_id !== experimentId) {
     return <Alert variant="info"><AlertDescription>
-      This import belongs to a different study.{' '}
+      This import belongs to a different experiment.{' '}
       <Link className="text-primary underline underline-offset-4"
         href={`/experiments/${encodeURIComponent(data.experiment_id)}/imports?batch=${encodeURIComponent(data.id)}`}>
-        Open this import in its study
+        Open this import in its experiment
       </Link>
     </AlertDescription></Alert>;
   }

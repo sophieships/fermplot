@@ -252,7 +252,7 @@ export const ExecutionMoveBatchSchema = z
       context.addIssue({
         code: 'custom',
         path: ['expected_revisions'],
-        message: 'Review every source and destination study before moving runs.',
+        message: 'Review every source and destination experiment before moving runs.',
       });
   });
 export const MoveReceiptSchema = ExperimentReceiptSchema.extend({

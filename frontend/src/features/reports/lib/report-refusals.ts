@@ -8,7 +8,7 @@ export const REPORT_REFUSALS: Record<string, string> = {
   publication_item_empty:
     'A timeseries item has no retained points, or a KPI has no eligible result. Nothing was published. Prepare evidence with a result before publishing.',
   publication_items_incoherent:
-    'Items consume different revisions of a shared run, study, response specification or catalogue. Nothing was published. Refresh the affected evidence and review it together.',
+    'Items consume different revisions of a shared run, experiment, response specification or catalogue. Nothing was published. Refresh the affected evidence and review it together.',
   publication_source_unverified:
     'A source file has no checksum, so it cannot be verified. Nothing was published.',
   human_publisher_required:
