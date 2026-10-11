@@ -11,7 +11,7 @@ root prints the same target list with one-line descriptions.
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
 | Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, affected tests and the backend core set; sensitive or unclassifiable diffs expand to full lanes |
-| Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything |
+| Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything, a diff no lane reads runs nothing |
 | Inner loop | root | `make test-changed BASE_REF=origin/main` | Tests the diff (including uncommitted work) can affect, selected by import graph (`scripts/test_changed.py`); unclassifiable inputs run the owning lane. Not merge evidence |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration and not performance"` | Tests that need no PostgreSQL |
@@ -90,14 +90,23 @@ validation; duplicate events for the same head queue without canceling each othe
 
 Ordinary PRs run `make ci-pr`: static checks, import-selected tests and the backend
 core set. Shared frontend libraries and charts use this gate. Sensitive paths in
-`scripts/ci_changed.py` and unclassifiable diffs select full lanes. Full execution
-includes the scientific profile once, inside backend integration or the focused
-scientific job. Verified evidence for the exact tree can satisfy full lanes. The
+`scripts/ci_changed.py` and unclassifiable diffs select full lanes. A change to the
+files that define the gate (`GATE_DEFINITION`: the Makefile, the workflows and the
+lane-selection scripts) runs every lane; other root scripts run the lane holding their
+tests, and paths no lane reads (agent configuration, prose outside `backend/docs/`,
+`infra/`, untested operations scripts) run none. When the diff can change a scientific
+result, full execution includes the scientific profile once, inside backend integration
+or the focused scientific job; a diff that cannot change one runs neither. Verified
+evidence for the exact tree can satisfy full lanes. The
 dependency audit runs on pull requests that change a `SENSITIVE` dependency file and
 weekly on main (`.github/workflows/dependency-audit.yml`), never on other runs.
 
-Main keeps its active full run and newest pending snapshot, covering intervening
-merges. Manual dispatch also selects full validation. The [agent guide](../AGENTS.md#gates)
+Main keeps its active run and newest pending snapshot, covering intervening merges.
+A push runs the lanes selected by the diff from the head of main's newest green push
+run, so a red run's changes are validated again by the next one; with no green run in
+the recent history, or one whose head is not an ancestor, it runs every lane. Manual
+dispatch runs every lane, which is how a tree gets the full evidence image publication
+needs. The [agent guide](../AGENTS.md#gates)
 defines the development, merge and repair sequence; image publication requires full
 green evidence for its source tree.
 
