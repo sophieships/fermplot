@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatComparisonError } from '@/features/comparison/lib/comparison-errors';
 import type { ComparisonSnapshot } from '@/features/comparison/lib/comparison-provenance';
 import {
@@ -23,6 +23,10 @@ import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-optio
 
 // Rapid add/remove walks intermediate selections that can exhaust the comparison rate limit (#549).
 const COMPARISON_FETCH_DEBOUNCE_MS = 300;
+// Drawing a large comparison blocks the main thread for up to a second (#556), and edits made
+// while it is drawn arrive together once it finishes; a fetch inside this window after a chart
+// commit would send one of those intermediate selections.
+const COMPARISON_SETTLE_MS = 1000;
 
 export const CLOCK_ALIGNMENT_FALLBACK_NOTICE =
   'Clock time had no plottable timestamps in these runs, so this view fell back to elapsed hours from inoculation.';
@@ -170,6 +174,13 @@ export function useComparisonData(
     }
   }, [runKey, metricKey, alignment, enabled, scopeKey, snapshotKey, showInvalidated]);
 
+  // A layout effect of this hook runs after the charts' own layout-phase updates below it, so
+  // the time it records is the end of the draw, not the start.
+  const committedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  useLayoutEffect(() => {
+    if (comparison) committedAtRef.current = Date.now();
+  }, [comparison]);
+
   const fetchedOnceRef = useRef(false);
   useEffect(() => {
     setComparison(null);
@@ -180,7 +191,8 @@ export function useComparisonData(
       return abortInFlight;
     }
     setLoading(enabled && runKey !== '');
-    const timer = setTimeout(() => void load(), COMPARISON_FETCH_DEBOUNCE_MS);
+    const settledIn = committedAtRef.current + COMPARISON_SETTLE_MS - Date.now();
+    const timer = setTimeout(() => void load(), Math.max(COMPARISON_FETCH_DEBOUNCE_MS, settledIn));
     return () => { clearTimeout(timer); abortInFlight(); };
   }, [load, enabled, runKey]);
 

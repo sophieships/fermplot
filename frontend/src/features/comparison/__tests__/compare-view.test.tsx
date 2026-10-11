@@ -147,12 +147,15 @@ beforeEach(() => {
   );
   window.localStorage.clear();
   mockSearchParams = new URLSearchParams(`runs=${RUN_A},${RUN_B}`);
-  vi.mocked(runsAPI.list).mockResolvedValue({
-    runs: [runSummary(RUN_A, 'run_a'), runSummary(RUN_B, 'run_b')],
-    total: 2,
-    limit: 50,
-    offset: 0,
-  } as never);
+  vi.mocked(runsAPI.list).mockImplementation(async (params) => {
+    const ids = params?.ids ?? [RUN_A, RUN_B];
+    return {
+      runs: ids.map((id) => ({ ...runSummary(id, `run_${id[0]}`), data_revision: '0' })),
+      total: ids.length,
+      limit: 50,
+      offset: 0,
+    } as never;
+  });
   vi.mocked(runsAPI.facets).mockResolvedValue({
     total: 2,
     facets: {
@@ -298,6 +301,44 @@ describe('CompareView', () => {
     await user.click(screen.getByRole('button', { name: 'Remove run_a from the cohort' }));
 
     expect(mockReplace).toHaveBeenCalledWith(`/analytics/compare?runs=${RUN_B}`);
+  });
+
+  it('sends one plotted request for two chip removals made while the chart settles', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const RUN_D = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      mockSearchParams = new URLSearchParams(`runs=${RUN_A},${RUN_B},${RUN_C},${RUN_D}`);
+      mockReplace.mockImplementation((href: string) => {
+        mockSearchParams = new URLSearchParams(href.split('?')[1]);
+      });
+      vi.mocked(runsAPI.compare).mockImplementation((async (body: { run_ids: string[] }) =>
+        comparison(body.run_ids.map((id) => series(id)), body.run_ids)) as never);
+      const plottedRequests = () =>
+        vi
+          .mocked(runsAPI.compare)
+          .mock.calls.map(([body]) => body)
+          .filter((body) => body.max_points_per_series === undefined);
+      const view = renderView(<CompareView />);
+      await waitFor(() => expect(plottedRequests()).toHaveLength(1));
+      await screen.findByTestId('cohort-panel-grid');
+
+      await user.click(screen.getByRole('button', { name: 'Remove run_a from the cohort' }));
+      view.rerender(<CompareView />);
+      await act(async () => {
+        vi.advanceTimersByTime(400);
+      });
+      await user.click(screen.getByRole('button', { name: 'Remove run_b from the cohort' }));
+      view.rerender(<CompareView />);
+      await act(async () => {
+        vi.advanceTimersByTime(2000);
+      });
+
+      await waitFor(() => expect(plottedRequests()).toHaveLength(2));
+      expect(plottedRequests()[1]).toMatchObject({ run_ids: [RUN_C, RUN_D] });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('requests and displays the selected alignment, omitting the default from the URL', async () => {

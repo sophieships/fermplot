@@ -148,6 +148,9 @@ describe('changing the selection', () => {
 
     await act(async () => undefined);
     expect(runsAPI.compare).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
 
     rerender([RUN_A, RUN_B]);
     rerender([RUN_A, RUN_B, 'run-c']);
@@ -163,6 +166,37 @@ describe('changing the selection', () => {
     expect(vi.mocked(runsAPI.compare).mock.calls[1][0]).toMatchObject({
       run_ids: [RUN_A, RUN_B, 'run-c'],
     });
+  });
+
+  it('holds edits made within a second of a chart update until they stop', async () => {
+    vi.useFakeTimers();
+    const { rerender } = renderHook(
+      (runIds: string[]) =>
+        useComparisonData({ runIds, metrics: ['ph'], alignment: 'inoculation' }, vi.fn()),
+      { initialProps: [RUN_A, RUN_B, 'run-c', 'run-d'] }
+    );
+    await act(async () => undefined);
+    expect(runsAPI.compare).toHaveBeenCalledTimes(1);
+
+    const editAt = async (elapsedMs: number, runIds: string[]) => {
+      await act(async () => {
+        vi.advanceTimersByTime(elapsedMs);
+      });
+      rerender(runIds);
+    };
+    await editAt(400, [RUN_A, RUN_B, 'run-c']);
+    await editAt(300, [RUN_A, RUN_B]);
+    await editAt(200, [RUN_A]);
+    await act(async () => {
+      vi.advanceTimersByTime(299);
+    });
+    expect(runsAPI.compare).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(runsAPI.compare).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(runsAPI.compare).mock.calls[1][0]).toMatchObject({ run_ids: [RUN_A] });
   });
 
   it('aborts the request in flight when the cohort changes', async () => {
