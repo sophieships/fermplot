@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
@@ -96,10 +96,16 @@ def _seed_run(database_url: str) -> None:
         engine.dispose()
 
 
-def test_lineage_hash_is_stable_for_each_quality_filter(guarded_database, monkeypatch):
+def test_lineage_hash_keeps_its_digest_without_loading_measurement_rows(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     _seed_run(guarded_database.database_url)
     engine = create_engine(guarded_database.database_url)
+    loaded_measurements: list[UUID] = []
+
+    def observe_load(target: Measurement, _context) -> None:
+        loaded_measurements.append(target.id)
+
+    event.listen(Measurement, "load", observe_load)
     try:
         with Session(engine) as db:
             service = DerivedMetricService()
@@ -113,8 +119,10 @@ def test_lineage_hash_is_stable_for_each_quality_filter(guarded_database, monkey
                 for quality_filter in (("good",), ("good", "suspect"), ("bad",))
             }
     finally:
+        event.remove(Measurement, "load", observe_load)
         engine.dispose()
 
+    assert loaded_measurements == []
     # Literals were recorded from the ORM-row implementation on cefb83e7; stored
     # lineage hashes compare against this digest, so it must not change.
     assert hashes == {
