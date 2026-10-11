@@ -8,6 +8,8 @@ import { isChunkLoadError } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './error-boundary';
 
+type FallbackError = Error & { digest?: string };
+
 interface FeatureErrorBoundaryProps {
   children: React.ReactNode;
   featureName?: string;
@@ -16,8 +18,8 @@ interface FeatureErrorBoundaryProps {
 
 export function FeatureErrorBoundary({
   children,
-  featureName = 'This feature',
-  minHeightClassName = 'min-h-[600px]',
+  featureName,
+  minHeightClassName,
 }: FeatureErrorBoundaryProps): React.ReactElement {
   return (
     <ErrorBoundary
@@ -35,22 +37,30 @@ export function FeatureErrorBoundary({
   );
 }
 
-function FeatureErrorFallback({
-  error,
-  reset,
-  featureName,
-  minHeightClassName,
-}: {
-  error: Error;
+interface FeatureErrorFallbackProps {
+  error: FallbackError;
   reset: () => void;
-  featureName: string;
-  minHeightClassName: string;
-}) {
+  featureName?: string;
+  minHeightClassName?: string;
+}
+
+export function FeatureErrorFallback(props: FeatureErrorFallbackProps): React.ReactElement {
   const router = useRouter();
   const pathname = usePathname();
-  const staleChunk = isChunkLoadError(error);
   // A soft navigation to the current route leaves the boundary in its error state.
-  const canLeave = pathname !== '/';
+  const onLeave = pathname !== '/' ? () => router.push('/') : undefined;
+  return <ErrorFallbackCard {...props} onLeave={onLeave} />;
+}
+
+// global-error.tsx renders outside the app router, where useRouter throws.
+export function ErrorFallbackCard({
+  error,
+  reset,
+  featureName = 'This feature',
+  minHeightClassName = 'min-h-[600px]',
+  onLeave,
+}: FeatureErrorFallbackProps & { onLeave?: () => void }): React.ReactElement {
+  const staleChunk = isChunkLoadError(error);
 
   return (
     <div className={cn('flex items-center justify-center p-4', minHeightClassName)}>
@@ -68,8 +78,11 @@ function FeatureErrorFallback({
           ) : null}
         </CardHeader>
         <CardContent>
-          <div className="rounded-lg bg-muted p-4 mb-4">
+          <div className="rounded-lg bg-muted p-4 mb-4 space-y-1">
             <p className="text-sm text-muted-foreground font-mono">{error.message}</p>
+            {error.digest ? (
+              <p className="text-xs text-muted-foreground">Error ID {error.digest}</p>
+            ) : null}
           </div>
           <div className="flex gap-2">
             <Button
@@ -80,8 +93,8 @@ function FeatureErrorFallback({
               <IconRefresh className="mr-2 h-4 w-4" />
               {staleChunk ? 'Reload' : 'Retry'}
             </Button>
-            {canLeave && (
-              <Button onClick={() => router.push('/')} variant="outline" className="flex-1">
+            {onLeave && (
+              <Button onClick={onLeave} variant="outline" className="flex-1">
                 <IconHome className="mr-2 h-4 w-4" />
                 Dashboard
               </Button>

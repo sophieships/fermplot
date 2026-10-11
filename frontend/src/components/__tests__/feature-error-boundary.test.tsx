@@ -1,12 +1,18 @@
-import { screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunsViewErrorBoundary } from '../runs-view-error-boundary';
-import { renderWithProviders } from './test-utils';
+import { FeatureErrorBoundary } from '../feature-error-boundary';
+
+const push = vi.fn();
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push }),
+  usePathname: () => '/runs',
+}));
 
 const originalError = console.error;
 beforeEach(() => {
   console.error = vi.fn();
+  push.mockClear();
 });
 afterEach(() => {
   console.error = originalError;
@@ -16,33 +22,30 @@ function ThrowingComponent({ message }: { message: string }): never {
   throw new Error(message);
 }
 
-function NormalComponent() {
-  return <div>Normal content</div>;
-}
-
-describe('RunsViewErrorBoundary', () => {
+describe('FeatureErrorBoundary', () => {
   it('renders children when there is no error', () => {
-    renderWithProviders(
-      <RunsViewErrorBoundary>
-        <NormalComponent />
-      </RunsViewErrorBoundary>
+    render(
+      <FeatureErrorBoundary featureName="Runs">
+        <div>Normal content</div>
+      </FeatureErrorBoundary>
     );
     expect(screen.getByText('Normal content')).toBeInTheDocument();
   });
 
-  it('shows fallback UI when a child throws', () => {
-    renderWithProviders(
-      <RunsViewErrorBoundary>
+  it('names the feature and shows the error when a child throws', async () => {
+    render(
+      <FeatureErrorBoundary featureName="Runs">
         <ThrowingComponent message="Render failed" />
-      </RunsViewErrorBoundary>
+      </FeatureErrorBoundary>
     );
-    expect(screen.getByText('Something went wrong')).toBeInTheDocument();
+    expect(screen.getByText('Runs is temporarily unavailable')).toBeInTheDocument();
     expect(screen.getByText('Render failed')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
+    expect(push).toHaveBeenCalledWith('/');
   });
 
   it('offers a reload instead of a retry when a lazy chunk failed', async () => {
-    const user = userEvent.setup();
     const reload = vi.fn();
     const original = window.location;
     Object.defineProperty(window, 'location', {
@@ -51,41 +54,36 @@ describe('RunsViewErrorBoundary', () => {
     });
 
     try {
-      renderWithProviders(
-        <RunsViewErrorBoundary>
+      render(
+        <FeatureErrorBoundary featureName="Runs">
           <ThrowingComponent message="Loading chunk 4821 failed." />
-        </RunsViewErrorBoundary>
+        </FeatureErrorBoundary>
       );
 
-      expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /reload/i }));
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
       expect(reload).toHaveBeenCalledOnce();
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });
     }
   });
 
-  it('resets error state when Try Again is clicked', async () => {
-    const user = userEvent.setup();
-
+  it('renders the children again when Retry is clicked', async () => {
     let shouldThrow = true;
     function ToggleComponent() {
       if (shouldThrow) throw new Error('Crash');
       return <div>Normal content</div>;
     }
 
-    renderWithProviders(
-      <RunsViewErrorBoundary>
+    render(
+      <FeatureErrorBoundary featureName="Runs">
         <ToggleComponent />
-      </RunsViewErrorBoundary>
+      </FeatureErrorBoundary>
     );
 
-    expect(screen.getByText('Something went wrong')).toBeInTheDocument();
-
     shouldThrow = false;
-    await user.click(screen.getByRole('button', { name: /try again/i }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(screen.getByText('Normal content')).toBeInTheDocument();
-    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
   });
 });
