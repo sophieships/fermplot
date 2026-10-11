@@ -124,19 +124,10 @@ export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverag
   const matrix = payload.matrix;
   return [
     { label: 'Experiment', value: `${matrix.experiment_name} (${matrix.experiment_id})` },
-    {
-      label: 'Context',
-      value: `record revision ${matrix.record_revision}, context revision ${matrix.context_revision}, catalogue epoch ${matrix.catalogue_epoch}`,
-    },
-    {
-      label: 'Approved plan',
-      value: matrix.active_plan_id
-        ? `${matrix.active_plan_id} (${matrix.active_plan_digest ?? NO_VALUE})`
-        : 'none registered',
-    },
+    { label: 'Approved plan', value: matrix.active_plan_id ?? 'none registered' },
     {
       label: 'Cohort',
-      value: `${matrix.totals.home_runs} home runs, ${matrix.totals.references} references, ${matrix.totals.unexecuted_units} planned units without an execution`,
+      value: `${matrix.totals.home_runs} experiment runs, ${matrix.totals.references} references, ${matrix.totals.unexecuted_units} planned units without an execution`,
     },
     {
       label: 'Groups',
@@ -156,7 +147,7 @@ export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverag
     {
       label: 'Response specifications',
       value: matrix.specs
-        .map((spec) => `${spec.response_id} v${spec.version} (${spec.spec_digest})`)
+        .map((spec) => `${spec.response_id} v${spec.version}`)
         .join(', '),
     },
   ];

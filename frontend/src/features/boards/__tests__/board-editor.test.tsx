@@ -146,7 +146,7 @@ describe('board editor states', () => {
     );
     await open();
     expect(
-      await screen.findByText(/written under payload build artifact-payload-9/)
+      await screen.findByText(/saved by another version of fermPlot/)
     ).toBeInTheDocument();
     expect(screen.getByText(/It is retained exactly as saved\./)).toBeInTheDocument();
   });

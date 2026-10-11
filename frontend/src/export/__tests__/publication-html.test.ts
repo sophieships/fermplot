@@ -297,6 +297,6 @@ it('refuses a fixture captured under an unknown payload build', () => {
   const manifest = manifestFixture('four-kinds');
   manifest.items[0].captured_renderer_build = 'unknown-build';
   expect(() => renderPublicationHtml(manifest)).toThrow(
-    'payload build unknown-build, which this client has no schema for'
+    'This evidence was saved by another version of fermPlot and cannot be displayed here.'
   );
 });
