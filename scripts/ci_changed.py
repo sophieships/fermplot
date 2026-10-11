@@ -44,6 +44,34 @@ BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
 )
 
+# Contract files the backend tests read; the rest of docs/ is prose no test reads.
+TESTED_CONTRACTS = ("docs/contracts/mcp/", "docs/contracts/delegated-credentials.md")
+INERT_PREFIXES = (
+    ".claude/",
+    ".codex/",
+    ".githooks/",
+    ".github/",
+    "docs/",
+    "docker/nginx/",
+    "infra/",
+    "scripts/ops/",
+)
+INERT_NAMES = {".coderabbit.yaml", ".editorconfig", ".gitignore", ".gitleaks.toml", ".gitleaksignore"}
+CHECKED_ENV_EXAMPLES = {".env.prod.example", ".env.publish.example"}
+
+
+def is_inert(path: str) -> bool:
+    """Return whether no CI lane reads ``path``."""
+    name = PurePosixPath(path).name
+    return (
+        path.startswith(INERT_PREFIXES)
+        or (path.endswith(".md") and not path.startswith("backend/docs/"))
+        or name in INERT_NAMES
+        or name.startswith("LICENSE")
+        or (name.startswith(".env") and name.endswith(".example") and path not in CHECKED_ENV_EXAMPLES)
+    )
+
+
 # A pull request touching one of these runs its full lanes before merge; every other
 # pull request runs the fast gate and is fully validated on main.
 SENSITIVE: dict[str, tuple[str, ...]] = {
@@ -162,8 +190,18 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             continue
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
-        elif path in BACKEND_SCRIPTS:
+        elif path in BACKEND_SCRIPTS or path.startswith(
+            ("docker/db/", "docker/export/", "docker-compose")
+        ) or path == ".env.prod.example":
             lanes.enable("backend")
+        elif path.startswith("docs/contracts/fixtures/"):
+            lanes.enable("backend", "frontend")
+        elif path.startswith(TESTED_CONTRACTS) or (
+            path.startswith("docs/contracts/") and path.endswith(".json")
+        ):
+            lanes.enable("backend")
+        elif is_inert(path):
+            continue
         # The export image bundles shared frontend code; its Linux checks use the backend lane.
         elif path.startswith(EXPORT_INPUTS):
             lanes.enable("backend", "frontend")
@@ -190,12 +228,6 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("backend", "docstyle")
         elif path.startswith(("backend/", "docker/backend/")):
             lanes.enable("backend")
-        elif path.startswith(("docs/", "scripts/ops/")) or path in {
-            "AGENTS.md",
-            "CLAUDE.md",
-            "README.md",
-        }:
-            continue
         else:
             unknown.append(path)
 

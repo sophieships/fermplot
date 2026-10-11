@@ -177,6 +177,62 @@ def test_an_untested_operations_script_selects_no_test_lane():
     assert not lanes.frontend
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".claude/skills/code-comments/SKILL.md",
+        ".codex/config.toml",
+        ".github/ISSUE_TEMPLATE/bug.md",
+        ".github/CODEOWNERS",
+        ".github/dependabot.yml",
+        ".githooks/pre-commit",
+        ".gitignore",
+        "infra/alpha/.gitignore",
+        ".editorconfig",
+        ".gitleaks.toml",
+        ".coderabbit.yaml",
+        "LICENSE",
+        ".env.example",
+        "README.md",
+        "backend/README.md",
+        "frontend/scripts/performance/README.md",
+        "docker/README.md",
+        "docs/contracts/run-data.md",
+        "infra/alpha/main.tf",
+        "docker/nginx/nginx.conf.template",
+    ],
+)
+def test_a_path_no_lane_reads_selects_no_test_lane(path):
+    lanes, unknown = ci_changed.classify_paths([path])
+
+    assert unknown == []
+    assert not lanes.backend
+    assert not lanes.frontend
+    assert not lanes.docs_build
+
+
+@pytest.mark.parametrize(
+    ("path", "frontend"),
+    [
+        ("backend/docs/DATABASE.md", False),
+        ("docs/contracts/mcp/agent-guide.md", False),
+        ("docs/contracts/delegated-credentials.md", False),
+        ("docs/contracts/workspace-route-permissions.json", False),
+        ("docs/contracts/fixtures/report-publications/manifest.json", True),
+        (".env.prod.example", False),
+        ("docker-compose.prod.yml", False),
+        ("docker/db/init-app-role.sql", False),
+        (".env.publish.example", True),
+    ],
+)
+def test_a_file_a_test_reads_selects_the_lane_that_reads_it(path, frontend):
+    lanes, unknown = ci_changed.classify_paths([path])
+
+    assert unknown == []
+    assert lanes.backend != (path == ".env.publish.example")
+    assert lanes.frontend == frontend
+
+
 def test_a_new_root_script_fails_open():
     lanes, unknown = ci_changed.classify_paths(["scripts/new_tool.py"])
 
