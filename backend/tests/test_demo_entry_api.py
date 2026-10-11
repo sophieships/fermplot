@@ -16,6 +16,7 @@ from app.core.clock import utc_now
 from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
 from app.db.ensure_demo_user import DemoUserError, deactivate_demo_user, ensure_demo_user
 from app.main import app
+from app.services import scientific_admission
 from app.models.domain import (
     Experiment,
     Role,
@@ -498,6 +499,73 @@ def test_the_purge_deletes_only_sessions_no_token_can_use(demo):
     assert purged == 3
     assert _session_ids(engine) == live_demo | {recent_id}
     assert client.post("/api/auth/refresh").status_code == 200
+
+
+HEAVY_DEMO_READS = [
+    (
+        "post",
+        "/api/runs/compare",
+        {"series_representation": "acquisition-v1", "run_ids": [str(DEMO_RUN)]},
+    ),
+    ("get", f"/api/runs/{DEMO_RUN}/export", None),
+    ("get", f"/api/experiments/{DEMO_STUDY}/export", None),
+]
+
+
+def _heavy_read(client: TestClient, method: str, path: str, body: dict | None, ip: str):
+    return client.request(method, path, json=body, headers={"X-Real-IP": ip})
+
+
+@pytest.mark.parametrize(("method", "path", "body"), HEAVY_DEMO_READS)
+def test_demo_visitors_share_one_ceiling_on_heavy_reads(demo, monkeypatch, method, path, body):
+    client, _ = demo
+    monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, "principal", 2)
+    second = TestClient(app)
+    assert _start(client).status_code == 200
+    assert _start(second, ip="198.51.100.2").status_code == 200
+
+    first_visitor = [
+        _heavy_read(client, method, path, body, "198.51.100.1").status_code for _ in range(2)
+    ]
+    refused = _heavy_read(second, method, path, body, "198.51.100.2")
+
+    assert 429 not in first_visitor
+    assert refused.status_code == 429
+    assert refused.json()["detail"] == {
+        "code": "preparation_rate_exceeded",
+        "scope": "principal",
+        "limit": 2,
+    }
+
+
+@pytest.mark.parametrize(("method", "path", "body"), HEAVY_DEMO_READS)
+def test_a_member_takes_no_demo_ceiling_on_heavy_reads(demo, monkeypatch, method, path, body):
+    client, engine = demo
+    monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, "principal", 2)
+    with Session(engine) as db:
+        member = db.query(User).filter(User.email == OTHER_EMAIL).one()
+        member.password_hash = suite_password_hash("scientist-suite-password")
+        db.add(
+            WorkspaceMembership(
+                workspace_id=DEMO_WORKSPACE,
+                user_id=member.id,
+                role_id=_role_id(db, "viewer"),
+                is_active=True,
+            )
+        )
+        db.commit()
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": OTHER_EMAIL, "password": "scientist-suite-password"},
+        ).status_code
+        == 200
+    )
+
+    answers = [_heavy_read(client, method, path, body, "198.51.100.1") for _ in range(3)]
+
+    assert [answer.status_code for answer in answers] == [answers[0].status_code] * 3
+    assert answers[0].status_code != 429
 
 
 def test_deactivating_the_demo_account_ends_its_sessions_at_once(demo):
