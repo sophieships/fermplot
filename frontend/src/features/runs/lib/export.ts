@@ -1,22 +1,9 @@
+import { formulaSafe } from '@/lib/csv-safety';
 import type { ExportOptions, RunView } from '../types';
 
-// OWASP's formula triggers. TAB and CR too: a reader that trims them hands the trigger
-// behind them to the parser. LF is not on the list.
-const FORMULA_TRIGGERS = new Set(['=', '+', '-', '@', '\t', '\r']);
-const ESCAPE_PREFIX = "'";
-// A signed or exponent number is data, not a formula; strict so "-1,000" and "-inf" are still ticked.
-const NUMERIC = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-
-// Mirrors `safe_cell` (`backend/app/services/csv_safety.py`) and `csv.writer`'s
-// QUOTE_MINIMAL. The prefix goes on before the quoting so a cell needing both gets both.
+// Adds `csv.writer`'s QUOTE_MINIMAL on top of the formula prefix, so a cell needing both gets both.
 export function sanitizeCsvCell(cell: string): string {
-  // Leading spaces do not stop a spreadsheet evaluating what follows, so the trigger is
-  // looked for behind them. Only trailing whitespace is dropped, and only for the numeric test.
-  const probe = cell.replace(/^ +/, '');
-  const escaped =
-    FORMULA_TRIGGERS.has(probe.slice(0, 1)) && !NUMERIC.test(probe.trimEnd())
-      ? `${ESCAPE_PREFIX}${cell}`
-      : cell;
+  const escaped = formulaSafe(cell);
 
   // `\r` too: a bare CR inside an unquoted field ends the record for RFC 4180 parsers and
   // Excel, so every column after it shifts.
