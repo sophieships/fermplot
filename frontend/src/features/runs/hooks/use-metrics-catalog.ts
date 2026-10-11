@@ -10,7 +10,7 @@ const CATALOG_PAGE_SIZE = 200;
 // No workspace in the key: metrics are global (`docs/contracts/workspace-ownership.md`).
 export function useMetricsCatalog() {
   return useQuery({
-    queryKey: ['metrics-catalog', CATALOG_PAGE_SIZE],
+    queryKey: ['metrics', 'catalog', CATALOG_PAGE_SIZE],
     queryFn: async () => (await metricsAPI.list({ limit: CATALOG_PAGE_SIZE })).metrics,
     staleTime: 5 * 60 * 1000,
   });
