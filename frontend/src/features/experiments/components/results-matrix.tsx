@@ -445,7 +445,7 @@ export function TotalsSummary({ study }: { study: PreparedStudy }) {
   return (
     <section aria-label="Cohort totals" className="text-muted-foreground space-y-2 text-sm">
       <p>
-        {study.totals.home_runs} study runs, {study.totals.references} references,{' '}
+        {study.totals.home_runs} experiment runs, {study.totals.references} references,{' '}
         {study.totals.runs} in scope · {study.totals.active_responses} active responses ·{' '}
         {study.totals.unexecuted_units} planned units with no execution
       </p>
@@ -455,7 +455,7 @@ export function TotalsSummary({ study }: { study: PreparedStudy }) {
             <li
               key={`${group.membership}:${group.archived}:${group.sample_role ?? 'unplanned'}:${group.block_label ?? 'unblocked'}`}
             >
-              {group.membership === 'reference' ? 'Reference' : 'Study'}
+              {group.membership === 'reference' ? 'Reference' : 'Experiment'}
               {group.archived ? ' · archived' : ''} ·{' '}
               {group.sample_role ? SAMPLE_ROLE_LABELS[group.sample_role] : 'No planned unit'} ·{' '}
               {blockLabel(group.block_label)}: {group.count}
@@ -809,11 +809,11 @@ export function CohortRefusal({ study }: { study: PreparedStudy }) {
     <Alert variant="error">
       <AlertDescription>
         <p>
-          This study exceeds the prepared cohort capacity. Value sorting and complete-cohort
+          This experiment exceeds the prepared cohort capacity. Value sorting and complete-cohort
           operations are refused until the selection is narrowed.
         </p>
         <p className="mt-2">
-          {study.totals.home_runs} study runs and {study.totals.references} references are in scope;
+          {study.totals.home_runs} experiment runs and {study.totals.references} references are in scope;
           the rows below are a bounded page, not the whole cohort.
         </p>
       </AlertDescription>

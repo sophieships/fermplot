@@ -155,7 +155,7 @@ export function ExperimentRunBinding({
           <h2 className="text-base font-medium">Assign runs to planned units</h2>
           {experiment.status === 'planned' && (
             <p className="text-muted-foreground mt-1 text-sm">
-              The first assignment starts this study.
+              The first assignment starts this experiment.
             </p>
           )}
         </div>
@@ -176,7 +176,7 @@ export function ExperimentRunBinding({
       />
       {atCapacity && (
         <p role="status" className="text-muted-foreground text-sm">
-          This study has reached its limit of {BINDING_LIMIT} home runs including this draft.
+          This experiment has reached its limit of {BINDING_LIMIT} home runs including this draft.
         </p>
       )}
       {drafts.length > 0 && (

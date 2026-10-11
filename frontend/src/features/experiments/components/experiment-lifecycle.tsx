@@ -37,7 +37,7 @@ import {
 } from './experiment-action-feedback';
 
 const descriptions: Partial<Record<TransitionAction, string>> = {
-  complete: 'Completing fixes a record of this study.',
+  complete: 'Completing fixes a record of this experiment.',
   reopen: 'Existing conclusions and completion milestones remain unchanged.',
   archive: 'The design, runs and history are retained.',
   classify_legacy: 'This does not invent start times, results or a completion milestone.',
@@ -118,7 +118,7 @@ function TransitionDialog({
     <>
       {!open && (
         <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-          Recover saved study action
+          Recover saved experiment action
         </Button>
       )}
       <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : dismiss())}>
@@ -297,7 +297,7 @@ function LifecycleSession({ experiment }: { experiment: ExperimentDetail }) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm">
-              Study actions
+              Experiment actions
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">

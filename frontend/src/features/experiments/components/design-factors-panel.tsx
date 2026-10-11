@@ -170,7 +170,7 @@ export function DesignFactorsPanel({
   }
   if (denied) return <DesignUnavailable />;
   return (
-    <section aria-label="Study factors" className="min-w-0 space-y-4">
+    <section aria-label="Experiment factors" className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h3 className="text-sm font-medium">Factors</h3>
         {activeCount !== undefined && (

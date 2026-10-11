@@ -48,7 +48,7 @@ it('offers an upload entry only for an empty active unit when the caller permits
     <DesignUnitsPanel
       experimentId={experimentId}
       active
-      readOnlyReason="Only workspace scientists and administrators can edit the study design."
+      readOnlyReason="Only workspace scientists and administrators can edit the experiment design."
       uploadHref={(row) => uploadDestinationHref(experimentId, row.id)}
     />
   );

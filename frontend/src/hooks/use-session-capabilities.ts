@@ -82,7 +82,7 @@ export function useSessionCapabilities() {
     error: query.error,
     refresh: query.refetch,
     writeUnavailableReason: query.error
-      ? 'Write availability could not be verified. Existing study records remain readable.'
+      ? 'Write availability could not be verified. Existing experiment records remain readable.'
       : enabled && query.isPending
         ? 'Checking write availability…'
         : 'Planning changes are unavailable in this workspace.',

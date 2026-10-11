@@ -25,7 +25,7 @@ export function ExperimentActionFeedback<TBody extends object>({
       )}
       {command.conflict && (
         <section
-          aria-label="Review latest studies"
+          aria-label="Review latest experiments"
           className="bg-muted space-y-3 rounded-md border p-4"
         >
           <Button
@@ -34,7 +34,7 @@ export function ExperimentActionFeedback<TBody extends object>({
             disabled={command.busy}
             onClick={() => void command.loadLatest(parentIds)}
           >
-            Load latest studies
+            Load latest experiments
           </Button>
           {command.latest && (
             <>

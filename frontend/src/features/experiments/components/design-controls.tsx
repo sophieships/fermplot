@@ -28,7 +28,7 @@ export function DesignUnavailable() {
   return (
     <Alert variant="error">
       <AlertDescription>
-        This study design is unavailable. Reload the study to check your current workspace access.
+        This experiment design is unavailable. Reload the experiment to check your current workspace access.
       </AlertDescription>
     </Alert>
   );
@@ -126,7 +126,7 @@ export function DesignCommandFeedback<T, TBody extends object>({
                 Use reviewed revision for my changes
               </Button>
               {!canAccept && (
-                <p className="text-sm">These changes cannot be applied to the latest study.</p>
+                <p className="text-sm">These changes cannot be applied to the latest experiment.</p>
               )}
             </>
           )}

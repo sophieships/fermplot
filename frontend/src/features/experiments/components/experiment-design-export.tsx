@@ -152,11 +152,11 @@ function ExportSession({
       <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : dismiss())}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{snapshot ? 'Export retained design' : 'Export study design'}</DialogTitle>
+            <DialogTitle>{snapshot ? 'Export retained design' : 'Export experiment design'}</DialogTitle>
             <DialogDescription className={snapshot ? undefined : 'sr-only'}>
               {snapshot
                 ? `The design recorded at completion revision ${snapshot.record_revision}.`
-                : 'Export study design'}
+                : 'Export experiment design'}
             </DialogDescription>
           </DialogHeader>
           <form

@@ -134,7 +134,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
             setOpen(true);
           }}
         >
-          {command.pending ? 'Recover saved move' : 'Move runs between studies'}
+          {command.pending ? 'Recover saved move' : 'Move runs between experiments'}
         </Button>
         {saved && (
           <p role="status" className="text-success text-sm">
@@ -148,7 +148,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
           onInteractOutside={(event) => event.preventDefault()}
         >
           <DialogHeader>
-            <DialogTitle>Move runs between studies</DialogTitle>
+            <DialogTitle>Move runs between experiments</DialogTitle>
             <DialogDescription>
               All selected moves save together. The original planned units and their conditions
               remain in place.
@@ -219,7 +219,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                           {row.run.experiment_id
                             ? (review.data?.parents.find(
                                 (parent) => parent.id === row.run.experiment_id
-                              )?.name ?? 'Source study')
+                              )?.name ?? 'Source experiment')
                             : 'Unassigned'}{' '}
                           → {row.experimentName || 'Choose destination'}
                           {row.unit

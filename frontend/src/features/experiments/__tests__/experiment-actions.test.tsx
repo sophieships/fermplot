@@ -206,17 +206,17 @@ beforeEach(() => {
 });
 async function chooseLifecycle(label: string) {
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Study actions' }));
+  await user.click(screen.getByRole('button', { name: 'Experiment actions' }));
   await user.click(screen.getByRole('menuitem', { name: label }));
   return user;
 }
 it('completes on a conclusion alone while the server raises no incomplete evidence', async () => {
   renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
-  const user = await chooseLifecycle('Complete study');
+  const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByLabelText(/Reason for completing/)).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Complete study' }));
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
   expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(
     id,
@@ -238,22 +238,22 @@ it('names every refused reason and resubmits only after an explicit acknowledgem
     })
   );
   renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
-  const user = await chooseLifecycle('Complete study');
+  const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
-  await user.click(screen.getByRole('button', { name: 'Complete study' }));
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
   expect(await screen.findByText('planned units were never executed')).toBeInTheDocument();
   expect(screen.getByText('a response is out of date')).toBeInTheDocument();
   await user.type(
     screen.getByLabelText('Reason for completing with incomplete response evidence'),
     'The campaign slot closes today'
   );
-  await user.click(screen.getByRole('button', { name: 'Complete study' }));
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
   expect(
     await screen.findByText('Acknowledge the incomplete response evidence listed above.')
   ).toBeInTheDocument();
   expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole('checkbox'));
-  await user.click(screen.getByRole('button', { name: 'Complete study' }));
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
   const [, , firstKey] = vi.mocked(experimentActionsAPI.transition).mock.calls[0];
   expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(id, {
@@ -268,9 +268,9 @@ it('replays an uncertain lifecycle command exactly and preserves the draft durin
     new NetworkError('Lost response')
   );
   const view = renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
-  const user = await chooseLifecycle('Archive study');
+  const user = await chooseLifecycle('Archive experiment');
   await user.type(screen.getByLabelText('Reason'), 'Retain completed development work');
-  await user.click(screen.getByRole('button', { name: 'Archive study' }));
+  await user.click(screen.getByRole('button', { name: 'Archive experiment' }));
   await screen.findByRole('button', { name: 'Retry saved request' });
   const [target, body, key, revision] = vi.mocked(experimentActionsAPI.transition).mock.lastCall!;
   auth.unavailable = true;
@@ -293,22 +293,22 @@ it('requires deliberate revision review after a conflict and clears scope-privat
     record_revision: '2',
   });
   const view = renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
-  const user = await chooseLifecycle('Archive study');
+  const user = await chooseLifecycle('Archive experiment');
   await user.type(screen.getByLabelText('Reason'), 'My retained reason');
-  await user.click(screen.getByRole('button', { name: 'Archive study' }));
-  await user.click(await screen.findByRole('button', { name: 'Load latest studies' }));
+  await user.click(screen.getByRole('button', { name: 'Archive experiment' }));
+  await user.click(await screen.findByRole('button', { name: 'Load latest experiments' }));
   await screen.findByText('Updated study');
   expect(screen.getByLabelText('Reason')).toHaveValue('My retained reason');
   expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole('button', { name: 'Use reviewed revisions for my changes' }));
-  await user.click(screen.getByRole('button', { name: 'Archive study' }));
+  await user.click(screen.getByRole('button', { name: 'Archive experiment' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
   expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(
     id, expect.objectContaining({ reason: 'My retained reason' }), expect.any(String), '2',
     expect.any(Object)
   );
   await waitFor(() => expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument());
-  await chooseLifecycle('Archive study');
+  await chooseLifecycle('Archive experiment');
   await user.type(screen.getByLabelText('Reason'), 'Private draft');
   auth.scopeKey = 'person:another-workspace';
   view.rerender(<ExperimentLifecycle experiment={experiment} />);

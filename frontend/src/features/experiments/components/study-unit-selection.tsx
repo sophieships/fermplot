@@ -91,7 +91,7 @@ export function StudyUnitSelection({
             offset={offset}
             total={query.data.data.total}
             disabled={disabled}
-            label="Study unit selection pages"
+            label="Experiment unit selection pages"
             onChange={setOffset}
           />
         </>

@@ -73,7 +73,7 @@ export async function readMoveReview(rows: MoveDraft[], signal: AbortSignal): Pr
           result.parents.find((parent) => parent.id === row.id)?.record_revision
       )
     )
-      throw new ValidationError('The studies changed while loading the move review.', null);
+      throw new ValidationError('The experiments changed while loading the move review.', null);
   }
   return result;
 }

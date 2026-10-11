@@ -150,7 +150,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
             <DialogTitle>Create planned follow-up</DialogTitle>
             <DialogDescription data-testid="follow-up-scope">
               The selected planned units, their placements, factors and planned conditions are
-              copied under new ids into a new study linked to this predecessor. Executions,
+              copied under new ids into a new experiment linked to this predecessor. Executions,
               recorded conditions, observations, response definitions, completion history and
               conclusions are not copied: they stay with the source.
             </DialogDescription>
@@ -237,7 +237,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                 <div role="alert" className="space-y-2 text-sm">
                   <p>
                     Could not verify selected units. A follow-up can copy at most 500 active units;
-                    larger studies need an explicit selection.
+                    larger experiments need an explicit selection.
                   </p>
                   <Button type="button" variant="outline" onClick={() => void units.refetch()}>
                     Reload selected units

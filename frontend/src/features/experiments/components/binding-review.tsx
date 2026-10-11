@@ -13,7 +13,7 @@ export function BindingReview({ review }: { review: MembershipReview }) {
   return (
     <div className="space-y-3">
       <p className="text-sm">
-        Study status: <span className="capitalize">{review.experiment.status}</span>
+        Experiment status: <span className="capitalize">{review.experiment.status}</span>
       </p>
       <ul className="divide-y rounded-md border">
         {review.runs.slice(offset, offset + DESIGN_PAGE_SIZE).map(({ run, unit }) => (
@@ -31,7 +31,7 @@ export function BindingReview({ review }: { review: MembershipReview }) {
               {run.experiment_id === null
                 ? 'Unassigned'
                 : run.experiment_id === review.experiment.id
-                  ? 'This study'
+                  ? 'This experiment'
                   : 'Another experiment'}
             </p>
             {unit && (

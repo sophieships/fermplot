@@ -181,7 +181,7 @@ export function CompletionMatrixExport({
       description={
         prepared
           ? undefined
-          : 'Responses were unavailable when this study was completed, so this export is refused.'
+          : 'Responses were unavailable when this experiment was completed, so this export is refused.'
       }
       success="Downloaded the matrix frozen at completion."
       filename={(format) => `experiment-${experimentId}-completion-${snapshotId}.${format}`}
