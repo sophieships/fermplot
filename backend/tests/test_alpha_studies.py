@@ -265,6 +265,7 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
         unit.planned["Induction temperature"] + 0.2
     )
     assert unit.recorded["Block"] == unit.planned["Block"]
+    assert "Block: simulated condition (block 2 on medium lot M1-L2)" in unit.recorded_provenance
     cho = next(s for s in sidecar.studies if s.key == "cho-feed-strategy-doe")
     assert (
         cho.units[0].recorded["Temperature shift day"]

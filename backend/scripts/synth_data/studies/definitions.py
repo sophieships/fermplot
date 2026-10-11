@@ -38,13 +38,18 @@ def weekday(day: int) -> int:
 
 @dataclass(frozen=True)
 class FactorSpec:
-    """A designed factor and how its planned value reaches the simulator."""
+    """A designed factor and how its planned value reaches the simulator.
+
+    ``simulated_via`` names the recipe change a factor without a ``recipe_field`` drives
+    through unit overrides, so provenance does not call it assigned metadata.
+    """
 
     name: str
     kind: str
     levels: tuple[ConditionValue, ...]
     unit: str | None = None
     recipe_field: str | None = None
+    simulated_via: str | None = None
     to_recipe: Callable[[ConditionValue], Any] | None = None
     from_recorded: Callable[[Any], ConditionValue] | None = None
 
@@ -234,7 +239,8 @@ ECOLI_INDUCTION_DOE = StudySpec(
     description=(
         "3 × 3 full factorial in induction temperature (25, 30, 37 C) and IPTG (0.1, 0.5, "
         "1.0 mM) on the 2 L glucose fed-batch platform, run in two blocks two weeks apart "
-        "from separate seed-train lots. Corners are duplicated and the centre point is run "
+        f"on separate lots of medium M1, block 2 on lot {BLOCK_TWO_OVERRIDES['medium']}. "
+        "Corners are duplicated and the centre point is run "
         "in duplicate per block (28 runs). Feed rate, pH 7.0 and DO 30 % are held at the "
         "platform setpoints; induction planned at 14 h EFT. U28 has reduced productivity "
         "and increased cell death and stays in as an "
@@ -249,7 +255,12 @@ ECOLI_INDUCTION_DOE = StudySpec(
             recipe_field="production_temperature_c",
         ),
         FactorSpec("IPTG", "numeric", (0.1, 0.5, 1.0), unit="mM", recipe_field="inducer_mm"),
-        FactorSpec("Block", "categorical", ("1", "2")),
+        FactorSpec(
+            "Block",
+            "categorical",
+            ("1", "2"),
+            simulated_via=f"block 2 on medium lot {BLOCK_TWO_OVERRIDES['medium']}",
+        ),
     ),
     units=_ecoli_induction_units(),
     responses=(
