@@ -18,7 +18,7 @@ const ACTIONS: QuickAction[] = [
 
 export function QuickActions(): React.ReactElement {
   return (
-    <Card className="col-span-full lg:col-span-2">
+    <Card>
       <CardHeader>
         <CardTitle>Quick Actions</CardTitle>
       </CardHeader>

@@ -14,37 +14,48 @@ const UsageChart = dynamic(() => import('./usage-chart').then((m) => m.UsageChar
 
 export type WidgetId = 'stats' | 'quick_actions' | 'usage_chart' | 'recent_activity';
 
+export type WidgetWidth = 'full' | 'half';
+
 export interface WidgetConfig {
   id: WidgetId;
   component: React.ComponentType;
   title: string;
-  defaultColSpan: string; // e.g., "col-span-full lg:col-span-2"
+  width: WidgetWidth;
 }
+
+/**
+ * Widths for the wrapping flex row on the dashboard. Every class grows, so the last line
+ * fills the row whatever order the widgets are in.
+ */
+export const WIDGET_WIDTH_CLASS: Record<WidgetWidth, string> = {
+  full: 'grow basis-full',
+  half: 'grow basis-full lg:basis-[calc(50%_-_0.5rem)]',
+};
 
 export const WIDGET_REGISTRY: Record<WidgetId, WidgetConfig> = {
   stats: {
     id: 'stats',
     component: StatsCards,
-    title: 'Key Metrics',
-    defaultColSpan: 'col-span-full',
+    title: 'Key metrics',
+    width: 'full',
   },
   usage_chart: {
     id: 'usage_chart',
     component: UsageChart,
-    title: 'System Usage',
-    defaultColSpan: 'col-span-full lg:col-span-4',
+    title: 'System usage',
+    width: 'half',
   },
   recent_activity: {
     id: 'recent_activity',
     component: RecentActivity,
-    title: 'Recent Activity',
-    defaultColSpan: 'col-span-full lg:col-span-3',
+    title: 'Recent activity',
+    width: 'half',
   },
   quick_actions: {
     id: 'quick_actions',
     component: QuickActions,
-    title: 'Quick Actions',
-    defaultColSpan: 'col-span-full lg:col-span-2',
+    title: 'Quick actions',
+    width: 'half',
   },
 };
 

@@ -4,6 +4,8 @@ import {
   closestCenter,
   DndContext,
   type DragEndEvent,
+  DragOverlay,
+  type DragStartEvent,
   KeyboardSensor,
   PointerSensor,
   useSensor,
@@ -15,11 +17,16 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
-import { IconCheck, IconEdit, IconRotateClockwise } from '@tabler/icons-react';
-import { useState } from 'react';
-
-import { SortableWidget } from '@/components/dashboard/sortable-widget';
-import { WIDGET_REGISTRY, type WidgetId } from '@/components/dashboard/widget-registry';
+import { IconCheck, IconEdit, IconRotateClockwise, IconX } from '@tabler/icons-react';
+import { useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { restrictToBounds } from '@/components/dashboard/drag-bounds';
+import { SortableWidget, WidgetDragPreview } from '@/components/dashboard/sortable-widget';
+import {
+  WIDGET_REGISTRY,
+  WIDGET_WIDTH_CLASS,
+  type WidgetId,
+} from '@/components/dashboard/widget-registry';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -27,8 +34,19 @@ import { Button } from '@/components/ui/button';
 import { useDashboardLayout } from '@/hooks/use-dashboard-layout';
 
 export default function DashboardPage() {
-  const { layout, updateLayout, resetLayout, isLoaded } = useDashboardLayout();
-  const [isEditing, setIsEditing] = useState(false);
+  const {
+    layout,
+    updateLayout,
+    resetLayout,
+    isLoaded,
+    isEditing,
+    beginEditing,
+    cancelEditing,
+    finishEditing,
+  } = useDashboardLayout();
+  const [activeId, setActiveId] = useState<WidgetId | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const boundsRef = useRef<DOMRect | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -37,8 +55,16 @@ export default function DashboardPage() {
     })
   );
 
+  const modifiers = useMemo(() => [restrictToBounds(() => boundsRef.current)], []);
+
+  function handleDragStart(event: DragStartEvent) {
+    boundsRef.current = gridRef.current?.getBoundingClientRect() ?? null;
+    setActiveId(event.active.id as WidgetId);
+  }
+
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
+    setActiveId(null);
 
     if (over && active.id !== over.id) {
       const oldIndex = layout.indexOf(active.id as WidgetId);
@@ -48,46 +74,60 @@ export default function DashboardPage() {
     }
   }
 
+  function handleReset() {
+    const previous = layout;
+    resetLayout();
+    toast('Layout reset', {
+      action: { label: 'Undo', onClick: () => updateLayout(previous) },
+    });
+  }
+
   if (!isLoaded) {
     return <PageContainer>Loading dashboard…</PageContainer>;
   }
+
+  const activeWidget = activeId ? WIDGET_REGISTRY[activeId] : null;
+  const ActiveComponent = activeWidget?.component;
 
   return (
     <PageContainer className="space-y-4">
       <PageHeader
         title="Dashboard"
         actions={
-          <>
-            {isEditing && (
-              <Button variant="outline" size="sm" onClick={resetLayout}>
+          isEditing ? (
+            <>
+              <Button variant="outline" size="sm" onClick={handleReset}>
                 <IconRotateClockwise className="mr-2 h-4 w-4" />
-                Reset Layout
+                Reset layout
               </Button>
-            )}
-            <Button
-              variant={isEditing ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setIsEditing(!isEditing)}
-            >
-              {isEditing ? (
-                <>
-                  <IconCheck className="mr-2 h-4 w-4" />
-                  Done Editing
-                </>
-              ) : (
-                <>
-                  <IconEdit className="mr-2 h-4 w-4" />
-                  Customize
-                </>
-              )}
+              <Button variant="outline" size="sm" onClick={cancelEditing}>
+                <IconX className="mr-2 h-4 w-4" />
+                Cancel
+              </Button>
+              <Button variant="default" size="sm" onClick={finishEditing}>
+                <IconCheck className="mr-2 h-4 w-4" />
+                Done
+              </Button>
+            </>
+          ) : (
+            <Button variant="outline" size="sm" onClick={beginEditing}>
+              <IconEdit className="mr-2 h-4 w-4" />
+              Customize
             </Button>
-          </>
+          )
         }
       />
 
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={modifiers}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragCancel={() => setActiveId(null)}
+      >
         <SortableContext items={layout} strategy={rectSortingStrategy}>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-7">
+          <div ref={gridRef} className="flex flex-wrap gap-4">
             {layout.map((widgetId) => {
               const widget = WIDGET_REGISTRY[widgetId];
               if (!widget) return null;
@@ -98,8 +138,9 @@ export default function DashboardPage() {
                 <SortableWidget
                   key={widgetId}
                   id={widgetId}
+                  title={widget.title}
                   isEditing={isEditing}
-                  className={widget.defaultColSpan}
+                  className={WIDGET_WIDTH_CLASS[widget.width]}
                 >
                   <FeatureErrorBoundary
                     featureName={widget.title}
@@ -112,6 +153,13 @@ export default function DashboardPage() {
             })}
           </div>
         </SortableContext>
+        <DragOverlay>
+          {ActiveComponent ? (
+            <WidgetDragPreview>
+              <ActiveComponent />
+            </WidgetDragPreview>
+          ) : null}
+        </DragOverlay>
       </DndContext>
     </PageContainer>
   );
