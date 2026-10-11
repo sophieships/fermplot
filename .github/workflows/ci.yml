@@ -513,19 +513,26 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # Only the unit tests run beside the other steps: tsconfig.json includes the
+      # .next/types files that the build writes, and lint and the build share .next/cache.
+      - name: Unit tests
+        id: unit-tests
+        background: true
+        env:
+          VITEST_MAX_WORKERS: "2"
+        run: bun run test:run
+
       - name: Lint
         run: bun run lint
 
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Unit tests
-        env:
-          VITEST_MAX_WORKERS: "2"
-        run: bun run test:run
-
       - name: Build
         run: node node_modules/next/dist/bin/next build
+
+      - name: Wait for unit tests
+        wait: unit-tests
 
   response-containment:
     name: Response runtime containment (Linux)
