@@ -22,11 +22,6 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
   }
 }
 
-// One attempt, applied after the caller's config: the client's default retries 5xx, 429 and
-// timeouts three times regardless of method, and every attempt at these writes appends rows.
-// A large run can pass the 30 s default timeout.
-const SINGLE_ATTEMPT: RequestConfig['retry'] = { times: 1 };
-
 interface AnalysisRunsListParams {
   run_id?: string;
   limit?: number;
@@ -66,6 +61,6 @@ export const analysisAPI = {
     apiClient.post<DerivedMetricRecomputeResponse>(
       `/runs/${encodeURIComponent(runId)}/derived-metrics/recompute`,
       parseRequest(DerivedMetricRecomputeRequestSchema, data),
-      { ...config, retry: SINGLE_ATTEMPT, schema: DerivedMetricRecomputeResponseSchema }
+      { ...config, schema: DerivedMetricRecomputeResponseSchema }
     ),
 };

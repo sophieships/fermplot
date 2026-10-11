@@ -1,6 +1,6 @@
 'use client';
 
-import { IconBook, IconDatabase, IconExternalLink, IconKeyboard } from '@tabler/icons-react';
+import { IconBook, IconExternalLink, IconKeyboard } from '@tabler/icons-react';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,10 +12,6 @@ import {
 } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
 import { ONBOARDING_STEPS } from '@/lib/onboarding';
-
-// No default docs URL: the repository docs are private and the old default 404'd.
-// NEXT_PUBLIC_DOCS_URL (inlined at compile time) adds the link.
-const DATABASE_REFERENCE_URL = '/api/docs/database';
 
 interface HelpLinkProps {
   href: string;
@@ -76,18 +72,17 @@ export function HelpModal() {
               Show keyboard shortcuts
             </Button>
           </div>
-          <Separator />
-          <div>
-            <h3 className="mb-2 text-sm font-medium text-muted-foreground">Reference</h3>
-            <div className="-mx-2">
-              {docsUrl && <HelpLink href={docsUrl} icon={IconBook} title="Documentation" />}
-              <HelpLink
-                href={DATABASE_REFERENCE_URL}
-                icon={IconDatabase}
-                title="Database reference"
-              />
-            </div>
-          </div>
+          {docsUrl && (
+            <>
+              <Separator />
+              <div>
+                <h3 className="mb-2 text-sm font-medium text-muted-foreground">Reference</h3>
+                <div className="-mx-2">
+                  <HelpLink href={docsUrl} icon={IconBook} title="Documentation" />
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>

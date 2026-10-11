@@ -98,7 +98,6 @@ export function useUploadIngestion({
       try {
         const job = await ingestionsAPI.get(acceptedUpload.job_id, {
           signal: controller.signal,
-          retry: { times: 1 },
         });
         if (stopped) return;
         failures = 0;

@@ -39,7 +39,7 @@ export function useIngestionJobs({
     queryKey: ['data-library', scopeKey, 'ingestions', { limit, offset, refreshKey }],
     queryFn: async ({ signal }) => {
       try {
-        const data = await ingestionsAPI.list({ limit, offset }, { signal, retry: { times: 1 } });
+        const data = await ingestionsAPI.list({ limit, offset }, { signal });
         if (!signal.aborted) {
           cadence.failures = 0;
           cadence.paused = false;

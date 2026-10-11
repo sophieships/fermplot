@@ -75,10 +75,7 @@ describe('durable ingestion list polling', () => {
       'completed',
       'failed',
     ]);
-    expect(mocks.list.mock.calls[0]).toEqual([
-      { limit, offset: 0 },
-      expect.objectContaining({ retry: { times: 1 } }),
-    ]);
+    expect(mocks.list.mock.calls[0]).toEqual([{ limit, offset: 0 }, expect.any(Object)]);
   });
 
   it('backs off unavailable reads while retaining data and resets after recovery', async () => {

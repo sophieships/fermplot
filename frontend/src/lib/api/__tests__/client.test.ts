@@ -368,6 +368,47 @@ describe('APIClient', () => {
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
+    it('does not resend a write without an idempotency key', async () => {
+      mockFetch.mockResolvedValue(
+        new Response(JSON.stringify({ detail: 'boom' }), {
+          status: 500,
+          statusText: 'Server Error',
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      await expect(
+        client.post('/analysis-runs', { run_id: 'r' }, { retry: { times: 3, delay: 1 } })
+      ).rejects.toBeInstanceOf(APIError);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('resends a write that carries an idempotency key', async () => {
+      mockFetch
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ detail: 'boom' }), {
+            status: 500,
+            statusText: 'Server Error',
+            headers: { 'Content-Type': 'application/json' },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ data: 'retry succeeded' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+
+      await expect(
+        client.post(
+          '/analysis-runs',
+          { run_id: 'r' },
+          { headers: { 'Idempotency-Key': 'key-1' }, retry: { times: 2, delay: 1 } }
+        )
+      ).resolves.toEqual({ data: 'retry succeeded' });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
     it('should throw APIError for non-ok responses', async () => {
       mockFetch.mockResolvedValueOnce(
         new Response(JSON.stringify({ error: 'Not found' }), {

@@ -45,14 +45,6 @@ describe('HelpModal', () => {
     }
   });
 
-  it('links to the database reference this app serves', () => {
-    render(<HelpModal />);
-
-    const databaseLink = screen.getByRole('link', { name: /Database reference/ });
-    expect(databaseLink).toHaveAttribute('href', '/api/docs/database');
-    expect(databaseLink).toHaveAttribute('target', '_blank');
-  });
-
   it('offers no documentation link until a deployment names one', () => {
     render(<HelpModal />);
 

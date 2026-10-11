@@ -291,10 +291,19 @@ class APIClient {
     capturedConfig.signal = requestSignal;
     const stopTracking = this.trackWorkspaceRequest(capturedWorkspaceId, workspaceController);
 
+    // Resending a write the server may already have applied duplicates it. Only reads and
+    // writes the server deduplicates by `Idempotency-Key` can be sent again safely.
+    const method = (capturedConfig.method ?? 'GET').toUpperCase();
+    const replayable =
+      method === 'GET' || method === 'HEAD' || requestHeaders.has('Idempotency-Key');
+
     const {
-      times = 3,
+      times = 1,
       delay = 1000,
       shouldRetry = (error, attempt) => {
+        if (!replayable) {
+          return false;
+        }
         if (error instanceof APIError) {
           return (error.status >= 500 || error.status === 429) && attempt < times;
         }

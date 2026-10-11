@@ -206,11 +206,7 @@ describe('AuthProvider workspace resolution', () => {
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
     expect(authAPI.me).toHaveBeenCalledTimes(1);
-    expect(authAPI.me).toHaveBeenNthCalledWith(
-      1,
-      companyId,
-      expect.objectContaining({ retry: { times: 1 } })
-    );
+    expect(authAPI.me).toHaveBeenNthCalledWith(1, companyId, expect.any(Object));
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 
@@ -221,11 +217,7 @@ describe('AuthProvider workspace resolution', () => {
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
     expect(authAPI.me).toHaveBeenCalledTimes(1);
-    expect(authAPI.me).toHaveBeenNthCalledWith(
-      1,
-      null,
-      expect.objectContaining({ retry: { times: 1 } })
-    );
+    expect(authAPI.me).toHaveBeenNthCalledWith(1, null, expect.any(Object));
     expect(apiClient.getActiveWorkspace()).toBeNull();
   });
 
@@ -239,11 +231,7 @@ describe('AuthProvider workspace resolution', () => {
     renderProvider();
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
-    expect(authAPI.me).toHaveBeenNthCalledWith(
-      2,
-      null,
-      expect.objectContaining({ retry: { times: 1 } })
-    );
+    expect(authAPI.me).toHaveBeenNthCalledWith(2, null, expect.any(Object));
     expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${principalId}`);
     expect(localStorage.removeItem).toHaveBeenCalledWith('fermplot.workspace.last-principal');
     expect(apiClient.getActiveWorkspace()).toBeNull();
@@ -298,11 +286,7 @@ describe('AuthProvider workspace resolution', () => {
     await user.click(screen.getByRole('button', { name: 'Select scientist' }));
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
-    expect(authAPI.me).toHaveBeenNthCalledWith(
-      2,
-      null,
-      expect.objectContaining({ retry: { times: 1 } })
-    );
+    expect(authAPI.me).toHaveBeenNthCalledWith(2, null, expect.any(Object));
     expect(document.cookie).toContain('fermplot_dev_persona=company-scientist');
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();

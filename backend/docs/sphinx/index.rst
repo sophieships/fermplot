@@ -2,8 +2,8 @@ FermPlot Database Documentation
 ===============================
 
 Model reference generated from the SQLAlchemy model docstrings in ``app.models``.
-Build with ``make html`` in ``backend/docs/sphinx``; the running backend serves the result
-at ``/api/docs/database`` and the live schema at ``/api/docs/schema``.
+Build with ``make html`` in ``backend/docs/sphinx`` and open ``_build/html/index.html``;
+the running backend serves the live schema at ``/api/docs/schema``.
 
 .. toctree::
    :maxdepth: 2

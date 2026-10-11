@@ -310,8 +310,7 @@ excluded.
 `GET /api/settings`, `GET`/`PUT /api/settings/{key}`, `GET /api/settings/timezone/default`.
 `GET /api/audit-logs` and `GET /api/audit-logs/verify` (platform admin; hash-chain check),
 `GET /api/workspace-audit-logs` (workspace-scoped). `GET /api/docs/schema`,
-`/api/docs/schema/tables`, `/api/docs/database[/{path}]` (built Sphinx HTML),
-`POST /api/docs/build`.
+`/api/docs/schema/tables`, `POST /api/docs/build`.
 
 ### Users and access requests
 

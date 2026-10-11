@@ -18,8 +18,8 @@ The schema diagram is a zoomable SVG; its generator rejects output above 2 MiB.
 CI retains documentation previews for seven days on pull requests and 30 days on
 main. Scientific regression and other CI evidence keep their separate retention.
 
-The running backend serves the built HTML at `GET /api/docs/database` and the live schema at
-`GET /api/docs/schema` and `GET /api/docs/schema/tables`.
+The running backend serves the live schema at `GET /api/docs/schema` and
+`GET /api/docs/schema/tables`.
 
 ## Schema
 

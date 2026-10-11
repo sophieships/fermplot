@@ -10,7 +10,6 @@ export const capabilitiesAPI = {
     apiClient.get<SessionCapabilities>('/capabilities', {
       ...config,
       cache: 'no-store',
-      retry: { times: 1 },
       schema: SessionCapabilitiesSchema,
     }),
 };

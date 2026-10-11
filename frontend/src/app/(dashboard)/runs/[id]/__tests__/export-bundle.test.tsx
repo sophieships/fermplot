@@ -121,14 +121,13 @@ describe('export bundle dialog', () => {
 
     await waitFor(() =>
       expect(state.getBlob).toHaveBeenCalledWith(`/runs/${runId}/export`, {
-        // Asserted whole, not with objectContaining: the timeout and the retry cap are part
-        // of the contract, since a retry would rebuild the whole archive.
+        // Asserted whole, not with objectContaining: the timeout is part of the contract,
+        // since a rebuild of the whole archive can outlast the client's default.
         params: {
           // One string: an array would reach the route as repeated params.
           include: 'metadata,timeseries,assays,events,phases,sources,audit',
         },
         timeout: 120_000,
-        retry: { times: 1 },
         signal: expect.any(AbortSignal),
       })
     );
