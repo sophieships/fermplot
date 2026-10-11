@@ -167,7 +167,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // not land after sign-in and wipe the principal back out.
   const identityLoadControllerRef = useRef<AbortController | null>(null);
 
-  const applyPrincipal = useCallback((nextPrincipal: Principal) => {
+  const applyPrincipal = useCallback((resolvedPrincipal: Principal) => {
+    const ownWorkspaces = resolvedPrincipal.workspaces.filter(
+      (workspace) => workspace.id !== resolvedPrincipal.example_workspace_id
+    );
+    const ownWorkspace = ownWorkspaces[0];
+    const nextPrincipal =
+      !resolvedPrincipal.active_workspace &&
+      resolvedPrincipal.principal_type === 'user' &&
+      !resolvedPrincipal.demo &&
+      resolvedPrincipal.workspaces.length === 2 &&
+      ownWorkspaces.length === 1 &&
+      ownWorkspace?.role === 'admin'
+        ? { ...resolvedPrincipal, active_workspace: ownWorkspace, context_required: false }
+        : resolvedPrincipal;
     apiClient.setActiveWorkspace(nextPrincipal.active_workspace?.id ?? null);
     rememberValidatedWorkspace(nextPrincipal);
     setPrincipal(nextPrincipal);

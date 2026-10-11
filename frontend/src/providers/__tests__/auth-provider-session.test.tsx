@@ -55,6 +55,8 @@ function principal(): Principal {
   };
 }
 
+let signInPrincipal: Principal;
+
 function Probe(): React.ReactElement {
   const { principal: current, isAuthenticated, isLoading, signIn, signOut } = useCurrentUser();
   return (
@@ -66,7 +68,7 @@ function Probe(): React.ReactElement {
             ? `signed in as ${current?.display_name}`
             : 'anonymous'}
       </p>
-      <button type="button" onClick={() => signIn(principal())}>
+      <button type="button" onClick={() => signIn(signInPrincipal)}>
         Seed
       </button>
       <button type="button" onClick={() => void signOut()}>
@@ -92,6 +94,7 @@ function renderProvider() {
 describe('AuthProvider sessions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    signInPrincipal = principal();
     vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
     navigationMocks.pathname = '/runs';
     navigationMocks.search = '';
@@ -115,6 +118,63 @@ describe('AuthProvider sessions', () => {
     expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
     expect(authAPI.me).not.toHaveBeenCalled();
     expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
+  });
+
+  const demoWorkspace = {
+    id: '00000000-0000-0000-0000-000000000101',
+    slug: 'examples',
+    name: 'Examples',
+    role: 'viewer',
+  };
+
+  function firstRunPrincipal(): Principal {
+    return {
+      ...principal(),
+      workspaces: [demoWorkspace, workspace],
+      active_workspace: null,
+      context_required: true,
+      example_workspace_id: demoWorkspace.id,
+    };
+  }
+
+  it('opens the owned workspace after invite acceptance and a later sign-in', async () => {
+    vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
+    vi.mocked(authAPI.logout).mockResolvedValue(null);
+    signInPrincipal = firstRunPrincipal();
+    renderProvider();
+    await screen.findByText('anonymous');
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await userEvent.click(screen.getByRole('button', { name: 'Seed' }));
+      await screen.findByText('signed in as Ada');
+      expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
+      expect(localStorage.setItem).toHaveBeenCalledWith(
+        `fermplot.workspace.${principal().id}`, workspace.id
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      await screen.findByText('anonymous');
+      expect(apiClient.getActiveWorkspace()).toBeNull();
+    }
+  });
+
+  it('selects the owned workspace when loading a session without a stored choice', async () => {
+    vi.mocked(authAPI.me).mockResolvedValue(firstRunPrincipal());
+    renderProvider();
+    await screen.findByText('signed in as Ada');
+    expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
+  });
+
+  it.each([
+    ['a selected demo', { active_workspace: demoWorkspace, context_required: false }, demoWorkspace.id],
+    ['ambiguous owned workspaces', { workspaces: [workspace, demoWorkspace, { ...workspace, id: '00000000-0000-0000-0000-000000000102' }] }, null],
+    ['no example membership', { example_workspace_id: null }, null],
+    ['a demo session', { demo: true }, null],
+    ['a non-admin membership', { workspaces: [demoWorkspace, { ...workspace, role: 'viewer' }] }, null],
+  ] satisfies [string, Partial<Principal>, string | null][])('preserves %s', async (_label, overrides, expected) => {
+    vi.mocked(authAPI.me).mockResolvedValue({ ...firstRunPrincipal(), ...overrides });
+    renderProvider();
+    await screen.findByText('signed in as Ada');
+    expect(apiClient.getActiveWorkspace()).toBe(expected);
   });
 
   it('signs out: logout, cache cleared, workspace forgotten, /login', async () => {
