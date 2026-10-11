@@ -359,7 +359,10 @@ describe('acquisition panels', () => {
       first.times.map((hour, index) => [hour, first.values[index]]),
       second.times.map((hour, index) => [hour, second.values[index]]),
     ]);
-    expect(runPanelGroups(panels)).toHaveLength(2);
+    expect(runPanelGroups(panels).map((group) => group.label)).toEqual([
+      'Source-relative hours (uploaded file)',
+      'Source-relative hours (uploaded file)',
+    ]);
     second.descriptor.view.run_origin_ts_utc = '2026-01-01T00:00:00Z';
     first.descriptor.view.run_origin_ts_utc = '2026-01-01T00:00:00Z';
     expect(runPanelGroups(panels)).toHaveLength(1);

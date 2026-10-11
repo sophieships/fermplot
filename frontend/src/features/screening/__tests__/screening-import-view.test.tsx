@@ -357,6 +357,11 @@ describe('screening import — recovery', () => {
     const section = heading.closest('section') as HTMLElement;
     expect(within(section).getByText('Runs created').nextElementSibling).toHaveTextContent('2');
     expect(within(section).getByText('The batch was added to the experiment.')).toBeInTheDocument();
+    expect(
+      within(section)
+        .getAllByRole('row')
+        .map((row) => row.textContent)
+    ).toEqual(['RowPlateWell', '2P1A01']);
   });
 
   it('never counts an assay import as runs it did not create', async () => {

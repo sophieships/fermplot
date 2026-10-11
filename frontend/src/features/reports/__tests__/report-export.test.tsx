@@ -59,6 +59,7 @@ it('enqueues, polls until the stored file exists, and downloads through the auth
   expect(reportExportsAPI.get).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Request export' }));
   expect(await screen.findByText('Export queued.')).toBeInTheDocument();
+  expect(screen.getByText('Export requested.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Download PDF' })).not.toBeInTheDocument();
   expect(reportExportsAPI.create).toHaveBeenCalledWith(
     report.data.publication.id,

@@ -257,6 +257,61 @@ describe('Response binding discovery', () => {
   });
 });
 
+describe('Event and phase choices', () => {
+  const eventId = (n: number) => `cccccccc-1111-4222-8333-44444444444${n}`;
+  const pageOf = { context: { study, run }, total: 53, limit: 50, offset: 50, selection_mode: 'page' as const };
+
+  it('numbers events that would read the same by their position across pages', async () => {
+    const user = userEvent.setup();
+    vi.mocked(responseInputAPI.events).mockResolvedValue({
+      ...pageOf,
+      events: [
+        { id: eventId(1), event_type: 'Feed', event_ts_utc: null, time_source: 'unknown' },
+        { id: eventId(2), event_type: 'Feed', event_ts_utc: null, time_source: 'unknown' },
+        { id: eventId(3), event_type: 'Harvest', event_ts_utc: null, time_source: 'unknown' },
+      ],
+    });
+    renderWithProviders(<ResponseBindingsEditor {...props} kind="event" />);
+    await screen.findByRole('option', { name: /Fermenter A/ });
+    await user.selectOptions(screen.getByLabelText('Run'), run.id);
+    await screen.findByRole('option', { name: 'Harvest · Untimed' });
+    expect(
+      screen.getAllByRole('option', { name: /^Feed/ }).map((option) => option.textContent)
+    ).toEqual(['Feed · Untimed · Event 51', 'Feed · Untimed · Event 52']);
+  });
+
+  it('names an event-bounded phase without the event id', async () => {
+    const user = userEvent.setup();
+    const phase = {
+      phase_type: 'Fed-batch',
+      start_event_id: eventId(1),
+      end_event_id: null,
+      start_ts_utc: null,
+      end_ts_utc: null,
+      start_time_hours: null,
+      end_time_hours: 48,
+    };
+    vi.mocked(responseInputAPI.phases).mockResolvedValue({
+      ...pageOf,
+      phases: [
+        { ...phase, id: eventId(4) },
+        { ...phase, id: eventId(5) },
+        { ...phase, id: eventId(6), end_time_hours: 72 },
+      ],
+    });
+    renderWithProviders(<ResponseBindingsEditor {...props} kind="phase" />);
+    await screen.findByRole('option', { name: /Fermenter A/ });
+    await user.selectOptions(screen.getByLabelText('Run'), run.id);
+    await screen.findByRole('option', { name: 'Fed-batch · Event – 72 h (native)' });
+    expect(
+      screen.getAllByRole('option', { name: /48 h/ }).map((option) => option.textContent)
+    ).toEqual([
+      'Fed-batch · Event – 48 h (native) · Phase 51',
+      'Fed-batch · Event – 48 h (native) · Phase 52',
+    ]);
+  });
+});
+
 describe('Response metric discovery', () => {
   it('keeps an inactive UUID label while browsing server pages and searching beyond the first page', async () => {
     const user = userEvent.setup();

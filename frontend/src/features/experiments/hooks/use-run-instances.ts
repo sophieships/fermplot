@@ -14,7 +14,14 @@ import { acquisitionDetailLabel } from '@/lib/series-identity';
 export type BindingKind = 'acquisition' | 'event' | 'phase';
 function phaseBound(hours: number | null, timestamp: string | null, eventId: string | null) {
   if (hours !== null) return `${hours} h (native)`;
-  return timestamp ?? (eventId ? `Event ${eventId}` : 'Open');
+  return timestamp ?? (eventId ? 'Event' : 'Open');
+}
+function numberRepeats(labels: string[], noun: string, offset: number) {
+  return labels.map((label, position) =>
+    labels.indexOf(label) === labels.lastIndexOf(label)
+      ? label
+      : `${label} · ${noun} ${offset + position + 1}`
+  );
 }
 export const INPUT_PAGE_SIZE = 50;
 export const runLabel = (run: ResponseInputRun) =>
@@ -64,21 +71,28 @@ export function useResponseInputInstances(
       }
       if (kind === 'event') {
         const page = await responseInputAPI.events(studyId, run!.id, scopedParams, { signal });
+        const labels = numberRepeats(
+          page.events.map((row) => `${row.event_type} · ${row.event_ts_utc ?? 'Untimed'}`),
+          'Event',
+          page.offset
+        );
         return {
           ...page,
-          choices: page.events.map((row) => ({
-            id: row.id,
-            label: `${row.event_type} · ${row.event_ts_utc ?? 'Untimed'} · ${row.id}`,
-          })),
+          choices: page.events.map((row, position) => ({ id: row.id, label: labels[position] })),
         };
       }
       const page = await responseInputAPI.phases(studyId, run!.id, scopedParams, { signal });
+      const labels = numberRepeats(
+        page.phases.map(
+          (row) =>
+            `${row.phase_type} · ${phaseBound(row.start_time_hours, row.start_ts_utc, row.start_event_id)} – ${phaseBound(row.end_time_hours, row.end_ts_utc, row.end_event_id)}`
+        ),
+        'Phase',
+        page.offset
+      );
       return {
         ...page,
-        choices: page.phases.map((row) => ({
-          id: row.id,
-          label: `${row.phase_type} · ${phaseBound(row.start_time_hours, row.start_ts_utc, row.start_event_id)} – ${phaseBound(row.end_time_hours, row.end_ts_utc, row.end_event_id)} · ${row.id}`,
-        })),
+        choices: page.phases.map((row, position) => ({ id: row.id, label: labels[position] })),
       };
     },
     enabled: enabled && Boolean(run),

@@ -45,10 +45,8 @@ function ResultManifest({ result }: { result: ScreeningResult }) {
         <p className="text-muted-foreground text-sm">The batch was added to the experiment.</p>
       )}
       <div className="overflow-x-auto rounded-md border">
-        <table className="w-full min-w-[36rem] text-sm">
-          <caption className="text-muted-foreground px-3 py-2 text-left text-xs">
-            One row per source row, with the identities it published.
-          </caption>
+        <table className="w-full text-sm">
+          <caption className="sr-only">Published source rows</caption>
           <thead>
             <tr className="border-b text-left">
               <th scope="col" className="px-3 py-2 font-medium">
@@ -60,12 +58,6 @@ function ResultManifest({ result }: { result: ScreeningResult }) {
               <th scope="col" className="px-3 py-2 font-medium">
                 Well
               </th>
-              <th scope="col" className="px-3 py-2 font-medium">
-                Sample
-              </th>
-              <th scope="col" className="px-3 py-2 font-medium">
-                Acquisition
-              </th>
             </tr>
           </thead>
           <tbody>
@@ -76,8 +68,6 @@ function ResultManifest({ result }: { result: ScreeningResult }) {
                 </td>
                 <td className="px-3 py-2 font-mono text-xs">{item.plate_key}</td>
                 <td className="px-3 py-2 font-mono text-xs">{item.well}</td>
-                <td className="px-3 py-2 font-mono text-xs">{item.sample_id}</td>
-                <td className="px-3 py-2 font-mono text-xs">{item.acquisition_id}</td>
               </tr>
             ))}
           </tbody>
