@@ -1,6 +1,7 @@
 'use client';
 
 import { IconChartLine, IconChevronRight, IconPlus } from '@tabler/icons-react';
+import { useId } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { COHORT_GRID_CLASS } from '@/features/comparison/components/cohort-panel-grid';
@@ -60,6 +61,7 @@ export function CompareEmptyState({
   onRestore,
   slotColor,
 }: CompareEmptyStateProps) {
+  const recentHeadingId = useId();
   return (
     <div className="space-y-4" data-testid="compare-empty-state">
       <EmptyState
@@ -74,9 +76,11 @@ export function CompareEmptyState({
         }
       />
       {recent.length > 0 && (
-        <section className="rounded-lg border bg-card" aria-label="Recent cohorts">
+        <section className="rounded-lg border bg-card" aria-labelledby={recentHeadingId}>
           <header className="flex h-10 items-center gap-2 border-b px-3">
-            <h2 className="text-sm font-medium">Recent cohorts</h2>
+            <h2 id={recentHeadingId} className="text-sm font-medium">
+              Recent cohorts
+            </h2>
           </header>
           <div className="flex flex-col">
             {recent.map((cohort) => (

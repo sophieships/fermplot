@@ -12,7 +12,15 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table';
-import { type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import {
@@ -106,6 +114,7 @@ export function CohortSummaryTable({
   seriesCounts,
 }: CohortSummaryTableProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  const headingId = useId();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [overflowsEnd, measureOverflow] = useOverflowsEnd(scrollerRef);
 
@@ -280,11 +289,13 @@ export function CohortSummaryTable({
   return (
     <section
       className="relative rounded-lg border bg-card"
-      aria-label="Cohort summary"
+      aria-labelledby={headingId}
       data-testid="cohort-summary-table"
     >
       <header className="flex h-10 items-center gap-2 border-b px-3">
-        <h2 className="shrink-0 text-sm font-medium">Cohort summary</h2>
+        <h2 id={headingId} className="shrink-0 text-sm font-medium">
+          Cohort summary
+        </h2>
         <span className="truncate text-xs text-muted-foreground max-sm:hidden">
           · <span className="font-mono tabular-nums">{cohort.length}</span>{' '}
           {pluralize(cohort.length, 'run')}
