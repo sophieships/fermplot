@@ -101,9 +101,10 @@ merges. Manual dispatch also selects full validation. The [agent guide](../AGENT
 defines the development, merge and repair sequence; image publication requires full
 green evidence for its source tree.
 
-`CI_RUNNER_FAST` selects the PR/control runner; `CI_RUNNER_FULL` selects the full-lane
-runner. Both run on the runner host and fall back to `CI_RUNNER` when unset. Moving CI to
-GitHub-hosted runners requires setting all three repository variables to `ubuntu-latest`.
+Every job runs on the self-hosted runners on the runner host: `fermplot-fast` takes the
+PR gate and control jobs, `fermplot-full` the full lanes. While they are down, jobs queue
+instead of moving to GitHub-hosted runners. Only Sophie sets the `CI_HOSTED` repository
+variable to `true`, which moves every job to GitHub-hosted runners until she deletes it.
 
 If hosted execution never starts, `make ci-attest` runs the full gate on the clean,
 pushed head and posts its result. It refuses once a hosted job has started.

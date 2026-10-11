@@ -23,20 +23,19 @@ concurrency:
   cancel-in-progress: false
   queue: ${{ github.event_name == 'push' && 'single' || 'max' }}
 
-# Runner selection. The CI_RUNNER repository variable names the self-hosted runner
-# label (`fleet`, two runners on the runner host). CI_RUNNER_FAST and CI_RUNNER_FULL split
-# them: one runner is reserved for the pull-request gate and the control jobs, and full
-# lanes queue on the other, so a full run never delays a fast gate. Self-hosted minutes are free, so
-# per-job minute rounding stops mattering there. If the host is down, flip the
-# variable to `ubuntu-latest` and every job moves back to GitHub-hosted runners:
-#   gh variable set CI_RUNNER -R sophieships/fermplot-redesign --body ubuntu-latest
+# Runner selection. Every job runs on the self-hosted runners on the runner host:
+# `fermplot-fast` takes the pull-request gate and the control jobs, `fermplot-full` the
+# full lanes, so a full run never delays a fast gate. While those runners are down, jobs
+# queue; they never fall back to GitHub-hosted runners. Only Sophie moves CI to hosted
+# runners, with the CI_HOSTED repository variable, and deletes it to move back:
+#   gh variable set CI_HOSTED -R sophieships/fermplot-redesign --body true
 # Steps that only make sense on a hosted runner (apt installs, Actions cache for uv)
-# are gated on runner.environment so the hosted fallback stays complete.
+# are gated on runner.environment so a hosted run stays complete.
 
 jobs:
   detect-changes:
     name: Detect changed areas
-    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-fast"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -102,7 +101,7 @@ jobs:
         if: steps.mode.outputs.mode == 'full'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CI_RUNNER_LABEL: ${{ vars.CI_RUNNER }}
+          CI_RUNNER_LABEL: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || 'fleet' }}
         run: >-
           python3 scripts/ci_evidence.py lookup --runner "$CI_RUNNER_LABEL"
           --lane backend=${{ steps.changes.outputs.backend }}
@@ -116,7 +115,7 @@ jobs:
     name: Pull-request gate (static, selected tests, core set)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'fast'
-    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-fast"]') }}
     timeout-minutes: 20
     services:
       postgres: &ci-postgres
@@ -135,8 +134,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      CI_UNIT_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
-      CI_INTEGRATION_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
+      CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
+      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
       CI_VITEST_WORKERS: "2"
       CI_TIMING_WORKLOAD: pr-gate
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
@@ -186,7 +185,7 @@ jobs:
     # conditional steps below: they used to be three separate jobs that each paid a
     # checkout, a uv install and a full billed minute for 10-40 seconds of work.
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
     timeout-minutes: 45
     defaults:
@@ -201,8 +200,8 @@ jobs:
       CI_TIMING_FILE: ${{ github.workspace }}/.ci-timings/lanes.ndjson
       CI_TIMING_LABEL: ci
       CI_TIMING_WORKLOAD: backend-full
-      CI_UNIT_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
-      CI_INTEGRATION_WORKERS: ${{ vars.CI_RUNNER == 'fleet' && '4' || '2' }}
+      CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
+      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend
     steps:
@@ -453,7 +452,7 @@ jobs:
       needs.detect-changes.outputs.backend == 'true' &&
       needs.detect-changes.outputs.reuse == 'true' &&
       needs.detect-changes.outputs.audit == 'run'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 10
     defaults:
       run:
@@ -477,7 +476,7 @@ jobs:
     name: Scientific regression (focused)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'false' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 20
     services:
       postgres: *ci-postgres
@@ -521,7 +520,7 @@ jobs:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 15
     defaults:
       run:
@@ -569,7 +568,7 @@ jobs:
     name: Response runtime containment (Linux)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
       postgres: *ci-postgres
@@ -594,7 +593,7 @@ jobs:
     name: Report export containment (Linux)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_RUNNER_FULL || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
       postgres: *ci-postgres
@@ -631,7 +630,7 @@ jobs:
       - export-containment
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'
-    runs-on: ${{ vars.CI_RUNNER_FAST || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-fast"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
