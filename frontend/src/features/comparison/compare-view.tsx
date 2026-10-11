@@ -44,6 +44,7 @@ import {
   cohortLabel,
   type RecentCohort,
   readRecentCohorts,
+  recentCohortLabel,
   rememberCohort,
 } from './lib/recent-cohorts';
 
@@ -137,12 +138,20 @@ export default function CompareView() {
   // Read on the client only: browser storage is not available during the server render.
   useEffect(() => setRecent(readRecentCohorts()), []);
 
+  const recentEntry = useMemo(() => {
+    const runs = selectedRunIds.map((runId) => ({
+      name: runNames.get(runId) ?? runId,
+      program: runsById.get(runId)?.program,
+    }));
+    return { label: recentCohortLabel(runs), runNames: runs.map((run) => run.name) };
+  }, [selectedRunIds, runNames, runsById]);
+
   // The label is held in a ref, synced in its own effect declared first, so a name arriving
   // later from the run library does not re-run the remember effect and reorder the list.
-  const cohortNameRef = useRef(cohortName);
+  const recentEntryRef = useRef(recentEntry);
   useEffect(() => {
-    cohortNameRef.current = cohortName;
-  }, [cohortName]);
+    recentEntryRef.current = recentEntry;
+  }, [recentEntry]);
 
   // Remembered once something has drawn, not on every URL change; both arrays are memoised on the raw query strings.
   useEffect(() => {
@@ -154,7 +163,7 @@ export default function CompareView() {
         preset,
         alignment,
         openedAt: Date.now(),
-        label: cohortNameRef.current,
+        ...recentEntryRef.current,
       })
     );
   }, [comparison, selectedRunIds, selectedMetrics, preset, alignment]);
