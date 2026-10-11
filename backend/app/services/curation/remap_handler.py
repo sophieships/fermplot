@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import cast
@@ -24,7 +23,7 @@ from app.models.domain import (
     Unit,
     UnitResolutionState,
 )
-from app.services.audit import log_event
+from app.services.audit import log_event, savepoint
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
     ErrorSnapshot,
@@ -37,6 +36,7 @@ from app.services.audit_snapshots import (
     ReverseRemapAppliedAfterState,
     ReverseRemapBeforeState,
     ReverseRemapFailedAfterState,
+    coerce_uuid,
     job_snapshot,
     mapping_counts,
     mapping_state,
@@ -117,7 +117,7 @@ class RemapHandler:
             raise CurationValidationError("remap_metric requires a confirmed mapping for reprocess")
 
         try:
-            with self._transaction():
+            with savepoint(self._db):
                 self._apply_mapping_target(
                     mapping,
                     target_metric=target_metric,
@@ -246,7 +246,7 @@ class RemapHandler:
         original_status = action.status
         original_reversed_by_action_id = action.reversed_by_action_id
         try:
-            with self._transaction():
+            with savepoint(self._db):
                 restore_mapping_state(mapping, before_mapping)
                 action.status = "reversed"
                 self._db.flush()
@@ -340,7 +340,7 @@ class RemapHandler:
                 MetricMapping.data_source_id == DataSource.id,
             ).filter(DataSource.workspace_id == self._workspace_id)
         mapping = query.filter(
-            MetricMapping.id == self._coerce_uuid(mapping_id)
+            MetricMapping.id == coerce_uuid(mapping_id)
         ).first()
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
@@ -391,7 +391,7 @@ class RemapHandler:
         unit_symbol: str | None,
     ) -> Unit | None:
         if unit_id is not None:
-            unit = self._db.get(Unit, self._coerce_uuid(unit_id))
+            unit = self._db.get(Unit, coerce_uuid(unit_id))
             if unit is None:
                 raise CurationNotFoundError("Unit", str(unit_id))
             return unit
@@ -475,11 +475,3 @@ class RemapHandler:
             workspace_id=self._workspace_id,
         )
         return job
-
-    def _transaction(self):
-        if hasattr(self._db, "begin_nested"):
-            return self._db.begin_nested()
-        return nullcontext()
-
-    def _coerce_uuid(self, value: str | UUID) -> UUID:
-        return value if isinstance(value, UUID) else UUID(str(value))

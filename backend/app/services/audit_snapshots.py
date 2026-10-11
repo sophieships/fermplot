@@ -352,12 +352,12 @@ def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> 
     """Restore mutable mapping fields from a recorded mapping state."""
     measurement_type_id = snapshot["measurement_type_id"]
     mapping.measurement_type_id = (
-        _coerce_uuid(measurement_type_id)
+        coerce_uuid(measurement_type_id)
         if measurement_type_id is not None
         else None
     )
     unit_id = snapshot.get("unit_id")
-    mapping.unit_id = _coerce_uuid(unit_id) if unit_id else None
+    mapping.unit_id = coerce_uuid(unit_id) if unit_id else None
     mapping.resolution_method = snapshot["resolution_method"]
     mapping.confidence = snapshot["confidence"]
     mapping.candidates_json = snapshot.get("candidates") or []
@@ -460,7 +460,8 @@ def remap_audit_metadata(
     }
 
 
-def _coerce_uuid(value: str | UUID) -> UUID:
+def coerce_uuid(value: str | UUID) -> UUID:
+    """Return ``value`` as a UUID."""
     return value if isinstance(value, UUID) else UUID(str(value))
 
 

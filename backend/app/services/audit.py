@@ -106,6 +106,11 @@ def audit_log_export_payload(log: AuditLog) -> dict[str, Any]:
     }
 
 
+def savepoint(db: Session):
+    """Open a savepoint on ``db``, or a no-op context for a test double without one."""
+    return db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
+
+
 def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
     """Stage an audit insert through the same trigger-backed path as production."""
     execute = getattr(db, "execute", None)
@@ -201,8 +206,7 @@ def log_event(
     }
 
     try:
-        nested = db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
-        with nested:
+        with savepoint(db):
             if not _add_audit_log_row(db, values):
                 if strict_mode:
                     raise RuntimeError(
