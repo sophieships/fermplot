@@ -143,6 +143,16 @@ ssh fermplot-alpha 'sudo mkdir -p /srv/fermplot/{pgdata,storage/uploads,backend-
   Compose creates it root-owned on first `up` if missing; the stack starts either way,
   but the (o) copy fails until it is chowned.
 
+### Capacity metrics
+
+The box runs the CloudWatch agent with
+`/opt/aws/amazon-cloudwatch-agent/etc/fermplot-capacity.json`. It publishes
+`mem_available_percent` and `swap_used_percent` every five minutes in the
+`fermplot/capacity` namespace, dimensioned by `InstanceId`, and starts on boot. The
+`fermplot-alpha-backup` role's `fermplot-cloudwatch-capacity-metric` inline policy allows
+`cloudwatch:PutMetricData` only in that namespace. Read this memory history alongside
+the standard `AWS/EC2` CPU and credit metrics before reducing the instance size.
+
 ---
 
 ## (c) Publishing images (on the Mac)
