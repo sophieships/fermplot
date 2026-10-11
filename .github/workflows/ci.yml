@@ -54,6 +54,7 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       docs_build: ${{ steps.changes.outputs.docs_build }}
+      dependencies: ${{ steps.dependencies.outputs.dependencies }}
     steps:
       - name: Check the live pull request and event head
         id: live
@@ -86,6 +87,27 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
+
+      # The audit runs where a pull request changes what is installed, and weekly in
+      # dependency-audit.yml, so a newly published advisory never reddens unrelated work.
+      - name: Check for dependency changes
+        id: dependencies
+        if: steps.live.outputs.active == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import os, sys
+          sys.path.insert(0, "scripts")
+          from ci_changed import SENSITIVE, github_paths
+          changed = os.environ["EVENT_NAME"] == "pull_request" and (
+              (paths := github_paths()) is None
+              or any(path.startswith(SENSITIVE["dependencies"]) for path in paths)
+          )
+          print(f"dependencies={str(changed).lower()}")
+          PY
 
       - name: Choose the fast gate or the full lanes
         id: mode
@@ -217,6 +239,7 @@ jobs:
       # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed path
       # would let concurrent backend jobs audit each other's export.
       - name: Start the dependency audit beside the tests
+        if: needs.detect-changes.outputs.dependencies == 'true'
         working-directory: .
         run: python3 scripts/ci_background.py start audit -- make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
@@ -366,7 +389,7 @@ jobs:
 
       - name: Require the dependency audit
         # !cancelled(): a failing test must not hide a vulnerable dependency.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.detect-changes.outputs.dependencies == 'true' }}
         working-directory: .
         run: python3 scripts/ci_background.py finish audit -- make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
@@ -385,6 +408,7 @@ jobs:
     needs: detect-changes
     if: >-
       needs.detect-changes.outputs.backend == 'true' &&
+      needs.detect-changes.outputs.dependencies == 'true' &&
       needs.detect-changes.outputs.reuse == 'true' &&
       needs.detect-changes.outputs.audit == 'run'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}

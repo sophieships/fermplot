@@ -1,0 +1,27 @@
+name: Dependency audit
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Dependency audit
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Audit dependencies
+        run: make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"

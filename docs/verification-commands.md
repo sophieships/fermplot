@@ -92,8 +92,9 @@ Ordinary PRs run `make ci-pr`: static checks, import-selected tests and the back
 core set. Shared frontend libraries and charts use this gate. Sensitive paths in
 `scripts/ci_changed.py` and unclassifiable diffs select full lanes. Full execution
 includes the scientific profile once, inside backend integration or the focused
-scientific job. Verified evidence for the exact tree can satisfy full lanes; the
-dependency audit runs again when needed.
+scientific job. Verified evidence for the exact tree can satisfy full lanes. The
+dependency audit runs on pull requests that change a `SENSITIVE` dependency file and
+weekly on main (`.github/workflows/dependency-audit.yml`), never on other runs.
 
 Main keeps its active full run and newest pending snapshot, covering intervening
 merges. Manual dispatch also selects full validation. The [agent guide](../AGENTS.md#gates)
