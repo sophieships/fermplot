@@ -4,7 +4,7 @@ import {
   FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { type RenderOptions, act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
@@ -269,6 +269,25 @@ describe('CompareView', () => {
     expect(notice).toHaveTextContent('Network unreachable');
     expect(within(notice).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(screen.getByTestId('cohort-panel-grid')).toBeInTheDocument();
+  });
+
+  it('keeps the chart and offers a retry when refreshing the metric list fails', async () => {
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    vi.mocked(runsAPI.compare).mockImplementation(((body: { max_points_per_series?: number }) =>
+      body.max_points_per_series === 10
+        ? Promise.reject(new Error('metrics unavailable'))
+        : Promise.resolve(comparison([series(RUN_A), series(RUN_B)]))) as never);
+
+    try {
+      await act(async () => focusManager.setFocused(true));
+      const notice = await screen.findByTestId('comparison-refresh-error');
+      expect(notice).toHaveTextContent('Could not load metrics: metrics unavailable');
+      expect(within(notice).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(screen.getByTestId('cohort-panel-grid')).toBeInTheDocument();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   });
 
   it('removes a run from the URL when its chip is dismissed', async () => {
