@@ -243,6 +243,7 @@ def test_selector_rejects_max_points_below_two_before_query():
 
 
 @pytest.mark.integration
+@pytest.mark.scale
 def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,

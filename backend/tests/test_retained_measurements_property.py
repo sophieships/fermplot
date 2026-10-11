@@ -142,6 +142,7 @@ def retained_property_database(
 
 
 @pytest.mark.integration
+@pytest.mark.scale
 @given(series=_series(), max_points=st.integers(min_value=10, max_value=2_000))
 @settings(
     max_examples=_MAX_EXAMPLES,
