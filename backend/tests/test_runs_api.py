@@ -884,7 +884,8 @@ class TestRunEndpointsWithMocks:
         )
 
     def test_list_runs_returns_runs(self):
-        from app.api.endpoints.runs import RunDiscoveryFilters, list_runs
+        from app.api.endpoints.runs import list_runs
+        from app.services.run_discovery import RunDiscoveryFilters
 
         mock_db = MagicMock()
         mock_query = MagicMock()
@@ -940,7 +941,7 @@ class TestRunEndpointsWithMocks:
 
     @staticmethod
     def _no_filters():
-        from app.api.endpoints.runs import RunDiscoveryFilters
+        from app.services.run_discovery import RunDiscoveryFilters
 
         return RunDiscoveryFilters(
             statuses=(),
@@ -973,9 +974,9 @@ class TestRunEndpointsWithMocks:
         ]
 
     def test_list_runs_rejects_unassigned_with_experiment(self):
-        from app.api.endpoints.runs import _run_discovery_filters
+        from app.services.run_discovery import run_discovery_filters
         with pytest.raises(HTTPException, match="unassigned cannot be combined"):
-            _run_discovery_filters(unassigned=True, experiment_id=uuid4())
+            run_discovery_filters(unassigned=True, experiment_id=uuid4())
 
     def test_list_runs_defaults_to_newest_first(self):
         from app.api.endpoints.runs import list_runs
@@ -1017,35 +1018,35 @@ class TestRunEndpointsWithMocks:
 
     @pytest.mark.parametrize("field", get_args(RunSortField))
     def test_every_allowed_sort_field_orders_by_something_of_its_own(self, field):
-        from app.api.endpoints.runs import _run_sort_criteria
+        from app.services.run_discovery import run_sort_criteria
 
-        ascending, tiebreak = self._compiled(_run_sort_criteria(field, "asc"))
-        (descending, _) = self._compiled(_run_sort_criteria(field, "desc"))
+        ascending, tiebreak = self._compiled(run_sort_criteria(field, "asc"))
+        (descending, _) = self._compiled(run_sort_criteria(field, "desc"))
 
         assert ascending.endswith("ASC NULLS LAST")
         assert descending.endswith("DESC NULLS LAST")
         assert tiebreak == "runs.id DESC"
 
     def test_sort_fields_do_not_share_an_expression(self):
-        from app.api.endpoints.runs import _run_sort_criteria
+        from app.services.run_discovery import run_sort_criteria
 
         expressions = {
-            self._compiled(_run_sort_criteria(field, "asc"))[0]
+            self._compiled(run_sort_criteria(field, "asc"))[0]
             for field in get_args(RunSortField)
         }
         assert len(expressions) == len(get_args(RunSortField))
 
     @pytest.mark.parametrize("field", ["program", "site", "scale_l"])
     def test_metadata_sort_fields_read_the_metadata_column(self, field):
-        from app.api.endpoints.runs import _run_sort_criteria
+        from app.services.run_discovery import run_sort_criteria
 
-        expression = self._compiled(_run_sort_criteria(field, "asc"))[0]
+        expression = self._compiled(run_sort_criteria(field, "asc"))[0]
         assert f"runs.metadata -> '{field}'" in expression
 
     def test_duration_sort_uses_the_absolute_span(self):
-        from app.api.endpoints.runs import _run_sort_criteria
+        from app.services.run_discovery import run_sort_criteria
 
-        expression = self._compiled(_run_sort_criteria("duration_hours", "desc"))[0]
+        expression = self._compiled(run_sort_criteria("duration_hours", "desc"))[0]
         assert expression.startswith("runs.run_end_ts_utc - runs.run_start_ts_utc")
 
     @pytest.mark.parametrize(

@@ -26,21 +26,21 @@ from sqlalchemy.orm import Session
 PLACEHOLDER_DSN = "postgresql+psycopg://compile-only@127.0.0.1:1/compile-only"
 os.environ.setdefault("DATABASE_URL", PLACEHOLDER_DSN)
 
-from app.api.endpoints.runs import (  # noqa: E402  (needs the DSN above at import time)
-    DEFAULT_RUN_SORT,
-    DEFAULT_RUN_SORT_ORDER,
-    RunDiscoveryFilters,
-    _apply_run_discovery_filters,
-    _run_sort_criteria,
-    _run_summary_columns,
-)
-from app.core.authorization import scope_workspace_query  # noqa: E402
+from app.core.authorization import scope_workspace_query  # noqa: E402  (needs the DSN above at import time)
 from app.models.domain import Run  # noqa: E402
 from app.schemas.auth import Principal, WorkspaceAccess  # noqa: E402
 from app.services.ingestion_pipeline import job_raw_measurements_query  # noqa: E402
 from app.services.retained_measurements import (  # noqa: E402
     _domain_filters,
     _run_data_statement,
+)
+from app.services.run_discovery import (  # noqa: E402
+    DEFAULT_RUN_SORT,
+    DEFAULT_RUN_SORT_ORDER,
+    RunDiscoveryFilters,
+    apply_run_discovery_filters,
+    run_sort_criteria,
+    run_summary_columns,
 )
 
 #: Compilation targets, in the order the baseline record tabulates their plans.
@@ -226,24 +226,24 @@ def run_list_statement(
         tags=(),
     )
     with _workspace_enforced():
-        query = _apply_run_discovery_filters(
+        query = apply_run_discovery_filters(
             scope_workspace_query(
-                Session().query(*_run_summary_columns()),
+                Session().query(*run_summary_columns()),
                 Run.workspace_id,
                 _stand_in_actor(),
             ),
             filters,
         )
         sql, parameters = _compile(
-            query.order_by(*_run_sort_criteria(sort, order)).offset(offset).limit(limit).statement
+            query.order_by(*run_sort_criteria(sort, order)).offset(offset).limit(limit).statement
         )
     return CompiledStatement(
         shape="run-list",
         request="GET /api/runs?limit=<L>&offset=<O>",
         built_by=(
-            "app.api.endpoints.runs._run_summary_columns",
-            "app.api.endpoints.runs._apply_run_discovery_filters",
-            "app.api.endpoints.runs._run_sort_criteria",
+            "app.services.run_discovery.run_summary_columns",
+            "app.services.run_discovery.apply_run_discovery_filters",
+            "app.services.run_discovery.run_sort_criteria",
         ),
         notes=(
             f"compiled with no discovery filter and the default sort ({sort} {order}),"
