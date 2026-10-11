@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useRunsFilters } from '../use-runs-filters';
@@ -63,12 +63,15 @@ describe('useRunsFilters facet passthrough', () => {
   });
 
   it('writes the facet params back to the URL and clears them', async () => {
+    vi.useFakeTimers();
     mocks.searchParams = new URLSearchParams('organism=E.+coli');
 
     const { result } = renderHook(() => useRunsFilters());
 
     act(() => result.current.updateFilters({ product: 'mAb-1', campaign: 'C-7' }));
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     expect(Object.fromEntries(lastReplacedParams())).toEqual({
       organism: 'E. coli',
       product: 'mAb-1',
@@ -81,6 +84,7 @@ describe('useRunsFilters facet passthrough', () => {
   });
 
   it('round-trips experiment_id between the URL and the filter state', async () => {
+    vi.useFakeTimers();
     const experimentId = 'ffffffff-1111-4222-8333-444444444444';
     mocks.searchParams = new URLSearchParams(`experiment_id=${experimentId}`);
 
@@ -89,7 +93,9 @@ describe('useRunsFilters facet passthrough', () => {
     expect(result.current.hasActiveFilters).toBe(true);
 
     act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     expect(Object.fromEntries(lastReplacedParams())).toEqual({
       experiment_id: experimentId,
       search: 'ferm',
@@ -140,6 +146,7 @@ describe('useRunsFilters facet passthrough', () => {
   });
 
   it('round-trips the scale filter between the URL and the filter state', async () => {
+    vi.useFakeTimers();
     mocks.searchParams = new URLSearchParams('scale_l=250');
 
     const { result } = renderHook(() => useRunsFilters());
@@ -147,7 +154,13 @@ describe('useRunsFilters facet passthrough', () => {
     expect(result.current.hasActiveFilters).toBe(true);
 
     act(() => result.current.updateFilters({ scaleL: '2000' }));
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(299);
+    });
+    expect(mocks.replace).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
     expect(Object.fromEntries(lastReplacedParams())).toEqual({ scale_l: '2000' });
   });
 
@@ -210,6 +223,7 @@ describe('useRunsFilters facet passthrough', () => {
     });
 
     it('starts the result set over when a filter changes, without a history entry', async () => {
+      vi.useFakeTimers();
       mocks.searchParams = new URLSearchParams('page=4');
       const { result } = renderHook(() => useRunsFilters());
       expect(result.current.page).toBe(4);
@@ -217,7 +231,9 @@ describe('useRunsFilters facet passthrough', () => {
       act(() => result.current.updateFilters({ program: 'Upstream' }));
 
       expect(result.current.page).toBe(1);
-      await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
       expect(Object.fromEntries(lastReplacedParams())).toEqual({ program: 'Upstream' });
       expect(mocks.push).not.toHaveBeenCalled();
     });
@@ -269,10 +285,14 @@ describe('useRunsFilters facet passthrough', () => {
   });
 
   it('does not clobber typed filters with the URL it just wrote itself', async () => {
+    vi.useFakeTimers();
     const { result } = renderHook(() => useRunsFilters());
 
     act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?search=ferm'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(mocks.replace).toHaveBeenCalledWith('/runs?search=ferm');
 
     mocks.searchParams = new URLSearchParams('search=ferm');
     act(() => result.current.updateFilters({ searchQuery: 'fermentation' }));
