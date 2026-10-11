@@ -95,6 +95,17 @@ def test_single_recipe_writes_csv_and_truth(tmp_path):
     assert truth["truth_metrics"]["max_dcw_g_per_L"] <= 60
 
 
+@pytest.mark.parametrize(
+    ("name", "stem"),
+    [("run_1007_dropout", "run_1007_dropout"), ("dropout", "run_1007_dropout")],
+)
+def test_artifact_file_names_carry_the_seed_prefix_once(tmp_path, name, stem):
+    artifact = simulate_recipe(RunRecipe(seed=1007, name=name), tmp_path)
+
+    assert artifact.csv_path == tmp_path / f"{stem}.csv"
+    assert artifact.truth_path == tmp_path / f"{stem}.truth.json"
+
+
 def test_carbon_audit_requires_byproduct_field():
     sim = simulate_clean(RunRecipe(seed=42))
     rows = [dict(row) for row in sim.rows]
