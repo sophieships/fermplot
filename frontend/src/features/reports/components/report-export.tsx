@@ -121,9 +121,15 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
         </p>
       ) : null}
       {output ? (
-        <p className="text-muted-foreground break-all text-xs">
-          {output.filename} · {output.byte_length} bytes · SHA-256 {output.sha256}
-        </p>
+        <div className="text-muted-foreground text-xs">
+          <p className="break-all">
+            {output.filename} · {output.byte_length} bytes
+          </p>
+          <details>
+            <summary className="cursor-pointer">Checksum</summary>
+            <p className="break-all font-mono">SHA-256 {output.sha256}</p>
+          </details>
+        </div>
       ) : null}
       {downloadError ? <p role="alert">{downloadError}</p> : null}
     </section>

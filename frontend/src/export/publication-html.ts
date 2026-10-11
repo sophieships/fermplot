@@ -403,7 +403,7 @@ export function renderPublicationHtml(manifest: PublicationManifest): Publicatio
 <body>
 <header>
 <h1>${text(manifest.title)}</h1>
-<p>Edition ${manifest.edition} of board ${escapeHtml(manifest.board_id)} at revision ${manifest.board_revision}; publication ${escapeHtml(manifest.publication_id)}.</p>
+<p>Edition ${manifest.edition}; publication ${escapeHtml(manifest.publication_id)}.</p>
 <p>Published ${escapeHtml(published)} (UTC) by ${attribution(manifest.publisher)}.</p>
 <p>${manifest.counts.items} items, ${manifest.counts.chart_panels} chart panels, ${manifest.counts.retained_points} retained points, ${manifest.counts.warnings} warnings.</p>
 </header>
