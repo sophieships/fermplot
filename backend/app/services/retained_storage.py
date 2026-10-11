@@ -9,26 +9,30 @@ import os
 import stat
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic, sleep
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import Connection, Engine, or_, select
+from sqlalchemy import Connection, Engine, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, assert_live_workspace_authority
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
+    AuditLog,
     RetainedStorageCapacity,
     ScientificBlob,
     ScientificStorageBudget,
     ScientificStorageReservation,
+    TargetType,
     UploadedFile,
 )
 from app.schemas.auth import Principal
+from app.services.upload_storage import SCREENING_STORAGE_PREFIX
 
 if TYPE_CHECKING:
     from app.services.retained_input_files import RetainedFile
@@ -167,10 +171,17 @@ def reserve_retained_upload(
     request_id: UUID,
     max_bytes: int,
     storage_root: Path,
+    attempt_id: UUID | None = None,
 ) -> UUID | None:
-    """Reserve upload bytes before opening a writer on the shared retained volume."""
+    """Reserve upload bytes before opening a writer on the shared retained volume.
+
+    ``request_id`` names what the writer creates, so ``reconcile_upload_reservations``
+    can find it later. A writer that admits the same target more than once passes a
+    fresh ``attempt_id`` for each admission.
+    """
     if type(max_bytes) is not int or not 0 < max_bytes <= MAX_RETAINED_BYTES:
         raise ValueError("upload reservation must be in 1..2GiB")
+    attempt_id = request_id if attempt_id is None else attempt_id
     with storage_transaction(bind) as db:
         capacity = _capacity(db, storage_root)
         if capacity is None:
@@ -182,7 +193,7 @@ def reserve_retained_upload(
             .where(
                 ScientificStorageReservation.workspace_id == workspace_id,
                 ScientificStorageReservation.request_id == request_id,
-                ScientificStorageReservation.attempt_id == request_id,
+                ScientificStorageReservation.attempt_id == attempt_id,
             )
             .with_for_update()
         )
@@ -204,7 +215,7 @@ def reserve_retained_upload(
                 id=reservation_id,
                 workspace_id=workspace_id,
                 request_id=request_id,
-                attempt_id=request_id,
+                attempt_id=attempt_id,
                 purpose="upload",
                 byte_ceiling=max_bytes,
                 remaining_bytes=max_bytes,
@@ -488,6 +499,121 @@ def abandon_retained_upload(
             ):
                 raise RetainedStorageError("retained_cleanup_referenced")
             _release_reserve(capacity, reservation, "abandoned")
+
+
+UPLOAD_RECONCILE_BATCH = 1000
+
+
+@dataclass(frozen=True)
+class UploadReconciliation:
+    """What reconciliation did, or in a dry run would do, with one stale upload reservation.
+
+    ``reason`` is set only for ``needs_operator``: why the reservation keeps its charge.
+    """
+
+    reservation_id: UUID
+    workspace_id: UUID
+    request_id: UUID
+    byte_ceiling: int
+    created_at: datetime
+    outcome: Literal["published", "abandoned", "needs_operator"]
+    reason: str | None = None
+
+
+def _plan_upload_reconciliation(
+    db: Session, reservation: ScientificStorageReservation, storage_root: Path
+) -> tuple[Literal["published", "abandoned", "needs_operator"], str | None, tuple[Path, ...]]:
+    """Trace a reservation to its writer's files through the identity it reserved with.
+
+    Uploads and screening previews reserve with their ``UploadedFile`` id; the corpus
+    loader reserves with its source directory's name. A row means the writer committed,
+    so its files are published. Without one, every path the writer could have left must
+    be absent before the reserve is released.
+    """
+    uploaded = db.scalar(
+        select(UploadedFile).where(
+            UploadedFile.id == reservation.request_id,
+            UploadedFile.workspace_id == reservation.workspace_id,
+        )
+    )
+    if uploaded is not None:
+        stored = (
+            uploaded.file_path,
+            (uploaded.upload_metadata or {}).get("synthetic_truth_path"),
+        )
+        paths = tuple(storage_root / path for path in stored if path)
+        if not paths or not all(path.is_file() for path in paths):
+            return "needs_operator", "retained_file_missing", ()
+        return "published", None, paths
+    request = str(reservation.request_id)
+    failed_cleanups = db.scalars(
+        select(AuditLog.after_json["path"].astext).where(
+            AuditLog.target_type == TargetType.UPLOAD,
+            AuditLog.target_id == request,
+            AuditLog.after_json["outcome"].astext == "cleanup_failed",
+        )
+    ).all()
+    writer_paths = (
+        storage_root / request,
+        storage_root / SCREENING_STORAGE_PREFIX / request,
+        *(storage_root / path for path in failed_cleanups),
+    )
+    staged = tuple(storage_root.glob(f"{request}_*"))
+    if staged or any(path.exists() or path.is_symlink() for path in writer_paths):
+        return "needs_operator", "writer_files_present", ()
+    return "abandoned", None, writer_paths
+
+
+def reconcile_upload_reservations(
+    bind: Engine, *, storage_root: Path, older_than: timedelta, apply: bool
+) -> list[UploadReconciliation]:
+    """Publish or abandon active upload reservations whose finish or abandon never ran.
+
+    Only reservations older than ``older_than`` are considered, so their writers have
+    closed. A dry run reports the same outcomes without changing anything. A refusal
+    from the release itself leaves the reservation for the operator.
+    """
+    with Session(bind) as db:
+        reservations = db.scalars(
+            select(ScientificStorageReservation)
+            .where(
+                ScientificStorageReservation.purpose == "upload",
+                ScientificStorageReservation.state == "active",
+                ScientificStorageReservation.created_at < func.now() - older_than,
+            )
+            .order_by(ScientificStorageReservation.created_at)
+            .limit(UPLOAD_RECONCILE_BATCH)
+        ).all()
+        planned = [
+            (reservation, *_plan_upload_reconciliation(db, reservation, storage_root))
+            for reservation in reservations
+        ]
+    results = []
+    for reservation, outcome, reason, paths in planned:
+        if apply and outcome != "needs_operator":
+            try:
+                if outcome == "published":
+                    finish_retained_upload(
+                        bind, reservation.id, retained_paths=paths, storage_root=storage_root
+                    )
+                else:
+                    abandon_retained_upload(
+                        bind, reservation.id, cleaned_paths=paths, storage_root=storage_root
+                    )
+            except RetainedStorageError as exc:
+                outcome, reason = "needs_operator", exc.code
+        results.append(
+            UploadReconciliation(
+                reservation_id=reservation.id,
+                workspace_id=reservation.workspace_id,
+                request_id=reservation.request_id,
+                byte_ceiling=reservation.byte_ceiling,
+                created_at=reservation.created_at,
+                outcome=outcome,
+                reason=reason,
+            )
+        )
+    return results
 
 
 def abandon_scientific_reservation(
