@@ -338,3 +338,18 @@ definition names none explicitly — a series that reads every metric of its run
 over every run or response of its study, a narrative without citations, or a kind the
 axis does not apply to. `scope` itself is `null` for an artifact without a definition.
 The listing reads every head definition of a page in one statement.
+
+## Choosing a series' acquisitions (2026-10-11)
+
+A `timeseries:v1` definition may narrow its runs to named acquisitions. The form lists
+them per selected run from a run-scoped read that needs no study:
+
+| Route | Role | Notes |
+| --- | --- | --- |
+| `GET /api/runs/{run_id}/acquisitions` | viewer | Metadata only: identity, source kind, native origin and the instrument, channel and replicate labels. Filters on `source_kind` and `search` (labels); pages with `limit` 1–200 (default 50) and `offset`, or resolves an ordered `ids` selection |
+
+A run outside the active workspace, or an `ids` entry that is not one of the run's
+acquisitions, is a generic `404 {"code": "not_found"}`. The response is `private,
+no-store` and is refused with `413 response_input_metadata_too_large` before rows are
+read when it would exceed 256 KiB, the same bound as the study-scoped acquisition
+discovery it shares its query with.

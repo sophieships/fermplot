@@ -19,6 +19,7 @@ from app.schemas.response_input_discovery import (
     ResponseEventPage,
     ResponseInputRunPage,
     ResponsePhasePage,
+    RunAcquisitionPage,
     SelectedMetricsRead,
 )
 from app.services.response_input_discovery import (
@@ -26,12 +27,14 @@ from app.services.response_input_discovery import (
     list_input_events,
     list_input_phases,
     list_input_runs,
+    list_run_acquisitions,
     selected_metrics,
 )
 
 
 router = APIRouter(route_class=no_store_route("invalid_response_input_selection"))
 metric_router = APIRouter(route_class=no_store_route("invalid_response_input_selection"))
+run_router = APIRouter(route_class=no_store_route("invalid_response_input_selection"))
 
 
 def _selection(
@@ -160,6 +163,33 @@ def get_input_phases(
         selection,
         as_reference=as_reference,
         phase_type=phase_type,
+    )
+
+
+@run_router.get(
+    "/runs/{run_id}/acquisitions",
+    response_model=RunAcquisitionPage,
+    operation_id="list_run_acquisitions",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_run_acquisitions(
+    request: Request,
+    run_id: UUID,
+    source_kind: Literal["timeseries", "assay"] | None = None,
+    search: str | None = Query(None, min_length=1, max_length=120),
+    selection: DiscoverySelection = Depends(_selection),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Discover one run's recorded acquisitions for choosing them by name."""
+    return list_run_acquisitions(
+        db,
+        active_workspace(actor).id,
+        run_id,
+        selection,
+        source_kind=source_kind,
+        search=search,
     )
 
 

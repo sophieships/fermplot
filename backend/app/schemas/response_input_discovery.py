@@ -91,6 +91,13 @@ class ResponseAcquisitionPage(_Page):
     acquisitions: list[ResponseAcquisition] = Field(max_length=200)
 
 
+class RunAcquisitionPage(_Page):
+    """Recorded acquisitions of one visible run, outside any study context."""
+
+    run_id: UUID
+    acquisitions: list[ResponseAcquisition] = Field(max_length=200)
+
+
 class ResponseEvent(ClosedStrict):
     """Recorded event identity and timestamp, including explicitly untimed events."""
 

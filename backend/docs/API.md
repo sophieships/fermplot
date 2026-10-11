@@ -176,6 +176,7 @@ Lease, retry and replay rules: `docs/contracts/ingestion-worker.md`.
 | `DELETE` | `/api/runs/{run_id}` | Admin: sets `status = archived`, `204`, idempotent |
 | `GET` | `/api/runs/{run_id}/data` | `docs/contracts/run-data.md`; `max_points` 10–10000 (default 1000), `quality` list |
 | `GET` | `/api/runs/{run_id}/export` | Streamed ZIP, see below |
+| `GET` | `/api/runs/{run_id}/acquisitions` | Recorded acquisitions of one run, metadata only; `source_kind`, `search`, `ids`, `limit` 1–200 (default 50), `offset` |
 | `GET`/`POST` | `/api/runs/{run_id}/events` | Run events; `POST` writes an audit row |
 | `GET`/`POST`/`PUT` | `/api/runs/{run_id}/phases[/{phase_id}]` | Explicit process phases anchored by events, timestamps or relative time; never inferred |
 
