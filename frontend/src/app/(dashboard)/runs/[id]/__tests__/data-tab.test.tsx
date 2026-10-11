@@ -847,14 +847,20 @@ describe('DataTab controls', () => {
     expect(screen.queryByTestId('metric-cap-note')).not.toBeInTheDocument();
   });
 
-  it('offers Custom as a reading, never as a destination', async () => {
+  it('offers only the four presets while the chips match one', async () => {
     renderTab();
     await screen.findAllByTestId('metric-panel');
 
-    expect(screen.getByRole('radio', { name: 'Custom' })).toBeDisabled();
+    const presets = within(screen.getByRole('group', { name: 'Metric preset' }));
+    expect(presets.getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
+      'Growth',
+      'Metabolites',
+      'Process',
+      'Gases',
+    ]);
   });
 
-  it('leaves Custom selectable-looking, and inert, once the chips are hand-picked', async () => {
+  it('shows Custom selected, and inert, once the chips are hand-picked', async () => {
     state.search = 'metrics=ph,do';
     renderTab();
     await screen.findAllByTestId('metric-panel');

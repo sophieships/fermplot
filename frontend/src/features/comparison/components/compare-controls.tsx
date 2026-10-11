@@ -1,6 +1,6 @@
 'use client';
 
-import { IconChartLine, IconClock, IconInfoCircle, IconLayoutGrid } from '@tabler/icons-react';
+import { IconChartLine, IconClock, IconLayoutGrid } from '@tabler/icons-react';
 import {
   Select,
   SelectContent,
@@ -9,7 +9,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type {
   ComparisonViewMode,
   UnitReconciliation,
@@ -19,7 +18,7 @@ import {
   type CompareAlignment,
   compareAlignmentOption,
 } from '@/features/comparison/lib/compare-alignment';
-import { METRIC_PRESETS, type MetricPresetId } from '@/features/runs/lib/metric-presets';
+import { type MetricPresetId, offeredPresets } from '@/features/runs/lib/metric-presets';
 
 // Restated from `data-tab-controls.tsx` rather than imported, so one surface cannot restyle the other.
 const SEGMENTED_CLASS = 'h-[30px] gap-0.5 rounded-md border bg-card p-0.5';
@@ -71,24 +70,11 @@ export function CompareControls({
         className={SEGMENTED_CLASS}
         aria-label="Metric preset"
       >
-        {METRIC_PRESETS.map((entry) => {
-          const reportsOnly = entry.id === 'custom' && preset !== 'custom';
-          return (
-            <ToggleGroupItem
-              key={entry.id}
-              value={entry.id}
-              className={SEGMENTED_ITEM_CLASS}
-              disabled={reportsOnly}
-              title={
-                reportsOnly
-                  ? 'Custom is what the chips read as once they no longer match a preset.'
-                  : undefined
-              }
-            >
-              {entry.label}
-            </ToggleGroupItem>
-          );
-        })}
+        {offeredPresets(preset).map((entry) => (
+          <ToggleGroupItem key={entry.id} value={entry.id} className={SEGMENTED_ITEM_CLASS}>
+            {entry.label}
+          </ToggleGroupItem>
+        ))}
       </ToggleGroup>
 
       <Select
@@ -113,35 +99,21 @@ export function CompareControls({
       </Select>
 
       <span className="flex items-center gap-1.5">
-        <span className="text-xs text-muted-foreground">Units</span>
+        <span className="text-xs text-muted-foreground">Mixed units</span>
         <ToggleGroup
           type="single"
           value={units}
           onValueChange={(value) => value && onUnitsChange(value as UnitReconciliation)}
           className={SEGMENTED_CLASS}
-          aria-label="Unit reconciliation"
+          aria-label="Mixed units"
         >
           <ToggleGroupItem value="strict" className={SEGMENTED_ITEM_CLASS}>
-            Strict
+            Exclude
           </ToggleGroupItem>
           <ToggleGroupItem value="warn" className={SEGMENTED_ITEM_CLASS}>
-            Warn
+            Split panels
           </ToggleGroupItem>
         </ToggleGroup>
-        <Tooltip>
-          <TooltipTrigger
-            type="button"
-            aria-label="What unit reconciliation does"
-            className="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-          >
-            <IconInfoCircle aria-hidden="true" className="size-3.5" />
-          </TooltipTrigger>
-          <TooltipContent className="max-w-[300px] text-pretty">
-            <b className="font-medium">Strict</b> plots only runs whose stored unit matches the
-            panel; excluded runs are named in that panel’s footnote and in the summary table.{' '}
-            <b className="font-medium">Warn</b> uses separate panels for different stored units. Stored values are never converted or rewritten.
-          </TooltipContent>
-        </Tooltip>
       </span>
 
       <label className="inline-flex shrink-0 items-center gap-1.5 text-xs">

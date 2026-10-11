@@ -103,7 +103,7 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   const refusals: string[] = [];
   if (selection.units === 'warn') {
     refusals.push(
-      'Compare is reconciling units in warn mode. A saved selection has no unit-reconciliation setting: the artifact records each series in the unit its acquisition reports.'
+      'Compare is splitting mixed units into separate panels. A saved selection has no mixed-units setting: the artifact records each series in the unit its acquisition reports.'
     );
   }
   for (const missing of comparison.missing_series) {

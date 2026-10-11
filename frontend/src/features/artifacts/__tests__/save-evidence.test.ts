@@ -156,12 +156,12 @@ describe('save evidence from Compare', () => {
     expect(built.spec.query.quality).toEqual(['good', 'suspect', 'bad']);
   });
 
-  it('refuses a unit-reconciliation policy instead of dropping it', () => {
+  it('refuses a mixed-units policy instead of dropping it', () => {
     const { refusals } = compareEvidenceDraft(selection({
       units: 'warn',
     }));
     expect(refusals).toHaveLength(1);
-    expect(refusals[0]).toContain('unit-reconciliation setting');
+    expect(refusals[0]).toContain('mixed-units setting');
   });
 
   it('names a series whose metric identity could not be resolved', () => {

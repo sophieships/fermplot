@@ -8,7 +8,7 @@ import type { RunTimeAxisMode } from '@/components/charts/metric-panel-option';
 import type { RunPlotLayoutMode } from '@/features/runs/hooks/use-run-plot-params';
 import {
   MAX_PLOTTED_METRICS,
-  METRIC_PRESETS,
+  offeredPresets,
   type MetricPresetId,
 } from '@/features/runs/lib/metric-presets';
 
@@ -55,33 +55,19 @@ export function DataTabControls({
       <ToggleGroup
         type="single"
         value={preset}
-        // Radix reports "" when the pressed item is toggled off. Custom is dropped here as well as
-        // disabled below: selecting it fell through `defaultSelection` and replaced the chips.
+        // Radix reports "" when the pressed item is toggled off. Custom is dropped: selecting it
+        // fell through `defaultSelection` and replaced the chips.
         onValueChange={(value) =>
           value && value !== 'custom' && onPresetChange(value as MetricPresetId)
         }
         className={SEGMENTED_CLASS}
         aria-label="Metric preset"
       >
-        {METRIC_PRESETS.map((entry) => {
-          // Custom is always rendered and is disabled unless it is the current preset.
-          const reportsOnly = entry.id === 'custom' && preset !== 'custom';
-          return (
-            <ToggleGroupItem
-              key={entry.id}
-              value={entry.id}
-              className={SEGMENTED_ITEM_CLASS}
-              disabled={reportsOnly}
-              title={
-                reportsOnly
-                  ? 'Custom is what the chips read as once they no longer match a preset.'
-                  : undefined
-              }
-            >
-              {entry.label}
-            </ToggleGroupItem>
-          );
-        })}
+        {offeredPresets(preset).map((entry) => (
+          <ToggleGroupItem key={entry.id} value={entry.id} className={SEGMENTED_ITEM_CLASS}>
+            {entry.label}
+          </ToggleGroupItem>
+        ))}
       </ToggleGroup>
 
       <div className="flex items-center gap-2">
