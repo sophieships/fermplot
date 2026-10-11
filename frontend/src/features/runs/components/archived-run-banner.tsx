@@ -1,6 +1,7 @@
 'use client';
 
 import { IconArchive } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -8,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { invalidateRunListings } from '../lib/run-listings';
 import { RESTORE_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
@@ -21,6 +24,8 @@ interface ArchivedRunBannerProps {
 // `archive_run` overwrites `status` in place, so there is no previous value to restore;
 // `completed` is a choice.
 export function ArchivedRunBanner({ run, onRestored, workspaceRole }: ArchivedRunBannerProps) {
+  const queryClient = useQueryClient();
+  const { scopeKey } = useCurrentUser();
   const [restoring, setRestoring] = useState(false);
   const canRestore = permitsWorkspaceWrite(workspaceRole, 'scientist');
 
@@ -29,6 +34,7 @@ export function ArchivedRunBanner({ run, onRestored, workspaceRole }: ArchivedRu
     try {
       const updated = await runsAPI.update(run.id, { status: 'completed' });
       onRestored(updated);
+      invalidateRunListings(queryClient, scopeKey);
       toast.success(`Restored "${updated.name}" as completed.`);
     } catch (error) {
       logError(error, { runId: run.id, operation: 'restoreRun' });
