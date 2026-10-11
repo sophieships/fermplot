@@ -338,7 +338,11 @@ describe('response table rendering', () => {
     const rendering = renderArtifact(payload, 'Matrix', options);
     const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
     expect(facts.Coverage).toBe('2 of 2 cells carry a value');
-    expect(facts.Cohort).toContain('2 home runs');
+    expect(facts.Cohort).toBe(
+      '2 experiment runs, 0 references, 0 planned units without an execution'
+    );
+    expect(facts['Approved plan']).toBe('89eb8d44-931a-45ef-865f-f16acd9e5ec8');
+    expect(facts['Response specifications']).toBe('0e7c0c0b-d266-4b06-829d-9607ec6c5481 v1');
     expect(rendering.notices).toHaveLength(0);
   });
 
@@ -439,7 +443,7 @@ describe('unsupported payloads', () => {
     );
     expect(result.supported).toBe(false);
     if (result.supported) throw new Error('unreachable');
-    expect(result.reason).toContain('does not match any schema this build renders');
+    expect(result.reason).toBe('This version of fermPlot cannot display this evidence.');
   });
 
   it('refuses a payload build this client has no schema for', () => {
@@ -449,7 +453,9 @@ describe('unsupported payloads', () => {
     });
     expect(result.supported).toBe(false);
     if (result.supported) throw new Error('unreachable');
-    expect(result.reason).toContain('artifact-payload-2');
+    expect(result.reason).toBe(
+      'This evidence was saved by another version of fermPlot and cannot be displayed here.'
+    );
   });
 
   it('draws evidence captured for another profile and reports the capture', () => {

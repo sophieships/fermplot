@@ -203,7 +203,17 @@ function kpiHtml(kpi: RenderKpi): string {
   return `<p class="kpi">${value} <span class="kpi-scope">${text(kpi.statistic)} · ${text(kpi.scope)}</span> ${statusHtml(kpi.status)}</p>`;
 }
 
-function inlineHtml(nodes: readonly NarrativeInline[]): string {
+/** A citation without a label shows its position in the narrative's citation list. */
+type CitationNumbers = ReadonlyMap<string, number>;
+
+function citationLabel(
+  citation: { label: string | null; materialization_id: string },
+  numbers: CitationNumbers
+): string {
+  return citation.label ?? String(numbers.get(citation.materialization_id));
+}
+
+function inlineHtml(nodes: readonly NarrativeInline[], numbers: CitationNumbers): string {
   return nodes
     .map((node) => {
       if (node.type === 'text') return text(node.value);
@@ -212,40 +222,43 @@ function inlineHtml(nodes: readonly NarrativeInline[]): string {
         return `<${tag}>${text(node.value)}</${tag}>`;
       }
       if (node.type === 'code') return `<code>${escapeHtml(node.value)}</code>`;
-      const label = node.label ?? node.materialization_id.slice(0, 8);
-      return `<cite data-materialization="${escapeHtml(node.materialization_id)}">[${text(label)}]</cite>`;
+      return `<cite data-materialization="${escapeHtml(node.materialization_id)}">[${text(citationLabel(node, numbers))}]</cite>`;
     })
     .join('');
 }
 
-function blockHtml(block: NarrativeBlock): string {
+function blockHtml(block: NarrativeBlock, numbers: CitationNumbers): string {
   if (block.type === 'heading') {
     const level = Math.min(block.level + 2, 6);
-    return `<h${level}>${inlineHtml(block.content)}</h${level}>`;
+    return `<h${level}>${inlineHtml(block.content, numbers)}</h${level}>`;
   }
-  if (block.type === 'paragraph') return `<p>${inlineHtml(block.content)}</p>`;
+  if (block.type === 'paragraph') return `<p>${inlineHtml(block.content, numbers)}</p>`;
   const tag = block.ordered ? 'ol' : 'ul';
-  const items = block.items.map((item) => `<li>${inlineHtml(item)}</li>`).join('');
+  const items = block.items.map((item) => `<li>${inlineHtml(item, numbers)}</li>`).join('');
   return `<${tag}>${items}</${tag}>`;
 }
 
 function narrativeHtml(narrative: RenderNarrative): string {
+  const numbers: CitationNumbers = new Map(
+    narrative.citations.map((citation, index) => [citation.materialization_id, index + 1])
+  );
   const citations = narrative.citations
     .map(
       (citation) =>
-        `<li><cite>[${text(citation.label ?? citation.materialization_id.slice(0, 8))}]</cite> materialization ${escapeHtml(citation.materialization_id)}, payload sha256 ${escapeHtml(citation.payload_hash)}</li>`
+        `<li><cite>[${text(citationLabel(citation, numbers))}]</cite> artifact ${escapeHtml(citation.artifact_id)}, version ${escapeHtml(citation.version_id)}</li>`
     )
     .join('');
   const list = citations === '' ? '' : `<ul class="citations">${citations}</ul>`;
-  return `<div class="narrative">${narrative.blocks.map(blockHtml).join('')}${list}</div>`;
+  const blocks = narrative.blocks.map((block) => blockHtml(block, numbers)).join('');
+  return `<div class="narrative">${blocks}${list}</div>`;
 }
 
 function chartFigure(chart: RenderChart): string {
   return `<figure class="chart" data-chart-key="${escapeHtml(chart.key)}">${chartSvg(chart)}<figcaption>${text(chart.metricLabel)}, ${text(chart.xAxisLabel.toLowerCase())}; ${chart.series.length} series</figcaption></figure>`;
 }
 
-function pinsHtml(item: PublicationItem): string {
-  return `<dl class="pins"><dt>Artifact</dt><dd>${escapeHtml(item.artifact_id)}</dd><dt>Version</dt><dd>${escapeHtml(item.version_id)}</dd><dt>Materialization</dt><dd>${escapeHtml(item.materialization_id)}</dd><dt>Payload sha256</dt><dd>${escapeHtml(item.payload_hash)}</dd><dt>Captured</dt><dd>${escapeHtml(item.captured_at)} under ${text(item.captured_renderer_profile)} ${text(item.captured_renderer_build)}</dd></dl>`;
+function provenanceHtml(item: PublicationItem): string {
+  return `<p class="provenance">Captured ${escapeHtml(item.captured_at)} from artifact ${escapeHtml(item.artifact_id)}, version ${escapeHtml(item.version_id)}.</p>`;
 }
 
 function itemWarnings(item: PublicationItem): string {
@@ -276,7 +289,7 @@ function itemHtml(item: PublicationItem): { html: string; charts: number } {
     noticesHtml(rendering.notices),
     itemWarnings(item),
     factsHtml(rendering),
-    pinsHtml(item),
+    provenanceHtml(item),
     '</section>',
   ];
   return { html: parts.join(''), charts: rendering.charts.length };
@@ -295,10 +308,10 @@ function lineageHtml(manifest: PublicationManifest): string {
     .map((pin) => `<li>${escapeHtml(pin.experiment_id)} at context revision ${escapeHtml(pin.context_revision)}</li>`)
     .join('');
   const specs = evidence.specs
-    .map((pin) => `<li>Response ${escapeHtml(pin.response_id)}, spec version ${escapeHtml(pin.spec_version_id)} (${text(pin.method)}, digest ${escapeHtml(pin.spec_digest)})</li>`)
+    .map((pin) => `<li>Response ${escapeHtml(pin.response_id)}, specification version ${escapeHtml(pin.spec_version_id)} (${text(pin.method)})</li>`)
     .join('');
   const sources = evidence.sources
-    .map((pin) => `<li>Source ${escapeHtml(pin.data_source_id)}, sha256 ${escapeHtml(pin.source_sha256)}</li>`)
+    .map((pin) => `<li>Source file ${escapeHtml(pin.data_source_id)}, SHA-256 checksum ${escapeHtml(pin.source_sha256)}</li>`)
     .join('');
   const conditions = evidence.conditions
     .map(
@@ -319,7 +332,6 @@ function lineageHtml(manifest: PublicationManifest): string {
   const list = (items: string) => (items === '' ? '<p>None.</p>' : `<ul>${items}</ul>`);
   return `<section class="lineage break-before"><h2>Lineage</h2>
 <h3>Cohort</h3><table><caption>Consumed runs and their scientific revisions</caption><thead><tr><th scope="col">Run</th><th scope="col" class="numeric">Revision</th></tr></thead><tbody>${runs}</tbody></table>
-<p>Catalogue epoch ${escapeHtml(evidence.catalogue_epoch)}, fingerprint ${escapeHtml(evidence.catalog_fingerprint)}.</p>
 <h3>Experiment context</h3>${list(experiments)}
 <h3>Conditions</h3>${list(conditions)}
 <h3>Response specifications</h3>${list(specs)}
@@ -335,7 +347,7 @@ const STYLE = `
 * { animation: none !important; transition: none !important; box-sizing: border-box; }
 html { color-scheme: light; }
 body { overflow-wrap: anywhere; margin: 0; color: ${PUBLICATION_CHART_THEME.foreground}; background: ${PUBLICATION_CHART_THEME.card}; font: 10.5pt/1.4 ${PUBLICATION_PROFILE.fontFamily}; }
-code, .pins dd, .lineage td, cite { font-family: ${PUBLICATION_PROFILE.monoFontFamily}; font-size: 8.5pt; overflow-wrap: anywhere; }
+code, .lineage td, cite { font-family: ${PUBLICATION_PROFILE.monoFontFamily}; font-size: 8.5pt; overflow-wrap: anywhere; }
 header { border-bottom: 1px solid ${PUBLICATION_CHART_THEME.border}; padding-bottom: 6mm; margin-bottom: 6mm; }
 h1 { font-size: 20pt; margin: 0 0 2mm; } h2 { font-size: 14pt; margin: 8mm 0 3mm; break-after: avoid; } h3 { font-size: 11pt; margin: 5mm 0 2mm; break-after: avoid; }
 section.item { break-inside: auto; }
@@ -343,7 +355,7 @@ section.width-half { width: 50%; }
 .break-before { break-before: page; }
 figure.chart { margin: 3mm 0; break-inside: avoid; }
 figure.chart svg { display: block; width: 100%; height: auto; }
-figcaption, .caption { color: ${PUBLICATION_CHART_THEME.mutedForeground}; font-size: 9pt; }
+figcaption, .caption, .provenance { color: ${PUBLICATION_CHART_THEME.mutedForeground}; font-size: 9pt; }
 table { width: 100%; border-collapse: collapse; margin: 3mm 0; font-size: 8.5pt; }
 caption { text-align: left; font-weight: 600; margin-bottom: 1mm; }
 .evidence-table { table-layout: fixed; }
@@ -352,7 +364,7 @@ tr { break-inside: avoid; }
 th, td { border: 1px solid ${PUBLICATION_CHART_THEME.border}; padding: 1mm 1.5mm; text-align: left; vertical-align: top; overflow-wrap: break-word; }
 td small { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 th.numeric, td.numeric { text-align: right; font-variant-numeric: tabular-nums; }
-.facts, .pins { display: grid; grid-template-columns: 34mm minmax(0, 1fr); gap: 0.5mm 3mm; margin: 2mm 0; font-size: 8.5pt; }
+.facts { display: grid; grid-template-columns: 34mm minmax(0, 1fr); gap: 0.5mm 3mm; margin: 2mm 0; font-size: 8.5pt; }
 dt, dd { min-width: 0; overflow-wrap: anywhere; }
 dt { color: ${PUBLICATION_CHART_THEME.mutedForeground}; } dd { margin: 0; }
 .kpi { font-size: 12pt; margin: 2mm 0; } .kpi-value { font-size: 22pt; font-weight: 700; }
@@ -372,10 +384,7 @@ footer p { margin: 0; }
  * sanitized narrative and lineage. Every item is rendered, nothing is fetched, and no
  * stored string reaches the page unescaped.
  */
-export function renderPublicationHtml(
-  manifest: PublicationManifest,
-  manifestHash: string
-): PublicationHtml {
+export function renderPublicationHtml(manifest: PublicationManifest): PublicationHtml {
   let chartCount = 0;
   const items = manifest.items.map((item) => {
     const rendered = itemHtml(item);
@@ -403,7 +412,7 @@ ${items.join('\n')}
 ${lineageHtml(manifest)}
 </main>
 <footer>
-<p>Rendered under ${PUBLICATION_PROFILE.name} (${PUBLICATION_PROFILE.pageSize}, ${PUBLICATION_PROFILE.pageMarginMm} mm margins, charts ${PUBLICATION_PROFILE.chartWidth}×${PUBLICATION_PROFILE.chartHeight}, ${PUBLICATION_PROFILE.locale}, ${PUBLICATION_PROFILE.timeZone}). Manifest sha256 ${escapeHtml(manifestHash)}. ECharts ${escapeHtml(echarts.version)}.</p>
+<p>Rendered under ${PUBLICATION_PROFILE.name} (${PUBLICATION_PROFILE.pageSize}, ${PUBLICATION_PROFILE.pageMarginMm} mm margins, charts ${PUBLICATION_PROFILE.chartWidth}×${PUBLICATION_PROFILE.chartHeight}, ${PUBLICATION_PROFILE.locale}, ${PUBLICATION_PROFILE.timeZone}). ECharts ${escapeHtml(echarts.version)}.</p>
 </footer>
 </body>
 </html>

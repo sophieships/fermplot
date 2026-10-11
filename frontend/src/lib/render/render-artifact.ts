@@ -116,15 +116,14 @@ export function renderStoredPayload(
   if (!SUPPORTED_PAYLOAD_BUILDS.includes(capture.build)) {
     return {
       supported: false,
-      reason: `This evidence was written under payload build ${capture.build}, which this client has no schema for.`,
+      reason: 'This evidence was saved by another version of fermPlot and cannot be displayed here.',
     };
   }
   const parsed = ArtifactPayloadSchema.safeParse(stored);
   if (!parsed.success) {
-    const first = parsed.error.issues[0];
     return {
       supported: false,
-      reason: `This payload does not match any schema this build renders (${first.path.join('.') || 'root'}: ${first.message}).`,
+      reason: 'This version of fermPlot cannot display this evidence.',
     };
   }
   const rendering = renderArtifact(parsed.data, title, options);

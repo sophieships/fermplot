@@ -12,8 +12,6 @@ import { PublicationManifestSchema as UiPublicationManifestSchema } from '@/lib/
 import { ExportPublicationManifestSchema as PublicationManifestSchema } from '../publication-html';
 type PublicationManifest = z.infer<typeof PublicationManifestSchema>;
 
-const HASH = 'a'.repeat(64);
-
 function manifestFixture(name: string): PublicationManifest {
   return PublicationManifestSchema.parse(uiManifestFixture(name));
 }
@@ -67,7 +65,7 @@ describe('publication manifest mirror', () => {
     'repeated-materialization',
   ])('accepts and renders the shared %s fixture', (name) => {
     const manifest = manifestFixture(name);
-    const rendered = renderPublicationHtml(manifest, HASH);
+    const rendered = renderPublicationHtml(manifest);
     for (const item of manifest.items)
       expect(rendered.html).toContain(`data-item-key="${item.item_key}"`);
     if (name === 'narrative-only') expect(manifest.evidence.runs).toEqual([]);
@@ -101,30 +99,35 @@ describe('publication manifest mirror', () => {
     expect(manifest.mode).toBe('document');
     expect(manifest.items[0].author?.credential_kind).toBe('delegated');
     expect(manifest.items[0].warnings[0].detail).toEqual({ source: 'retained' });
-    expect(renderPublicationHtml(manifest, HASH).chartCount).toBe(1);
+    expect(renderPublicationHtml(manifest).chartCount).toBe(1);
   });
 });
 
 describe('static publication HTML', () => {
   const manifest = manifestFixture('four-kinds');
-  const rendered = renderPublicationHtml(manifest, HASH);
+  const rendered = renderPublicationHtml(manifest);
 
-  it('renders every item, one SVG chart per panel and the manifest hash', () => {
+  it('renders every item and one SVG chart per panel', () => {
     expect(rendered.chartCount).toBe(manifest.counts.chart_panels);
-    for (const item of manifest.items) {
+    for (const item of manifest.items)
       expect(rendered.html).toContain(`data-item-key="${item.item_key}"`);
-      expect(rendered.html).toContain(item.materialization_id);
-      expect(rendered.html).toContain(item.payload_hash);
-    }
     const svgs = rendered.html.match(/<svg /g) ?? [];
     expect(svgs).toHaveLength(manifest.counts.chart_panels);
     expect(rendered.html).toContain(
       `width="${PUBLICATION_PROFILE.chartWidth}" height="${PUBLICATION_PROFILE.chartHeight}"`
     );
-    expect(rendered.html).toContain(`Manifest sha256 ${HASH}`);
     expect(rendered.html).toContain('@page { size: A4 portrait; margin: 18mm; }');
     expect(rendered.html).toContain('animation: none !important');
     expect(rendered.html).toContain('thead { display: table-header-group; }');
+  });
+
+  it('states where each item and citation was captured from', () => {
+    expect(rendered.html).toContain(
+      '<p class="provenance">Captured 2026-09-06T11:00:00Z from artifact 399c9397-754e-5b0d-8b4d-29cff8ec7370, version 9adf1f41-b32d-546c-b34c-7c2170291e87.</p>'
+    );
+    expect(rendered.html).toContain(
+      '<li><cite>[Fig 1]</cite> artifact ea55f98a-6f22-424d-b224-df6ed205cf3b, version 6193f494-a1d5-4237-8812-48aaee245ca7</li>'
+    );
   });
 
   it('carries the stored numbers of the retained-point table exactly', () => {
@@ -203,7 +206,7 @@ describe('static publication HTML', () => {
 
   it('renders the twenty-four item document completely', () => {
     const large = manifestFixture('twenty-four-items');
-    const document = renderPublicationHtml(large, HASH);
+    const document = renderPublicationHtml(large);
     expect(document.chartCount).toBe(6);
     expect(document.html.match(/<section class="item/g)).toHaveLength(24);
   });
@@ -229,7 +232,7 @@ describe('hostile narrative and labels', () => {
 
   it('escapes script and markup in narrative text and titles', () => {
     const hostile = '<script>alert(1)</script><img src=x onerror=alert(2)> & "quotes"';
-    const html = renderPublicationHtml(withMarkdownText(hostile), HASH).html;
+    const html = renderPublicationHtml(withMarkdownText(hostile)).html;
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<img');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
@@ -238,8 +241,7 @@ describe('hostile narrative and labels', () => {
 
   it('keeps a remote URL as inert text, never as a reference', () => {
     const html = renderPublicationHtml(
-      withMarkdownText('see https://example.test/a.png and javascript:alert(1)'),
-      HASH
+      withMarkdownText('see https://example.test/a.png and javascript:alert(1)')
     ).html;
     expect(html).toContain('see https://example.test/a.png');
     expect(html).not.toMatch(/\s(src|href)=/i);
@@ -253,15 +255,36 @@ describe('hostile narrative and labels', () => {
     expect(formulaSafe('+42')).toBe('+42');
     expect(formulaSafe('-inf')).toBe("'-inf");
     expect(formulaSafe('plain text')).toBe('plain text');
-    const html = renderPublicationHtml(withMarkdownText('=HYPERLINK("x")'), HASH).html;
+    const html = renderPublicationHtml(withMarkdownText('=HYPERLINK("x")')).html;
     expect(html).toContain('&#39;=HYPERLINK(&quot;x&quot;)');
   });
 
   it('wraps a very long label without truncating it', () => {
     const long = 'L'.repeat(190);
-    const html = renderPublicationHtml(withMarkdownText(long), HASH).html;
+    const html = renderPublicationHtml(withMarkdownText(long)).html;
     expect(html).toContain(long);
     expect(html).toContain('overflow-wrap: anywhere');
+  });
+
+  it('numbers a citation that has no label', () => {
+    const items = manifest.items.map((item) => {
+      if (item.payload.kind !== 'markdown:v1') return item;
+      const citations = item.payload.citations.map((citation) => ({ ...citation, label: null }));
+      const cite = {
+        type: 'citation' as const,
+        label: null,
+        materialization_id: citations[0].materialization_id,
+      };
+      const blocks = [{ type: 'paragraph' as const, content: [cite] }];
+      return { ...item, payload: { ...item.payload, citations, blocks } };
+    });
+    const html = renderPublicationHtml({ ...manifest, items }).html;
+    expect(html).toContain(
+      '<p><cite data-materialization="65233dd0-dc78-4c75-80c9-ea700a55d59c">[1]</cite></p>'
+    );
+    expect(html).toContain(
+      '<li><cite>[1]</cite> artifact ea55f98a-6f22-424d-b224-df6ed205cf3b, version 6193f494-a1d5-4237-8812-48aaee245ca7</li>'
+    );
   });
 
   it('escapes every HTML special character', () => {
@@ -273,7 +296,7 @@ describe('hostile narrative and labels', () => {
 it('refuses a fixture captured under an unknown payload build', () => {
   const manifest = manifestFixture('four-kinds');
   manifest.items[0].captured_renderer_build = 'unknown-build';
-  expect(() => renderPublicationHtml(manifest, HASH)).toThrow(
-    'payload build unknown-build, which this client has no schema for'
+  expect(() => renderPublicationHtml(manifest)).toThrow(
+    'This evidence was saved by another version of fermPlot and cannot be displayed here.'
   );
 });

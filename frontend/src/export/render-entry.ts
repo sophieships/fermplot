@@ -20,7 +20,6 @@ interface Args {
   manifest: string;
   format: 'html' | 'pdf';
   out: string;
-  manifestHash: string;
   work: string;
   probe: boolean;
 }
@@ -45,7 +44,6 @@ function parseArgs(argv: readonly string[]): Args {
     manifest: values.get('manifest') ?? '',
     format,
     out: values.get('out') ?? '',
-    manifestHash: values.get('manifest-hash') ?? '',
     work: values.get('work') ?? process.cwd(),
     probe,
   };
@@ -208,7 +206,7 @@ async function render(args: Args): Promise<number> {
     });
     return EXIT_FAILED;
   }
-  const rendered = renderPublicationHtml(parsed.data, args.manifestHash);
+  const rendered = renderPublicationHtml(parsed.data);
   const htmlPath = args.format === 'html' ? args.out : path.join(args.work, 'document.html');
   writeFileSync(htmlPath, rendered.html);
   const browser = args.format === 'pdf' ? chromiumVersion() : null;

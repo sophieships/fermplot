@@ -94,7 +94,7 @@ export const REJECTION_MESSAGES: Readonly<Record<string, string>> = {
   experiment_not_editable: 'This experiment is completed or archived and no longer takes uploads.',
   experiment_legacy_unclassified:
     'An administrator must classify this legacy experiment before it can take uploads.',
-  experiment_capacity_exceeded: 'This experiment is at its home-run capacity.',
+  experiment_capacity_exceeded: 'This experiment already holds as many runs as it can take.',
   upload_destination_requires_new_run:
     'A planned-unit upload always creates a new run; it cannot target an existing run.',
   invalid_upload_destination: 'The chosen destination could not be sent. Choose it again.',

@@ -9,7 +9,7 @@ import {
 import { retryUnlessRefused } from '@/lib/query-client';
 import type { ResponseInputRun } from '@/lib/validation/response-input-discovery.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { acquisitionLabel } from '../lib/results-display';
+import { acquisitionDetailLabel } from '@/lib/series-identity';
 
 export type BindingKind = 'acquisition' | 'event' | 'phase';
 function phaseBound(hours: number | null, timestamp: string | null, eventId: string | null) {
@@ -56,7 +56,10 @@ export function useResponseInputInstances(
         });
         return {
           ...page,
-          choices: page.acquisitions.map((row) => ({ id: row.id, label: acquisitionLabel(row) })),
+          choices: page.acquisitions.map((row, position) => ({
+            id: row.id,
+            label: acquisitionDetailLabel(row) ?? `Acquisition ${page.offset + position + 1}`,
+          })),
         };
       }
       if (kind === 'event') {

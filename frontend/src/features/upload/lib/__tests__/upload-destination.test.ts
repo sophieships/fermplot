@@ -97,6 +97,17 @@ describe('destination upload failure classification', () => {
     )).toEqual({ kind: 'rejected', message: 'The server is out of storage for uploads.' });
   });
 
+  it('explains a full experiment', () => {
+    expect(
+      classifyDestinationUploadFailure(
+        new APIError(409, 'Conflict', { detail: { code: 'experiment_capacity_exceeded' } })
+      )
+    ).toEqual({
+      kind: 'rejected',
+      message: 'This experiment already holds as many runs as it can take.',
+    });
+  });
+
   it('reads the current revision out of a 412', () => {
     expect(
       classifyDestinationUploadFailure(

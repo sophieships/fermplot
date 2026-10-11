@@ -199,7 +199,7 @@ describe('artifact evidence', () => {
     );
     render();
     expect(
-      await screen.findByText(/does not match any schema this build renders/)
+      await screen.findByText(/This version of fermPlot cannot display this evidence\./)
     ).toBeInTheDocument();
     expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
   });

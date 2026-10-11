@@ -101,8 +101,6 @@ export function ResponseEditor({
                   <dd className="font-mono">{draft.original.id}</dd>
                   <dt>Active spec ID</dt>
                   <dd className="font-mono">{draft.original.active_spec.id}</dd>
-                  <dt>Spec digest</dt>
-                  <dd className="font-mono">{draft.original.active_spec.spec_digest}</dd>
                 </dl>
               </details>
             )}

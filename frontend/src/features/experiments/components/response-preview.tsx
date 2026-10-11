@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { acquisitionDetailLabel } from '@/lib/series-identity';
 import type { ResponsePreview } from '@/lib/validation/response-preview.schema';
 import type { ResponsePreviewState } from '../hooks/use-response-preview';
 import { INPUT_PAGE_SIZE, runLabel, useResponseInputRuns } from '../hooks/use-run-instances';
@@ -15,7 +16,7 @@ import {
   sourceSummary,
 } from '../lib/preview-display';
 import { buildSpec, sameSpec, rateAuthoringError, type SpecDraft } from '../lib/response-drafts';
-import { acquisitionLabel, REASON_LABELS, scalarDisplay } from '../lib/results-display';
+import { REASON_LABELS, scalarDisplay } from '../lib/results-display';
 import { useSelectedResponseMetrics } from '../hooks/use-response-metrics';
 import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';
@@ -74,7 +75,7 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
         <dt className="text-muted-foreground text-xs">Acquisition used</dt>
         <dd className="break-all">
           {snapshot.acquisition
-            ? acquisitionLabel(snapshot.acquisition)
+            ? (acquisitionDetailLabel(snapshot.acquisition) ?? 'Acquisition')
             : 'No acquisition was resolved'}
           {snapshot.acquisition_reason && ` — ${REASON_LABELS[snapshot.acquisition_reason]}`}
         </dd>
@@ -84,9 +85,8 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
         {preview.sources.length ? (
           <ul className="divide-y text-xs">
             {preview.sources.map((source) => (
-              <li key={source.data_source_id} className="py-1 break-all">
+              <li key={source.data_source_id} className="py-1">
                 {sourceSummary(source)}
-                <span className="text-muted-foreground block">File {source.uploaded_file_id}</span>
               </li>
             ))}
           </ul>
@@ -287,12 +287,6 @@ export function ResponsePreviewControl({
           </div>
           <PreviewFacts preview={preview.preview} />
           <dl className="text-muted-foreground space-y-1 text-xs break-all">
-            <dt>Specification digest</dt>
-            <dd className="font-mono">{preview.preview.spec_digest}</dd>
-            <dt>Input digest</dt>
-            <dd className="font-mono">{preview.preview.input_digest}</dd>
-            <dt>Context digest</dt>
-            <dd className="font-mono">{preview.preview.context_digest}</dd>
             <dt>Approved plan registration</dt>
             <dd className="font-mono">{preview.preview.plan_registration_id}</dd>
           </dl>

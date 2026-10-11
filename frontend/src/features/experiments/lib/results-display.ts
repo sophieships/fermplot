@@ -99,25 +99,6 @@ export const SAMPLE_ROLE_LABELS: Record<PreparedSampleRole, string> = {
 
 const UNBLOCKED_LABEL = 'No block declared';
 
-/** The recorded identity of one acquisition, without inventing labels it does not carry. */
-export function acquisitionLabel(acquisition: {
-  id: string;
-  source_kind: 'timeseries' | 'assay';
-  instrument_label: string | null;
-  channel_label: string | null;
-  technical_replicate_label: string | null;
-}): string {
-  return [
-    acquisition.source_kind === 'assay' ? 'Assay acquisition' : 'Time-series acquisition',
-    acquisition.instrument_label,
-    acquisition.channel_label,
-    acquisition.technical_replicate_label,
-    acquisition.id,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
 export type CellDisplay = {
   outcome: Outcome | null;
   text: string;

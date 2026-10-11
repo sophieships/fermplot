@@ -162,28 +162,10 @@ export function CompletionEvidence({
           rows={snapshot.context.runs}
           columns={[
             { key: 'name', label: 'Run' },
-            { key: 'id', label: 'ID' },
-            { key: 'data_revision', label: 'Data revision' },
             { key: 'status', label: 'Status at completion' },
           ]}
         />
       </div>
-      <details className="rounded-md border p-3 text-xs">
-        <summary className="cursor-pointer font-medium">Milestone identity and digest</summary>
-        <dl className="mt-2 space-y-2">
-          {[
-            ['Snapshot', snapshot.id],
-            ['Receipt', snapshot.receipt_id],
-            ['Change', snapshot.change_id],
-            ['Digest', snapshot.digest],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="break-all font-mono">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
     </div>
   );
 }

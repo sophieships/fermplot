@@ -130,6 +130,9 @@ it('accepts the current manifest fields recorded by the backend publication test
     'href',
     '#item-timeseries-v1-1'
   );
+  const item = screen.getByRole('region', { name: 'timeseries-v1 1' });
+  const captured = within(item).getByText(/^Captured/);
+  expect(captured.querySelector('time')).toHaveAttribute('datetime', '2026-09-06T11:00:00Z');
 });
 
 it.each([

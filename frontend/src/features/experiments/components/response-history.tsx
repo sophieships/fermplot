@@ -80,7 +80,7 @@ function changeLabel(path: string): string {
     ['/science/metric', 'Metric identity'],
     ['/science/spec/output/dimensionless', 'Dimensionless output'],
     ['/science/spec', 'Response definition'],
-    ['/dependencies/run_data_revision', 'Run data revision'],
+    ['/dependencies/run_data_revision', 'Run data version'],
     ['/dependencies/catalogue_epoch', 'Unit catalogue revision'],
     ['/dependencies/plan', 'Approved plan identity'],
     ['/dependencies/evaluator_implementation_digest', 'Evaluator implementation'],

@@ -239,8 +239,6 @@ class ExportSupervisor:
                 claim.format,
                 "--out",
                 str(output),
-                "--manifest-hash",
-                claim.manifest_hash,
                 "--work",
                 str(workdir),
             ],
