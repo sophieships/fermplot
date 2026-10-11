@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_LAYOUT } from '@/components/dashboard/widget-registry';
 import { useDashboardLayout } from '../use-dashboard-layout';
 
 // features/runs/__tests__/setup.ts (wired in vitest.config.ts) mocks localStorage globally.
@@ -9,6 +8,8 @@ const storage = {
   getItem: vi.mocked(localStorage.getItem),
   setItem: vi.mocked(localStorage.setItem),
 };
+
+const DEFAULT_ORDER = ['stats', 'usage_chart', 'recent_activity', 'quick_actions'];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -26,7 +27,7 @@ describe('useDashboardLayout', () => {
     const result = await loadLayout();
 
     expect(storage.getItem).toHaveBeenCalledWith('dashboard-layout-v2');
-    expect(result.current.layout).toEqual(DEFAULT_LAYOUT);
+    expect(result.current.layout).toEqual(DEFAULT_ORDER);
   });
 
   it('reads the v2 key and never consults the v1 one', async () => {
@@ -35,7 +36,7 @@ describe('useDashboardLayout', () => {
     );
     const result = await loadLayout();
 
-    expect(result.current.layout).toEqual(DEFAULT_LAYOUT);
+    expect(result.current.layout).toEqual(DEFAULT_ORDER);
   });
 
   it('keeps the stored order, drops unknown ids, and appends missing ones', async () => {
@@ -47,7 +48,8 @@ describe('useDashboardLayout', () => {
     expect(result.current.layout).toEqual([
       'quick_actions',
       'stats',
-      ...DEFAULT_LAYOUT.filter((id) => id !== 'quick_actions' && id !== 'stats'),
+      'usage_chart',
+      'recent_activity',
     ]);
   });
 
@@ -55,17 +57,14 @@ describe('useDashboardLayout', () => {
     storage.getItem.mockReturnValue(JSON.stringify(['toString', 'stats']));
     const result = await loadLayout();
 
-    expect(result.current.layout).toEqual([
-      'stats',
-      ...DEFAULT_LAYOUT.filter((id) => id !== 'stats'),
-    ]);
+    expect(result.current.layout).toEqual(DEFAULT_ORDER);
   });
 
   it('falls back to the default layout when the stored value is not an array', async () => {
     storage.getItem.mockReturnValue(JSON.stringify({ stats: true }));
     const result = await loadLayout();
 
-    expect(result.current.layout).toEqual(DEFAULT_LAYOUT);
+    expect(result.current.layout).toEqual(DEFAULT_ORDER);
   });
 
   it('persists updates under the v2 key', async () => {
@@ -89,6 +88,6 @@ describe('useDashboardLayout', () => {
       result.current.resetLayout();
     });
 
-    expect(result.current.layout).toEqual(DEFAULT_LAYOUT);
+    expect(result.current.layout).toEqual(DEFAULT_ORDER);
   });
 });
