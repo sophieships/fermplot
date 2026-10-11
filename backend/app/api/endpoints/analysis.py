@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import (
@@ -23,6 +23,7 @@ from app.models.domain import AnalysisRun, Run, UploadedFile
 from app.schemas.analysis_results import (
     AnalysisResultRead,
     AnalysisRunCreate,
+    AnalysisRunListItem,
     AnalysisRunListResponse,
     AnalysisRunRead,
     DerivedMetricListResponse,
@@ -115,8 +116,8 @@ def _analysis_result_read(result) -> AnalysisResultRead:
     )
 
 
-def _analysis_run_read(analysis_run: AnalysisRun) -> AnalysisRunRead:
-    return AnalysisRunRead(
+def _analysis_run_list_item(analysis_run: AnalysisRun) -> AnalysisRunListItem:
+    return AnalysisRunListItem(
         id=analysis_run.id,
         uploaded_file_id=analysis_run.uploaded_file_id,
         run_id=analysis_run.run_id,
@@ -124,7 +125,6 @@ def _analysis_run_read(analysis_run: AnalysisRun) -> AnalysisRunRead:
         method_version=analysis_run.method_version,
         parameters=analysis_run.parameters,
         input_query=analysis_run.input_query,
-        input_measurement_ids=analysis_run.input_measurement_ids,
         quality_filter=analysis_run.quality_filter,
         selected_variables=analysis_run.selected_variables,
         warnings=analysis_run.warnings,
@@ -132,6 +132,13 @@ def _analysis_run_read(analysis_run: AnalysisRun) -> AnalysisRunRead:
         created_at=analysis_run.created_at,
         created_by=analysis_run.created_by,
         results=[_analysis_result_read(result) for result in analysis_run.results],
+    )
+
+
+def _analysis_run_read(analysis_run: AnalysisRun) -> AnalysisRunRead:
+    return AnalysisRunRead(
+        **_analysis_run_list_item(analysis_run).model_dump(),
+        input_measurement_ids=analysis_run.input_measurement_ids,
     )
 
 
@@ -221,7 +228,7 @@ def list_analysis_runs(
 ):
     """List persisted analysis runs, optionally filtered by file and/or run."""
     query = scope_workspace_query(
-        db.query(AnalysisRun),
+        db.query(AnalysisRun).options(defer(AnalysisRun.input_measurement_ids)),
         AnalysisRun.workspace_id,
         actor,
     )
@@ -232,7 +239,7 @@ def list_analysis_runs(
     total = query.count()
     runs = query.order_by(AnalysisRun.created_at.desc()).offset(offset).limit(limit).all()
     return AnalysisRunListResponse(
-        analysis_runs=[_analysis_run_read(analysis_run) for analysis_run in runs],
+        analysis_runs=[_analysis_run_list_item(analysis_run) for analysis_run in runs],
         total=total,
         limit=limit,
         offset=offset,
