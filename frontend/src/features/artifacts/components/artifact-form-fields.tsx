@@ -19,6 +19,14 @@ import {
   type TableDraftFields,
   type TimeseriesDraft,
 } from '../lib/artifact-drafts';
+import {
+  ExperimentSelect,
+  MetricChecklist,
+  ResponseChecklist,
+  ResponseSelect,
+  RunChecklist,
+  useExperimentResponses,
+} from './artifact-pickers';
 
 function Field({
   label,
@@ -51,22 +59,8 @@ export function TimeseriesFields({
   const set = (patch: Partial<TimeseriesDraft>) => onChange({ ...draft, ...patch });
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="sm:col-span-2">
-        <Field label="Run IDs">
-          <textarea
-            className={designTextareaClass}
-            value={draft.runIds}
-            onChange={(event) => set({ runIds: event.target.value })}
-          />
-        </Field>
-      </div>
-      <Field label="Metric IDs">
-        <textarea
-          className={designTextareaClass}
-          value={draft.metricIds}
-          onChange={(event) => set({ metricIds: event.target.value })}
-        />
-      </Field>
+      <RunChecklist legend="Runs" value={draft.runIds} onChange={(runIds) => set({ runIds })} />
+      <MetricChecklist value={draft.metricIds} onChange={(metricIds) => set({ metricIds })} />
       <Field label="Acquisition IDs">
         <textarea
           className={designTextareaClass}
@@ -165,41 +159,42 @@ function TableFields({
   draft: TableDraftFields;
   onChange: (patch: Partial<TableDraftFields>) => void;
 }) {
+  const responses = useExperimentResponses(draft.experimentId);
   return (
     <>
       <div className="sm:col-span-2">
-        <Field label="Experiment ID">
-          <Input
+        <Field label="Experiment">
+          <ExperimentSelect
             value={draft.experimentId}
-            onChange={(event) => onChange({ experimentId: event.target.value })}
+            onChange={(experimentId) =>
+              onChange({ experimentId, responseIds: '', sortResponseId: '' })
+            }
           />
         </Field>
       </div>
-      <Field label="Response IDs" hint="Leave empty to keep every active response.">
-        <textarea
-          className={designTextareaClass}
-          value={draft.responseIds}
-          onChange={(event) => onChange({ responseIds: event.target.value })}
-        />
-      </Field>
-      <Field label="Run IDs" hint="Leave empty to keep the study's own cohort.">
-        <textarea
-          className={designTextareaClass}
-          value={draft.runIds}
-          onChange={(event) => onChange({ runIds: event.target.value })}
-        />
-      </Field>
-      <Field label="Reference run IDs">
-        <textarea
-          className={designTextareaClass}
-          value={draft.referenceRunIds}
-          onChange={(event) => onChange({ referenceRunIds: event.target.value })}
-        />
-      </Field>
-      <Field label="Sort response ID">
-        <Input
+      <ResponseChecklist
+        responses={responses}
+        hint="Leave empty to keep every active response."
+        value={draft.responseIds}
+        onChange={(responseIds) => onChange({ responseIds })}
+      />
+      <RunChecklist
+        legend="Runs"
+        hint="Leave empty to keep the study's own cohort."
+        value={draft.runIds}
+        onChange={(runIds) => onChange({ runIds })}
+      />
+      <RunChecklist
+        legend="Reference runs"
+        value={draft.referenceRunIds}
+        onChange={(referenceRunIds) => onChange({ referenceRunIds })}
+      />
+      <Field label="Sort by response">
+        <ResponseSelect
+          responses={responses}
+          emptyLabel="Default order"
           value={draft.sortResponseId}
-          onChange={(event) => onChange({ sortResponseId: event.target.value })}
+          onChange={(sortResponseId) => onChange({ sortResponseId })}
         />
       </Field>
       <Field label="Page size">
@@ -252,11 +247,20 @@ export function KpiFields({
   onChange: (draft: ArtifactDraft) => void;
 }) {
   const set = (patch: Partial<KpiDraft>) => onChange({ ...draft, ...patch });
+  const responses = useExperimentResponses(draft.experimentId);
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <TableFields draft={draft} onChange={set} />
-      <Field label="Response ID">
-        <Input value={draft.responseId} onChange={(event) => set({ responseId: event.target.value })} />
+      <TableFields
+        draft={draft}
+        onChange={(patch) => set('experimentId' in patch ? { ...patch, responseId: '' } : patch)}
+      />
+      <Field label="Response">
+        <ResponseSelect
+          responses={responses}
+          emptyLabel="Select response"
+          value={draft.responseId}
+          onChange={(responseId) => set({ responseId })}
+        />
       </Field>
       <Field label="Statistic">
         <select

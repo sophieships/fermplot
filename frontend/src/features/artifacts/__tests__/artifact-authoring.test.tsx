@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
@@ -11,6 +15,12 @@ import { ids, kindsRead } from './artifact-test-fixtures';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: { preview: vi.fn(), create: vi.fn(), kinds: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
+  experimentResponsesAPI: { list: vi.fn() },
 }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -24,6 +34,13 @@ vi.mock('../components/artifact-chart-canvas', () => ({
     <div data-testid="chart">{chart.metricName}</div>
   ),
 }));
+
+const RUN_NAME = 'Fed-batch 12';
+const METRIC_ID = '88888888-8888-4888-8888-888888888888';
+
+async function pickRun(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('checkbox', { name: RUN_NAME }));
+}
 
 const preview = vi.mocked(artifactsAPI.preview);
 const create = vi.mocked(artifactsAPI.create);
@@ -47,6 +64,20 @@ function previewRead(payload: unknown) {
 beforeEach(() => {
   vi.clearAllMocks();
   kinds.mockResolvedValue(kindsRead());
+  vi.mocked(runsAPI.list).mockResolvedValue({
+    runs: [{ id: ids.run, name: RUN_NAME }],
+    total: 1,
+  } as never);
+  vi.mocked(metricsAPI.list).mockResolvedValue({
+    metrics: [{ id: METRIC_ID, display_name: 'Titer' }],
+  } as never);
+  vi.mocked(experimentsAPI.list).mockResolvedValue({
+    experiments: [{ id: ids.experiment, name: 'Titer study' }],
+  } as never);
+  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+    data: { responses: [{ id: ids.response, label: 'Final titer' }] },
+    etag: '"experiment:1:1"',
+  } as never);
 });
 
 function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {
@@ -71,7 +102,8 @@ describe('artifact authoring', () => {
     const user = userEvent.setup();
     editor();
     await user.type(screen.getByLabelText('Title'), 'Titer');
-    await user.type(screen.getByLabelText('Run IDs'), ids.run);
+    await pickRun(user);
+    await user.click(await screen.findByRole('checkbox', { name: 'Titer' }));
     await user.clear(screen.getByLabelText(/Point budget/));
     await user.type(screen.getByLabelText(/Point budget/), '250');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
@@ -84,6 +116,7 @@ describe('artifact authoring', () => {
         kind: 'series',
         series_representation: 'acquisition-v1',
         run_ids: [ids.run],
+        metric_ids: [METRIC_ID],
         point_budget: 250,
         quality: ['good', 'suspect'],
       },
@@ -95,7 +128,7 @@ describe('artifact authoring', () => {
     const user = userEvent.setup();
     editor();
     await user.type(screen.getByLabelText('Title'), 'Titer');
-    await user.type(screen.getByLabelText('Run IDs'), ids.run);
+    await pickRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(await screen.findByTestId('chart')).toHaveTextContent('Synthetic artifact titer');
@@ -107,7 +140,7 @@ describe('artifact authoring', () => {
     const user = userEvent.setup();
     editor();
     await user.type(screen.getByLabelText('Title'), 'Titer');
-    await user.type(screen.getByLabelText('Run IDs'), ids.run);
+    await pickRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText(/nothing was prepared/)).toBeInTheDocument();
   });
@@ -124,7 +157,7 @@ describe('artifact authoring', () => {
     const user = userEvent.setup();
     editor();
     await user.type(screen.getByLabelText('Title'), 'Titer');
-    await user.type(screen.getByLabelText('Run IDs'), ids.run);
+    await pickRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
       await screen.findByText(
@@ -142,7 +175,7 @@ describe('artifact authoring', () => {
     const user = userEvent.setup();
     editor();
     await user.type(screen.getByLabelText('Title'), 'Titer');
-    await user.type(screen.getByLabelText('Run IDs'), ids.run);
+    await pickRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
       await screen.findByText(/scientific read service is busy and answered nothing/)
@@ -175,7 +208,7 @@ describe('artifact authoring', () => {
     const user = userEvent.setup();
     editor();
     await user.type(screen.getByLabelText('Title'), 'Titer');
-    await user.type(screen.getByLabelText('Run IDs'), ids.run);
+    await pickRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
       await screen.findByText(/does not match any schema this build renders/)
@@ -195,7 +228,7 @@ describe('artifact authoring', () => {
     const user = userEvent.setup();
     const onSaved = editor();
     await user.type(screen.getByLabelText('Title'), 'Titer');
-    await user.type(screen.getByLabelText('Run IDs'), ids.run);
+    await pickRun(user);
     await user.click(screen.getByRole('button', { name: 'Save artifact' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(ids.artifact));
@@ -207,8 +240,10 @@ describe('artifact authoring', () => {
     const user = userEvent.setup();
     editor('kpi:v1');
     await user.type(screen.getByLabelText('Title'), 'Eligible runs');
-    await user.type(screen.getByLabelText('Experiment ID'), ids.experiment);
-    await user.type(screen.getByLabelText('Response ID'), ids.response);
+    await screen.findByRole('option', { name: 'Titer study' });
+    await user.selectOptions(screen.getByLabelText('Experiment'), 'Titer study');
+    await within(screen.getByLabelText('Response')).findByRole('option', { name: 'Final titer' });
+    await user.selectOptions(screen.getByLabelText('Response'), 'Final titer');
     await user.selectOptions(screen.getByLabelText('Statistic'), 'eligible_count');
     await user.selectOptions(screen.getByLabelText('Sample role'), 'treatment');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
