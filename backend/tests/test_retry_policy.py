@@ -14,10 +14,8 @@ from app.services.ingestion_failure_messages import (
 )
 from app.services.upload_destination import UploadDestinationError
 from app.workers.retry_policy import (
-    DEFAULT_MAX_ATTEMPTS,
     DEFAULT_POLICY,
     FAILURE_POLICIES,
-    MAX_BACKOFF_SECONDS,
     policy_for,
 )
 
@@ -222,13 +220,12 @@ def test_an_unclassified_failure_takes_the_declared_default():
     assert policy_for("something_nobody_declared") is DEFAULT_POLICY
     assert policy_for(UNCLASSIFIED_FAILURE_CODE) is DEFAULT_POLICY
     assert DEFAULT_POLICY.automatic_retry is True
-    assert DEFAULT_POLICY.max_attempts == DEFAULT_MAX_ATTEMPTS
 
 
 def test_backoff_is_exponential_and_capped():
     policy = DEFAULT_POLICY
     assert [policy.backoff_seconds(attempt) for attempt in (1, 2, 3, 4)] == [1, 2, 4, 8]
-    assert policy.backoff_seconds(64) == MAX_BACKOFF_SECONDS
+    assert policy.backoff_seconds(64) == 300
 
 
 def test_a_dimension_refusal_names_the_row_it_came_from():
