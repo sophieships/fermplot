@@ -167,6 +167,10 @@ class CSVProcessor:
             if not self.interpretation.is_current:
                 return self._unsupported_interpretation_result()
             df = pd.read_csv(file_path, encoding="utf-8-sig")
+            # pandas turns the first column into the index when data rows carry one more
+            # field than the header; the loop below reads index labels as row positions.
+            if not isinstance(df.index, pd.RangeIndex):
+                raise ValueError("CSV data rows have more fields than the header")
             source_text_df = pd.read_csv(
                 file_path,
                 dtype=str,

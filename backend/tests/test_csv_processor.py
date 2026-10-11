@@ -450,3 +450,30 @@ def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(tmp_p
         "column": "OD 600.1",
         "field": "value",
     }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Timestamp,OD\nx,2025-01-01T00:00:00Z,5\ny,2025-01-01T01:00:00Z,6\n",
+        "Time (h),OD\n0,1,5\n0.5,2,6\n1.5,3,7\n",
+    ],
+)
+def test_parse_to_raw_rejects_rows_longer_than_the_header(tmp_path, body):
+    path = _write_csv(tmp_path, body)
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is False
+    assert result["error_code"] == "csv_parse_invalid"
+    assert result["raw_records"] == []
+
+
+def test_parse_to_raw_reports_a_numeric_timestamp_as_the_float_pandas_read(tmp_path):
+    path = _write_csv(tmp_path, "Timestamp,OD\n2025,1.5\n")
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is False
+    assert result["error_code"] == "timestamp_format_invalid"
+    assert result["error_context"]["value"] == "2025.0"
