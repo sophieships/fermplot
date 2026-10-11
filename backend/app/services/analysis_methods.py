@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import cast
 
-import numpy as np
 
 from app.core.calculations import BioprocessCalculator
 from app.services.audit_snapshots import (
@@ -17,6 +15,7 @@ from app.services.audit_snapshots import (
     JsonValue,
     analysis_variable_snapshot,
     analysis_warning_snapshot,
+    json_object,
 )
 
 
@@ -27,20 +26,6 @@ class AnalysisMethodResult:
     selected_variables: dict[str, AnalysisVariableSnapshot] = field(default_factory=dict)
     result_specs: list[AnalysisResultSpec] = field(default_factory=list)
     warnings: list[AnalysisWarning] = field(default_factory=list)
-
-
-def _json_object(value: object) -> dict[str, JsonValue]:
-    return cast(dict[str, JsonValue], _json_safe(value))
-
-
-def _json_safe(value: object) -> JsonValue:
-    if isinstance(value, dict):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    if isinstance(value, np.generic):
-        return cast(JsonValue, value.item())
-    return cast(JsonValue, value)
 
 
 def _warning(
@@ -200,7 +185,7 @@ class GrowthMethod:
         if biomass is None:
             return AnalysisMethodResult(warnings=[_missing_role("biomass")])
 
-        growth = _json_object(
+        growth = json_object(
             self.calculator.calculate_growth_rate(biomass["times"], biomass["values"])
         )
         growth["variable_used"] = biomass["display_name"]
@@ -265,7 +250,7 @@ class YieldMethod:
         if product is None or substrate is None:
             return AnalysisMethodResult(warnings=warnings)
 
-        yield_result = _json_object(
+        yield_result = json_object(
             self.calculator.calculate_yield(
                 product["values"],
                 product["times"],
@@ -324,7 +309,7 @@ class ProductivityMethod:
         if product is None:
             return AnalysisMethodResult(warnings=[_missing_role("product")])
 
-        productivity = _json_object(
+        productivity = json_object(
             self.calculator.calculate_productivity(product["values"], product["times"])
         )
         productivity["product_variable"] = product["display_name"]
@@ -376,7 +361,7 @@ class PeakMethod:
 
         specs: list[AnalysisResultSpec] = []
         warnings: list[AnalysisWarning] = []
-        peaks = _json_object(self.calculator.detect_peaks(peak["times"], peak["values"]))
+        peaks = json_object(self.calculator.detect_peaks(peak["times"], peak["values"]))
         warnings.extend(_low_quality_warnings("peak", peak))
         warnings.extend(_mixed_unit_warnings(result_type="peaks", role="peak", variable=peak))
         sparse_warning = _sparse_warning(

@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import cast
 from uuid import UUID, uuid4
 
-import numpy as np
 from sqlalchemy.orm import Session
 
 from app.core.calculations import BioprocessCalculator
@@ -34,6 +33,7 @@ from app.services.audit_snapshots import (
     AnalysisMethodVersion,
     JsonValue,
     analysis_warning_snapshot,
+    json_safe,
 )
 from app.services.analysis_methods import (
     GrowthMethod,
@@ -332,11 +332,11 @@ class AnalysisService:
             run_id=persisted_run_id,
             analysis_type=ANALYSIS_TYPE,
             method_version=METHOD_VERSION.value,
-            parameters=_json_safe(parameters or {}),
+            parameters=json_safe(parameters or {}),
             input_query=input_query,
             input_measurement_ids=measurement_ids,
             quality_filter=list(quality_filter) if quality_filter is not None else None,
-            selected_variables=_json_safe(selected_variables),
+            selected_variables=json_safe(selected_variables),
             warnings=warnings,
             status="completed",
             created_by=ctx.actor_name,
@@ -352,9 +352,9 @@ class AnalysisService:
                 measurement_type_id=spec.get("measurement_type_id"),
                 variable_code=spec.get("variable_code"),
                 variable_display_name=spec.get("variable_display_name"),
-                scalar_outputs=_json_safe(spec.get("scalar_outputs")),
-                series_outputs=_json_safe(spec.get("series_outputs")),
-                window_outputs=_json_safe(spec.get("window_outputs")),
+                scalar_outputs=json_safe(spec.get("scalar_outputs")),
+                series_outputs=json_safe(spec.get("series_outputs")),
+                window_outputs=json_safe(spec.get("window_outputs")),
                 warnings=spec.get("warnings") or [],
             )
             analysis_run.results.append(result)
@@ -427,16 +427,3 @@ def _required_workspace_id(record: object, label: str) -> UUID:
         raise AnalysisValidationError(f"Analysis {label} has no workspace owner")
     return UUID(str(workspace_id))
 
-
-def _json_safe(value: object) -> JsonValue:
-    if isinstance(value, Mapping):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    if isinstance(value, np.generic):
-        return cast(JsonValue, value.item())
-    return cast(JsonValue, value)
-
-
-def _json_object(value: object) -> dict[str, JsonValue]:
-    return cast(dict[str, JsonValue], _json_safe(value))

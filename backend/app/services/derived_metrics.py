@@ -6,10 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import hashlib
 import logging
-from typing import cast
 from uuid import UUID, uuid4
 
-import numpy as np
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -30,7 +28,11 @@ from app.models.domain import (
 from app.services.analysis_results import AnalysisService
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.audit_snapshots import JsonValue, derived_metric_materialization_snapshot
+from app.services.audit_snapshots import (
+    JsonValue,
+    derived_metric_materialization_snapshot,
+    json_safe,
+)
 from app.services.catalogue_json import canonical_sequence_digest
 
 
@@ -235,7 +237,7 @@ class DerivedMetricService:
                 "time_hours": row.time_hours,
                 "value_numeric": row.value_numeric,
                 "value_text": row.value_text,
-                "value_json": _json_safe(row.value_json),
+                "value_json": json_safe(row.value_json),
             }
             for row in rows
         )
@@ -556,18 +558,9 @@ def _primary_numeric_value(result: AnalysisResult) -> float | None:
 
 def _result_payload(result: AnalysisResult) -> dict[str, JsonValue]:
     return {
-        "scalar_outputs": _json_safe(result.scalar_outputs or {}),
-        "series_outputs": _json_safe(result.series_outputs or {}),
-        "window_outputs": _json_safe(result.window_outputs or {}),
-        "warnings": _json_safe(result.warnings or []),
+        "scalar_outputs": json_safe(result.scalar_outputs or {}),
+        "series_outputs": json_safe(result.series_outputs or {}),
+        "window_outputs": json_safe(result.window_outputs or {}),
+        "warnings": json_safe(result.warnings or []),
     }
 
-
-def _json_safe(value: object) -> JsonValue:
-    if isinstance(value, Mapping):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    if isinstance(value, np.generic):
-        return cast(JsonValue, value.item())
-    return cast(JsonValue, value)
