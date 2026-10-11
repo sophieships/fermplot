@@ -176,7 +176,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
       return `No derived metrics were computed for quality ${filterLabel(requested)}.`;
     }
     const window = historyHasMore ? ` Only the ${historyLimit} most recent runs were checked.` : '';
-    return `This run has analysis runs but no materialized metrics for quality ${filterLabel(requested)}. Run analysis to compute and display them.${window}`;
+    return `No derived metrics for quality ${filterLabel(requested)}. Run analysis to compute them.${window}`;
   }
 
   function errorBody(what: string, error: unknown): React.ReactElement {
