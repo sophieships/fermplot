@@ -14,14 +14,14 @@ import { useCurrentUser } from '@/providers/auth-provider';
 const FailureDetailSchema = z.object({ code: z.string(), reasons: z.array(z.string()).optional() });
 const messages: Record<string, string> = {
   ...SHARED_REFUSALS,
-  experiment_transition_conflict: 'This action is not available in the study’s current state.',
+  experiment_transition_conflict: 'This action is not available in the experiment’s current state.',
   completion_requires_home_execution:
-    'A study needs at least one non-archived home run before it can be completed.',
+    'An experiment needs at least one non-archived home run before it can be completed.',
   completion_acknowledgment_required:
-    'This study has incomplete response evidence. Acknowledge it and explain why you are completing the study.',
-  reference_home_overlap: 'A home run cannot also be a reference in the same study.',
+    'This experiment has incomplete response evidence. Acknowledge it and explain why you are completing the experiment.',
+  reference_home_overlap: 'A home run cannot also be a reference in the same experiment.',
   experiment_reference_capacity_exceeded:
-    'A study can have at most 12 active references. Remove a reference before adding another.',
+    'An experiment can have at most 12 active references. Remove a reference before adding another.',
   reference_already_exists:
     'This run is already a reference. Remove it before changing its label or order.',
   run_home_changed:
@@ -30,8 +30,8 @@ const messages: Record<string, string> = {
     'Explicitly acknowledge removal of the destination’s reference before moving this run.',
   sample_role_required: 'Explicitly classify each selected unclassified source unit.',
   experiment_capacity_exceeded:
-    'The selection exceeds this study’s active capacity. Reduce the selection or retire unused units.',
-  context_snapshot_too_large: 'The retained study context is too large for this action.',
+    'The selection exceeds this experiment’s active capacity. Reduce the selection or retire unused units.',
+  context_snapshot_too_large: 'The retained experiment context is too large for this action.',
   experiment_type_required: 'Choose an experiment type for this follow-up.',
   run_not_assignable: 'Only stopped, non-archived runs can move.',
 };
@@ -103,7 +103,7 @@ export function useExperimentAction<TBody extends object>({
     } catch (failure) {
       if (!active(controller)) return;
       if (isAccessRefusal(failure)) denied(ids);
-      else setError('Could not load the latest studies. Your draft is preserved.');
+      else setError('Could not load the latest experiments. Your draft is preserved.');
     } finally {
       if (active(controller)) setBusy(false);
     }
@@ -168,7 +168,7 @@ export function useExperimentAction<TBody extends object>({
       }
       if (command.receipt) {
         setError(
-          'The action was saved. Retry to load the current studies without submitting another change.'
+          'The action was saved. Retry to load the current experiments without submitting another change.'
         );
         return null;
       }
@@ -180,7 +180,7 @@ export function useExperimentAction<TBody extends object>({
         setReviewed(null);
         setLatest(null);
         setError(
-          'The study changed. Your draft is preserved. Load the latest studies and review their state before saving.'
+          'The experiment changed. Your draft is preserved. Load the latest experiments and review their state before saving.'
         );
       } else if (
         isAPIError(failure) &&

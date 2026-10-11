@@ -157,7 +157,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       const current = await experimentsAPI.get(experimentId, { signal: request.signal });
       const fresh = await readLatest(request.signal);
       if (fresh.etag !== experimentEtag({ id: experimentId, record_revision: current.record_revision }))
-        throw new Error('Study changed while loading.');
+        throw new Error('Experiment changed while loading.');
       if (!mounted.current || request.signal.aborted) return null;
       client.setQueryData(['experiment', scopeKey, experimentId], current);
       await client.invalidateQueries({
@@ -202,13 +202,13 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         setPending(null);
         setConflict(true);
         setError(
-          `This study changed. Your draft is preserved. Load the latest ${subject} and review it before saving.`
+          `This experiment changed. Your draft is preserved. Load the latest ${subject} and review it before saving.`
         );
       } else if (isAPIError(failure) && failure.status < 500 && detail?.code !== 'command_busy') {
         setPending(null);
         setError(
           detail?.code === 'experiment_capacity_exceeded'
-            ? 'The batch would increase the study beyond its active capacity. Retire items or reduce the new rows.'
+            ? 'The batch would increase the experiment beyond its active capacity. Retire items or reduce the new rows.'
             : detail?.code === 'command_body_too_large' ||
                 detail?.code === 'context_snapshot_too_large'
               ? 'This batch is too large. Submit fewer rows.'
@@ -250,7 +250,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       const current = await experimentsAPI.get(experimentId, { signal: request.signal });
       const fresh = await readLatest(request.signal);
       if (fresh.etag !== experimentEtag({ id: experimentId, record_revision: current.record_revision }))
-        throw new Error('Study changed while loading.');
+        throw new Error('Experiment changed while loading.');
       if (mounted.current && !request.signal.aborted) {
         client.setQueryData(['experiment', scopeKey, experimentId], current);
         setLatest(fresh);

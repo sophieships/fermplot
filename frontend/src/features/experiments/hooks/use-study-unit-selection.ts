@@ -27,17 +27,17 @@ export async function readStudyUnitSelection(
     );
     if (etag && etag !== page.etag)
       throw new ValidationError(
-        'The study changed while loading selected units. Reload the selection.',
+        'The experiment changed while loading selected units. Reload the selection.',
         null
       );
     etag = page.etag;
     if (!selectedIds && page.data.total > 500)
       throw new ValidationError(
-        'This study has more than 500 active units. Choose an explicit selection.',
+        'This experiment has more than 500 active units. Choose an explicit selection.',
         null
       );
     if (chunk && (page.data.total !== chunk.length || page.data.units.length !== chunk.length))
-      throw new APIError(404, 'Selected study units unavailable');
+      throw new APIError(404, 'Selected experiment units unavailable');
     units.push(...page.data.units);
     if (
       selectedIds
@@ -46,7 +46,7 @@ export async function readStudyUnitSelection(
     )
       break;
     if (!page.data.units.length)
-      throw new ValidationError('The selected study page is incomplete.', null);
+      throw new ValidationError('The selected experiment page is incomplete.', null);
   }
   return { data: units, etag: etag! };
 }

@@ -79,7 +79,7 @@ export async function readMembershipReview(
         for (const run of runPage.runs) selected.set(run.id, run);
         if (unitPage) {
           if (unitPage.etag !== etag || unitPage.data.total !== unitPage.data.units.length)
-            throw new ValidationError('The study changed while loading assignments.', null);
+            throw new ValidationError('The experiment changed while loading assignments.', null);
           for (const unit of unitPage.data.units) selectedUnits.set(unit.id, unit);
         }
       })
@@ -87,7 +87,7 @@ export async function readMembershipReview(
   }
   const current = await experimentsAPI.get(id, { signal });
   if (current.record_revision !== experiment.record_revision)
-    throw new ValidationError('The study changed while loading assignments.', null);
+    throw new ValidationError('The experiment changed while loading assignments.', null);
   const runs = drafts.map((draft) => ({
     run: selected.get(draft.run.id)!,
     unit: draft.unit ? (selectedUnits.get(draft.unit.id) ?? null) : null,

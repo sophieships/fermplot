@@ -231,7 +231,7 @@ export function DesignUnitsPanel({
       </div>
       {activeCount !== undefined && activeCount > UNIT_CAPACITY && (
         <p role="status" className="text-warning text-sm">
-          This historical study is over capacity. All units remain readable. Edit or retire existing
+          This historical experiment is over capacity. All units remain readable. Edit or retire existing
           units without increasing the active count.
         </p>
       )}

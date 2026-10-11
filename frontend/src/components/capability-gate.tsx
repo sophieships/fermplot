@@ -8,8 +8,8 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { CapabilityName } from '@/lib/validation/capabilities.schema';
 
 export const CAPABILITY_SURFACES: Record<CapabilityName, string> = {
-  planning: 'Study planning',
-  responses: 'Study responses',
+  planning: 'Experiment planning',
+  responses: 'Experiment responses',
   artifacts: 'Artifacts, boards and templates',
   reports: 'Reports',
   agent_access: 'Agent credentials',

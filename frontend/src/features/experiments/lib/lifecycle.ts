@@ -3,12 +3,12 @@ import type { TransitionAction } from '@/lib/validation/experiment-actions.schem
 import type { PlanningOperation } from '@/lib/validation/capabilities.schema';
 
 export const transitionLabels: Record<TransitionAction, string> = {
-  start: 'Start study',
-  complete: 'Complete study',
-  reopen: 'Reopen study',
-  archive: 'Archive study',
-  restore: 'Restore study',
-  classify_legacy: 'Classify legacy study',
+  start: 'Start experiment',
+  complete: 'Complete experiment',
+  reopen: 'Reopen experiment',
+  archive: 'Archive experiment',
+  restore: 'Restore experiment',
+  classify_legacy: 'Classify legacy experiment',
 };
 export const transitionOperations: Record<TransitionAction, PlanningOperation> = {
   start: 'experiments.start',

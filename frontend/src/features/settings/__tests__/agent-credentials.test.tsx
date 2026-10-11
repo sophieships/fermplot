@@ -91,7 +91,7 @@ it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', a
   const row = await screen.findByRole('row', { name: /Nightly reporter/ });
   expect(row).toHaveTextContent('0123456789abcdef');
   expect(row).toHaveTextContent('Whole workspace');
-  expect(row).toHaveTextContent('Read runs and measurements, Read studies');
+  expect(row).toHaveTextContent('Read runs and measurements, Read experiments');
   expect(row).toHaveTextContent('Active');
 
   const revoked = screen.getByRole('row', { name: /Retired scraper/ });

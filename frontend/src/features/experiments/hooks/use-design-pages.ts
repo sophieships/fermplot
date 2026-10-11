@@ -71,7 +71,7 @@ export async function readConditionMatrix(
     for (const page of pages) {
       if (page.etag !== factors.etag || page.data.total !== page.data.assignments.length)
         throw new ValidationError(
-          'The study changed while loading its conditions. Refresh the design.',
+          'The experiment changed while loading its conditions. Refresh the design.',
           null
         );
       assignments.push(...page.data.assignments);

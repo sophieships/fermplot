@@ -89,7 +89,7 @@ const ErrorDetailSchema = z.object({
 
 const jobDiagnostics: Record<string, string> = {
   run_archived: 'Archived runs cannot be recomputed.',
-  run_not_in_study: 'This run is neither a study member nor a labeled reference.',
+  run_not_in_study: 'This run is neither an experiment member nor a labeled reference.',
   response_retired: 'This response has been retired. Reload the results.',
   response_version_stale: 'This response has a newer version. Reload the results.',
   metric_not_approved: 'This metric is not covered by the approved plan.',
@@ -100,7 +100,7 @@ const jobFailures: Record<string, string> = {
   pilot_plan_inactive: 'No approved plan is active, so nothing can be computed.',
   pilot_plan_stale: 'The approved plan predates the current unit catalogue.',
   pilot_plan_changed: 'The approved plan changed while the request was admitted. Try again.',
-  experiment_not_editable: 'Only planned or active studies accept a recompute.',
+  experiment_not_editable: 'Only planned or active experiments accept a recompute.',
   selection_too_large: 'Select fewer runs or responses.',
   queue_capacity_exceeded: 'The workspace queue is full. Select fewer runs or responses.',
   selection_ineligible: 'Nothing was queued. Review the selected runs and responses.',
@@ -200,7 +200,7 @@ export function useResponseJobCommand({
         setConflict(true);
         setError(
           command.kind !== 'cancel'
-            ? 'This study changed. Reload the results and review the selection before requesting a recompute.'
+            ? 'This experiment changed. Reload the results and review the selection before requesting a recompute.'
             : 'This job changed. Reload the job and review its state before cancelling.'
         );
       } else if (isAPIError(failure) && failure.status === 422) {

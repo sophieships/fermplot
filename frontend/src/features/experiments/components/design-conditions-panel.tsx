@@ -246,7 +246,7 @@ export function DesignConditionsPanel({
             <>
               {!coherent && (
                 <div role="status" className="text-sm">
-                  The study changed across these pages.{' '}
+                  The experiment changed across these pages.{' '}
                   <Button variant="outline" size="sm" onClick={refresh}>
                     Refresh condition context
                   </Button>

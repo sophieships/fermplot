@@ -356,7 +356,7 @@ function BindingChooser({
           )}
           {run && choices.data && !choices.error && !choices.isFetching && !current && (
             <p role="status" className="text-sm">
-              The run or study changed.{' '}
+              The run or experiment changed.{' '}
               <Button type="button" size="sm" variant="outline" onClick={refresh}>
                 Refresh runs
               </Button>

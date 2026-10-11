@@ -140,7 +140,7 @@ it('retains a conflicted draft and requires explicit revision review before anot
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'My draft');
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
-  await screen.findByText(/This study changed/);
+  await screen.findByText(/This experiment changed/);
   expect(screen.getByLabelText('Name')).toHaveValue('My draft');
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   vi.mocked(experimentsAPI.get).mockResolvedValue({ ...experiment, record_revision: '2' });

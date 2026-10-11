@@ -113,7 +113,7 @@ export function CompletionEvidence({
         <p className="mt-2 whitespace-pre-wrap break-words text-sm">{snapshot.conclusion}</p>
       </div>
       <p className="text-muted-foreground text-xs">
-        Completed by {snapshot.actor} · {formatTimestamp(snapshot.created_at)} · study revision{' '}
+        Completed by {snapshot.actor} · {formatTimestamp(snapshot.created_at)} · experiment revision{' '}
         {snapshot.record_revision} · context revision {snapshot.context_revision}
       </p>
       <CompletionResponseEvidence

@@ -119,7 +119,7 @@ export function CompletionResponseEvidence({
       <h3 className="text-sm font-medium">Response evidence frozen at completion</h3>
       {manifest.schema_version === 1 ? (
         <p className="text-sm">
-          Responses were unavailable when this study was completed. This milestone froze no response
+          Responses were unavailable when this experiment was completed. This milestone froze no response
           matrix and no scalar evidence.
         </p>
       ) : (
@@ -127,7 +127,7 @@ export function CompletionResponseEvidence({
           <p className="text-sm">
             {manifest.incomplete_reasons.length === 0
               ? 'Every frozen response result was complete and current at completion.'
-              : 'The person completing this study acknowledged incomplete response evidence:'}
+              : 'The person completing this experiment acknowledged incomplete response evidence:'}
           </p>
           {manifest.incomplete_reasons.length > 0 && (
             <ul className="list-disc space-y-1 pl-5 text-sm">

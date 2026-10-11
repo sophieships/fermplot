@@ -178,7 +178,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="min-w-0 space-y-5">
-          <section aria-label="Study overview" className="space-y-4">
+          <section aria-label="Experiment overview" className="space-y-4">
             <div>
               <h2 className="text-sm font-medium">Objective</h2>
               <p className="mt-1.5 max-w-prose whitespace-pre-wrap break-words text-sm">

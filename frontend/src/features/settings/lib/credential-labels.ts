@@ -5,7 +5,7 @@ import type {
 
 export const SCOPE_LABELS: Record<DelegatedScope, string> = {
   'data:read': 'Read runs and measurements',
-  'experiments:read': 'Read studies',
+  'experiments:read': 'Read experiments',
   'artifacts:read': 'Read artifacts and boards',
   'artifacts:draft': 'Draft artifacts and boards',
   'templates:read': 'Read templates',

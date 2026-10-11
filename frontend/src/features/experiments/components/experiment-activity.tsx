@@ -19,12 +19,12 @@ const operationLabels: Record<string, string> = {
   'experiment.runs.bind': 'Assigned runs',
   'experiment.runs.unassign': 'Unassigned run',
   'experiment.runs.move': 'Moved runs',
-  'experiment.start': 'Started study',
-  'experiment.complete': 'Completed study',
-  'experiment.reopen': 'Reopened study',
-  'experiment.archive': 'Archived study',
-  'experiment.restore': 'Restored study',
-  'experiment.classify_legacy': 'Classified legacy study',
+  'experiment.start': 'Started experiment',
+  'experiment.complete': 'Completed experiment',
+  'experiment.reopen': 'Reopened experiment',
+  'experiment.archive': 'Archived experiment',
+  'experiment.restore': 'Restored experiment',
+  'experiment.classify_legacy': 'Classified legacy experiment',
   'experiment.references.add': 'Added reference run',
   'experiment.references.remove': 'Removed reference run',
   'experiment.duplicate': 'Created planned follow-up',
@@ -165,7 +165,7 @@ function BindingHistory({ before, after }: { before: unknown; after: unknown }) 
                 {typeof previous.unit_id === 'string'
                   ? `Unit ${previous.unit_id.slice(0, 8)}`
                   : previous.experiment_id
-                    ? 'Study member without a planned unit'
+                    ? 'Experiment member without a planned unit'
                     : 'Unassigned'}
               </p>
               <p>
@@ -173,7 +173,7 @@ function BindingHistory({ before, after }: { before: unknown; after: unknown }) 
                 {typeof current.unit_id === 'string'
                   ? `Unit ${current.unit_id.slice(0, 8)}`
                   : current.experiment_id
-                    ? 'Study member without a planned unit'
+                    ? 'Experiment member without a planned unit'
                     : 'Unassigned'}
               </p>
               <details className="text-xs">
@@ -202,7 +202,7 @@ function FieldChange({ field, before, after }: { field: string; before: unknown;
   if (field === 'bindings') return <BindingHistory before={before} after={after} />;
   if (['factors', 'units', 'assignments'].includes(field))
     return <DesignChange field={field} before={before} after={after} />;
-  const label = fieldLabels[field] ?? 'Study metadata';
+  const label = fieldLabels[field] ?? 'Experiment metadata';
   const reference = field === 'owner_membership_id' || field === 'predecessor_id';
   return (
     <div className="break-words [overflow-wrap:anywhere]">
@@ -278,7 +278,7 @@ export function ExperimentActivity({ experimentId }: { experimentId: string }) {
                     <div className="flex flex-wrap justify-between gap-2">
                       <span>
                         {change.actor} ·{' '}
-                        {operationLabels[change.operation] ?? 'Recorded a study change'}
+                        {operationLabels[change.operation] ?? 'Recorded an experiment change'}
                       </span>
                       <time
                         className="text-muted-foreground font-mono text-xs"
@@ -290,7 +290,7 @@ export function ExperimentActivity({ experimentId }: { experimentId: string }) {
                     {change.reason && <p>{change.reason}</p>}
                     <p className="text-muted-foreground text-xs">
                       {change.changed_fields
-                        .map((field) => fieldLabels[field] ?? 'Study metadata')
+                        .map((field) => fieldLabels[field] ?? 'Experiment metadata')
                         .join(', ')}
                     </p>
                     <details>

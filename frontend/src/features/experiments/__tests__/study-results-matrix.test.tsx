@@ -166,7 +166,7 @@ describe('Prepared results matrix', () => {
     expect(row).toHaveTextContent('Treatment · Block A');
     expect(lastParams()).toEqual({ limit: 50, offset: 0, condition_kind: 'planned' });
     expect(screen.queryByText(/planned units with no execution/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/study runs, .* references, .* in scope/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/experiment runs, .* references, .* in scope/)).not.toBeInTheDocument();
   });
 
   it('omits the subtitle for a treatment without a block', async () => {
@@ -407,7 +407,7 @@ describe('Prepared results matrix', () => {
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
     await user.click(screen.getByRole('button', { name: 'Recompute 1 runs' }));
-    await screen.findByText(/This study changed/);
+    await screen.findByText(/This experiment changed/);
     expect(screen.getByRole('checkbox', { name: 'Select run Run A' })).toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Reload results' }));
     await waitFor(() => expect(matrix.mock.calls.length).toBeGreaterThan(1));
@@ -512,7 +512,7 @@ describe('Prepared results matrix', () => {
   it('unmounts the private cohort when the study is no longer visible', async () => {
     matrix.mockRejectedValue(new APIError(404, 'Not Found'));
     render();
-    expect(await screen.findByText(/This study design is unavailable/)).toBeInTheDocument();
+    expect(await screen.findByText(/This experiment design is unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Response results' })).toBeNull();
   });
 });

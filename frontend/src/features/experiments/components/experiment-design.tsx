@@ -31,8 +31,8 @@ function DesignContent({
   const readOnlyReason =
     designReadOnlyReason(experiment.status, principal?.active_workspace?.role) ?? capabilityReason;
   return (
-    <section aria-label="Study design" className="min-w-0 space-y-4">
-      <h2 className="text-base font-medium">Study design</h2>
+    <section aria-label="Experiment design" className="min-w-0 space-y-4">
+      <h2 className="text-base font-medium">Experiment design</h2>
       <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-4">
         <TabsList aria-label="Design sections" className="max-w-full">
           <TabsTrigger value="factors">Factors</TabsTrigger>

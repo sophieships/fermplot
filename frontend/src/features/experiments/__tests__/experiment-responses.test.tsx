@@ -221,7 +221,7 @@ describe('Responses section', () => {
     await user.clear(screen.getByLabelText('Label'));
     await user.type(screen.getByLabelText('Label'), 'Peak titer (72 h)');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
-    await screen.findByText(/This study changed/);
+    await screen.findByText(/This experiment changed/);
     expect(screen.getByLabelText('Label')).toHaveValue('Peak titer (72 h)');
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
     vi.mocked(experimentsAPI.get).mockResolvedValue({ ...experiment, record_revision: '2' });

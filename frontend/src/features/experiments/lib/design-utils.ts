@@ -48,10 +48,10 @@ export function designReadOnlyReason(status: string, role?: string): string | nu
   if (status === 'legacy')
     return 'An administrator must classify this legacy experiment before its design can be edited.';
   if (status === 'completed' || status === 'archived')
-    return `${humanizeCode(status)} study designs are read-only.`;
+    return `${humanizeCode(status)} experiment designs are read-only.`;
   return role === 'scientist' || role === 'admin'
     ? null
-    : 'Only workspace scientists and administrators can edit the study design.';
+    : 'Only workspace scientists and administrators can edit the experiment design.';
 }
 export function nonblank(value: string): string | null {
   return value.trim() || null;

@@ -139,7 +139,7 @@ it('reviews 500 selected assignments in bounded chunks and rejects a changing st
     .mockResolvedValueOnce({ ...experiment, record_revision: '2' });
   await expect(
     readMembershipReview(id, drafts.slice(0, 1), new AbortController().signal)
-  ).rejects.toThrow('study changed');
+  ).rejects.toThrow('experiment changed');
 });
 async function chooseExistingUnit() {
   const user = userEvent.setup();
@@ -178,7 +178,7 @@ it('preserves a stale binding draft and refuses an occupied latest unit', async 
   );
   const user = await chooseExistingUnit();
   await user.click(screen.getByRole('button', { name: 'Assign 1 run' }));
-  await screen.findByText(/This study changed/);
+  await screen.findByText(/This experiment changed/);
   vi.mocked(experimentsAPI.get).mockResolvedValue({ ...experiment, record_revision: '2' });
   vi.mocked(experimentDesignAPI.units).mockResolvedValue({
     data: { units: [{ ...unit, current_run_id: runId(2) }], total: 1, offset: 0, limit: 200 },
