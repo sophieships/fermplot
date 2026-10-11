@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/table';
 import { useRecentAnalyses } from '@/features/analytics/hooks/use-recent-analyses';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatTimestamp } from '@/lib/format-timestamp';
 
 export function RecentAnalyses(): React.ReactElement {
   const { analyses, runNames, runNamesError, isLoading, isError, error, refetch } =
@@ -93,9 +94,7 @@ export function RecentAnalyses(): React.ReactElement {
                 <TableCell>{analysis.status}</TableCell>
                 <TableCell className="text-right">{analysis.warnings?.length ?? 0}</TableCell>
                 <TableCell>
-                  <time dateTime={analysis.created_at}>
-                    {new Date(analysis.created_at).toLocaleString()}
-                  </time>
+                  <time dateTime={analysis.created_at}>{formatTimestamp(analysis.created_at)}</time>
                 </TableCell>
               </TableRow>
             ))}

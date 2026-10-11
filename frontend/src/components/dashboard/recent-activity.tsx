@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDashboardActivity } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';
@@ -80,7 +81,7 @@ function ActivityRow({ kind, timestamp, title, subtitle, href }: ActivityItem): 
         <p className="truncate text-sm text-muted-foreground">{subtitle}</p>
       </div>
       <time className="ml-auto shrink-0 text-sm text-muted-foreground" dateTime={timestamp}>
-        {new Date(timestamp).toLocaleString()}
+        {formatTimestamp(timestamp)}
       </time>
     </div>
   );
