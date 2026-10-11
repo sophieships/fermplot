@@ -426,11 +426,8 @@ def test_yield_pairs_each_series_with_its_own_sample_times(product_points, subst
         measurement.run_id = run_id
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=rows),
-            FakeQuery(items=[]),
-            FakeQuery(items=[product]),
-            FakeQuery(items=[substrate]),
-            FakeQuery(items=[]),
+            FakeQuery(items=[product, substrate]),
+            FakeQuery(items=_eligible(rows)),
         ]
     )
 
