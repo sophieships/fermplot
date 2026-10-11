@@ -32,6 +32,19 @@ from app.services.derived_metrics import (
 from tests.db_doubles import FakeQuery
 
 
+class FakeExecuteResult:
+    """Result double: iterates measurement rows and reports an empty catalogue mapping."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __iter__(self):
+        return iter(self.rows)
+
+    def mappings(self):
+        return SimpleNamespace(all=lambda: [])
+
+
 class FakeAnalysisDB:
     """DB double that supports endpoint reads and service persistence."""
 
@@ -70,7 +83,7 @@ class FakeAnalysisDB:
         return FakeQuery()
 
     def execute(self, *_args, **_kwargs):
-        return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: []))
+        return FakeExecuteResult(self.measurements)
 
     def get(self, model, object_id):
         if model is AnalysisRun:
