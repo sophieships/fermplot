@@ -9,7 +9,7 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
-import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import type { MetricPanelAssayPoint, YAxisScale } from './metric-panel-option';
 import {
   baseLogAxis,

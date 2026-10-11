@@ -1,5 +1,4 @@
-import { acquisitionNameSuffixes, withSuffix } from '@/features/runs/lib/run-panel-data';
-import { descriptorIdentity } from '@/lib/series-identity';
+import { acquisitionNameSuffixes, descriptorIdentity, withSuffix } from '@/lib/series-identity';
 import type { RunQualityExclusion } from '@/lib/validation/runs.schema';
 
 export function QualityExclusionNotice({

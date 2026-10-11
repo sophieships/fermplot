@@ -1,10 +1,7 @@
 'use client';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import type {
-  AssayExclusionReason,
-  AssayOverlayExclusion,
-} from '@/features/runs/lib/run-panel-data';
+import type { AssayExclusionReason, AssayOverlayExclusion } from '@/lib/assay-overlay';
 import { formatUnitSymbol } from '@/lib/units';
 import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/validation/runs.schema';
 

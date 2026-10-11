@@ -1,12 +1,8 @@
 import { baseSeries, gapAwareSeries, GAP_SPAN_ALPHA, isLogDrawable } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
-import {
-  acquisitionNameSuffixes,
-  assaySeriesForSnapshot,
-  withSuffix,
-} from '@/features/runs/lib/run-panel-data';
-import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
-import { formatMetricLabel } from '@/lib/units';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
+import { acquisitionNameSuffixes, withSuffix } from '@/lib/series-identity';
+import { formatMetricLabel, metricNameWithoutUnit } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';

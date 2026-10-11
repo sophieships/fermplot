@@ -1,4 +1,4 @@
-import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureOrigin,

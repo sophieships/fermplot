@@ -8,9 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
 import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
+import { acquisitionTitleSuffixes } from '@/lib/series-identity';
 import {
-  acquisitionTitleSuffixes,
-  assaySeriesForSnapshot,
   buildRunMetricPanels,
   runPanelGroups,
   formatHourRange,

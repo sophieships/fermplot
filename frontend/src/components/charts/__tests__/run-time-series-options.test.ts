@@ -5,7 +5,7 @@ import {
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
-import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
