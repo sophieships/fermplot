@@ -1234,7 +1234,7 @@ class TestHandlePipelineFailure:
             workspace_id=workspace_id,
         )
 
-        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
+        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
 
         pipeline._db.flush.assert_called_once()
         mock_log_event.assert_called_once()
@@ -1245,7 +1245,7 @@ class TestHandlePipelineFailure:
     def test_audit_failure_swallowed_in_non_strict(self, mock_strict, mock_log_event):
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
-        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
+        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
 
         mock_log_event.assert_called_once()
 
@@ -1255,7 +1255,7 @@ class TestHandlePipelineFailure:
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
         with pytest.raises(RuntimeError, match="audit broken"):
-            pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
+            pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
 
     @patch("app.services.ingestion_pipeline.log_event")
     def test_flush_failure_propagates(self, mock_log_event):
@@ -1264,6 +1264,6 @@ class TestHandlePipelineFailure:
         )
 
         with pytest.raises(RuntimeError, match="flush broken"):
-            pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
+            pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
 
         mock_log_event.assert_not_called()

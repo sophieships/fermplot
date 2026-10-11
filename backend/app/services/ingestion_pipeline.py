@@ -11,6 +11,7 @@ from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query, Session
 
 from app.core.auth import workspace_enforcement_enabled
@@ -220,11 +221,7 @@ class IngestionPipeline:
             job.status = "failed"
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
-            self._handle_pipeline_failure(
-                job,
-                ctx,
-                running_snapshot,
-            )
+            self._handle_pipeline_failure(job, ctx, running_snapshot, exc)
             raise
 
         return job
@@ -289,11 +286,7 @@ class IngestionPipeline:
             job.status = "failed"
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
-            self._handle_pipeline_failure(
-                job,
-                ctx,
-                running_snapshot,
-            )
+            self._handle_pipeline_failure(job, ctx, running_snapshot, exc)
             raise
 
         return job
@@ -567,8 +560,16 @@ class IngestionPipeline:
         job: IngestionJob,
         ctx: AuditContext,
         running_snapshot: JobSnapshot,
+        error: Exception,
     ) -> None:
-        """Flush failure status and write the matching audit event."""
+        """Flush failure status and write the matching audit event.
+
+        A database error has already aborted the transaction, so any further
+        statement would replace it with ``InFailedSqlTransaction``. The caller
+        owns the rollback and records the original failure after it (#831).
+        """
+        if isinstance(error, SQLAlchemyError):
+            return
         self._db.flush()
 
         try:
@@ -1886,11 +1887,7 @@ class IngestionPipeline:
             job.status = "failed"
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
-            self._handle_pipeline_failure(
-                job,
-                ctx,
-                running_snapshot,
-            )
+            self._handle_pipeline_failure(job, ctx, running_snapshot, exc)
             raise
 
         return job
