@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureDescriptor,
@@ -87,14 +87,20 @@ const PANEL: CohortPanel = {
   offline: false,
 };
 
-function renderGrid(panels: CohortPanel[]) {
+function renderGrid(
+  panels: CohortPanel[],
+  clock: { xMode: 'relative' | 'clock'; clockOriginMs: number | null } = {
+    xMode: 'relative',
+    clockOriginMs: null,
+  }
+) {
   return render(
     <CohortPanelGrid
       panels={panels}
       groupId="cohort-test"
       xDomain={[0, 72]}
-      xMode="relative"
-      clockOriginMs={null}
+      xMode={clock.xMode}
+      clockOriginMs={clock.clockOriginMs}
       eventBands={[]}
       units="strict"
       slotColor={() => 'rgb(0, 0, 0)'}
@@ -191,6 +197,28 @@ describe('CohortPanelGrid hover', () => {
     const left = Number.parseFloat(card.style.left);
     expect(left).toBeGreaterThanOrEqual(0);
     expect(left + Number.parseFloat(card.style.width)).toBeLessThanOrEqual(480);
+  });
+});
+
+describe('CohortPanelGrid clock-time hover', () => {
+  const hostZone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = 'Asia/Kolkata';
+  });
+  afterAll(() => {
+    process.env.TZ = hostZone;
+  });
+
+  it('names the zone its header timestamp is read in', async () => {
+    const user = userEvent.setup();
+    renderGrid([PANEL], { xMode: 'clock', clockOriginMs: Date.UTC(2026, 0, 1, 7) });
+
+    await user.click(screen.getByTestId('metric-panel'));
+
+    // 70 h after 07:00 UTC on 1 Jan is 05:00 UTC on 3 Jan, 10:30 in Kolkata.
+    expect(
+      within(screen.getByTestId('metric-hover-card')).getByText(/10:30.*GMT\+5:30$/)
+    ).toBeInTheDocument();
   });
 });
 

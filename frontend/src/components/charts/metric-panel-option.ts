@@ -209,13 +209,14 @@ const CLOCK_FORMAT_FIELDS = {
 // formatter runs per label on every redraw.
 const clockFormats = new Map<string, Intl.DateTimeFormat>();
 
-function clockFormat(clock: ClockZone | undefined): Intl.DateTimeFormat {
-  const key = clock ? `${clock.locale}|${clock.timeZone}` : '';
+function clockFormat(clock: ClockZone | undefined, zoned: boolean): Intl.DateTimeFormat {
+  const key = `${clock ? `${clock.locale}|${clock.timeZone}` : ''}|${zoned}`;
   const known = clockFormats.get(key);
   if (known) return known;
+  const fields = zoned ? { ...CLOCK_FORMAT_FIELDS, timeZoneName: 'short' as const } : CLOCK_FORMAT_FIELDS;
   const format = clock
-    ? new Intl.DateTimeFormat(clock.locale, { ...CLOCK_FORMAT_FIELDS, timeZone: clock.timeZone })
-    : new Intl.DateTimeFormat(undefined, CLOCK_FORMAT_FIELDS);
+    ? new Intl.DateTimeFormat(clock.locale, { ...fields, timeZone: clock.timeZone })
+    : new Intl.DateTimeFormat(undefined, fields);
   clockFormats.set(key, format);
   return format;
 }
@@ -223,7 +224,12 @@ function clockFormat(clock: ClockZone | undefined): Intl.DateTimeFormat {
 /** An omitted `clock` labels in the viewer's own locale and zone, which is what a panel on
  *  screen means; saved evidence passes its own so it reads the same on every desk. */
 export function clockLabel(hours: number, clockOriginMs: number, clock?: ClockZone): string {
-  return clockFormat(clock).format(new Date(clockOriginMs + hours * 3_600_000));
+  return clockFormat(clock, false).format(new Date(clockOriginMs + hours * 3_600_000));
+}
+
+/** `clockLabel` followed by the zone it is read in, for a timestamp shown away from the axis. */
+export function zonedClockLabel(hours: number, clockOriginMs: number, clock?: ClockZone): string {
+  return clockFormat(clock, true).format(new Date(clockOriginMs + hours * 3_600_000));
 }
 
 export function panelXAxisLabel(
