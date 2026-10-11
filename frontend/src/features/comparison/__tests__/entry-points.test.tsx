@@ -253,7 +253,7 @@ describe('Run detail Compare button', () => {
       'max-w-full',
       '[overflow-wrap:anywhere]'
     );
-    expect(screen.getByText(longMetadataKey)).toHaveClass(
+    expect(screen.getByText(new RegExp(`^${longMetadataKey}$`, 'i'))).toHaveClass(
       'min-w-0',
       'max-w-full',
       '[overflow-wrap:anywhere]'

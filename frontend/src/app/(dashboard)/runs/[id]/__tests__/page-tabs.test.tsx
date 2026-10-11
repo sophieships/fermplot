@@ -298,7 +298,7 @@ describe('run detail overview corpus details', () => {
     await screen.findByTestId('run-detail-title');
 
     expect(screen.getByText('Metadata')).toBeInTheDocument();
-    expect(screen.getByText('source_file')).toBeInTheDocument();
+    expect(screen.getByText('Source file')).toBeInTheDocument();
     expect(screen.getAllByText('Program')).toHaveLength(1);
     expect(screen.queryByText('scale_l')).toBeNull();
   });
@@ -322,7 +322,7 @@ describe('run detail overview corpus details', () => {
 
     expect(screen.queryByText('Program')).toBeNull();
     expect(screen.queryByText('Scale (L)')).toBeNull();
-    expect(screen.getByText('source_file')).toBeInTheDocument();
+    expect(screen.getByText('Source file')).toBeInTheDocument();
   });
 
   it('ignores a metadata value that is not text or a number', async () => {

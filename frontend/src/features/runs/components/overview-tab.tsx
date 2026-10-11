@@ -16,6 +16,8 @@ import { CORPUS_DETAILS, corpusValue } from '@/features/runs/lib/run-corpus';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import { countLabel } from '@/lib/count-label';
+import { formatFieldValue } from '@/lib/format-field';
+import { humanizeCode } from '@/lib/status';
 
 function LatestAnalysisSummary({ runId }: { runId: string }) {
   // limit 1: every listed run carries its whole nested `results` tree.
@@ -157,8 +159,10 @@ export function OverviewTab({ run }: { run: RunDetail }) {
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
               {otherMetadata.map(([key, value]) => (
                 <div key={key} className={detailItemClassName}>
-                  <dt className={`${detailLabelClassName} [overflow-wrap:anywhere]`}>{key}</dt>
-                  <dd className={detailValueClassName}>{String(value)}</dd>
+                  <dt className={`${detailLabelClassName} [overflow-wrap:anywhere]`}>
+                    {humanizeCode(key)}
+                  </dt>
+                  <dd className={detailValueClassName}>{formatFieldValue(value)}</dd>
                 </div>
               ))}
             </dl>
