@@ -95,6 +95,11 @@ def test_linted_python_outside_app_selects_the_style_lane(path):
     assert "ci-backend-docstyle" in lanes.make_targets().split()
 
 
+@pytest.mark.parametrize("path", ["backend/app/db/app_role.py", "backend/app/models/core.py"])
+def test_a_database_layer_change_runs_its_full_lanes_before_merge(path):
+    assert ci_changed.sensitive_reasons([path]) == [f"database layer: {path}"]
+
+
 def test_unknown_path_fails_open_to_full_gate():
     lanes, unknown = ci_changed.classify_paths(["new-toolchain.toml"])
 

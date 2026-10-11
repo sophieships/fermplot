@@ -213,6 +213,7 @@ def _cli(*flags, paths):
     [
         "backend/alembic/versions/0040_example.py",
         "backend/app/core/auth.py",
+        "backend/app/db/app_role.py",
         "backend/tests/conftest.py",
         "backend/uv.lock",
         "frontend/bun.lock",
@@ -256,7 +257,7 @@ def test_an_ordinary_change_runs_the_fast_gate_with_the_core_set():
 
 
 def test_a_change_most_backend_tests_import_runs_its_full_lanes_before_merge():
-    result = _cli("--mode", paths=["backend/app/models/domain.py"])
+    result = _cli("--mode", paths=["backend/app/core/quality.py"])
 
     assert result.stdout.strip() == "mode=full"
     assert "selection covers" in result.stderr

@@ -75,6 +75,7 @@ def is_inert(path: str) -> bool:
 # pull request runs the fast gate and is fully validated on main.
 SENSITIVE: dict[str, tuple[str, ...]] = {
     "migrations": ("backend/alembic/",),
+    "database layer": ("backend/app/db/", "backend/app/models/"),
     "auth": (
         "backend/app/core/auth.py",
         "backend/app/core/authorization.py",
