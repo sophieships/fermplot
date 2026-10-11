@@ -282,3 +282,13 @@ or analytical use of a retained value. Existing values and curation records are
 preserved. Correction replay keeps source coordinates as its primary identity;
 its secondary metric/time match includes acquisition for new records, while a
 legacy secondary match succeeds only when exactly one observation is eligible.
+
+## Duplicate relative order amendment (2026-10-11)
+
+Rows that report one metric at one `time_hours` in one acquisition are returned
+in source row order by the run-data and comparison read paths. The order is
+taken from the source cell's data source and parser row index, so it is the
+same after every reprocess of the file. `relative.csv` in the value-fidelity
+oracle carries a same-time pair with different values and `expected.json` pins
+their order. The `duplicate_timestamp` validation flag stores only `row_count`;
+the row's own `time_hours` is the time it refers to.
