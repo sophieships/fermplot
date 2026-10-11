@@ -158,8 +158,6 @@ def exports(guarded_database, monkeypatch, api_client):
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
-    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "500")
-    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "5000")
     engine = create_engine(guarded_database.database_url)
     manifest = build_manifest()
     with Session(engine) as db:
