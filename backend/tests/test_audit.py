@@ -1304,15 +1304,13 @@ def test_resolve_audit_actor_name_happy_path(candidate: object, expected: str):
         ("FALSE", False),
         ("maybe", False),
         ("", False),
+        pytest.param(None, True, id="unset"),
     ],
 )
-def test_is_strict_env_var_parsing(env_value: str, expected: bool):
+def test_is_strict_env_var_parsing(env_value: str | None, expected: bool):
     with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("AUDIT_STRICT", env_value)
+        if env_value is None:
+            monkeypatch.delenv("AUDIT_STRICT", raising=False)
+        else:
+            monkeypatch.setenv("AUDIT_STRICT", env_value)
         assert _is_strict() is expected
-
-
-def test_is_strict_defaults_to_true_when_unset():
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.delenv("AUDIT_STRICT", raising=False)
-        assert _is_strict() is True
