@@ -27,6 +27,25 @@ function dataset(revision: string): RunDataResponse {
 beforeEach(() => vi.clearAllMocks());
 
 describe('atomic scientific datasets', () => {
+  it('retains withheld signal diagnostics when the visible plot selects another metric', async () => {
+    const full = dataset('0');
+    full.eligibility_exclusions = [{
+      run_id: full.run_id, acquisition_id: null,
+      measurement_type_id: '00000000-0000-0000-0000-000000000002',
+      variable_name: 'ph', unit_id: null, unit: null,
+      ineligibility_reason: 'reported_unit_missing', count: 193,
+    }];
+    const selected = { ...full, eligibility_exclusions: [] };
+    vi.mocked(runsAPI.getData).mockImplementation(async (_id, params) =>
+      params?.metrics ? selected : full
+    );
+    const client = createTestQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useRunData(full.run_id, '0', { metrics: ['glucose'] }), { wrapper });
+    await waitFor(() => expect(result.current.data).toBe(selected));
+    expect(result.current.availableExclusions).toEqual(full.eligibility_exclusions);
+  });
+
   it.each(['older-first', 'newer-first'])('keeps every companion with its curves when %s resolves', async (order) => {
     const old = dataset('0');
     const pending = new Map<string, (value: RunDataResponse) => void>();

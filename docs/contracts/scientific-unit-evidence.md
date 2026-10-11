@@ -105,3 +105,21 @@ unchanged in scope. Linear numerator must equal the explicit basis unit (null on
 explicit dimensionless basis); log requires null numerator. Source conversion approval
 and generation-pinned provenance remain independent prerequisites. Legacy absent fields
 remain absent and authorize no rate calculation.
+
+## Workspace-admin unitless review (2026-10-10)
+
+This amends the rule that only an operator apply creates review evidence: the evidence
+is created only by the verified, scoped apply, which an operator command or a
+workspace admin's explicit confirmation may invoke. Catalogue approval stays a separate
+requirement. The admin confirms source observations for a metric that the active
+operator-registered catalogue plan already approves as dimensionless; the confirmation
+cannot approve a metric, and a metric without that approval is neither offered for
+review nor accepted. A missing unit is never consent.
+
+A displayed batch holds at most 1,000 curated observations. The preview pins the
+existing readiness manifest; confirmation rebuilds it and uses the same bounded apply,
+source-before-run locks, generation and catalogue checks, revision advance and required
+audit. The review metadata and the audit row name the admin, and the audit row carries
+the HTTP request identity. Values, quality, mappings and global catalogue approvals
+remain unchanged. Reprocessing creates a new generation that requires its own
+evidence. Stale previews must be reviewed again.

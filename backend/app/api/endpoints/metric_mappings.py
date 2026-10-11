@@ -4,11 +4,12 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
+    require_workspace_admin,
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
@@ -30,6 +31,10 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.metric_mappings import (
+    DimensionlessReviewAvailability,
+    DimensionlessReviewConfirm,
+    DimensionlessReviewPreview,
+    DimensionlessReviewResult,
     MappingConfirmationState,
     MappingResolutionMethod,
     MetricMappingCandidate,
@@ -42,6 +47,11 @@ from app.schemas.metric_mappings import (
     MetricMappingSourceContext,
     MetricMappingUnitSummary,
     MetricMappingUpdate,
+)
+from app.services.dimensionless_review import (
+    confirm_dimensionless_review,
+    prepare_dimensionless_review,
+    unitless_reviewable_metric_ids,
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
@@ -701,3 +711,69 @@ def confirm_metric_mapping(
         db.commit()
         db.refresh(mapping)
     return _build_single_mapping_response(db, mapping)
+
+
+def _unit_review_run(db: Session, run_id: UUID, principal: Principal) -> Run:
+    run = (scope_workspace_query(db.query(Run), Run.workspace_id, principal)
+           .filter(Run.id == run_id).first())
+    if run is None:
+        raise workspace_not_found(f"Run {run_id} not found")
+    db.execute(text("SET LOCAL statement_timeout = '20s'"))
+    db.execute(text("SET LOCAL lock_timeout = '3s'"))
+    return run
+
+
+@router.get(
+    "/runs/{run_id}/dimensionless-review", response_model=DimensionlessReviewAvailability,
+)
+@limiter.limit(DATA_LIMIT)
+def list_dimensionless_review_metrics(
+    request: Request, run_id: UUID,
+    principal: Principal = Depends(require_workspace_viewer), db: Session = Depends(get_db),
+):
+    """List the metrics whose missing source units an admin may confirm on this run."""
+    _unit_review_run(db, run_id, principal)
+    return DimensionlessReviewAvailability(metric_ids=unitless_reviewable_metric_ids(db))
+
+
+@router.get(
+    "/runs/{run_id}/dimensionless-review/{metric_id}", response_model=DimensionlessReviewPreview,
+)
+@limiter.limit(DATA_LIMIT)
+def preview_dimensionless_review(
+    request: Request, run_id: UUID, metric_id: UUID,
+    principal: Principal = Depends(require_workspace_admin), db: Session = Depends(get_db),
+):
+    """Show the bounded source evidence that an admin may explicitly confirm as unitless."""
+    run = _unit_review_run(db, run_id, principal)
+    try:
+        _, batch, digest, _, sources = prepare_dimensionless_review(db, run, metric_id)
+    except (ValueError, TimeoutError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return DimensionlessReviewPreview(
+        manifest_digest=digest, observation_count=len(batch.observations), sources=sources,
+    )
+
+
+@router.post(
+    "/runs/{run_id}/dimensionless-review/{metric_id}", response_model=DimensionlessReviewResult,
+)
+@limiter.limit(WRITE_LIMIT)
+def post_dimensionless_review(
+    request: Request, run_id: UUID, metric_id: UUID, payload: DimensionlessReviewConfirm,
+    principal: Principal = Depends(require_workspace_admin), db: Session = Depends(get_db),
+):
+    """Confirm only the displayed generation, preserving values and quality decisions."""
+    run = _unit_review_run(db, run_id, principal)
+    try:
+        result = confirm_dimensionless_review(
+            db, run, metric_id, digest=payload.manifest_digest,
+            ctx=AuditContext.from_request(request, principal),
+        )
+    except (ValueError, TimeoutError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.commit()
+    return DimensionlessReviewResult(**{
+        key: result[key] for key in ("data_revision", "changed_observations")
+    })
