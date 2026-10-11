@@ -83,3 +83,21 @@ def admitted_preparation(
         yield slot
     finally:
         slot.release()
+
+
+def demo_preparation(
+    actor: Principal = Depends(get_authorization_context),
+) -> Iterator[PreparationSlot | None]:
+    """Hold a shared preparation slot for the demo account on a heavy synchronous read.
+
+    Every demo visitor is the same principal, so the slot's per-principal allowance is one
+    ceiling across all of them, on top of each visitor's per-address rate budget. Other
+    callers take no slot here, so their comparisons and exports are unchanged.
+
+    Raises:
+        HTTPException: 429 when the demo principal or its workspace allowance is exhausted.
+    """
+    if not actor.demo:
+        yield None
+        return
+    yield from admitted_preparation(actor)

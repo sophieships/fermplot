@@ -171,6 +171,12 @@ def test_main_runs_the_worker_on_the_worker_engine(
 
     monkeypatch.setattr(worker_main, "IngestionWorker", _StubWorker)
     monkeypatch.setattr(worker_main, "ScreeningImportWorker", _StubScreeningWorker)
+    purges_stopped: list[bool] = []
+
+    def _stub_purge(session_factory, stopping, *, interval_seconds):
+        purges_stopped.append(stopping.wait(5))
+
+    monkeypatch.setattr(worker_main, "purge_sessions_until_stopped", _stub_purge)
 
     assert worker_main.main() == 0
     assert fake_engine.disposed is True
@@ -185,6 +191,7 @@ def test_main_runs_the_worker_on_the_worker_engine(
     assert built["actor"] == "ingestion-worker"
     assert screening_finished.is_set()
     assert not built["thread"].is_alive()
+    assert purges_stopped == [True]
     sessions[2].close()
 
 

@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.demo_access import is_demo_address
-from app.core.rate_limit import _get_client_ip, budget_identity
+from app.core.rate_limit import budget_identity, client_rate_key
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.db.ensure_demo_workspace import demo_workspace_slug
@@ -215,7 +215,7 @@ def charge_to_principal(request: Request, principal: Principal) -> Principal:
     if principal.registered:
         identity = budget_identity(principal.id)
         if principal.demo:
-            identity = f"{identity}:{_get_client_ip(request)}"
+            identity = f"{identity}:{client_rate_key(request)}"
         request.state.budget_identity = identity
     return principal
 

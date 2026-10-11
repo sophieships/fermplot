@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.api.admission import demo_preparation
 from app.core.authorization import active_workspace, require_workspace_viewer
 from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
@@ -26,7 +27,7 @@ router = APIRouter()
     "/experiments/{experiment_id}/export",
     response_model=ExperimentExportManifest | ExperimentMatrixExport,
     operation_id="export_experiment_design",
-    dependencies=[Depends(require_workspace_viewer)],
+    dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
     responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}},
 )
 @limiter.limit(DATA_LIMIT)

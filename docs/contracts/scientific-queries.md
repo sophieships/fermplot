@@ -142,3 +142,12 @@ The order is a presentation order. It reaches an artifact's `payload_hash`, whic
 the rendered evidence, and no other hash: `input_vector_hash`, `presentation_hash`,
 `definition_hash` and therefore `dedup_key` are all computed from order-independent inputs, so
 evidence prepared before this amendment keeps its stored payload, its digest and its freshness.
+
+## Amendment — 2026-10-11: the demo account's heavy reads share the preparation allowance
+
+Every demo visitor signs in as the one demo account, so the per-principal allowance above is
+one ceiling across all of them on every route that takes a slot. `POST /api/runs/compare`,
+`GET /api/runs/{run_id}/export` and `GET /api/experiments/{experiment_id}/export` also take
+a slot (`demo_preparation` in `app/api/admission.py`) when the caller is the demo account,
+on top of each visitor's per-address `RATE_LIMIT_DATA` budget. They take no slot for any
+other caller.

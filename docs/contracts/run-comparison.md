@@ -289,3 +289,10 @@ that retained a partially placeable series. Independent acquisitions in the same
 run remain separately placeable; exclusion of one cannot remove another whose
 coordinates are complete. Negative aligned times are valid. Native acquisition
 origin remains unchanged by either display transform.
+
+## Amendment — 2026-10-11: the demo account takes a preparation slot
+
+`POST /api/runs/compare` called by the demo account holds one slot of the shared
+interactive preparation allowance (`docs/contracts/scientific-queries.md`, amendment of
+2026-10-11) and answers `429` with the admission's detail once that allowance is spent.
+Other callers take no slot.

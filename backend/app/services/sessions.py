@@ -12,17 +12,25 @@ import logging
 from datetime import timedelta
 from uuid import UUID, uuid4
 
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.core.clock import utc_now
+from app.core.demo_access import (
+    DemoAccountUnsafeError,
+    demo_session_lifetime,
+    demo_user_email,
+)
 from app.core.rate_limit import _get_client_ip
 from app.core.tokens import (
     InvalidToken,
     TokenClaims,
     TokenType,
+    access_ttl,
     decode_token,
     issue_refresh_token,
+    refresh_ttl,
 )
 from app.models.domain import User, UserSession
 
@@ -223,3 +231,32 @@ def session_from_refresh_cookie(raw_token: str | None) -> TokenClaims | None:
         return decode_token(raw_token, TokenType.REFRESH)
     except InvalidToken:
         return None
+
+
+def purge_dead_sessions(db: Session) -> int:
+    """Delete session families no token can use any more; return how many were deleted.
+
+    A family is dead once revoked, once its newest refresh token has expired, or, for
+    the demo account, once it is older than the demo cap plus one access token's life.
+    The grace re-signs the current token without moving ``last_rotated_at``, so expiry
+    is measured from ``last_rotated_at`` plus ``ROTATION_GRACE``.
+    """
+    now = utc_now()
+    dead = or_(
+        UserSession.revoked_at.is_not(None),
+        UserSession.last_rotated_at < now - refresh_ttl() - ROTATION_GRACE,
+    )
+    try:
+        demo_email = demo_user_email()
+    except DemoAccountUnsafeError as exc:
+        logger.warning("Purging without the demo cap: %s", exc)
+        demo_email = None
+    if demo_email is not None:
+        dead = or_(
+            dead,
+            and_(
+                UserSession.user_id.in_(select(User.id).where(User.email == demo_email)),
+                UserSession.created_at < now - demo_session_lifetime() - access_ttl(),
+            ),
+        )
+    return db.execute(delete(UserSession).where(dead)).rowcount

@@ -202,6 +202,7 @@ def test_every_route_is_wired_to_its_contract_permission():
         ("post", "/api/docs/build", None),
         ("get", "/api/docs/schema/tables", None),
         ("get", "/api/audit-logs", None),
+        ("get", "/api/docs/schema", None),
     ],
 )
 def test_company_scientist_cannot_reach_global_admin_surfaces(

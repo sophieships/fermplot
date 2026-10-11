@@ -9,21 +9,25 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import mail
+from app.core.clock import utc_now
 from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
 from app.db.ensure_demo_user import DemoUserError, deactivate_demo_user, ensure_demo_user
 from app.main import app
+from app.services import scientific_admission
 from app.models.domain import (
     Experiment,
     Role,
     Run,
     User,
     UserRole,
+    UserSession,
     Workspace,
     WorkspaceMembership,
 )
+from app.workers.session_purge import purge_once
 from tests.password_fixtures import suite_password_hash
 
 pytestmark = pytest.mark.integration
@@ -202,6 +206,40 @@ def test_starting_demo_sessions_is_rate_limited_per_address(demo, monkeypatch):
     assert first[:burst] == [200] * burst
     assert first[-1] == 429
     assert second.status_code == 200
+
+
+def test_ipv6_visitors_share_one_budget_per_64(demo, monkeypatch):
+    client, _ = demo
+    burst = int(re.match(r"\s*(\d+)", LOGIN_LIMIT).group(1))
+    monkeypatch.setattr(limiter, "enabled", True)
+    limiter.reset()
+
+    same_64 = [
+        _start(TestClient(app), ip=f"2001:db8:1:1::{index + 1:x}").status_code
+        for index in range(burst + 1)
+    ]
+    next_64 = _start(TestClient(app), ip="2001:db8:1:2::1")
+    limiter.reset()
+
+    assert same_64[:burst] == [200] * burst
+    assert same_64[-1] == 429
+    assert next_64.status_code == 200
+
+
+def test_an_ipv4_mapped_address_shares_the_ipv4_budget(demo, monkeypatch):
+    client, _ = demo
+    burst = int(re.match(r"\s*(\d+)", LOGIN_LIMIT).group(1))
+    monkeypatch.setattr(limiter, "enabled", True)
+    limiter.reset()
+
+    plain = [_start(client, ip="203.0.113.20").status_code for _ in range(burst)]
+    mapped = _start(TestClient(app), ip="::ffff:203.0.113.20")
+    other_mapped = _start(TestClient(app), ip="::ffff:203.0.113.21")
+    limiter.reset()
+
+    assert plain == [200] * burst
+    assert mapped.status_code == 429
+    assert other_mapped.status_code == 200
 
 
 def test_another_users_session_is_unaffected_by_the_demo_flag(demo):
@@ -413,6 +451,121 @@ def test_each_demo_visitor_has_their_own_rate_budget(demo, monkeypatch):
     assert first[:burst] == [200] * burst
     assert first[-1] == 429
     assert second.status_code == 200
+
+
+def _session_ids(engine) -> set[UUID]:
+    with Session(engine) as db:
+        return {row.id for row in db.query(UserSession.id)}
+
+
+def test_the_purge_deletes_only_sessions_no_token_can_use(demo):
+    client, engine = demo
+    assert _start(client).status_code == 200
+    live_demo = _session_ids(engine)
+    signed_out = TestClient(app)
+    assert _start(signed_out, ip="198.51.100.2").status_code == 200
+    assert signed_out.post("/api/auth/logout").status_code == 204
+    assert _start(TestClient(app), ip="198.51.100.3").status_code == 200
+    with Session(engine) as db:
+        db.execute(
+            text(
+                "UPDATE user_sessions SET created_at = created_at - :age"
+                " WHERE id = (SELECT id FROM user_sessions ORDER BY created_at DESC LIMIT 1)"
+            ),
+            {"age": timedelta(hours=4, minutes=16)},
+        )
+        other = db.query(User).filter(User.email == OTHER_EMAIL).one()
+        now = utc_now()
+        recent = UserSession(
+            id=uuid4(),
+            user_id=other.id,
+            current_token_id=uuid4().hex,
+            created_at=now - timedelta(days=30),
+            last_rotated_at=now - timedelta(days=13),
+        )
+        stale = UserSession(
+            id=uuid4(),
+            user_id=other.id,
+            current_token_id=uuid4().hex,
+            created_at=now - timedelta(days=30),
+            last_rotated_at=now - timedelta(days=15),
+        )
+        db.add_all([recent, stale])
+        db.commit()
+        recent_id = recent.id
+
+    purged = purge_once(sessionmaker(bind=engine))
+
+    assert purged == 3
+    assert _session_ids(engine) == live_demo | {recent_id}
+    assert client.post("/api/auth/refresh").status_code == 200
+
+
+HEAVY_DEMO_READS = [
+    (
+        "post",
+        "/api/runs/compare",
+        {"series_representation": "acquisition-v1", "run_ids": [str(DEMO_RUN)]},
+    ),
+    ("get", f"/api/runs/{DEMO_RUN}/export", None),
+    ("get", f"/api/experiments/{DEMO_STUDY}/export", None),
+]
+
+
+def _heavy_read(client: TestClient, method: str, path: str, body: dict | None, ip: str):
+    return client.request(method, path, json=body, headers={"X-Real-IP": ip})
+
+
+@pytest.mark.parametrize(("method", "path", "body"), HEAVY_DEMO_READS)
+def test_demo_visitors_share_one_ceiling_on_heavy_reads(demo, monkeypatch, method, path, body):
+    client, _ = demo
+    monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, "principal", 2)
+    second = TestClient(app)
+    assert _start(client).status_code == 200
+    assert _start(second, ip="198.51.100.2").status_code == 200
+
+    first_visitor = [
+        _heavy_read(client, method, path, body, "198.51.100.1").status_code for _ in range(2)
+    ]
+    refused = _heavy_read(second, method, path, body, "198.51.100.2")
+
+    assert 429 not in first_visitor
+    assert refused.status_code == 429
+    assert refused.json()["detail"] == {
+        "code": "preparation_rate_exceeded",
+        "scope": "principal",
+        "limit": 2,
+    }
+
+
+@pytest.mark.parametrize(("method", "path", "body"), HEAVY_DEMO_READS)
+def test_a_member_takes_no_demo_ceiling_on_heavy_reads(demo, monkeypatch, method, path, body):
+    client, engine = demo
+    monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, "principal", 2)
+    with Session(engine) as db:
+        member = db.query(User).filter(User.email == OTHER_EMAIL).one()
+        member.password_hash = suite_password_hash("scientist-suite-password")
+        db.add(
+            WorkspaceMembership(
+                workspace_id=DEMO_WORKSPACE,
+                user_id=member.id,
+                role_id=_role_id(db, "viewer"),
+                is_active=True,
+            )
+        )
+        db.commit()
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": OTHER_EMAIL, "password": "scientist-suite-password"},
+        ).status_code
+        == 200
+    )
+
+    answers = [_heavy_read(client, method, path, body, "198.51.100.1") for _ in range(3)]
+
+    assert [answer.status_code for answer in answers] == [answers[0].status_code] * 3
+    assert answers[0].status_code != 429
 
 
 def test_deactivating_the_demo_account_ends_its_sessions_at_once(demo):

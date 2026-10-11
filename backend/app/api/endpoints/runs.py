@@ -33,6 +33,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, aggregate_order_by
 from sqlalchemy.orm import Session
 
+from app.api.admission import demo_preparation
 from app.core.http import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
@@ -1434,7 +1435,7 @@ def get_run_summaries(
 @router.post(
     "/runs/compare",
     response_model=RunComparisonResponse,
-    dependencies=[Depends(require_workspace_viewer)],
+    dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
 )
 @limiter.limit(DATA_LIMIT)
 def compare_runs(
@@ -2017,7 +2018,7 @@ class _PreparedBundleResponse(FileResponse):
 @router.get(
     "/runs/{run_id}/export",
     response_class=FileResponse,
-    dependencies=[Depends(require_workspace_viewer)],
+    dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
 )
 @limiter.limit(DATA_LIMIT)
 def export_run_bundle(
