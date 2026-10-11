@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+from datetime import datetime
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
@@ -36,32 +37,26 @@ def _claim(db, **overrides) -> ExportClaim | None:
     )
 
 
-def _lapse_lease(db, attempt_id: UUID) -> None:
-    """Lapse an attempt's lease and return once the database clock has passed it."""
-    db.execute(
+def _lapse_lease(db, attempt_id: UUID) -> datetime:
+    """Lapse an attempt's lease, commit once the database clock has passed it, return it."""
+    expiry = db.scalar(
         text(
-            "UPDATE report_export_attempts SET lease_expires_at ="
-            " claimed_at + interval '1 millisecond' WHERE id = :attempt"
+            "UPDATE report_export_attempts SET lease_expires_at = GREATEST(clock_timestamp(),"
+            " claimed_at + interval '1 millisecond') WHERE id = :attempt"
+            " RETURNING lease_expires_at"
         ),
         {"attempt": attempt_id},
     )
-    db.commit()
     # `claimed_at` is stamped from the application clock, the schema keeps the lease after
     # it, and every expiry reads `clock_timestamp()`: while the server's clock runs behind
     # the host's, no writable lease is in its past and the attempt still counts as live.
     deadline = monotonic() + 30.0
-    while not db.scalar(
-        text(
-            "SELECT clock_timestamp() > lease_expires_at FROM report_export_attempts"
-            " WHERE id = :attempt"
-        ),
-        {"attempt": attempt_id},
-    ):
-        db.rollback()
+    while not db.scalar(text("SELECT clock_timestamp() > :expiry"), {"expiry": expiry}):
         if monotonic() > deadline:
             raise AssertionError("the database clock never reached the lapsed lease")
         sleep(0.005)
-    db.rollback()
+    db.commit()
+    return expiry
 
 
 def _attach(db, claim, manifest, content=b"%PDF-1.7 bytes") -> UUID:
