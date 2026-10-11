@@ -859,10 +859,6 @@ class TestReprocess:
                 query.all.return_value = []
                 return query
 
-            if getattr(model, "class_", None) is MeasurementNormalized:
-                query.all.return_value = []
-                return query
-
             return query
 
         db.query.side_effect = query_side_effect
