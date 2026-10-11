@@ -114,6 +114,15 @@ it('keeps missing, zero, planned and recorded values distinct and requires corre
     body: { assignments: [{ kind: 'recorded', clear: true, reason: 'Invalid reading' }] },
   });
 });
+it('offers no page edit when every factor on the page is retired', async () => {
+  vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
+    ...snapshot,
+    data: { ...snapshot.data, factors: [{ ...factor, retired_at: experiment.created_at }] },
+  });
+  renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await screen.findByRole('button', { name: 'Add factor' });
+  expect(screen.queryByRole('button', { name: 'Edit page' })).toBeNull();
+});
 it('recovers a lost-response batch with the same body, key and original revision', async () => {
   vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(new NetworkError('Lost response'));
   const user = userEvent.setup();

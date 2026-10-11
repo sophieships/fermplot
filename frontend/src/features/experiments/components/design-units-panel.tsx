@@ -272,20 +272,21 @@ export function DesignUnitsPanel({
                   </Button>
                 ) : (
                   <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={!snapshot.data.units.some((unit) => !unit.retired_at)}
-                      onClick={() =>
-                        begin(
-                          snapshot.data.units
-                            .filter((unit) => !unit.retired_at)
-                            .map((unit) => unitDraft(unit))
-                        )
-                      }
-                    >
-                      Edit page
-                    </Button>
+                    {snapshot.data.units.some((unit) => !unit.retired_at) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          begin(
+                            snapshot.data.units
+                              .filter((unit) => !unit.retired_at)
+                              .map((unit) => unitDraft(unit))
+                          )
+                        }
+                      >
+                        Edit page
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       disabled={atCapacity}

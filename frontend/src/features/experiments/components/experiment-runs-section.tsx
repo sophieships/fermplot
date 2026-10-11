@@ -179,6 +179,13 @@ function RunsSection({
           Run unassigned.
         </p>
       )}
+      {!unassignReason && (bindingPending || unassignPending) && (
+        <p className="text-muted-foreground text-sm">
+          {bindingPending
+            ? 'Recover the pending assignment before unassigning a run.'
+            : 'Recover the pending unassignment before unassigning another run.'}
+        </p>
+      )}
       {unassignRun && (
         <ExperimentRunUnassign
           key={unassignRun.id}
@@ -208,34 +215,29 @@ function RunsSection({
           assignmentAction={
             unassignReason
               ? undefined
-              : (run) => (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                      bindingPending ||
-                      unassignPending ||
-                      run.status === 'running' ||
-                      run.status === 'archived'
-                    }
-                    title={
-                      run.status === 'running'
-                        ? 'Running runs cannot be unassigned.'
-                        : run.status === 'archived'
-                          ? 'Archived runs cannot be unassigned.'
-                          : undefined
-                    }
-                    aria-label={`Unassign ${run.name}`}
-                    onClick={(event) => {
-                      unassignFocus.current = event.currentTarget;
-                      setUnassigned(false);
-                      setUnassignRun(run);
-                    }}
-                  >
-                    Unassign
-                  </Button>
-                )
+              : (run) =>
+                  run.status === 'running' || run.status === 'archived' ? (
+                    <span className="text-muted-foreground text-xs">
+                      {run.status === 'running'
+                        ? 'Unassign after the run ends'
+                        : 'Archived runs cannot be unassigned'}
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={bindingPending || unassignPending}
+                      aria-label={`Unassign ${run.name}`}
+                      onClick={(event) => {
+                        unassignFocus.current = event.currentTarget;
+                        setUnassigned(false);
+                        setUnassignRun(run);
+                      }}
+                    >
+                      Unassign
+                    </Button>
+                  )
           }
           loading={query.isFetching}
           emptyBody={

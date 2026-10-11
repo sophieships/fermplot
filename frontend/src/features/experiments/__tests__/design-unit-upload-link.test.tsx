@@ -67,3 +67,21 @@ it('shows no upload entry when the caller withholds it', async () => {
   await screen.findByText('Unit at position 1');
   expect(screen.queryByRole('link', { name: /Upload a file/ })).toBeNull();
 });
+
+it('offers a page edit only while the page has an active unit', async () => {
+  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+    data: {
+      units: [unit(empty.id, { retired_at: '2026-08-01T09:00:00Z' })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    },
+    etag: `"experiment:${experimentId}:1"`,
+  });
+  renderWithProviders(
+    <DesignUnitsPanel experimentId={experimentId} active readOnlyReason={null} />
+  );
+
+  await screen.findByRole('button', { name: 'Add planned unit' });
+  expect(screen.queryByRole('button', { name: 'Edit page' })).toBeNull();
+});

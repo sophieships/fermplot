@@ -25,7 +25,7 @@ import type { RunSummary } from '@/lib/validation/runs.schema';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
-import { designReadOnlyReason } from '../lib/design-utils';
+import { REFERENCE_CAPACITY, designReadOnlyReason } from '../lib/design-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import {
   ExperimentActionFeedback,
@@ -228,6 +228,9 @@ function ReferenceSession({
   const reason =
     designReadOnlyReason(experiment.status, principal?.active_workspace?.role) ??
     (capabilities.can('experiments.reference.write') ? null : capabilities.writeUnavailableReason);
+  const atCapacity = Boolean(
+    !includeRemoved && query.data && query.data.data.total >= REFERENCE_CAPACITY
+  );
   return (
     <section aria-label="Reference runs" className="min-w-0 space-y-3 border-t pt-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -237,17 +240,20 @@ function ReferenceSession({
             type="button"
             size="sm"
             variant="outline"
-            disabled={
-              Boolean(reason) ||
-              Boolean(editor) ||
-              Boolean(!includeRemoved && query.data && query.data.data.total >= 12)
-            }
+            disabled={Boolean(reason) || Boolean(editor) || atCapacity}
             onClick={() => setEditor({ reference: null })}
           >
             Add reference run
           </Button>
         )}
       </div>
+      {atCapacity && !reason && capabilities.retains('experiments.reference.write') && (
+        <p className="text-muted-foreground text-xs">
+          An experiment can have at most{' '}
+          <span className="font-mono tabular-nums">{REFERENCE_CAPACITY}</span> active references.
+          Remove one to add another.
+        </p>
+      )}
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
