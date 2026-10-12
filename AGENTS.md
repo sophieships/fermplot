@@ -25,16 +25,16 @@ needs fixing.
   dispatches a full run first.
   An invariant every pull request must keep is a test module marked `pytest.mark.core`;
   a path whose change must never wait for main is a `SENSITIVE` prefix.
-- While main's full run is red, the last step of `CI success`, "Fail while main is
-  red", fails on every pull request without the `fix-main` label; any other failing
-  step or job means the pull request itself is broken. Re-run that job once main is
-  green.
+- Main's state never blocks a pull request; a failing `CI success` means the pull
+  request itself is broken. When a main run fails, whoever sees it first reruns its
+  failed jobs once (`gh run rerun <id> --failed`). If they fail again, a fix-forward
+  pull request is the top priority; independent pull requests keep merging.
 - Keep a PR draft while iterating with `make test-changed`, then push and mark it ready.
   Hosted `CI success` is the pre-merge gate. Run `make ci-pr` locally when diagnosing
   a gate failure or checking a risky change before pushing.
-  Merge eligible PRs while main validation is pending, checking main's latest verdict
-  before each merge. Stop on red and prioritize its repair. Resolve overlapping edits
-  against current main and rerun affected tests; keep independent work moving.
+  Merge a PR as soon as its `CI success` is green, whatever main's state. Resolve
+  overlapping edits against current main and rerun affected tests; keep independent
+  work moving.
   When only CI is running, use `notify-when-done` with `gh run watch --interval 60
   --exit-status`, report its log path, and end the turn. Image publishing requires
   full green evidence for the exact source tree.
