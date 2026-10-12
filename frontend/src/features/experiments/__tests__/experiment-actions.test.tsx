@@ -62,7 +62,7 @@ vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { units: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { get: vi.fn(), owners: vi.fn(), list: vi.fn() },
 }));

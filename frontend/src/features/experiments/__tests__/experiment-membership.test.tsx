@@ -20,7 +20,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { units: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
 vi.mock('@/lib/api/endpoints/experiment-membership', () => ({
   experimentMembershipAPI: { bind: vi.fn(), unassign: vi.fn() },
 }));

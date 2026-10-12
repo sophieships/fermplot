@@ -28,7 +28,7 @@ vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { catalogUnits: vi.fn(), units: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
   responseInputAPI: { metrics: vi.fn() },

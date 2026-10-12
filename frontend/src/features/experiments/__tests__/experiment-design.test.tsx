@@ -24,10 +24,11 @@ import {
   prepareUnits,
   unitDraft,
 } from '../lib/design-drafts';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn(), save: vi.fn(), units: vi.fn(), conditions: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }));
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 const id = 'ffffffff-1111-4222-8333-444444444444';
