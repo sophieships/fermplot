@@ -6,6 +6,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 from app.models.domain import UnitResolutionState
+from app.schemas.runs import FiniteFloat
 from app.services.run_data_revisions import DataRevision
 
 
@@ -47,7 +48,7 @@ class FileUploadResponse(BaseModel):
     status: str
     rows_processed: int
     columns_detected: list[str]
-    time_ranges: dict[str, list[float]]
+    time_ranges: dict[str, list[FiniteFloat]]
     resolution_status: Optional[ResolutionStatus] = None
     skipped_measurements: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -75,8 +76,8 @@ class TimeSeriesData(BaseModel):
     variable_name: str
     variable_display_name: str
     unit: Optional[str]
-    times: list[float]
-    values: list[Optional[float]]
+    times: list[FiniteFloat]
+    values: list[Optional[FiniteFloat]]
 
 
 class ValidationFlagResponse(BaseModel):
@@ -102,9 +103,9 @@ class NormalizedMeasurementPoint(BaseModel):
     unit: Optional[str] = None
     unit_resolution: UnitResolutionState
     normalization_metadata: Optional[dict[str, Any]] = None
-    time_hours: float
+    time_hours: FiniteFloat
     ts_utc: Optional[datetime] = None
-    value_numeric: Optional[float] = None
+    value_numeric: Optional[FiniteFloat] = None
     value_text: Optional[str] = None
     quality: Optional[Literal["good", "suspect", "bad"]] = None
     validation_flags: Optional[list[ValidationFlagResponse]] = None
@@ -123,6 +124,6 @@ class BioprocessDataResponse(BaseModel):
 
     file_id: str
     filename: str
-    unified_time: list[float]
+    unified_time: list[FiniteFloat]
     variables: list[TimeSeriesData]
     metadata: dict[str, Any]

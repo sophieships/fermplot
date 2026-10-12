@@ -9,7 +9,7 @@ from pydantic import Field, model_validator
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy, SampleRole
-from app.schemas.runs import MeasurementQuality, ProcessPhaseRead, RunEventSummary
+from app.schemas.runs import FiniteFloat, MeasurementQuality, ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
     QueryMissingSeries,
     QueryRevision,
@@ -60,7 +60,6 @@ SUPPORTED_PAYLOAD_BUILDS = frozenset({PAYLOAD_SCHEMA_BUILD})
 NARRATIVE_BYTES = 16 * 1024
 ARTIFACT_PAGE_MAX = 100
 TITLE_MAX = 200
-FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class TextNode(Closed):

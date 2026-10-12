@@ -1,6 +1,7 @@
 """Endpoints for retrieving raw and normalized bioprocess data."""
 
 import logging
+import math
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
@@ -45,6 +46,11 @@ def _measurement_variable_metadata(row) -> tuple[str | None, str | None, str | N
     return identity.variable_name, identity.variable_display_name, identity.unit
 
 
+def _is_reading(value: float | None) -> bool:
+    """Return whether a stored number is a reading; NaN is the stored "no reading" marker."""
+    return value is not None and not math.isnan(value)
+
+
 def _build_variables_from_rows(
     rows: list,
     allowed_qualities: tuple[str, ...] | None = None,
@@ -60,7 +66,7 @@ def _build_variables_from_rows(
             allowed_qualities,
         ):
             continue
-        if measurement.time_hours is None or measurement.value_numeric is None:
+        if not (_is_reading(measurement.time_hours) and _is_reading(measurement.value_numeric)):
             continue
         time_set.add(measurement.time_hours)
 
@@ -194,6 +200,8 @@ def get_normalized_data(
     for normalized, data_source, raw, measurement_type, unit in rows:
         if not quality_matches_filter(normalized.quality, allowed_qualities):
             continue
+        if not _is_reading(normalized.time_hours):
+            continue
         measurements.append(
             NormalizedMeasurementPoint(
                 id=str(normalized.id),
@@ -209,7 +217,9 @@ def get_normalized_data(
                 normalization_metadata=normalized.norm_metadata,
                 time_hours=normalized.time_hours,
                 ts_utc=normalized.ts_utc,
-                value_numeric=normalized.value_numeric,
+                value_numeric=(
+                    normalized.value_numeric if _is_reading(normalized.value_numeric) else None
+                ),
                 value_text=normalized.value_text,
                 quality=normalized.quality,
                 validation_flags=normalized.validation_flags,
