@@ -29,7 +29,7 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.scientific_eligibility import REVIEW_KEY
 from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 
 def register_unitless_plan(codes):

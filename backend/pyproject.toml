@@ -57,7 +57,7 @@ mcp = [
 [tool.pytest.ini_options]
 markers = [
     "acceptance: curated local cross-feature acceptance profile",
-    "core: invariant tests every pull-request gate runs (workspace isolation, permissions, lineage, upload/read/export path); see scripts/test_changed.py",
+    "core: invariants every pull-request gate runs (workspace visibility and ownership, same-workspace lineage); see scripts/test_changed.py",
     "containment: Linux-only response runtime process containment; run by `make ci-response-containment`",
     "export_containment: Linux-only report export worker containment in the export image; run by `make ci-export-containment`",
     "fault_injection: process-level ingestion crash and worker-race scenarios",
