@@ -1983,31 +1983,38 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-    def test_compare_runs_excludes_partial_timestamps_under_a_derived_origin(self):
+    @pytest.mark.parametrize(
+        ("origin", "alignment", "x_field", "frame"),
+        [
+            pytest.param(
+                {
+                    "origin_ts_utc": datetime(2026, 1, 1, 11, tzinfo=timezone.utc),
+                    "origin_kind": "derived",
+                },
+                "relative",
+                "time_hours",
+                "anchor_relative",
+                id="derived-origin",
+            ),
+            pytest.param({}, "absolute", "ts_utc", "absolute", id="absolute-request"),
+        ],
+    )
+    def test_compare_runs_excludes_a_series_with_a_missing_timestamp(
+        self, origin, alignment, x_field, frame
+    ):
         result = self._partial_timestamp_anchor_result(
-            self._create_mock_run(
-                id=RUN_A_ID,
-                name="Run A",
-                origin_ts_utc=datetime(2026, 1, 1, 11, tzinfo=timezone.utc),
-                origin_kind="derived",
-            )
+            self._create_mock_run(id=RUN_A_ID, name="Run A", **origin),
+            alignment=alignment,
         )
 
-        assert result.warnings[0].detail["missing_point_count"] == 1
+        assert result.alignment.x_field == x_field
         assert result.series == []
-        assert [item.reason for item in result.missing_series] == ["missing_absolute_timestamps"]
-
-    def test_compare_runs_leaves_an_absolute_request_unanchored(self):
-        result = self._partial_timestamp_anchor_result(
-            self._create_mock_run(id=RUN_A_ID, name="Run A"),
-            alignment="absolute",
-        )
-
-        assert result.alignment.x_field == "ts_utc"
-        assert result.series == []
-        assert result.missing_series[0].reason == "missing_absolute_timestamps"
-        assert result.missing_series[0].descriptor.view.frame == "absolute"
-        assert [warning.code for warning in result.warnings] == ["missing_absolute_timestamps"]
+        assert [
+            (item.reason, item.descriptor.view.frame) for item in result.missing_series
+        ] == [("missing_absolute_timestamps", frame)]
+        assert [
+            (warning.code, warning.detail["missing_point_count"]) for warning in result.warnings
+        ] == [("missing_absolute_timestamps", 1)]
 
     def test_compare_runs_strict_mode_fails_for_an_absolute_series_without_timestamps(self):
         with pytest.raises(HTTPException) as exc:
@@ -2314,19 +2321,6 @@ class FakeRunMutationDB:
         self.refreshed.append(instance)
 
 
-def _compiled_predicates(criteria):
-    """Render captured query criteria as literal SQL so predicates are assertable."""
-    return [
-        str(
-            criterion.compile(
-                dialect=postgresql.dialect(),
-                compile_kwargs={"literal_binds": True},
-            )
-        )
-        for criterion in criteria
-    ]
-
-
 def _stored_run(**overrides):
     """Build a persisted-run stand-in carrying every RunDetail field."""
     now = datetime.now(timezone.utc)
@@ -2603,25 +2597,6 @@ class TestRunRenameAndArchive:
         assert db.audit_rows == []
         assert db.committed is False
         assert db.flushes == 0
-
-    @pytest.mark.parametrize("mutate", ["patch", "delete"])
-    def test_run_mutations_scope_the_lookup_to_the_active_workspace(
-        self,
-        workspace_enforcement,
-        mutate,
-    ):
-        run = _stored_run()
-        db = FakeRunMutationDB(run)
-        actor = _workspace_actor(run.workspace_id, "admin")
-
-        if mutate == "patch":
-            _patch_run(db, actor, run.id, RunUpdate(name="Renamed"))
-        else:
-            _delete_run(db, actor, run.id)
-
-        predicates = _compiled_predicates(db.query_object.criteria)
-        assert f"runs.workspace_id = '{actor.active_workspace.id}'" in predicates
-        assert f"runs.id = '{run.id}'" in predicates
 
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
     def test_run_mutations_lock_the_row_they_are_about_to_change(

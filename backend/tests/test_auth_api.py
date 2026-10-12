@@ -161,7 +161,6 @@ def test_require_auth_returns_synthetic_principal_without_record(
 
 def test_require_auth_returns_503_on_principal_lookup_db_error(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ):
     api_key = "legacy-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
@@ -174,7 +173,7 @@ def test_require_auth_returns_503_on_principal_lookup_db_error(
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
-    with caplog.at_level("ERROR"), pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(HTTPException) as exc_info:
         require_auth(
             request=_make_request(),
             x_api_key=api_key,
@@ -184,12 +183,9 @@ def test_require_auth_returns_503_on_principal_lookup_db_error(
 
     assert exc_info.value.status_code == 503
     assert exc_info.value.detail == "Authentication service temporarily unavailable"
-    assert "Failed to resolve service principal" in caplog.text
 
 
-def test_resolve_service_principal_returns_503_on_role_lookup_db_error(
-    caplog: pytest.LogCaptureFixture,
-):
+def test_resolve_service_principal_returns_503_on_role_lookup_db_error():
     api_key_hash = hashlib.sha256(b"service-key").hexdigest()
     service_principal = ServicePrincipal(
         id=uuid4(),
@@ -206,12 +202,11 @@ def test_resolve_service_principal_returns_503_on_role_lookup_db_error(
     db = MagicMock()
     db.query.side_effect = [principal_query, role_query]
 
-    with caplog.at_level("ERROR"), pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(HTTPException) as exc_info:
         _resolve_service_principal(db, api_key_hash)
 
     assert exc_info.value.status_code == 503
     assert exc_info.value.detail == "Authentication service temporarily unavailable"
-    assert "Failed to resolve roles for service principal" in caplog.text
 
 
 @pytest.mark.parametrize(

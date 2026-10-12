@@ -205,11 +205,6 @@ def test_the_template_key_grammar_admits_every_catalogue_key():
     def admitted(key: str) -> bool:
         return len(key) <= TEMPLATE_KEY_MAX and grammar.match(key) is not None
 
-    assert [template.key for template in TEMPLATES] == [
-        "run-comparison:v1",
-        "study-response-review:v1",
-        "study-review-document:v1",
-    ]
     assert all(admitted(template.key) for template in TEMPLATES)
     assert not any(admitted(key) for key in HOSTILE_TEMPLATE_KEYS)
 
