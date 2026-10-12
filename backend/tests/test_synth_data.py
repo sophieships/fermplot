@@ -360,7 +360,7 @@ def test_company_history_preview_manifest_covers_all_model_keys(preview_campaign
             row["generator_revision"],
         )
         for row in manifest_rows
-    } == {(2, "company_history_preview", "v4-mechanistic-3")}
+    } == {(2, "company_history_preview", "v4-mechanistic-4")}
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
     assert all(row["expected_measurement_count"] > 0 for row in manifest_rows)
