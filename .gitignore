@@ -95,7 +95,6 @@ frontend/scripts/performance/results/
 # local prod-like data root (FERMPLOT_DATA_ROOT in docker-compose.prod.yml)
 .data/
 
-
 # Scientific comparison artifacts and candidate expectations
 .scientific-regression/
 .scientific-regression-candidates/
