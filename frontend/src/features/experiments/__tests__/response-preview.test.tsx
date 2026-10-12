@@ -21,7 +21,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/response-preview', () => ({
   responsePreviewAPI: { preview: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-preview')>);
 vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
   responseInputAPI: {
     runs: vi.fn(),
