@@ -1,0 +1,72 @@
+# Engineering conventions
+
+Defaults for new backend code where no other contract decides: list pagination, service
+refusals, the study and revision vocabulary, and timestamp column defaults. Existing code
+that differs converts when a change touches it; nothing converts on its own. Amend by
+appending a dated section; never edit an original decision.
+
+## List pagination (2026-09-11)
+
+A list endpoint uses one of two forms.
+
+- **Cursor**, for a list whose rows grow without bound, such as artifacts, their versions
+  and materialization requests, boards and report publications. The request takes `limit`
+  and `cursor`; the response is `items` and `next_cursor`, which is null on the last page.
+  Rows are ordered newest first by `(timestamp, id)`. A page may hold fewer than `limit`
+  items; only a null `next_cursor` ends the list. `encode_cursor` and `decode_cursor` in
+  `backend/app/services/artifacts.py` are the only cursor codec. The scope string a
+  listing passes names the listing, the workspace and any parent or filter, so a cursor
+  minted for another listing is refused with `422 invalid_cursor`.
+- **Offset**, for the planning lists and any list whose table shows a page count. The
+  request takes `limit` and `offset`; the response carries `total`, `limit` and `offset`
+  beside its rows, as `ExperimentListResponse` does. `frontend/src/components/table-pagination.tsx`
+  is the control for this form.
+
+There is no third form. A list that pages another way, such as keyset `after_id` paging,
+moves to the cursor form when the endpoint changes.
+
+## Service refusals (2026-09-11)
+
+On the wire every refusal is an `HTTPException` whose `detail` is an object with a
+snake_case `code` and any further fields beside it, for example
+`{"code": "precondition_failed", "current_record_revision": "4", "etag": "..."}`.
+
+A service raises a plain domain exception that carries what the response needs. The API
+layer translates it in one of two places:
+
+- a refusal policy on the router's route class, `no_store_route(..., refusals=...)`, as
+  `query_errors` translates `QueryRefused` in `backend/app/api/command_routes.py`;
+- a context manager the endpoint enters, in the `command_errors()` family in the same
+  file, as `command_errors()` translates the `CommandError` subclasses.
+
+A new service does not subclass `HTTPException`, raise one, or add a `_refuse` helper
+that builds one. A service that still does any of these converts when it changes.
+
+## Vocabulary (2026-09-11)
+
+**Study** and **experiment** name the same thing: one `experiments` row
+(`Experiment` in `backend/app/models/experiments.py`). The API paths and the UI say
+experiment, and new names say experiment. Existing internal names that say study, such as
+study planning, `PreparedStudy` and `ResponseInputStudy`, mean that row and keep their
+names.
+
+Each revision counter belongs to one owner and advances for its own reason:
+
+| Name | Owner | Advances when |
+| --- | --- | --- |
+| `record_revision` | an experiment, board or artifact | every change to the record, including those that advance `context_revision`; it is the `If-Match` ETag for edits ([study planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md)) |
+| `context_revision` | an experiment | its scientific context changes: design, membership, references, responses or run bindings ([scientific response jobs](scientific-response-jobs.md)); metadata, label and lifecycle edits leave it alone |
+| `data_revision` | a run (`runs.data_revision`) | the run's scientific and plot inputs change ([run data](run-data.md)) |
+| `control_revision` | a job or control row: response jobs, artifact materialization and report export requests, screening import batches, the active pilot catalogue plan | each state change of that row; heartbeats do not touch it ([scientific response jobs](scientific-response-jobs.md)) |
+| `result_record_revision` | a command receipt | never; it records the result's `record_revision` when the command committed |
+| `run_revision` | a retained input snapshot (`ScalarSnapshotContext`) | never; it records the run's `data_revision` the snapshot read |
+| `manifest_revision` | `RetainedProjection` in `backend/app/services/prepared_study.py` | never; it is the `run_revision` read back from a retained manifest, compared with the current pointer |
+| `schema_revision` | a database identity in retained backup, restore and storage measurements | never; it records the database's Alembic `version_num` |
+
+## Timestamp column defaults (2026-09-11)
+
+A new timestamp column with a database default is `TIMESTAMP(timezone=True)` with
+`server_default=text("CURRENT_TIMESTAMP")` in the model and
+`server_default=sa.text("CURRENT_TIMESTAMP")` in its Alembic revision. Existing columns
+that use `now()` keep it, because merged revisions are frozen
+([migration policy](../pre-v0-1-migration-policy.md)).

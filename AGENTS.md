@@ -51,6 +51,8 @@ needs fixing.
 
 `docs/contracts/` holds the locked decisions. Read the relevant contract before work on
 metrics, quality, curation, comparison or workspace ownership.
+`docs/contracts/conventions.md` sets the defaults for list pagination, service refusals,
+study and revision names, and timestamp column defaults.
 
 - Changing what a contract requires is an appended, dated section; an original decision
   is never edited. Delivery framing (future tense, PR numbers, revision IDs) is
