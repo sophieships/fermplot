@@ -1,7 +1,8 @@
 'use client';
 
 import { IconArrowDown, IconArrowUp } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { QualityBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,14 +22,17 @@ import {
   type SampleRead,
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { AssayEntryForm } from './assay-entry-form';
 
 const TABLE_PAGE_SIZE = 100;
+const NO_SAMPLES: SampleRead[] = [];
+const NO_RESULTS: AssayResultRead[] = [];
 
 // Applied to the heads and every body cell: hiding the heads alone would put every header
 // label from Method rightwards over a column it does not name.
@@ -105,67 +109,55 @@ function compareRows(a: AssayRow, b: AssayRow, key: SortKey): number {
 }
 
 export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
-  const [samples, setSamples] = useState<SampleRead[]>([]);
-  const [results, setResults] = useState<AssayResultRead[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { scopeKey } = useCurrentUser();
+  const queryClient = useQueryClient();
   const [sortKey, setSortKey] = useState<SortKey>('time');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [tablePage, setTablePage] = useState(1);
-  const [sampleTotal, setSampleTotal] = useState(0);
-  const [resultTotal, setResultTotal] = useState(0);
-  const [samplesTruncated, setSamplesTruncated] = useState(false);
-  const [resultsTruncated, setResultsTruncated] = useState(false);
-  const loadGeneration = useRef(0);
-  const currentRunId = useRef(runId);
-  currentRunId.current = runId;
 
-  const load = useCallback(async () => {
-    const requestedRunId = runId;
-    const generation = ++loadGeneration.current;
-    try {
-      setLoading(true);
-      setError(null);
-      const [sampleResponse, resultResponse] = await Promise.all([
-        samplesAPI.listAllRun(runId),
-        assayResultsAPI.listAllRun(runId),
+  // staleTime 0 keeps the read-on-open the tab always had: curation and screening imports
+  // change these rows without invalidating these keys.
+  const samplesQuery = useQuery({
+    queryKey: ['run-samples', scopeKey, runId],
+    queryFn: () => samplesAPI.listAllRun(runId),
+    staleTime: 0,
+  });
+  const resultsQuery = useQuery({
+    queryKey: ['run-assay-results', scopeKey, runId],
+    queryFn: () => assayResultsAPI.listAllRun(runId),
+    staleTime: 0,
+  });
+  const loading = samplesQuery.isPending || resultsQuery.isPending;
+  const loadError = samplesQuery.error ?? resultsQuery.error;
+  const error = loadError ? getApiErrorMessage(loadError) : null;
+  const samples = samplesQuery.data?.items ?? NO_SAMPLES;
+  const results = resultsQuery.data?.items ?? NO_RESULTS;
+  const samplesTruncated = samplesQuery.data?.truncated ?? false;
+  const resultsTruncated = resultsQuery.data?.truncated ?? false;
+  const sampleTotal = samplesQuery.data?.total ?? 0;
+  const resultTotal = resultsQuery.data?.total ?? 0;
+
+  const reload = useCallback(
+    () =>
+      Promise.all(
+        ['run-samples', 'run-assay-results'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key, scopeKey, runId] })
+        )
+      ),
+    [queryClient, scopeKey, runId]
+  );
+
+  const handleCreated = useCallback(
+    async (dataRevision: DataRevision) => {
+      await Promise.all([
+        reload(),
+        queryClient.invalidateQueries({ queryKey: ['run-assay-count', scopeKey, runId] }),
       ]);
-      if (generation !== loadGeneration.current || requestedRunId !== currentRunId.current) {
-        return false;
-      }
-
-      setSamples(sampleResponse.items);
-      setResults(resultResponse.items);
-      setSampleTotal(sampleResponse.total);
-      setResultTotal(resultResponse.total);
-      setSamplesTruncated(sampleResponse.truncated);
-      setResultsTruncated(resultResponse.truncated);
       setTablePage(1);
-      return true;
-    } catch (err) {
-      if (generation !== loadGeneration.current || requestedRunId !== currentRunId.current) {
-        return false;
-      }
-      logError(err, { runId, operation: 'loadAssays' });
-      setError(getApiErrorMessage(err));
-      return true;
-    } finally {
-      if (generation === loadGeneration.current && requestedRunId === currentRunId.current) {
-        setLoading(false);
-      }
-    }
-  }, [runId]);
-
-  useEffect(() => {
-    void load();
-    return () => {
-      loadGeneration.current += 1;
-    };
-  }, [load]);
-
-  const handleCreated = useCallback(async (dataRevision: DataRevision) => {
-    if (await load()) onAssaysChanged(dataRevision);
-  }, [load, onAssaysChanged]);
+      onAssaysChanged(dataRevision);
+    },
+    [reload, queryClient, scopeKey, runId, onAssaysChanged]
+  );
 
   const rows = useMemo<AssayRow[]>(() => {
     const sampleById = new Map(samples.map((sample) => [sample.id, sample]));
@@ -263,7 +255,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
           ) : error ? (
             <div className="flex flex-col items-center justify-center py-8 text-center">
               <p className="text-destructive mb-4">{error}</p>
-              <Button variant="outline" onClick={load}>
+              <Button variant="outline" onClick={() => void reload()}>
                 Retry
               </Button>
             </div>

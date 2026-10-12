@@ -4,7 +4,8 @@ import argparse
 import json
 import os
 import time
-from collections import defaultdict
+import uuid
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import requests
@@ -90,13 +91,11 @@ class StudyApi:
         deadline = time.monotonic() + 600
         delay = 2
         while True:
-            page = self.request(
-                "GET",
-                f"/api/experiments/{experiment_id}/response-jobs?batch_id={batch_id}&limit=200",
+            jobs = self.page(
+                f"/api/experiments/{experiment_id}/response-jobs?batch_id={batch_id}", "jobs"
             )
-            if page["total"] != expected or len(page["jobs"]) != expected:
+            if len(jobs) != expected:
                 raise RuntimeError("Response batch cardinality differs from the admitted selection")
-            jobs = page["jobs"]
             if all(job["state"] in {"succeeded", "failed", "cancelled"} for job in jobs):
                 self.pending_jobs = False
                 return jobs
@@ -546,6 +545,10 @@ def _study_commands(study: StudyDefinition, runs: dict[str, dict], catalog: dict
                     **_condition_value(value),
                 }
             )
+    if conditions:
+        ConditionBatch.model_validate(
+            {"assignments": _condition_assignments(conditions, *_placeholder_ids(study))}
+        )
     references = [
         {
             "run_id": runs[reference.corpus_run_key]["id"],
@@ -591,6 +594,33 @@ def _study_commands(study: StudyDefinition, runs: dict[str, dict], catalog: dict
     }
 
 
+def _placeholder_ids(study: StudyDefinition) -> tuple[dict[str, str], dict[str, str]]:
+    def identity(kind: str, name: str) -> str:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"study:{study.key}:{kind}:{name}"))
+
+    return (
+        {unit.label: identity("unit", unit.label) for unit in study.units},
+        {factor.name: identity("factor", factor.name) for factor in study.factors},
+    )
+
+
+def _condition_assignments(
+    conditions: list[dict], unit_ids: dict[str, str], factor_ids: dict[str, str]
+) -> list[dict]:
+    assignments = []
+    for cell in conditions:
+        assignment = {
+            "unit_id": unit_ids[cell["unit_label"]],
+            "factor_id": factor_ids[cell["factor"]],
+            "kind": cell["kind"],
+        }
+        for field in ("value_numeric", "value_categorical", "provenance"):
+            if field in cell:
+                assignment[field] = cell[field]
+        assignments.append(assignment)
+    return assignments
+
+
 def _catalog_id(table: dict[str, str], key: str, what: str, study_key: str) -> str:
     try:
         return table[key]
@@ -605,6 +635,15 @@ def apply_study_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[
     results = []
     existing = api.page("/api/experiments", "experiments")
     runs = {run["id"]: run for run in api.page("/api/runs", "runs")}
+    bound_by: dict[str, str] = {}
+    for study in plan:
+        for run in study["runs"]:
+            other = bound_by.setdefault(run["id"], study["key"])
+            if other != study["key"]:
+                raise ValueError(
+                    f"Studies {other} and {study['key']} both bind run {run['id']}; "
+                    "a run belongs to one study"
+                )
     for study in plan:
         prefix = f"study:{study['key']}"
         saved = journal.data["steps"].get(prefix + ":create", {})
@@ -667,17 +706,7 @@ def _apply_study(
         )
     if study["conditions"]:
         factor_ids = {f["name"]: f["id"] for f in api.page(path + "/factors", "factors")}
-        assignments = []
-        for cell in study["conditions"]:
-            assignment = {
-                "unit_id": unit_ids[cell["unit_label"]],
-                "factor_id": factor_ids[cell["factor"]],
-                "kind": cell["kind"],
-            }
-            for field in ("value_numeric", "value_categorical", "provenance"):
-                if field in cell:
-                    assignment[field] = cell[field]
-            assignments.append(assignment)
+        assignments = _condition_assignments(study["conditions"], unit_ids, factor_ids)
         ConditionBatch.model_validate({"assignments": assignments})
         journal.command(
             api,
@@ -829,6 +858,35 @@ def _transition_lifecycle(
     return status
 
 
+def verify_studies(api: StudyApi, sidecar: StudiesSidecar) -> dict[str, int]:
+    """Refuse unless every declared study exists in the workspace with all its runs bound."""
+    experiments = [
+        row for row in api.page("/api/experiments", "experiments") if row["status"] != "archived"
+    ]
+    if not experiments:
+        raise RuntimeError(
+            f"The workspace has no experiments; the sidecar declares {len(sidecar.studies)}"
+        )
+    by_name = {row["name"]: row["id"] for row in experiments}
+    bound = Counter(run["experiment_id"] for run in api.page("/api/runs", "runs"))
+    counts = {}
+    problems = []
+    for study in sidecar.studies:
+        experiment_id = by_name.get(study.name)
+        if experiment_id is None:
+            problems.append(f"{study.key}: no study named {study.name!r}")
+            continue
+        counts[study.key] = bound[experiment_id]
+        if counts[study.key] != len(study.run_keys()):
+            problems.append(
+                f"{study.key}: {counts[study.key]} runs bound, the sidecar binds "
+                f"{len(study.run_keys())}"
+            )
+    if problems:
+        raise RuntimeError("Studies differ from the sidecar: " + "; ".join(problems))
+    return counts
+
+
 def main() -> None:
     """Print a dry-run manifest, or apply it with a required restart journal."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -838,10 +896,19 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, help="Retrospective mode: subset manifest.")
     parser.add_argument("--responses", type=Path, help="Retrospective mode: response file.")
     parser.add_argument("--studies", type=Path, help="Designed mode: generated studies.json.")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--journal", type=Path)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="Designed mode: check the workspace's studies against the sidecar and author nothing.",
+    )
     args = parser.parse_args()
+    if args.verify and (args.studies is None or args.apply):
+        parser.error("--verify takes --studies and no --apply (--apply already verifies)")
+    if args.output is None and not args.verify:
+        parser.error("--output is required unless --verify")
     if args.apply and args.journal is None:
         parser.error("--apply requires --journal (retain it for every restart)")
     if args.studies is None and (args.manifest is None or args.responses is None):
@@ -853,6 +920,9 @@ def main() -> None:
         args.base_url, {key: credentials[key] for key in ("email", "password")}, args.workspace
     )
     try:
+        if args.verify:
+            print(json.dumps(verify_studies(api, load_sidecar(args.studies))))
+            return
         if args.studies is not None:
             sidecar = load_sidecar(args.studies)
             plan = build_study_plan(sidecar, resolve_corpus_runs(api, sidecar), load_catalog(api))
@@ -877,6 +947,7 @@ def main() -> None:
             journal = Journal(args.journal, identity)
             if mode == "studies":
                 apply_study_plan(api, plan, journal)
+                print(json.dumps(verify_studies(api, sidecar)))
             else:
                 apply_plan(api, plan, journal)
                 refresh_existing_study(api, journal)
