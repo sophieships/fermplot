@@ -64,6 +64,20 @@ const UNKNOWN_STATUS_META: StatusMeta = {
   border: 'solid',
 };
 
+export const NEUTRAL: StatusMeta = {
+  label: '',
+  textClass: 'text-status-neutral',
+  bgClass: 'bg-status-neutral-bg',
+  border: 'solid',
+};
+
+export const CAUTION: StatusMeta = {
+  label: '',
+  textClass: 'text-warning',
+  bgClass: 'bg-warning-bg',
+  border: 'solid',
+};
+
 function isRunStatus(value: string): value is RunStatus {
   return value in RUN_STATUS_META;
 }
