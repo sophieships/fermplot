@@ -15,7 +15,7 @@ vi.mock('@/lib/api/endpoints/access-requests', () => ({
 
 vi.mock('@/lib/api/endpoints/users', () => ({
   usersAPI: { invite: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/users')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
