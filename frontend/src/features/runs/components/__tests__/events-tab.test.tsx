@@ -8,9 +8,10 @@ import { APIError } from '@/lib/api/errors';
 import { EventsTab } from '../events-tab';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { getEvents: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { getEvents: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 function eventsFor(runId: string, eventType: string) {
   return {

@@ -9,6 +9,7 @@ import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const state = vi.hoisted(() => ({
   runId: 'run-a',
@@ -34,11 +35,11 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
     getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
       notModified: false as const,
       data: await state.get(id, config),
-      etag: undefined,
+      etag: null,
     })),
     getEvents: state.getEvents,
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 

@@ -22,7 +22,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { get: vi.fn(), list: vi.fn(), compare: vi.fn(), facets: vi.fn(), getEvents: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
@@ -40,6 +40,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import CompareView from '../compare-view';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';

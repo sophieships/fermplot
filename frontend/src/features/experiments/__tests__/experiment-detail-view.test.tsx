@@ -13,6 +13,7 @@ import { APIError, NetworkError, ValidationError } from '@/lib/api/errors';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import ExperimentDetailView from '../experiment-detail-view';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const realCapabilities = vi.hoisted(() => ({ current: false }));
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -30,7 +31,7 @@ vi.mock('@/lib/api/endpoints/experiments', () => ({
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: navigation.push, replace: navigation.replace }),

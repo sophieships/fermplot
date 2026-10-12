@@ -29,12 +29,12 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
     getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
       notModified: false as const,
       data: await mockRunsGet(id, config),
-      etag: undefined,
+      etag: null,
     })),
     getData: vi.fn(),
     getEvents: vi.fn().mockResolvedValue({ events: [] }),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 vi.mock('@/lib/api/endpoints/curation', () => ({
   curationAPI: {
@@ -90,6 +90,7 @@ import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   const client = createTestQueryClient();

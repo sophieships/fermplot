@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn(), facets: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn() },
@@ -21,6 +21,7 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import { AddRunsSheet } from '../components/add-runs-sheet';
 import type { CohortRun } from '../components/cohort-strip';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const CAP = 3;
 

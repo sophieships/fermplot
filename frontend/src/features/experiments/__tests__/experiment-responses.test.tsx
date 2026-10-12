@@ -19,6 +19,7 @@ import type {
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { ExperimentResponses } from '../components/experiment-responses';
 import { useStudyCommand } from '../hooks/use-study-command';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const access = vi.hoisted(() => ({ write: true }));
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
@@ -34,7 +35,7 @@ vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
 }));
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn(), getPhases: vi.fn(), getEvents: vi.fn(), getData: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: (operation: string) => operation !== 'responses.write' || access.write,

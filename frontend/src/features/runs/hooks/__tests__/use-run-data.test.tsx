@@ -7,9 +7,10 @@ import { fourUnitRun } from '@/components/charts/__tests__/fixtures/synthetic-ru
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import { useRunData } from '../use-run-data';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/providers/auth-provider', () => ({ useCurrentUser: () => ({ scopeKey: 'workspace-1' }) }));
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { getData: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { getData: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 function dataset(revision: string): RunDataResponse {
   return {

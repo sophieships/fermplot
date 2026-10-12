@@ -10,6 +10,7 @@ import type { DelegatedCredentialSummary } from '@/lib/validation/delegated-cred
 import { RunSummarySchema } from '@/lib/validation/runs.schema';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import AgentCredentialsView from '../agent-credentials-view';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const access = vi.hoisted(() => ({
   role: 'scientist',
@@ -19,7 +20,7 @@ const access = vi.hoisted(() => ({
 vi.mock('@/lib/api/endpoints/api-tokens', () => ({
   apiTokensAPI: { list: vi.fn(), create: vi.fn(), revoke: vi.fn() },
 }));
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: access.scopeKey,

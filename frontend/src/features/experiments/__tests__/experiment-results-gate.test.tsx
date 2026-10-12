@@ -7,6 +7,7 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import ExperimentDetailView from '../experiment-detail-view';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const access = vi.hoisted(() => ({ responses: false, temporaryError: false }));
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
@@ -16,7 +17,7 @@ vi.mock('@/lib/api/endpoints/experiment-actions', () => ({ experimentActionsAPI:
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { get: vi.fn(), activity: vi.fn() },
 }));
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/experiments/x',
