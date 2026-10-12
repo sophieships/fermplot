@@ -24,6 +24,7 @@ import { useMetricsAdmin } from '../hooks/use-metrics-admin';
 import { MetricDetailPanel } from './metric-detail-panel';
 import { MetricForm } from './metric-form';
 import { MetricsEmptyState } from './metrics-empty-state';
+import { MetricsFilters } from './metrics-filters';
 import { MetricsList } from './metrics-list';
 import { MetricsSkeleton } from './metrics-skeleton';
 
@@ -149,26 +150,31 @@ export function MetricsPage() {
                   </Button>
                 </div>
               )}
-              <div className="flex-1 overflow-hidden p-4">
-                {hasGroups ? (
-                  <MetricsList
-                    groups={sortedGroups}
-                    selectedMetricCode={selectedMetricCode}
-                    onSelectMetric={setSelectedMetricCode}
-                    searchQuery={internalSearchQuery}
-                    onSearchChange={handleSearchChange}
-                    showAdminFilters={isAdmin}
-                    includeInactive={includeInactive}
-                    includeUnreviewed={includeUnreviewed}
-                    onIncludeInactiveChange={setIncludeInactive}
-                    onIncludeUnreviewedChange={setIncludeUnreviewed}
-                  />
-                ) : (
-                  <MetricsEmptyState
-                    searchQuery={internalSearchQuery}
-                    onReset={handleResetSearch}
-                  />
-                )}
+              <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+                <MetricsFilters
+                  searchQuery={internalSearchQuery}
+                  onSearchChange={handleSearchChange}
+                  showAdminFilters={isAdmin}
+                  includeInactive={includeInactive}
+                  includeUnreviewed={includeUnreviewed}
+                  onIncludeInactiveChange={setIncludeInactive}
+                  onIncludeUnreviewedChange={setIncludeUnreviewed}
+                />
+                <div className="min-h-0 flex-1">
+                  {hasGroups ? (
+                    <MetricsList
+                      groups={sortedGroups}
+                      selectedMetricCode={selectedMetricCode}
+                      onSelectMetric={setSelectedMetricCode}
+                    />
+                  ) : (
+                    <MetricsEmptyState
+                      searchQuery={internalSearchQuery}
+                      filtered={isAdmin && !includeUnreviewed}
+                      onReset={handleResetSearch}
+                    />
+                  )}
+                </div>
               </div>
             </div>
           </div>

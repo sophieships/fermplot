@@ -1,6 +1,7 @@
 'use client';
 
 import { IconArchive, IconDots, IconPencil } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -24,8 +25,11 @@ import { Label } from '@/components/ui/label';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { invalidateRunListings } from '../lib/run-listings';
 import { ARCHIVE_DENIED, RENAME_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
+import { RunStatus } from '../types';
 
 interface RunActionsMenuProps {
   run: RunDetail;
@@ -40,6 +44,8 @@ export function RunActionsMenu({
   onArchived,
   workspaceRole,
 }: RunActionsMenuProps) {
+  const queryClient = useQueryClient();
+  const { scopeKey } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [reason, setReason] = useState('');
@@ -51,7 +57,8 @@ export function RunActionsMenu({
   const [submitting, setSubmitting] = useState(false);
 
   const canRename = permitsWorkspaceWrite(workspaceRole, 'scientist');
-  const canArchive = permitsWorkspaceWrite(workspaceRole, 'admin');
+  const canArchive =
+    permitsWorkspaceWrite(workspaceRole, 'admin') && run.status !== RunStatus.ARCHIVED;
 
   function closeMenu() {
     setMenuOpen(false);
@@ -82,6 +89,7 @@ export function RunActionsMenu({
         description: description.trim() || null,
       });
       onRunUpdated(updated);
+      invalidateRunListings(queryClient, scopeKey);
       setRenameOpen(false);
       toast.success(`Renamed to "${updated.name}".`);
     } catch (error) {
@@ -102,6 +110,7 @@ export function RunActionsMenu({
     setSubmitting(true);
     try {
       await runsAPI.archive(run.id, trimmed);
+      invalidateRunListings(queryClient, scopeKey);
       closeMenu();
       toast.success(`Archived "${run.name}".`);
       onArchived();

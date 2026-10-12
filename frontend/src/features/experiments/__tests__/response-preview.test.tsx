@@ -482,6 +482,10 @@ describe('Response preview refusals', () => {
   it.each([
     ['preview_plan_changed', 'The approved plan changed while the preview ran.'],
     ['preview_context_changed', 'The run or experiment changed while the preview ran.'],
+    [
+      'preview_catalogue_changed',
+      'The metric catalogue changed after the plan was approved. Review the catalogue, then preview again.',
+    ],
     ['preview_capability_disabled', 'Response previews are unavailable.'],
     ['metric_not_approved', 'This metric is not covered by the approved plan'],
     [

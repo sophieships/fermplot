@@ -443,6 +443,28 @@ describe('APIClient', () => {
       }
     });
 
+    it('classifies a WebKit fetch failure as a NetworkError', async () => {
+      mockFetch.mockRejectedValueOnce(new TypeError('Load failed'));
+
+      await expect(client.get('/test', { retry: { times: 1 } })).rejects.toBeInstanceOf(
+        NetworkError
+      );
+    });
+
+    it('retries a WebKit fetch failure', async () => {
+      mockFetch.mockRejectedValueOnce(new TypeError('Load failed')).mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: 'retry succeeded' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      await expect(client.get('/test', { retry: { times: 2, delay: 1 } })).resolves.toEqual({
+        data: 'retry succeeded',
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
     it('should throw ValidationError for invalid response data', async () => {
       const schema = z.object({
         id: z.number(),

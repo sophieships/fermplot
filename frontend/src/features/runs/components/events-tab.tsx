@@ -1,6 +1,5 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -12,54 +11,25 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import type { RunEventsResponse } from '@/lib/validation/runs.schema';
+import { useRunEvents } from '@/features/runs/hooks/use-run-events';
+import { getApiErrorMessage } from '@/lib/error-utils';
+import type { DataRevision } from '@/lib/validation/common.schema';
 
-export function EventsTab({ runId }: { runId: string }) {
-  const [events, setEvents] = useState<RunEventsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const requestControllerRef = useRef<AbortController | null>(null);
+export function EventsTab({ runId, dataRevision }: { runId: string; dataRevision: DataRevision }) {
+  const events = useRunEvents(runId, { dataRevision });
 
-  const load = useCallback(async () => {
-    requestControllerRef.current?.abort();
-    const controller = new AbortController();
-    requestControllerRef.current = controller;
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await runsAPI.getEvents(runId, {
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      setEvents(response);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      logError(err, { runId, operation: 'fetchEvents' });
-      setError(getApiErrorMessage(err));
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, [runId]);
-
-  useEffect(() => {
-    load();
-    return () => requestControllerRef.current?.abort();
-  }, [load]);
-
-  if (loading) return <Skeleton className="h-48 w-full" />;
-  if (error) {
+  if (events.isPending) return <Skeleton className="h-48 w-full" />;
+  if (events.isError) {
     return (
       <div className="flex flex-col items-center justify-center py-8 text-center">
-        <p className="text-destructive mb-4">{error}</p>
-        <Button variant="outline" onClick={load}>
+        <p className="text-destructive mb-4">{getApiErrorMessage(events.error)}</p>
+        <Button variant="outline" onClick={() => void events.refetch()}>
           Retry
         </Button>
       </div>
     );
   }
-  if (!events || events.events.length === 0) {
+  if (events.data.length === 0) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
         No events recorded for this run.
@@ -78,7 +48,7 @@ export function EventsTab({ runId }: { runId: string }) {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {events.events.map((event) => (
+        {events.data.map((event) => (
           <TableRow key={event.id}>
             <TableCell className="font-medium">{event.event_type}</TableCell>
             <TableCell title={timestampTitle(event.event_ts_utc)}>

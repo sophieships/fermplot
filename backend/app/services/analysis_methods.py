@@ -268,8 +268,9 @@ class YieldMethod:
         yield_result = _json_object(
             self.calculator.calculate_yield(
                 product["values"],
-                substrate["values"],
                 product["times"],
+                substrate["values"],
+                substrate["times"],
             )
         )
         yield_result["product_variable"] = product["display_name"]

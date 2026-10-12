@@ -34,6 +34,8 @@ const REFUSAL_TEXT: Record<string, string> = {
     'The approved plan changed while the preview ran. Reload the experiment and preview again.',
   preview_context_changed:
     'The run or experiment changed while the preview ran. Reload the experiment and preview again.',
+  preview_catalogue_changed:
+    'The metric catalogue changed after the plan was approved. Review the catalogue, then preview again.',
   metric_not_approved:
     'This metric is not covered by the approved plan, so it cannot be previewed. Reload the experiment.',
   output_conversion_not_approved:
