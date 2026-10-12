@@ -4,7 +4,6 @@ import type {
 } from '@/components/charts/metric-panel-option';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
-import { countLabel, pluralize } from '@/lib/count-label';
 import { numericExtent } from '@/lib/numeric-extent';
 import {
   acquisitionDetailLabel,
@@ -293,34 +292,18 @@ export function cohortXDomain(panels: readonly CohortPanel[]): [number, number] 
   return numericExtent(hours);
 }
 
-/** The per-run point sentence when every run's counts agree, a cohort-wide total otherwise. */
-export function cohortPanelFootnote(panel: CohortPanel): string {
-  const runs = new Set(panel.series.map((entry) => entry.runId)).size;
-  const seriesCount = panel.series.length;
-  if (runs === 0) return 'no runs plotted';
-  if (seriesCount !== runs) {
-    const points = panel.series.reduce((total, entry) => total + entry.pointCount, 0);
-    const original = panel.series.reduce((total, entry) => total + entry.originalPointCount, 0);
-    return `${points.toLocaleString()}${points !== original ? ` of ${original.toLocaleString()}` : ''} observations across ${seriesCount} independent series in ${countLabel(runs, 'run')}`;
-  }
-  if (panel.offline) {
-    const points = panel.series.reduce((total, entry) => total + entry.pointCount, 0);
-    return `showing ${points.toLocaleString()} assay points across ${runs.toLocaleString()} ${pluralize(runs, 'run')} · offline, no downsampling`;
-  }
-
+/** How many points the chart kept when the server thinned the panel; null when every point is drawn. */
+export function cohortPanelFootnote(panel: CohortPanel): string | null {
+  if (!panel.series.some((entry) => entry.downsampled)) return null;
   const shown = panel.series.map((entry) => entry.pointCount);
   const original = panel.series.map((entry) => entry.originalPointCount);
-  const decimated = panel.series.some((entry) => entry.downsampled);
-  const uniform = new Set(shown).size === 1 && new Set(original).size === 1;
-
-  if (!decimated) {
-    return uniform
-      ? `showing ${shown[0].toLocaleString()} points per run`
-      : `showing ${shown.reduce((a, b) => a + b, 0).toLocaleString()} points across ${runs.toLocaleString()} ${pluralize(runs, 'run')}`;
+  const oneSeriesPerRun =
+    new Set(panel.series.map((entry) => entry.runId)).size === panel.series.length;
+  if (oneSeriesPerRun && new Set(shown).size === 1 && new Set(original).size === 1) {
+    return `${shown[0].toLocaleString()} of ${original[0].toLocaleString()} points per run shown`;
   }
-  return uniform
-    ? `showing ${shown[0].toLocaleString()} of ${original[0].toLocaleString()} points per run · extrema preserved`
-    : `showing ${shown.reduce((a, b) => a + b, 0).toLocaleString()} of ${original.reduce((a, b) => a + b, 0).toLocaleString()} points across ${runs.toLocaleString()} ${pluralize(runs, 'run')} · extrema preserved`;
+  const total = (counts: number[]) => counts.reduce((sum, count) => sum + count, 0).toLocaleString();
+  return `${total(shown)} of ${total(original)} points shown`;
 }
 
 export function cohortUnitNote(panel: CohortPanel, units: UnitReconciliation): string | null {

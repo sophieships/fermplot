@@ -25,6 +25,7 @@ import {
   MAX_RECENT_COHORTS,
   openedAgo,
   readRecentCohorts,
+  recentCohortLabel,
   rememberCohort,
 } from '../lib/recent-cohorts';
 
@@ -514,6 +515,25 @@ describe('recent cohorts', () => {
 
   it('falls back to a count when the runs share nothing worth printing', () => {
     expect(cohortLabel(['alpha', 'beta'])).toBe('2 runs');
+  });
+
+  it('names a recent cohort after the program its runs share, as the runs list prints it', () => {
+    expect(
+      recentCohortLabel([
+        { name: 'fp-ecp-101_redwood_0001', program: 'FP-ECP-101' },
+        { name: 'fp-ecp-101_redwood_0002', program: 'FP-ECP-101' },
+      ])
+    ).toBe('FP-ECP-101');
+  });
+
+  it('names a mixed-program cohort after its run names instead', () => {
+    expect(
+      recentCohortLabel([
+        { name: 'fp-ecp-101_redwood_0001', program: 'FP-ECP-101' },
+        { name: 'fp-ecp-101_redwood_0002', program: 'FP-MAB-411' },
+      ])
+    ).toBe('fp-ecp-101_redwood');
+    expect(recentCohortLabel([{ name: 'alpha' }, { name: 'beta', program: null }])).toBe('2 runs');
   });
 
   it('says how long ago in the words the rows use', () => {

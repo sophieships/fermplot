@@ -44,6 +44,7 @@ import {
   cohortLabel,
   type RecentCohort,
   readRecentCohorts,
+  recentCohortLabel,
   rememberCohort,
 } from './lib/recent-cohorts';
 
@@ -117,7 +118,6 @@ export default function CompareView() {
     exclusions,
     diagnostics,
     emptyResult,
-    seriesFrame,
     axisMode,
     metricsLoading,
     metricsError,
@@ -137,12 +137,20 @@ export default function CompareView() {
   // Read on the client only: browser storage is not available during the server render.
   useEffect(() => setRecent(readRecentCohorts()), []);
 
+  const recentEntry = useMemo(() => {
+    const runs = selectedRunIds.map((runId) => ({
+      name: runNames.get(runId) ?? runId,
+      program: runsById.get(runId)?.program,
+    }));
+    return { label: recentCohortLabel(runs), runNames: runs.map((run) => run.name) };
+  }, [selectedRunIds, runNames, runsById]);
+
   // The label is held in a ref, synced in its own effect declared first, so a name arriving
   // later from the run library does not re-run the remember effect and reorder the list.
-  const cohortNameRef = useRef(cohortName);
+  const recentEntryRef = useRef(recentEntry);
   useEffect(() => {
-    cohortNameRef.current = cohortName;
-  }, [cohortName]);
+    recentEntryRef.current = recentEntry;
+  }, [recentEntry]);
 
   // Remembered once something has drawn, not on every URL change; both arrays are memoised on the raw query strings.
   useEffect(() => {
@@ -154,7 +162,7 @@ export default function CompareView() {
         preset,
         alignment,
         openedAt: Date.now(),
-        label: cohortNameRef.current,
+        ...recentEntryRef.current,
       })
     );
   }, [comparison, selectedRunIds, selectedMetrics, preset, alignment]);
@@ -204,13 +212,13 @@ export default function CompareView() {
       availableMetricCount={metrics.length}
       xDomain={xDomain}
       alignment={alignment}
-      onAddRuns={() => setAddRunsOpen(true)}
       onExportBundle={exportBundle}
       onExportLongCsv={exportLongCsv}
       onShare={share}
       exportDisabled={panels.length === 0}
       saveEvidence={
         <SaveEvidenceDialog
+          variant="default"
           disabled={!comparison || panels.length === 0}
           build={() =>
             comparison
@@ -390,6 +398,7 @@ export default function CompareView() {
           ) : viewMode === 'overlay' ? (
             <CompareOverlay
               panels={panels}
+              cohortRunCount={selectedRunIds.length}
               xDomain={xDomain}
               xMode={axisMode}
               clockOriginMs={axisMode === 'clock' ? 0 : null}
@@ -399,6 +408,7 @@ export default function CompareView() {
           ) : (
             <CohortPanelGrid
               panels={panels}
+              cohortRunCount={selectedRunIds.length}
               groupId="compare-cohort"
               xDomain={xDomain}
               xMode={axisMode}
@@ -434,10 +444,6 @@ export default function CompareView() {
 
         {xDomain && panels.length > 0 && (
           <CompareAxisNote
-            alignment={alignment}
-            seriesFrame={seriesFrame}
-            xDomain={xDomain}
-            eventBands={eventBands}
             exclusions={exclusions}
             eventAnchor={eventAnchor ?? null}
             runNames={runNames}

@@ -238,7 +238,6 @@ describe('CompareView', () => {
 
     await screen.findByTestId('cohort-panel-grid');
     expect(screen.getAllByTestId('metric-panel')).toHaveLength(1);
-    expect(screen.getByTestId('metric-panel')).toHaveTextContent('2 runs');
     expect(screen.getAllByTestId('cohort-chip')).toHaveLength(2);
     expect(screen.getByTestId('cohort-strip')).toHaveTextContent('2 of 12 runs');
     expect(runsAPI.compare).toHaveBeenCalledWith(
@@ -360,7 +359,7 @@ describe('CompareView', () => {
     );
     const view = renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
-    expect(screen.getByTestId('axis-window')).toHaveTextContent('0–24 h');
+    expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h');
 
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(await screen.findByRole('option', { name: /Align to induction/ }));
@@ -376,10 +375,7 @@ describe('CompareView', () => {
         expect.anything()
       )
     );
-    await waitFor(() => expect(screen.getByTestId('axis-window')).toHaveTextContent('-6–18 h'));
-    expect(
-      screen.getByText(/Time view: elapsed hours from each run’s own induction/)
-    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('-6–18 h'));
 
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(await screen.findByRole('option', { name: /Align to inoculation/ }));
@@ -389,7 +385,7 @@ describe('CompareView', () => {
     );
     expect(mockSearchParams.has('align')).toBe(false);
     view.rerender(<CompareView />);
-    await waitFor(() => expect(screen.getByTestId('axis-window')).toHaveTextContent('0–24 h'));
+    await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h'));
   });
 
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
@@ -456,7 +452,7 @@ describe('CompareView', () => {
     expect(within(table).getAllByText('reduced chart · withheld')).toHaveLength(2);
     expect(within(table).queryByText('4')).not.toBeInTheDocument();
     expect(screen.getByTestId('metric-panel')).toHaveTextContent(
-      'showing 4 of 10,394 points across 2 runs · extrema preserved'
+      '4 of 10,394 points shown'
     );
   });
 
@@ -623,7 +619,9 @@ describe('CompareView', () => {
 
     const empty = await screen.findByTestId('compare-empty-state');
     expect(empty).toHaveTextContent('Pick 2–12 runs to compare');
-    expect(within(empty).getAllByRole('button', { name: /Add runs/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Add runs/ })).toHaveLength(1);
+    expect(screen.queryByText('Metrics')).not.toBeInTheDocument();
+    expect(screen.queryByText('Window')).not.toBeInTheDocument();
   });
 
   it('applies a cohort from the sheet in one write, not one per checkbox', async () => {
@@ -632,7 +630,7 @@ describe('CompareView', () => {
     renderView(<CompareView />);
     await screen.findByTestId('cohort-strip');
 
-    await user.click(screen.getByTestId('header-add-runs'));
+    await user.click(screen.getByTestId('add-runs-button'));
     const sheet = await screen.findByTestId('add-runs-sheet');
     expect(sheet).toHaveClass('data-[side=right]:sm:max-w-[400px]');
     expect(sheet).not.toHaveClass('data-[side=right]:sm:max-w-sm');
@@ -658,7 +656,7 @@ describe('CompareView', () => {
     renderView(<CompareView />);
 
     const panel = await screen.findByTestId('metric-panel');
-    await waitFor(() => expect(panel).toHaveTextContent('1 run'));
+    await waitFor(() => expect(panel).toHaveTextContent('1 of 2 runs'));
     expect(panel).toHaveTextContent('1 series excluded from this axis: run_b reports mg/L');
   });
 
@@ -719,5 +717,62 @@ describe('CompareView', () => {
     await waitFor(() => expect(presetNames()).toContain('Custom'));
     expect(screen.getByRole('radio', { name: 'Custom' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('radio', { name: 'Custom' })).toBeEnabled();
+  });
+
+  it('leaves Add runs to the cohort strip once runs are picked', async () => {
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+
+    const header = document.querySelector<HTMLElement>('[data-slot="page-header"]');
+    expect(header).not.toBeNull();
+    expect(within(header as HTMLElement).queryByRole('button', { name: /Add runs/ })).toBeNull();
+    expect(
+      within(screen.getByTestId('cohort-strip')).getByRole('button', { name: /Add runs/ })
+    ).toBeEnabled();
+  });
+
+  it('groups both exports under one menu named for the file each writes', async () => {
+    const user = userEvent.setup();
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+      'CSV, one column per run and metric',
+      'CSV, one row per reading',
+    ]);
+  });
+
+  it('keeps the runs in the order they were picked', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${RUN_B},${RUN_A}`);
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+
+    expect(
+      screen.getAllByTestId('cohort-chip').map((chip) => chip.getAttribute('data-run-id'))
+    ).toEqual([RUN_B, RUN_A]);
+  });
+
+  it('counts a panel’s runs only when it plots fewer than the cohort', async () => {
+    vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]) as never);
+    renderView(<CompareView />);
+
+    await screen.findByTestId('cohort-panel-grid');
+    expect(screen.getByTestId('metric-panel')).toHaveTextContent('1 of 2 runs');
+  });
+
+  it.each([12, 13])('stops offering Add runs with %i runs and says why', async (count) => {
+    const ids = Array.from(
+      { length: count },
+      (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
+    );
+    mockSearchParams = new URLSearchParams(`runs=${ids.join(',')}`);
+    renderView(<CompareView />);
+
+    const strip = await screen.findByTestId('cohort-strip');
+    const add = within(strip).getByRole('button', { name: /Add runs/ });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAccessibleDescription('Maximum 12 runs');
   });
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { IconAlertTriangle, IconPlus, IconX } from '@tabler/icons-react';
+import { useId } from 'react';
 import { runSlotIsDashed } from '@/features/comparison/lib/run-color-slots';
 import { pluralize } from '@/lib/count-label';
 
@@ -20,6 +21,8 @@ interface CohortStripProps {
 }
 
 export function CohortStrip({ runs, cap, slotColor, onRemove, onAddRuns }: CohortStripProps) {
+  const countId = useId();
+  const full = runs.length >= cap;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="cohort-strip">
       {runs.map((run) => (
@@ -30,21 +33,39 @@ export function CohortStrip({ runs, cap, slotColor, onRemove, onAddRuns }: Cohor
           onRemove={() => onRemove(run.id)}
         />
       ))}
-      <AddRunsButton onClick={onAddRuns} />
-      <span className="text-xs whitespace-nowrap text-muted-foreground">
-        <span className="font-mono tabular-nums">{runs.length}</span> of{' '}
-        <span className="font-mono tabular-nums">{cap}</span> {pluralize(runs.length, 'run')}
+      <AddRunsButton onClick={onAddRuns} disabled={full} describedBy={full ? countId : undefined} />
+      <span id={countId} className="text-xs whitespace-nowrap text-muted-foreground">
+        {full ? (
+          <>
+            Maximum <span className="font-mono tabular-nums">{cap}</span> runs
+          </>
+        ) : (
+          <>
+            <span className="font-mono tabular-nums">{runs.length}</span> of{' '}
+            <span className="font-mono tabular-nums">{cap}</span> {pluralize(runs.length, 'run')}
+          </>
+        )}
       </span>
     </div>
   );
 }
 
-export function AddRunsButton({ onClick, className }: { onClick: () => void; className?: string }) {
+function AddRunsButton({
+  onClick,
+  disabled,
+  describedBy,
+}: {
+  onClick: () => void;
+  disabled: boolean;
+  describedBy: string | undefined;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm border border-dashed border-border bg-transparent px-2 text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${className ?? ''}`}
+      disabled={disabled}
+      aria-describedby={describedBy}
+      className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm border border-dashed border-border bg-transparent px-2 text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-60"
       data-testid="add-runs-button"
     >
       <IconPlus aria-hidden="true" className="size-3.5" />

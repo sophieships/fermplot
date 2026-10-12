@@ -13,6 +13,8 @@ const RecentCohortSchema = z.object({
   alignment: z.enum(['inoculation', 'induction', 'clock']),
   openedAt: z.number().int().nonnegative(),
   label: z.string().min(1),
+  // Optional: rows stored before run names were kept still parse.
+  runNames: z.array(z.string()).optional(),
 });
 
 const RecentCohortListSchema = z.array(RecentCohortSchema).max(MAX_RECENT_COHORTS);
@@ -67,4 +69,14 @@ export function cohortLabel(runNames: readonly string[]): string {
     ? shared.replace(/[^a-z0-9]+$/i, '')
     : shared.replace(/[a-z0-9]+$/i, '').replace(/[^a-z0-9]+$/i, '');
   return label.length >= 4 ? label : countLabel(runNames.length, 'run');
+}
+
+/** The program every run shares, as the runs list prints it; otherwise the runs' shared name prefix. */
+export function recentCohortLabel(
+  runs: readonly { name: string; program?: string | null }[]
+): string {
+  const programs = new Set(runs.map((run) => run.program?.trim() ?? ''));
+  const [program] = programs;
+  if (programs.size === 1 && program) return program;
+  return cohortLabel(runs.map((run) => run.name));
 }

@@ -55,9 +55,11 @@ function SavedNotice({ saved }: { saved: SavedArtifact }) {
 export function SaveEvidenceDialog({
   build,
   disabled,
+  variant = 'secondary',
 }: {
   build: () => EvidenceHandoff | null;
   disabled?: boolean;
+  variant?: 'default' | 'secondary';
 }) {
   const [open, setOpen] = useState(false);
   const [handoff, setHandoff] = useState<EvidenceHandoff | null>(null);
@@ -78,7 +80,7 @@ export function SaveEvidenceDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="secondary" disabled={disabled}>
+        <Button variant={variant} disabled={disabled}>
           Save as artifact
         </Button>
       </DialogTrigger>

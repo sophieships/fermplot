@@ -12,7 +12,7 @@ describe('buildBreadcrumbs', () => {
     ['/upload', [{ label: 'Upload' }]],
     ['/analytics', [{ label: 'Analytics' }]],
     ['/data-library', [{ label: 'Data library' }]],
-    ['/analytics/compare', [{ label: 'Analytics', href: '/analytics' }, { label: 'Compare' }]],
+    ['/analytics/compare', [{ label: 'Compare' }]],
     [
       '/data-library/metrics',
       [{ label: 'Data library', href: '/data-library' }, { label: 'Metrics' }],

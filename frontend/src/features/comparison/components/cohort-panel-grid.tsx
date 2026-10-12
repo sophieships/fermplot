@@ -37,6 +37,7 @@ function clamp(value: number, min: number, max: number): number {
 
 interface CohortPanelGridProps {
   panels: readonly CohortPanel[];
+  cohortRunCount: number;
   /** One per grid, so two Compare tabs cannot link their cursors to each other. */
   groupId: string;
   xDomain: [number, number];
@@ -56,6 +57,7 @@ interface CohortPanelGridProps {
  */
 export function CohortPanelGrid({
   panels,
+  cohortRunCount,
   groupId,
   xDomain,
   xMode,
@@ -226,7 +228,9 @@ export function CohortPanelGrid({
         )}
         <div className={COHORT_GRID_CLASS}>
           {panels.map((panel, index) => {
-            const unitNote = cohortUnitNote(panel, units);
+            const footnote = [cohortPanelFootnote(panel), cohortUnitNote(panel, units)]
+              .filter((note) => note !== null)
+              .join(' · ');
             const runCount = new Set(panel.series.map((entry) => entry.runId)).size;
             return (
               <MetricPanelBoundary
@@ -242,21 +246,16 @@ export function CohortPanelGrid({
                     chart={charts[index]}
                     showSlotSwatch={false}
                     titleMeta={
-                      <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
-                        ·{' '}
-                        <span className="font-mono tabular-nums">
-                          {runCount}
-                        </span>{' '}
-                        {pluralize(runCount, 'run')}
-                      </span>
+                      runCount !== cohortRunCount && (
+                        <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
+                          · <span className="font-mono tabular-nums">{runCount}</span> of{' '}
+                          <span className="font-mono tabular-nums">{cohortRunCount}</span>{' '}
+                          {pluralize(cohortRunCount, 'run')}
+                        </span>
+                      )
                     }
                     plotLabel={`${panel.name}: ${panel.series.length} independent series in ${countLabel(runCount, 'run')} against ${panel.coordinateLabel}`}
-                    footnote={
-                      <>
-                        {cohortPanelFootnote(panel)} · {panel.coordinateLabel}
-                        {unitNote && <> · {unitNote}</>}
-                      </>
-                    }
+                    footnote={footnote}
                     onCursorChange={setCursorHours}
                     onExportPng={() => onExportPanel(panel.code)}
                     onExportCsv={() => onExportCsv(panel.code)}

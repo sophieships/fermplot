@@ -101,7 +101,9 @@ export function CompareEmptyState({
                     />
                   ))}
                 </span>
-                <span className="truncate">{cohort.label}</span>
+                <span className="truncate" title={cohort.runNames?.join(', ')}>
+                  {cohort.label}
+                </span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   <span className="font-mono tabular-nums">{cohort.runIds.length}</span> runs
                 </span>

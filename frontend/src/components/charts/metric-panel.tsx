@@ -255,7 +255,7 @@ export function MetricPanel({
           {pluralize(omissions.omitted, 'point')} not drawn on the log axis
         </p>
       )}
-      <p className="mt-1.5 text-xs text-muted-foreground">{footnote}</p>
+      {footnote ? <p className="mt-1.5 text-xs text-muted-foreground">{footnote}</p> : null}
     </section>
   );
 }

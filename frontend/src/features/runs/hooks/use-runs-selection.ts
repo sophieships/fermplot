@@ -15,8 +15,11 @@ export function useRunsSelection(runs: RunView[]) {
   const updatePageSelection = useCallback(
     (newPageSelection: Set<string>) => {
       const pageIds = new Set(runs.map((run) => run.id));
+      // Kept in pick order, not row order: Compare lists and colours the runs in this order.
       setSelectedRunIds((previous) => {
-        const next = new Set([...previous].filter((id) => !pageIds.has(id)));
+        const next = new Set(
+          [...previous].filter((id) => !pageIds.has(id) || newPageSelection.has(id))
+        );
         for (const id of newPageSelection) {
           if (pageIds.has(id)) next.add(id);
         }

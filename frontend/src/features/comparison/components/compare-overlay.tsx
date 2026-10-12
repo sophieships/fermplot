@@ -50,6 +50,7 @@ const OVERLAY_FALLBACK_WIDTH_PX = 900;
 
 interface CompareOverlayProps {
   panels: readonly CohortPanel[];
+  cohortRunCount: number;
   xDomain: [number, number];
   xMode: 'relative' | 'clock';
   clockOriginMs: number | null;
@@ -59,6 +60,7 @@ interface CompareOverlayProps {
 
 export function CompareOverlay({
   panels,
+  cohortRunCount,
   xDomain,
   xMode,
   clockOriginMs,
@@ -170,7 +172,14 @@ export function CompareOverlay({
       <header className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
         <span className="text-sm font-medium">Overlay</span>
         <span className="text-xs text-muted-foreground">
-          · <span className="font-mono tabular-nums">{runCount}</span> runs ·{' '}
+          ·{' '}
+          {runCount !== cohortRunCount && (
+            <>
+              <span className="font-mono tabular-nums">{runCount}</span> of{' '}
+              <span className="font-mono tabular-nums">{cohortRunCount}</span>{' '}
+              {pluralize(cohortRunCount, 'run')} ·{' '}
+            </>
+          )}
           <span className="font-mono tabular-nums">{plotted.length}</span> metrics
         </span>
         <span className="flex-1" />

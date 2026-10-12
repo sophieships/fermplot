@@ -16,12 +16,13 @@ vi.mock('@/components/charts/metric-panel', () => ({
     chart,
     onCursorChange,
   }: {
-    chart: { series?: { flaggedPoints?: { quality: string }[] }[] };
+    chart: { series?: { flaggedPoints?: { quality: string }[] }[]; xAxisName?: string };
     onCursorChange?: (hours: number | null) => void;
   }) => (
     <button
       type="button"
       data-testid="metric-panel"
+      data-x-axis-name={chart.xAxisName}
       data-flagged={(chart.series ?? [])
         .flatMap((entry) => entry.flaggedPoints ?? [])
         .map((point) => point.quality)
@@ -97,6 +98,7 @@ function renderGrid(
   return render(
     <CohortPanelGrid
       panels={panels}
+      cohortRunCount={1}
       groupId="cohort-test"
       xDomain={[0, 72]}
       xMode={clock.xMode}
@@ -131,6 +133,37 @@ describe('CohortPanelGrid flags', () => {
     ]);
 
     expect(screen.getByTestId('metric-panel')).toHaveAttribute('data-flagged', 'suspect,bad');
+  });
+});
+
+describe('CohortPanelGrid x axis', () => {
+  it('names each panel’s x axis by the frame its series came back in', () => {
+    const descriptor = fixtureDescriptor('run-a');
+    renderGrid([
+      {
+        ...PANEL,
+        series: [
+          {
+            ...PANEL.series[0],
+            descriptor: {
+              ...descriptor,
+              view: {
+                ...descriptor.view,
+                frame: 'anchor_relative',
+                anchor_event_id: '123e4567-e89b-42d3-a456-426614174009',
+                anchor_event_type: 'induction',
+                anchor_ts_utc: '2026-01-01T06:00:00Z',
+              },
+            },
+          },
+        ],
+      },
+      PANEL,
+    ]);
+
+    const [anchored, runRelative] = screen.getAllByTestId('metric-panel');
+    expect(anchored).toHaveAttribute('data-x-axis-name', 'Hours from induction');
+    expect(runRelative).toHaveAttribute('data-x-axis-name', 'Elapsed hours');
   });
 });
 
