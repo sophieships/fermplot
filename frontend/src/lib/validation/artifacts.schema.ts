@@ -40,6 +40,7 @@ export const SUPPORTED_PAYLOAD_BUILDS: readonly string[] = [PAYLOAD_SCHEMA_BUILD
 const NARRATIVE_BYTES = 16 * 1024;
 export const ARTIFACT_PAGE_DEFAULT = 25;
 export const TITLE_MAX = 200;
+export const CAPTION_MAX = 500;
 
 export const ArtifactKindNameSchema = z.enum([
   'timeseries:v1',

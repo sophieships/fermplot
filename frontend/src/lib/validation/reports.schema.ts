@@ -5,6 +5,7 @@ import { DigestSchema, PreparedSampleRoleSchema } from './prepared-study.schema'
 import {
   ArtifactAttributionSchema,
   ArtifactKindNameSchema,
+  CAPTION_MAX,
   DataStateReasonSchema,
 } from './artifacts.schema';
 
@@ -26,7 +27,6 @@ export const PUBLICATION_RENDER_OPTIONS = {
   timeZone: 'UTC',
   profile: PUBLICATION_RENDERER_PROFILE,
 } as const;
-const CAPTION_MAX = 500;
 const TITLE_MAX = 200;
 
 /** The request's key pattern is the board's; the frozen manifest admits the wider one. */

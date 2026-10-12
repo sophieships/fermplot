@@ -6,6 +6,7 @@ import {
   ArtifactAttributionSchema,
   ArtifactFreshnessSchema,
   ArtifactKindNameSchema,
+  CAPTION_MAX,
   TITLE_MAX,
 } from './artifacts.schema';
 
@@ -15,7 +16,6 @@ import {
  */
 export const BOARD_ITEM_LIMIT = 24;
 export const BOARD_PAGE_DEFAULT = 25;
-const CAPTION_MAX = 500;
 const ITEM_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export const BoardModeSchema = z.enum(['grid', 'document']);
