@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
+    parse_id_or_not_found,
     require_workspace_viewer,
     scope_workspace_query,
     workspace_not_found,
@@ -113,15 +114,16 @@ def _get_file_data_impl(
     allowed_qualities: tuple[str, ...] | None = None,
 ) -> BioprocessDataResponse:
     """Fetch raw file data for a single upload, shared by the public endpoints."""
+    file_uuid = parse_id_or_not_found(file_id, "File not found")
     file_record = (
         scope_workspace_query(db.query(UploadedFile), UploadedFile.workspace_id, actor)
-        .filter(UploadedFile.id == file_id)
+        .filter(UploadedFile.id == file_uuid)
         .first()
     )
     if not file_record:
         raise workspace_not_found("File not found")
 
-    filters = [Measurement.file_id == file_id]
+    filters = [Measurement.file_id == file_uuid]
     if allowed_qualities is not None:
         filters.append(Measurement.quality.in_(allowed_qualities))
 
@@ -162,16 +164,17 @@ def get_normalized_data(
     db: Session = Depends(get_db),
 ):
     """Return normalized rows for quality review and rule diagnostics."""
+    run_uuid = parse_id_or_not_found(run_id, "Run not found")
     run = (
         scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-        .filter(Run.id == run_id)
+        .filter(Run.id == run_uuid)
         .first()
     )
     if not run:
         raise workspace_not_found("Run not found")
 
     allowed_qualities = _parse_requested_qualities(quality)
-    filters = [DataSource.run_id == run_id]
+    filters = [DataSource.run_id == run_uuid]
     if allowed_qualities is not None:
         filters.append(MeasurementNormalized.quality.in_(allowed_qualities))
 

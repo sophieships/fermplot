@@ -56,7 +56,7 @@ def test_reprocess_commits_queue_state_without_opening_source_file():
         added = []
 
         def get(self, model, identifier):
-            if model is DataSource and identifier == data_source_id:
+            if model is DataSource and str(identifier) == data_source_id:
                 return data_source
             if model is Run and identifier == run.id:
                 return run

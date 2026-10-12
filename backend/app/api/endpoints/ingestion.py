@@ -13,6 +13,7 @@ from app.core.auth import (
     workspace_enforcement_enabled,
 )
 from app.core.authorization import (
+    parse_id_or_not_found,
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
@@ -186,18 +187,19 @@ def list_run_ingestions(
     db: Session = Depends(get_db),
 ):
     """List ingestion jobs for a run (via DataSource join)."""
+    run_uuid = parse_id_or_not_found(run_id, "Run not found")
     run = None
     if workspace_enforcement_enabled():
         run = (
             scope_workspace_query(db.query(Run), Run.workspace_id, principal)
-            .filter(Run.id == run_id)
+            .filter(Run.id == run_uuid)
             .first()
         )
         if run is None:
             raise workspace_not_found("Run not found")
     data_sources = (
         scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
-        .filter(DataSource.run_id == (run.id if run is not None else run_id))
+        .filter(DataSource.run_id == run_uuid)
         .all()
     )
     ds_ids = [str(ds.id) for ds in data_sources]
@@ -321,13 +323,14 @@ def get_ingestion_job(
     db: Session = Depends(get_db),
 ):
     """Get detailed status of a single ingestion job."""
+    job_uuid = parse_id_or_not_found(job_id, f"Ingestion job {job_id} not found")
     row = (
         (
             db.query(IngestionJob, DataSource, Run, UploadedFile)
             .join(DataSource, IngestionJob.data_source_id == DataSource.id)
             .join(Run, DataSource.run_id == Run.id)
             .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id)
-            .filter(IngestionJob.id == job_id)
+            .filter(IngestionJob.id == job_uuid)
             .first()
         )
         if not workspace_enforcement_enabled()
@@ -340,7 +343,7 @@ def get_ingestion_job(
                 DataSource.workspace_id,
                 principal,
             )
-            .filter(IngestionJob.id == job_id)
+            .filter(IngestionJob.id == job_uuid)
             .first()
         )
     )
@@ -364,6 +367,7 @@ def retry_ingestion_job(
     db: Session = Depends(get_db),
 ):
     """Retry one authorized terminal generation without replacing its workspace."""
+    job_uuid = parse_id_or_not_found(job_id, f"Ingestion job {job_id} not found")
     row = (
         scope_workspace_query(
             db.query(IngestionJob, DataSource)
@@ -371,7 +375,7 @@ def retry_ingestion_job(
             DataSource.workspace_id,
             principal,
         )
-        .filter(IngestionJob.id == job_id)
+        .filter(IngestionJob.id == job_uuid)
         .first()
     )
     if row is None:
@@ -432,8 +436,9 @@ def reprocess_data_source(
     db: Session = Depends(get_db),
 ):
     """Trigger reprocessing of a data source through the full pipeline."""
+    source_uuid = parse_id_or_not_found(data_source_id, f"DataSource {data_source_id} not found")
     data_source = (
-        db.get(DataSource, data_source_id)
+        db.get(DataSource, source_uuid)
         if not workspace_enforcement_enabled()
         else (
             scope_workspace_query(
@@ -441,7 +446,7 @@ def reprocess_data_source(
                 DataSource.workspace_id,
                 actor,
             )
-            .filter(DataSource.id == data_source_id)
+            .filter(DataSource.id == source_uuid)
             .first()
         )
     )
