@@ -146,6 +146,26 @@ def test_partial_frames_keep_sql_and_heartbeat_checks_active(worker, child_pipe,
     assert len(heartbeats) >= 2
 
 
+@pytest.mark.parametrize(("remaining", "expected"), [(0.0, "deadline_exceeded"), (60.0, "internal_error")])
+def test_a_child_that_exits_without_a_report_is_recorded_by_the_original_deadline(
+    worker, monkeypatch, remaining, expected
+):
+    """The child's wall timer can end it before the supervisor's read reaches the deadline."""
+    _, supervisor, _ = worker
+    recorded = []
+    monkeypatch.setattr(FramedReader, "read", lambda *_a, **_k: (None, None))
+    monkeypatch.setattr(response_supervisor, "Session", lambda *_: nullcontext(SimpleNamespace(commit=lambda: None)))
+    consumer = replace(
+        supervisor._consumer, finalize=lambda _db, _claimed, **kw: recorded.append(kw["code"]) or "failed"
+    )
+    monkeypatch.setattr(supervisor, "_consumer", consumer)
+    report, refusal = supervisor._monitor(
+        FramedReader(0), SimpleNamespace(fd=1), deadline=monotonic() + remaining, poll=lambda: None
+    )
+    supervisor._finalise(SimpleNamespace(attempt_id=1, token="t"), report, refusal, True, True)
+    assert recorded == [expected]
+
+
 def test_finished_attempt_heartbeat_keeps_domain_refusal_semantics(worker, monkeypatch):
     module, supervisor, claim = worker
     heartbeats = []
