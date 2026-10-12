@@ -20,8 +20,7 @@ needs fixing.
   `scripts/ci_changed.py`, or that the selection cannot classify, runs its full lanes
   instead. Shared frontend libraries and charts use selected tests before merge;
   direct export-runtime changes require full lanes. Main keeps one active run and the
-  newest pending snapshot; each runs the lanes selected by the diff from main's last
-  green run. Publishing an image needs every lane green for its tree, so Sophie
+  newest pending snapshot; every main run runs every lane. Publishing an image needs every lane green for its tree, so Sophie
   dispatches a full run first.
   An invariant every pull request must keep is a test module marked `pytest.mark.core`;
   a path whose change must never wait for main is a `SENSITIVE` prefix.

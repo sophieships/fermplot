@@ -1,6 +1,7 @@
 """Tests for the shared local/hosted changed-lane classifier."""
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -167,7 +168,6 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
     [
         "scripts/ci_attest.py",
         "scripts/ci_evidence.py",
-        "scripts/ci_main.py",
         "scripts/ci_timing.py",
         "scripts/check-worker-compose.py",
     ],
@@ -282,3 +282,22 @@ def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path):
         "edited.txt",
         "untracked.txt",
     ]
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+def test_every_event_but_a_pull_request_runs_every_lane(tmp_path, event):
+    subprocess.run(["git", "init", "-qb", "main"], cwd=tmp_path, check=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "PR_"))}
+    env["EVENT_NAME"] = event
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--github"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
+    )
+    mode = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH.parent / "test_changed.py"), "--github", "--mode"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
+    )
+
+    assert {line.split("=")[1] for line in result.stdout.splitlines()} == {"true"}
+    assert mode.stdout.strip() == "mode=full"

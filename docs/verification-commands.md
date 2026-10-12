@@ -103,11 +103,8 @@ dependency audit runs on pull requests that change a `SENSITIVE` dependency file
 weekly on main (`.github/workflows/dependency-audit.yml`), never on other runs.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
-A push runs the lanes selected by the diff from the head of main's newest green push
-run, so a red run's changes are validated again by the next one; with no green run in
-the recent history, or one whose head is not an ancestor, it runs every lane. Manual
-dispatch runs every lane, which is how a tree gets the full evidence image publication
-needs. The [agent guide](../AGENTS.md#gates)
+Every push to main and every manual dispatch runs every lane. Manual dispatch is how a
+tree gets the full evidence image publication needs. The [agent guide](../AGENTS.md#gates)
 defines the development, merge and repair sequence; image publication requires full
 green evidence for its source tree.
 

@@ -7,12 +7,8 @@ import argparse
 import os
 import subprocess
 import sys
-import urllib.error
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ci_main import main_runs  # noqa: E402
 
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build", "scientific")
 EXPORT_INPUTS = (
@@ -38,7 +34,6 @@ GATE_DEFINITION = (
 BACKEND_SCRIPTS = (
     "scripts/ci_attest.py",
     "scripts/ci_evidence.py",
-    "scripts/ci_main.py",
     "scripts/ci_timing.py",
     "scripts/check-worker-compose.py",
 )
@@ -287,39 +282,13 @@ def worktree_changed_files(base_ref: str, cwd: Path | None = None) -> list[str] 
     return sorted({path for path in committed + untracked if path})
 
 
-def last_green_main_sha() -> str | None:
-    """Return the head commit of main's newest green push run, or None if unknown."""
-    repo = os.environ.get("GITHUB_REPOSITORY")
-    if not repo or not os.environ.get("GITHUB_TOKEN"):
-        return None
-    try:
-        runs = main_runs(repo)
-    except (urllib.error.URLError, OSError, ValueError) as error:
-        print(f"ci_changed: could not read main's runs: {error!r}", file=sys.stderr)
-        return None
-    return next((run["head_sha"] for run in runs if run["conclusion"] == "success"), None)
-
-
-def _is_ancestor(commit: str, head: str) -> bool:
-    return subprocess.run(
-        ["git", "merge-base", "--is-ancestor", commit, head], capture_output=True
-    ).returncode == 0
-
-
 def github_paths() -> list[str] | None:
-    """Return the paths the Actions event must validate, or None to validate everything."""
-    event_name = os.environ.get("EVENT_NAME")
-    if event_name == "pull_request":
-        base = os.environ.get("PR_BASE_SHA", "")
-        head = os.environ.get("PR_HEAD_SHA", "")
-        return _git_changed_files(base, head) if base and head else None
-    if event_name == "push":
-        # Since the last green run, not the last push: a coalesced run covers several
-        # merges, and a red run's changes stay unvalidated until a run goes green.
-        base = last_green_main_sha()
-        if base and _is_ancestor(base, "HEAD"):
-            return _git_changed_files(base, "HEAD")
-    return None
+    """Return a pull request's changed paths, or None so every other event runs every lane."""
+    if os.environ.get("EVENT_NAME") != "pull_request":
+        return None
+    base = os.environ.get("PR_BASE_SHA", "")
+    head = os.environ.get("PR_HEAD_SHA", "")
+    return _git_changed_files(base, head) if base and head else None
 
 
 def main() -> int:
