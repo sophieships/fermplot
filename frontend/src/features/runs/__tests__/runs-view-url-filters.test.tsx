@@ -173,33 +173,32 @@ describe('RunsView with a sort in the URL', () => {
     });
   });
 
-  it('cycles one server sort at a time while retaining the returned row order', async () => {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: [
-        { id: 'first', name: 'Server Z', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
-        { id: 'second', name: 'Server A', status: 'completed', created_at: '2026-01-02T00:00:00Z' },
-      ] as never,
-      total: 2,
-      limit: 50,
-      offset: 0,
-    });
-    renderWithProviders(<RunsView />);
-    await screen.findByRole('link', { name: 'Server Z' });
-    expect(screen.getByRole('columnheader', { name: /Started/ })).toHaveAttribute(
-      'aria-sort',
-      'descending'
-    );
+  it.each([
+    ['Run', '', 'name', 'asc', 'Started'],
+    ['Duration', 'sort=name&order=asc', 'duration_hours', 'asc', 'Run'],
+    ['Duration', 'sort=duration_hours&order=asc', 'duration_hours', 'desc', ''],
+    ['Duration', 'sort=duration_hours&order=desc', 'duration_hours', 'asc', ''],
+    ['Started', 'sort=duration_hours&order=asc', 'start_time', 'asc', 'Duration'],
+    ['Started', 'sort=start_time&order=asc', 'start_time', 'desc', ''],
+  ] as const)(
+    'clicking %s from "%s" sorts the server by %s %s alone and keeps the returned row order',
+    async (label, query, field, order, previous) => {
+      mocks.searchParams = new URLSearchParams(query);
+      const user = userEvent.setup();
+      vi.mocked(runsAPI.list).mockResolvedValue({
+        runs: [
+          { id: 'first', name: 'Server Z', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
+          { id: 'second', name: 'Server A', status: 'completed', created_at: '2026-01-02T00:00:00Z' },
+        ] as never,
+        total: 2,
+        limit: 50,
+        offset: 0,
+      });
+      renderWithProviders(<RunsView />);
+      await screen.findByRole('link', { name: 'Server Z' });
 
-    for (const [label, field, order] of [
-      ['Run', 'name', 'asc'],
-      ['Duration', 'duration_hours', 'asc'],
-      ['Duration', 'duration_hours', 'desc'],
-      ['Duration', 'duration_hours', 'asc'],
-      ['Started', 'start_time', 'asc'],
-      ['Started', 'start_time', 'desc'],
-    ] as const) {
       await user.click(screen.getByRole('button', { name: label }));
+
       await waitFor(() =>
         expect(runsAPI.list).toHaveBeenLastCalledWith(
           expect.objectContaining({ sort: field, order }),
@@ -210,15 +209,27 @@ describe('RunsView with a sort in the URL', () => {
         'aria-sort',
         order === 'asc' ? 'ascending' : 'descending'
       );
+      if (previous) {
+        expect(screen.getByRole('columnheader', { name: new RegExp(previous) })).toHaveAttribute(
+          'aria-sort',
+          'none'
+        );
+      }
       expect(
         screen.getAllByRole('link', { name: /^Server/ }).map((link) => link.textContent)
       ).toEqual(['Server Z', 'Server A']);
     }
-    expect(screen.getByRole('columnheader', { name: /Duration/ })).toHaveAttribute(
-      'aria-sort',
-      'none'
-    );
-    expect(mocks.push).toHaveBeenLastCalledWith('/runs');
+  );
+
+  it('clears the URL when a click returns to the default sort', async () => {
+    mocks.searchParams = new URLSearchParams('sort=start_time&order=asc');
+    const user = userEvent.setup();
+    renderWithProviders(<RunsView />);
+    await screen.findByRole('link', { name: 'Filterable Run' });
+
+    await user.click(screen.getByRole('button', { name: 'Started' }));
+
+    await waitFor(() => expect(mocks.push).toHaveBeenLastCalledWith('/runs'));
   });
 
   it('never sends the order to the facets route', async () => {

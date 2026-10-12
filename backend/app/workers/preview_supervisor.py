@@ -87,6 +87,13 @@ def _framing_refusal(reason: str | None) -> str | None:
     }.get(reason, reason)
 
 
+def _unreported(claim: PreviewClaim) -> str:
+    """Classify a child that exited without a report; its own wall timer ends it at the deadline."""
+    if datetime.now(timezone.utc) >= claim.deadline_at:
+        return "preview_deadline_exceeded"
+    return "preview_internal_error"
+
+
 class PreviewSupervisor:
     """One dedicated preview consumer: at most one contained child exists at a time."""
 
@@ -191,7 +198,7 @@ class PreviewSupervisor:
             claim=claim,
         )
         if line is None:
-            return None, refusal or "preview_internal_error"
+            return None, refusal or _unreported(claim)
         try:
             identity = PreviewChildIdentity.model_validate_json(line)
         except ValidationError:
@@ -243,7 +250,7 @@ class PreviewSupervisor:
             claim=claim,
         )
         if line is None:
-            return None, refusal
+            return None, refusal or _unreported(claim)
         try:
             report = _REPORTS.validate_json(line)
         except ValidationError:
