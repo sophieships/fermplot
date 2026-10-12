@@ -17,6 +17,7 @@ import {
 } from '@/lib/validation/response-preview.schema';
 import { ResponseEditor } from '../components/response-editor';
 import type { MetricChoice, ResponseDraft, SpecDraft } from '../lib/response-drafts';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/response-preview', () => ({
   responsePreviewAPI: { preview: vi.fn() },
@@ -30,7 +31,7 @@ vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
     metrics: vi.fn(),
   },
 }));
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';

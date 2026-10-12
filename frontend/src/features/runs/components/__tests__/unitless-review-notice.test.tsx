@@ -18,7 +18,7 @@ vi.mock('@/providers/auth-provider', () => ({
     scopeKey: 'workspace',
   }),
 }));
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { get: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
   metricMappingsAPI: {
     listUnitlessReviewable: vi.fn(),

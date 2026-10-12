@@ -29,7 +29,7 @@ vi.mock('@/lib/api/endpoints/screening-imports', () => ({
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn() },
 }));

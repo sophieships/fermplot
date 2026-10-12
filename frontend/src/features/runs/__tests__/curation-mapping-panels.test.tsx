@@ -28,7 +28,7 @@ vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>);
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
