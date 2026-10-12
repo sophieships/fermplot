@@ -42,8 +42,8 @@ class AnalysisResultRead(BaseModel):
     created_at: datetime
 
 
-class AnalysisRunRead(BaseModel):
-    """Persisted analysis execution with nested results."""
+class AnalysisRunListItem(BaseModel):
+    """Persisted analysis execution with nested results, without its input id list."""
 
     id: UUID
     uploaded_file_id: Optional[UUID] = None
@@ -52,7 +52,6 @@ class AnalysisRunRead(BaseModel):
     method_version: str
     parameters: Optional[dict[str, Any]] = None
     input_query: Optional[dict[str, Any]] = None
-    input_measurement_ids: Optional[list[str]] = None
     quality_filter: Optional[list[str]] = None
     selected_variables: Optional[dict[str, Any]] = None
     warnings: Optional[list[dict[str, Any]]] = None
@@ -62,10 +61,16 @@ class AnalysisRunRead(BaseModel):
     results: list[AnalysisResultRead]
 
 
+class AnalysisRunRead(AnalysisRunListItem):
+    """Persisted analysis execution with nested results and every input measurement id."""
+
+    input_measurement_ids: Optional[list[str]] = None
+
+
 class AnalysisRunListResponse(BaseModel):
     """Paginated list of analysis runs."""
 
-    analysis_runs: list[AnalysisRunRead]
+    analysis_runs: list[AnalysisRunListItem]
     total: int = Field(..., ge=0)
     limit: int = Field(..., ge=1)
     offset: int = Field(..., ge=0)

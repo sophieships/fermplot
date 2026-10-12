@@ -10,14 +10,13 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import numpy as np
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     normalize_quality_filter,
-    quality_matches_filter,
 )
 from app.models.domain import (
     AnalysisResult,
@@ -32,11 +31,13 @@ from app.services.analysis_results import AnalysisService
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JsonValue, derived_metric_materialization_snapshot
-from app.services.catalogue_json import canonical_digest
+from app.services.catalogue_json import canonical_sequence_digest
 
 
 logger = logging.getLogger(__name__)
 
+
+LINEAGE_HASH_PAGE_SIZE = 5_000
 
 PRIMARY_NUMERIC_KEYS = {
     "growth_rate": "growth_rate",
@@ -208,11 +209,24 @@ class DerivedMetricService:
             quality_filter,
             default=DEFAULT_QUALITY_FILTER,
         )
-        query = db.query(Measurement).filter(Measurement.run_id == run_id)
+        query = select(
+            Measurement.id,
+            Measurement.measurement_type_id,
+            Measurement.measurement_type_version,
+            Measurement.quality,
+            Measurement.time_hours,
+            Measurement.value_numeric,
+            Measurement.value_text,
+            Measurement.value_json,
+        ).where(Measurement.run_id == run_id)
         if workspace_id is not None:
-            query = query.filter(Measurement.workspace_id == workspace_id)
-        rows: Sequence[Measurement] = query.order_by(Measurement.id).all()
-        payload = [
+            query = query.where(Measurement.workspace_id == workspace_id)
+        if effective_quality_filter is not None:
+            query = query.where(Measurement.quality.in_(effective_quality_filter))
+        rows = db.execute(
+            query.order_by(Measurement.id).execution_options(yield_per=LINEAGE_HASH_PAGE_SIZE)
+        )
+        return canonical_sequence_digest(
             {
                 "id": str(row.id),
                 "measurement_type_id": str(row.measurement_type_id),
@@ -224,9 +238,7 @@ class DerivedMetricService:
                 "value_json": _json_safe(row.value_json),
             }
             for row in rows
-            if quality_matches_filter(row.quality, effective_quality_filter)
-        ]
-        return canonical_digest(payload)
+        )
 
     def latest_for_run(
         self,
