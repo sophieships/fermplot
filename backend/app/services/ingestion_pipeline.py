@@ -1359,7 +1359,7 @@ class IngestionPipeline:
                     rule=DUPLICATE_TIMESTAMP_CODE,
                     severity="warn",
                     message="Another row reports this metric at the same relative time",
-                    params={"time_hours": group[0].time_hours, "row_count": len(group)},
+                    params={"row_count": len(group)},
                 )
                 for row in group:
                     row_flags.setdefault(row, []).append(flag)

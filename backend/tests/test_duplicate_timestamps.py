@@ -30,7 +30,8 @@ from app.models.domain import (
 )
 from app.services.curation_target_identity import measurement_target_identities
 from app.services.ingestion_pipeline import CodedIngestionInputError
-from app.workers.ingestion import IngestionWorker
+from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from tests.unit_resolution_support import prepare_catalog
 
 API_KEY = "duplicate-timestamp-key"
 
@@ -219,7 +220,7 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
     assert flagged_rules == [[], ["duplicate_timestamp"], ["duplicate_timestamp"]]
     duplicate_flag = rows[1][0].validation_flags[0]
     assert duplicate_flag["severity"] == "warn"
-    assert duplicate_flag["params"] == {"time_hours": 0.5, "row_count": 2}
+    assert duplicate_flag["params"] == {"row_count": 2}
 
     response = client.get(
         f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
@@ -242,6 +243,35 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
             ],
         }
     ]
+
+
+@pytest.mark.integration
+def test_disagreeing_relative_pair_reads_in_source_order_after_each_reprocess(
+    requires_postgres, client, monkeypatch
+):
+    prepare_catalog()
+    accepted = _ingest(
+        client,
+        monkeypatch,
+        "disagreeing-relative.csv",
+        "Time (h),Glucose (g/L)\n0,2.0\n0.5,3.0\n0.5,1.0\n",
+    )
+
+    for _ in range(2):
+        with SessionLocal() as db:
+            enqueue_reprocess_job(
+                db, data_source_id=accepted["data_source_id"], actor="duplicate-order-test"
+            )
+            db.commit()
+        with SessionLocal() as db:
+            job = IngestionWorker(db, heartbeat_session_factory=None).run_once()
+            assert job.status == "completed"
+
+        response = _run_data(client, accepted["run_id"])
+        assert response.status_code == 200, response.text
+        [variable] = response.json()["variables"]
+        assert variable["times"] == [0.0, 0.5, 0.5]
+        assert variable["values"] == [2.0, 3.0, 1.0]
 
 
 @pytest.mark.integration
