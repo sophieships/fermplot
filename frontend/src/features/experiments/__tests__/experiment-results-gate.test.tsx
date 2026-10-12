@@ -13,7 +13,7 @@ const access = vi.hoisted(() => ({ responses: false, temporaryError: false }));
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { list: vi.fn(), save: vi.fn() },
 }));
-vi.mock('@/lib/api/endpoints/experiment-actions', () => ({ experimentActionsAPI: {} }));
+vi.mock('@/lib/api/endpoints/experiment-actions', () => ({ experimentActionsAPI: {} }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { get: vi.fn(), activity: vi.fn() },
 }));

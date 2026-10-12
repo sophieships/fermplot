@@ -8,6 +8,7 @@ import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { StudyResults } from '../components/study-results';
 import { experiment, ids, preparedResponse, study, summary } from './study-results-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="summary-chart" />,
@@ -27,7 +28,7 @@ vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
 }));
 vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
   experimentActionsAPI: { references: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
 }));

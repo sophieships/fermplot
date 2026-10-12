@@ -11,6 +11,7 @@ import type {
 } from '@/lib/validation/experiment-actions.schema';
 import { ExperimentCompletions } from '../components/experiment-completions';
 import { ids, run, study } from './study-results-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
   experimentActionsAPI: {
@@ -19,7 +20,7 @@ vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
     export: vi.fn(),
     exportCsv: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
 vi.mock('@/lib/api/endpoints/study-results', () => ({
   studyResultsAPI: { exportMatrix: vi.fn() },
 }));

@@ -23,7 +23,7 @@ const auth = vi.hoisted(() => ({
 
 vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
   experimentActionsAPI: { snapshots: vi.fn(), references: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn(), get: vi.fn(), activity: vi.fn() },

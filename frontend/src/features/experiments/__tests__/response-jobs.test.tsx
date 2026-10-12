@@ -9,6 +9,7 @@ import { APIError } from '@/lib/api/errors';
 import { StudyResults } from '../components/study-results';
 import { FAST_POLL_MS, SLOW_POLL_AFTER_MS, SLOW_POLL_MS } from '../hooks/use-response-jobs';
 import { experiment, ids, job, jobReceipt, study } from './study-results-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/study-results', () => ({
   studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
@@ -24,7 +25,7 @@ vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
 }));
 vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
   experimentActionsAPI: { references: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { factors: vi.fn() },
 }));
