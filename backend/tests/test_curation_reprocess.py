@@ -1282,6 +1282,52 @@ def test_reversal_names_the_identity_value_it_rejects(
 
 
 @pytest.mark.integration
+def test_reversal_names_a_malformed_source_id_without_a_source_cell(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(
+        client,
+        monkeypatch,
+        tmp_path,
+        filename="rejected-bare-source-identity.csv",
+    )
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).mark_invalid(
+            [target.id],
+            ctx=_ctx(),
+            reason="Confirmed glucose probe fault",
+        )
+        identity = dict(action.target_identity[0])
+        identity["primary"] = {"data_source_id": "source-7"}
+        action.target_identity = [identity]
+        action_id = action.id
+        db.commit()
+
+    with SessionLocal() as db:
+        with pytest.raises(CurationValidationError, match="'source-7'"):
+            CorrectionService(
+                db,
+                workspace_id=LEGACY_QUARANTINE_ID,
+            ).reverse_action(
+                action_id,
+                ctx=_ctx(),
+                reason="Reversing a correction with a corrupt source id",
+            )
+
+
+@pytest.mark.integration
 def test_reversal_names_the_timestamp_it_rejects(
     requires_postgres,
     client,

@@ -206,10 +206,7 @@ def _lock_identity_data_sources(
         )
         if not isinstance(data_source_id, str):
             continue
-        try:
-            source_ids.append(UUID(data_source_id))
-        except ValueError:
-            continue
+        source_ids.append(_identity_uuid("primary.data_source_id", data_source_id))
     if not source_ids:
         return
     (

@@ -39,7 +39,10 @@ from app.schemas.report_publication import PublicationManifest, manifest_digest
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import is_bounded_wait_error
-from app.services.initiating_authority import restore_initiating_authority
+from app.services.initiating_authority import (
+    INITIATING_AUTHORITY_FIELDS,
+    restore_initiating_authority,
+)
 from app.services.report_exports import MEDIA_TYPES, download_filename
 from app.services.report_publications import load_publication_manifest
 from app.workers.attempt_updates import bound_control_session
@@ -54,15 +57,6 @@ ATTACHMENT_BUDGET_MS = 30_000
 RENDERED = "rendered"
 TRANSIENT_FAILURES = frozenset(
     {"lease_expired", "supervisor_lost", "worker_stopped", "busy_contention"}
-)
-_AUTHORITY_FIELDS = (
-    "principal_id",
-    "principal_type",
-    "actor_name",
-    "credential_kind",
-    "session_id",
-    "credential_expires_at",
-    "api_key_fingerprint",
 )
 
 
@@ -329,13 +323,13 @@ def reauthorize(db: Session, claim: ExportClaim) -> Principal:
         AttemptRefused: The credential or the membership no longer covers reading.
     """
     row = db.execute(
-        select(*(getattr(ReportExportRequest, name) for name in _AUTHORITY_FIELDS)).where(
+        select(*(getattr(ReportExportRequest, name) for name in INITIATING_AUTHORITY_FIELDS)).where(
             ReportExportRequest.id == claim.request_id
         )
     ).one()
     try:
         actor = restore_initiating_authority(
-            db, workspace_id=claim.workspace_id, fields=dict(zip(_AUTHORITY_FIELDS, row))
+            db, workspace_id=claim.workspace_id, fields=dict(zip(INITIATING_AUTHORITY_FIELDS, row))
         )
         assert_live_workspace_authority(db, actor, "viewer")
         assert_command_credential_current(actor)

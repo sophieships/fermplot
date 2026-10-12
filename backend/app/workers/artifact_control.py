@@ -49,7 +49,10 @@ from app.services.scientific_admission import (
     finish_admission,
 )
 from app.services.audit_context import AuditContext
-from app.services.initiating_authority import restore_initiating_authority
+from app.services.initiating_authority import (
+    INITIATING_AUTHORITY_FIELDS,
+    restore_initiating_authority,
+)
 from app.workers.attempt_updates import (
     bound_control_session,
     clear_attempt_backend,
@@ -71,15 +74,6 @@ PUBLICATION_BUDGET_MS = 60_000
 PUBLISHED = "published"
 BACKEND_APPLICATION_PREFIX = "fermplot-artifact-science"
 TRANSIENT_FAILURES = frozenset({"supervisor_lost", "lease_expired", "busy_contention"})
-_AUTHORITY_FIELDS = (
-    "principal_id",
-    "principal_type",
-    "actor_name",
-    "credential_kind",
-    "session_id",
-    "credential_expires_at",
-    "api_key_fingerprint",
-)
 _SPECS = TypeAdapter(ArtifactSpec)
 
 
@@ -353,11 +347,11 @@ def restore_actor(db: Session, claim: ArtifactClaim) -> Principal:
     """Reconstruct the initiating identity; the caller must authorize it next."""
     row = db.execute(
         select(
-            *(getattr(ArtifactMaterializationRequest, name) for name in _AUTHORITY_FIELDS)
+            *(getattr(ArtifactMaterializationRequest, name) for name in INITIATING_AUTHORITY_FIELDS)
         ).where(ArtifactMaterializationRequest.id == claim.request_id)
     ).one()
     return restore_initiating_authority(
-        db, workspace_id=claim.workspace_id, fields=dict(zip(_AUTHORITY_FIELDS, row))
+        db, workspace_id=claim.workspace_id, fields=dict(zip(INITIATING_AUTHORITY_FIELDS, row))
     )
 
 

@@ -34,7 +34,10 @@ from app.services.command_receipts import (
 from app.services.curation_errors import CodedCurationError
 from app.services.experiment_membership import bind_executions
 from app.services.experiments import assert_experiment_editable, visible_experiment
-from app.services.initiating_authority import restore_initiating_authority
+from app.services.initiating_authority import (
+    INITIATING_AUTHORITY_FIELDS,
+    restore_initiating_authority,
+)
 
 
 class UploadDestinationError(CodedCurationError):
@@ -160,18 +163,7 @@ def prepare_upload_destination(
     if intent is None or intent.job_id != job.id or intent.run_id != run_id:
         raise UploadDestinationError("Upload destination is unavailable")
     destination = UploadDestination(experiment_id=intent.experiment_id, unit_id=intent.unit_id)
-    fields = {
-        name: getattr(intent, name)
-        for name in (
-            "principal_id",
-            "principal_type",
-            "actor_name",
-            "credential_kind",
-            "session_id",
-            "credential_expires_at",
-            "api_key_fingerprint",
-        )
-    }
+    fields = {name: getattr(intent, name) for name in INITIATING_AUTHORITY_FIELDS}
     try:
         actor = restore_initiating_authority(db, workspace_id=intent.workspace_id, fields=fields)
         assert_live_workspace_authority(db, actor, "technician")
