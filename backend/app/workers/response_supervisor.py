@@ -235,7 +235,9 @@ class ResponseSupervisor:
             poll_interval=min(CONTROL_POLL_SECONDS, self._heartbeat_seconds),
         )
         if line is None:
-            if refusal == "frame_deadline_exceeded":
+            # The child's wall timer ends it at the deadline, so its silent exit can come first.
+            overran = refusal is None and monotonic() >= deadline
+            if refusal == "frame_deadline_exceeded" or overran:
                 return None, "deadline_exceeded"
             if refusal in {"frame_too_large", "frame_incomplete"}:
                 return None, "internal_error"
