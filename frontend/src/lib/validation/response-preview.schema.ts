@@ -1,6 +1,6 @@
 import { RetainedRateContextSchema, RateApprovalSchema } from './experiment-responses.schema';
 import { z } from 'zod';
-import { DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
+import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { ScientificSpecV1Schema } from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
 import {
@@ -22,7 +22,6 @@ import { AcquisitionReadSchema } from './series.schema';
 export const PREVIEW_REQUEST_BYTES = 64 * 1024;
 export const PREVIEW_TOTAL_SECONDS = 10;
 
-const Count = z.number().int().nonnegative();
 
 export const ResponsePreviewRequestSchema = z
   .object({ run_id: UuidSchema, spec: ScientificSpecV1Schema })
@@ -64,7 +63,7 @@ const ScalarSnapshotContextSchema = z
     run_origin_ts_utc: DatetimeSchema.nullable(),
     run_origin_kind: z.enum(['declared', 'derived']).nullable(),
     catalogue_fingerprint: DigestSchema,
-    catalogue_epoch: Count,
+    catalogue_epoch: CountSchema,
     plan: RetainedPlanIdentitySchema,
     spec: ScientificSpecV1Schema,
     rate: RetainedRateContextSchema.optional(),
@@ -72,11 +71,11 @@ const ScalarSnapshotContextSchema = z
     units: z.array(RetainedUnitSchema),
     acquisition: AcquisitionReadSchema.nullable(),
     acquisition_reason: ReasonCodeSchema.nullable(),
-    eligible_acquisition_count: Count,
+    eligible_acquisition_count: CountSchema,
     output_unit_reason: ReasonCodeSchema.nullable(),
     window: RetainedWindowSchema,
-    selected_count: Count.max(25_000_000),
-    resolver_exclusions: z.record(ResolverReasonSchema, Count),
+    selected_count: CountSchema.max(25_000_000),
+    resolver_exclusions: z.record(ResolverReasonSchema, CountSchema),
     result: RetainedScalarResultSchema,
     runtime_python: z.string(),
     runtime_implementation: z.string(),
@@ -112,7 +111,7 @@ const ScalarSourceEvidenceSchema = z
     uploaded_file_id: UuidSchema,
     role: z.enum(['original_upload', 'synthetic_truth']),
     sha256: DigestSchema,
-    byte_length: Count,
+    byte_length: CountSchema,
   })
   .strict();
 
@@ -137,7 +136,7 @@ export const PreviewRefusalSchema = z.object({
   detail: z.object({
     code: z.string(),
     scope: z.enum(['workspace', 'principal']).optional(),
-    limit: Count.optional(),
+    limit: CountSchema.optional(),
   }),
 });
 

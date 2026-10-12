@@ -1,6 +1,6 @@
 import { RetainedRateContextSchema } from './experiment-responses.schema';
 import { z } from 'zod';
-import { DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
+import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { RecomputeRequestSchema, ScientificSpecV1Schema } from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
 import {
@@ -23,7 +23,6 @@ export const RefreshRequestSchema = RecomputeRequestSchema.innerType()
   });
 export type RefreshRequest = z.infer<typeof RefreshRequestSchema>;
 
-const Count = z.number().int().nonnegative();
 const ResponseHistoryEntrySchema = z
   .object({
     job_id: UuidSchema,
@@ -38,7 +37,11 @@ const ResponseHistoryEntrySchema = z
         spec: ScientificSpecV1Schema,
         rate: RetainedRateContextSchema.optional(),
         input_evidence: z
-          .object({ digest: DigestSchema, observation_count: Count, provenance_count: Count })
+          .object({
+            digest: DigestSchema,
+            observation_count: CountSchema,
+            provenance_count: CountSchema,
+          })
           .strict(),
         scalar: RetainedScalarResultSchema,
         output_unit: RetainedUnitSchema.nullable(),
@@ -47,11 +50,11 @@ const ResponseHistoryEntrySchema = z
         metric_name: z.string(),
         acquisition: AcquisitionReadSchema.nullable(),
         acquisition_reason: ReasonCodeSchema.nullable(),
-        eligible_acquisition_count: Count,
+        eligible_acquisition_count: CountSchema,
         output_unit_reason: ReasonCodeSchema.nullable(),
         window: RetainedWindowSchema,
-        selected_count: Count.max(25_000_000),
-        resolver_exclusions: z.record(ResolverReasonSchema, Count),
+        selected_count: CountSchema.max(25_000_000),
+        resolver_exclusions: z.record(ResolverReasonSchema, CountSchema),
         run_origin_ts_utc: DatetimeSchema.nullable(),
         run_origin_kind: z.enum(['declared', 'derived']).nullable(),
       })
@@ -75,9 +78,9 @@ export const ResponseHistorySchema = z
   .object({
     ...Identity,
     entries: z.array(ResponseHistoryEntrySchema).max(100),
-    total: Count,
+    total: CountSchema,
     limit: z.number().int().min(1).max(100),
-    offset: Count,
+    offset: CountSchema,
   })
   .strict();
 const ResponseFieldChangeSchema = z

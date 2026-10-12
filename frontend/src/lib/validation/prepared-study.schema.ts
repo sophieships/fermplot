@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DatetimeSchema, UuidSchema } from './common.schema';
+import { CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
 import {
   ConditionDecimalSchema,
   ConditionKindSchema,
@@ -74,23 +74,22 @@ export const ResolverReasonSchema = z.enum([
   'observation_origin_unresolved',
 ]);
 
-const Count = z.number().int().nonnegative();
 
 const RetainedAccountingSchema = z
   .object({
-    quality_excluded: Count,
-    missing_value: Count,
-    untimed: Count,
-    outside_window: Count,
-    non_finite: Count,
-    included: Count,
-    nonpositive: Count.optional(),
+    quality_excluded: CountSchema,
+    missing_value: CountSchema,
+    untimed: CountSchema,
+    outside_window: CountSchema,
+    non_finite: CountSchema,
+    included: CountSchema,
+    nonpositive: CountSchema.optional(),
   })
   .strict();
 
 const RetainedRateFitSchema = z
   .object({
-    n: Count,
+    n: CountSchema,
     r_squared: z.number().finite().min(0).max(1).nullable(),
     r_squared_reason: z.enum(['constant_response', 'fit_unavailable']).nullable(),
     actual_start_hours: z.number().finite().nullable(),
@@ -117,7 +116,7 @@ export const RetainedScalarResultSchema = z
     value: z.number().finite().nullable(),
     reason: ReasonCodeSchema.nullable(),
     origin_ids: z.array(z.string()).max(8),
-    tie_count: Count.nullable(),
+    tie_count: CountSchema.nullable(),
     time_hours: z.number().finite().nullable(),
     event_time_hours: z.number().finite().nullable(),
     distance_hours: z.number().finite().nullable(),
@@ -263,7 +262,7 @@ export const PreparedSelectionSchema = z
     reference_run_ids: z.array(UuidSchema).max(MATRIX_MAX_REFERENCES),
     response_ids: z.array(UuidSchema).min(1).max(MATRIX_MAX_COLUMNS).nullable(),
     limit: z.number().int().min(1).max(MATRIX_MAX_PAGE_SIZE),
-    offset: Count,
+    offset: CountSchema,
     sort_response_id: UuidSchema.nullable(),
     direction: SortDirectionSchema,
   })
@@ -355,8 +354,8 @@ export const PreparedEvidenceSchema = z
     metric_id: UuidSchema,
     metric_name: z.string(),
     window: RetainedWindowSchema,
-    selected_count: Count.max(25_000_000),
-    resolver_exclusions: z.record(ResolverReasonSchema, Count),
+    selected_count: CountSchema.max(25_000_000),
+    resolver_exclusions: z.record(ResolverReasonSchema, CountSchema),
   })
   .strict();
 
@@ -413,17 +412,17 @@ const PreparedGroupCountSchema = z
     archived: z.boolean(),
     sample_role: PreparedSampleRoleSchema.nullable(),
     block_label: z.string().nullable(),
-    count: Count,
+    count: CountSchema,
   })
   .strict();
 
 export const PreparedTotalsSchema = z
   .object({
-    home_runs: Count,
-    references: Count,
-    runs: Count,
-    active_responses: Count,
-    unexecuted_units: Count,
+    home_runs: CountSchema,
+    references: CountSchema,
+    runs: CountSchema,
+    active_responses: CountSchema,
+    unexecuted_units: CountSchema,
     groups: z.array(PreparedGroupCountSchema),
   })
   .strict();
@@ -443,7 +442,7 @@ const PreparedTreatmentGroupSchema = z
     id: DigestSchema,
     run_ids: z.array(UuidSchema),
     total_runs: z.number().int().positive(),
-    first_member_index: Count,
+    first_member_index: CountSchema,
     visible_runs: z.number().int().positive(),
     continued_before: z.boolean(),
     continued_after: z.boolean(),
@@ -467,7 +466,7 @@ export const PreparedStudySchema = z
     over_capacity: z.boolean(),
     totals: PreparedTotalsSchema,
     factor_columns: z.array(PreparedFactorColumnSchema).optional(),
-    filtered_runs: Count.nullable().optional(),
+    filtered_runs: CountSchema.nullable().optional(),
     treatment_groups: z.array(PreparedTreatmentGroupSchema).optional(),
     responses: z.array(PreparedResponseSchema),
     specs: z.array(PreparedSpecSchema),

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const UuidSchema = z.string().uuid();
+export const CountSchema = z.number().int().nonnegative();
 const POSTGRES_BIGINT_MAX_DECIMAL = '9223372036854775807';
 export const DataRevisionSchema = z
   .string()
