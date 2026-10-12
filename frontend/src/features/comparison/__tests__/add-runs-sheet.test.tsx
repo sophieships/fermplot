@@ -10,7 +10,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),

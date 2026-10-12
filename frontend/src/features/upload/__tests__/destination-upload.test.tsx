@@ -28,7 +28,7 @@ vi.mock('@/lib/api/endpoints/upload', () => ({
 }));
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: mocks.experimentList, get: mocks.experimentGet },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { units: mocks.units },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);

@@ -7,6 +7,7 @@ import { type ExperimentsListParams, experimentsAPI } from '@/lib/api/endpoints/
 import { APIError } from '@/lib/api/errors';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import ExperimentsView from '../experiments-view';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const navigation = vi.hoisted(() => ({
   push: vi.fn(),
@@ -16,7 +17,7 @@ const navigation = vi.hoisted(() => ({
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn(), get: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: navigation.push, replace: navigation.replace }),

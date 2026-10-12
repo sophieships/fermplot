@@ -11,6 +11,7 @@ import { ScreeningPreviewReview } from '../components/screening-preview-review';
 import { EMPTY_MAPPING_DRAFT } from '../lib/mapping-draft';
 import ScreeningImportView from '../screening-import-view';
 import { batch, ids, preview, result } from './fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mockReplace = vi.hoisted(() => vi.fn());
 const searchParams = vi.hoisted(() => ({ current: new URLSearchParams() }));
@@ -34,7 +35,7 @@ vi.mock('@/lib/api/endpoints/units', () => ({
 }));
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { get: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
