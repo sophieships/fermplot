@@ -916,6 +916,23 @@ def test_the_handshake_wait_is_taken_from_the_original_deadline(
     assert written, "the descriptor is sent before the child is waited on"
 
 
+@pytest.mark.parametrize(
+    ("remaining", "expected"),
+    [(0.0, "preview_deadline_exceeded"), (60.0, "preview_internal_error")],
+)
+def test_a_child_that_exits_without_a_report_is_classified_by_the_original_deadline(
+    monkeypatch, remaining, expected
+):
+    """The child's wall timer can end it before the supervisor's own read reaches the deadline."""
+
+    monkeypatch.setattr(child_process.FramedReader, "read", lambda *_a, **_k: (None, None))
+    supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
+    outcome = supervisor._monitor(
+        child_process.FramedReader(0), SimpleNamespace(fd=1), _claim(seconds=remaining)
+    )
+    assert outcome == (None, expected)
+
+
 def _consume_on_first_poll(monkeypatch, fixture, storage_root) -> None:
     consumed = []
 
