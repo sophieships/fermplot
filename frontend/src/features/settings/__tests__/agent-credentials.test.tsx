@@ -19,7 +19,7 @@ const access = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/api/endpoints/api-tokens', () => ({
   apiTokensAPI: { list: vi.fn(), create: vi.fn(), revoke: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/api-tokens')>);
 vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
