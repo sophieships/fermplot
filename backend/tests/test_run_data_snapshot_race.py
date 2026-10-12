@@ -54,10 +54,10 @@ def test_scientific_timeout_closes_snapshot_and_restores_reused_connection(
     observer_engine = create_engine(guarded_database.database_url)
     try:
         with engine.connect() as connection:
+            pid = connection.execute(text("SELECT pg_backend_pid()")).scalar_one()
             defaults = connection.execute(text("SELECT current_setting('statement_timeout'), current_setting('lock_timeout')")).one()
         with pytest.raises(ScientificReadUnavailable):
             with scientific_read_session(engine) as reader:
-                pid = reader.execute(text("SELECT pg_backend_pid()")).scalar_one()
                 for delay in delays:
                     reader.execute(text("SELECT pg_sleep(:delay)"), {"delay": delay})
         with observer_engine.connect() as observer:
@@ -75,14 +75,16 @@ def test_scientific_timeout_closes_snapshot_and_restores_reused_connection(
 def test_scientific_dependency_refuses_expired_preparation_before_response(
     guarded_database, monkeypatch
 ):
-    engine = create_engine(guarded_database.database_url)
+    engine = create_engine(guarded_database.database_url, pool_size=1, max_overflow=0)
+    observer_engine = create_engine(guarded_database.database_url)
     monkeypatch.setattr(database_module, "engine", engine)
     monkeypatch.setattr(database_module, "SCIENTIFIC_READ_TIMEOUT_MS", 50)
     try:
-        with engine.connect() as observer:
+        with engine.connect() as connection:
+            pid = connection.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        with observer_engine.connect() as observer:
             with pytest.raises(HTTPException) as refused:
-                with contextmanager(database_module.get_scientific_db)() as reader:
-                    pid = reader.execute(text("SELECT pg_backend_pid()")).scalar_one()
+                with contextmanager(database_module.get_scientific_db)():
                     sleep(0.06)
             assert observer.execute(text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}).scalar_one()
             with engine.connect() as reused:
@@ -93,6 +95,7 @@ def test_scientific_dependency_refuses_expired_preparation_before_response(
         assert refused.value.headers == {"Cache-Control": "private, no-store", "Retry-After": "1"}
     finally:
         engine.dispose()
+        observer_engine.dispose()
 
 
 def _seed_revision_zero_run(engine) -> tuple[UUID, UUID, UUID]:
