@@ -48,7 +48,7 @@ vi.mock('@/lib/api/endpoints/curation', () => ({
     editValue: vi.fn(),
     reverseAction: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
 
 vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
   metricMappingsAPI: {
