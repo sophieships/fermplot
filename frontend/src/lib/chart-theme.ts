@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 // Chart colours are read from the `globals.css` tokens at runtime (rule 5 of
 // `lib/chart-rules.ts`); a hex copy here would not re-theme with `.dark`.
@@ -134,6 +134,11 @@ export function useChartTheme(): ChartTheme {
   }, []);
 
   return chartTheme;
+}
+
+export function useSlotColor(): (slot: number) => string {
+  const theme = useChartTheme();
+  return useCallback((slot: number) => theme.series[slot % theme.series.length], [theme]);
 }
 
 /**
