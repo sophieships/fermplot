@@ -11,9 +11,8 @@ vi.mock('echarts-for-react/lib/core', () => ({
 import '../metric-panel';
 import { formatElapsedHours } from '@/lib/format-measurement';
 import {
-  EVENT_LABEL_PAD_PX,
   estimatedTextLengthPx,
-  PANEL_LABEL_SIZE_PX,
+  PANEL_RIGHT_PX,
   PANEL_Y_GUTTER_PX,
   placeEventLabels,
 } from '../event-label-placement';
@@ -95,52 +94,68 @@ function renderSvg(option: ReturnType<typeof buildMetricPanelOption>, width = PA
   }
 }
 
-// Which side of its rule a label lands on is only readable from the rendered matrix and
-// alignment together, not from the position string.
+// A label's side of its rule is read from its anchor: `start` text runs right of the point.
 function eventGeometry(svg: string) {
   const rules = [
     ...svg.matchAll(
       new RegExp(
-        `<path d="M([\\d.]+) [\\d.]+L[\\d.]+ [\\d.]+"[^>]*stroke="${TEST_CHART_THEME.event}"`,
+        `<path d="M([\\d.]+) ([\\d.]+)L[\\d.]+ ([\\d.]+)"[^>]*stroke="${TEST_CHART_THEME.event}"`,
         'g'
       )
     ),
-  ].map((match) => Number(match[1]));
-  // A rotated label is the only <text> ECharts writes as a matrix; ticks are translates.
+  ].map((match) => ({ x: Number(match[1]), top: Math.min(Number(match[2]), Number(match[3])) }));
   const labels = [
     ...svg.matchAll(
-      /<text[^>]*transform="matrix\(0,-1,1,0,(-?[\d.]+),(-?[\d.]+)\)"[^>]*>([^<]+)</g
+      new RegExp(
+        `<text[^>]*text-anchor="(start|end)"[^>]*x="(-?[\\d.]+)"[^>]*transform="translate\\((-?[\\d.]+) (-?[\\d.]+)\\)"[^>]*fill="${TEST_CHART_THEME.event}"[^>]*>([^<]+)<`,
+        'g'
+      )
     ),
-  ].map((match) => ({ x: Number(match[1]), y: Number(match[2]), text: match[3] }));
+  ].map((match) => {
+    const anchor = Number(match[3]) + Number(match[2]);
+    const width = estimatedTextLengthPx(match[5]);
+    return {
+      text: match[5],
+      baseline: Number(match[4]),
+      left: match[1] === 'start' ? anchor : anchor - width,
+      right: match[1] === 'start' ? anchor + width : anchor,
+    };
+  });
   return { rules, labels };
 }
 
 type EventGeometry = ReturnType<typeof eventGeometry>;
 
-function labelBox(label: EventGeometry['labels'][number], ruleX: number) {
-  const bandWidth = PANEL_LABEL_SIZE_PX + 2 * EVENT_LABEL_PAD_PX;
-  const right =
-    label.x > ruleX
-      ? label.x + PANEL_LABEL_SIZE_PX + EVENT_LABEL_PAD_PX
-      : label.x + EVENT_LABEL_PAD_PX;
-  return {
-    left: right - bandWidth,
-    right,
-    top: label.y,
-    bottom: label.y + estimatedTextLengthPx(label.text),
-  };
+function renderedTexts(svg: string): string[] {
+  return [...svg.matchAll(/<text[^>]*>([^<]+)</g)].map((match) => match[1]);
 }
 
-function expectNoLabelOverlap({ rules, labels }: EventGeometry) {
-  const boxes = labels.map((label, index) => labelBox(label, rules[index]));
-  for (let left = 0; left < boxes.length; left += 1) {
-    for (let right = left + 1; right < boxes.length; right += 1) {
-      const a = boxes[left];
-      const b = boxes[right];
-      expect(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).toBe(
-        false
-      );
+/** The y tick labels from the bottom of the axis up. */
+function yTickLabels(svg: string): string[] {
+  return [
+    ...svg.matchAll(
+      /<text[^>]*text-anchor="end"[^>]*monospace[^>]*transform="translate\(36 ([\d.]+)\)"[^>]*>([^<]+)</g
+    ),
+  ]
+    .map((match) => ({ y: Number(match[1]), text: match[2] }))
+    .sort((left, right) => right.y - left.y)
+    .map(({ text }) => text);
+}
+
+function expectNoLabelOverlap({ labels }: EventGeometry) {
+  for (let left = 0; left < labels.length; left += 1) {
+    for (let right = left + 1; right < labels.length; right += 1) {
+      const a = labels[left];
+      const b = labels[right];
+      expect(a.baseline === b.baseline && a.left < b.right && b.left < a.right).toBe(false);
     }
+  }
+}
+
+function expectInsidePlot({ labels }: EventGeometry, width = PANEL_WIDTH) {
+  for (const label of labels) {
+    expect(label.left).toBeGreaterThanOrEqual(PANEL_Y_GUTTER_PX);
+    expect(label.right).toBeLessThanOrEqual(width - PANEL_RIGHT_PX);
   }
 }
 
@@ -160,7 +175,72 @@ describe('buildMetricPanelOption', () => {
     expect(option.xAxis).toMatchObject({ min: 0, max: 312, scale: false });
   });
 
-  it('draws one event rule per event, on its own annotation series', () => {
+  it('fits the y axis to its readings with room above the maximum, on whole steps', () => {
+    const option = buildMetricPanelOption(
+      input({
+        points: [
+          [0, 300],
+          [12, 1200],
+          [48, 1200],
+        ],
+      })
+    );
+
+    expect(option.yAxis).toMatchObject({ min: 200, max: 1400, interval: 200 });
+  });
+
+  it('fits the y axis to the readings inside the x window only', () => {
+    const option = buildMetricPanelOption(
+      input({
+        xDomain: [5, 25],
+        points: [
+          [0, 5],
+          [10, 1],
+          [20, 2],
+          [30, 50],
+        ],
+      })
+    );
+
+    expect(option.yAxis).toMatchObject({ min: 1, max: 2.5, interval: 0.5 });
+  });
+
+  it('labels every tick on one interval, the zero baseline included', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          points: [
+            [0, 0],
+            [48, 24],
+          ],
+        })
+      )
+    );
+
+    expect(yTickLabels(svg)).toEqual(['0', '10', '20', '30']);
+  });
+
+  it('names the x axis after what the hours count from, and the y axis after the unit', () => {
+    const texts = renderedTexts(
+      renderSvg(
+        buildMetricPanelOption(input({ unit: 'g/L', xAxisName: 'Hours from inoculation' }))
+      )
+    );
+
+    expect(texts).toContain('Hours from inoculation');
+    expect(texts).toContain('g/L');
+  });
+
+  it('names the x axis clock time in clock mode, and leaves a unitless y axis untitled', () => {
+    const texts = renderedTexts(
+      renderSvg(buildMetricPanelOption(input({ metricName: 'pH', unit: null, xMode: 'clock' })))
+    );
+
+    expect(texts).toContain('Clock time');
+    expect(texts).not.toContain('pH');
+  });
+
+  it('draws one thin solid event rule per event, on its own annotation series', () => {
     const option = buildMetricPanelOption(input());
     const annotation = annotationSeries(option);
 
@@ -169,29 +249,11 @@ describe('buildMetricPanelOption', () => {
     expect(annotation?.markLine?.lineStyle?.color).toBe(TEST_CHART_THEME.event);
   });
 
-  // `insideEndBottom` is right of the rule: a vertical markLine is rotated a quarter turn.
-  it('puts an event label to the right of its rule, clear of the y-axis gutter', () => {
-    const option = buildMetricPanelOption(input({ events: [{ hours: 0, label: 'Inoculation' }] }));
-    const data = option && annotationSeries(option)?.markLine?.data;
+  it('writes every event label above the plot, where no curve is drawn', () => {
+    const { rules, labels } = eventGeometry(renderSvg(buildMetricPanelOption(input())));
 
-    expect(data).toMatchObject([{ xAxis: 0, label: { position: 'insideEndBottom' } }]);
-  });
-
-  it('flips a label near the end of the domain to the left of its rule', () => {
-    const option = buildMetricPanelOption(
-      input({
-        xDomain: [0, 100],
-        events: [
-          { hours: 74, label: 'Induction' },
-          { hours: 76, label: 'Harvest' },
-        ],
-      })
-    );
-
-    expect(annotationSeries(option)?.markLine?.data).toMatchObject([
-      { xAxis: 74, label: { position: 'insideEndBottom' } },
-      { xAxis: 76, label: { position: 'insideEndTop' } },
-    ]);
+    expect(labels.map((label) => label.text)).toEqual(['Inoculation', 'Feed start']);
+    for (const label of labels) expect(label.baseline).toBeLessThan(rules[0].top);
   });
 
   it('keeps the events off the metric series, so hiding data cannot hide them', () => {
@@ -317,7 +379,7 @@ describe('buildMetricPanelOption', () => {
     expect(annotationSeries(dark)?.markLine?.lineStyle?.color).toBe(TEST_DARK_CHART_THEME.event);
   });
 
-  it('reserves the design geometry: 34px gutter, 150px plot, 18px x band', () => {
+  it('reserves the gutter and the x band the tick labels and the axis title need', () => {
     const option = buildMetricPanelOption(input());
 
     expect(option.grid).toMatchObject({
@@ -352,26 +414,28 @@ describe('buildMetricPanelOption', () => {
     expect(pointer.label.color).toBe(TEST_CHART_THEME.primaryForeground);
   });
 
-  it('renders the t = 0 label right of its rule and the last one back inside the plot', () => {
-    const svg = renderSvg(
-      buildMetricPanelOption(
-        input({
-          xDomain: [0, 48],
-          productionBand: null,
-          events: [
-            { hours: 0, label: 'Inoculation' },
-            { hours: 46, label: 'Harvest' },
-          ],
-        })
+  it('puts the t = 0 label right of its rule and a label at the domain end left of its own', () => {
+    const geometry = eventGeometry(
+      renderSvg(
+        buildMetricPanelOption(
+          input({
+            xDomain: [0, 48],
+            productionBand: null,
+            events: [
+              { hours: 0, label: 'Inoculation' },
+              { hours: 48, label: 'Harvest' },
+            ],
+          })
+        )
       )
     );
-    const { rules, labels } = eventGeometry(svg);
+    const { rules, labels } = geometry;
 
     expect(rules).toHaveLength(2);
     expect(labels.map((label) => label.text)).toEqual(['Inoculation', 'Harvest']);
-    expect(labels[0].x).toBeGreaterThan(rules[0]);
-    expect(labels[0].x).toBeGreaterThanOrEqual(PANEL_Y_GUTTER_PX);
-    expect(labels[1].x).toBeLessThan(rules[1]);
+    expect(labels[0].left).toBeGreaterThan(rules[0].x);
+    expect(labels[1].right).toBeLessThan(rules[1].x);
+    expectInsidePlot(geometry);
   });
 
   it('separates two labels whose rules are 1.5 h apart', () => {
@@ -391,15 +455,10 @@ describe('buildMetricPanelOption', () => {
     );
 
     expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed', 'Media']);
-    expect(geometry.labels[0].x).toBeGreaterThan(geometry.rules[0]);
-    expect(geometry.labels[1].x).toBeLessThan(geometry.rules[1]);
-    expect(Math.abs(geometry.labels[0].x - geometry.labels[1].x)).toBeGreaterThanOrEqual(
-      PANEL_LABEL_SIZE_PX
-    );
     expectNoLabelOverlap(geometry);
   });
 
-  it('stacks a third label when both sides of a cluster are taken', () => {
+  it('lifts a label to the second row when both sides of a cluster are taken', () => {
     const geometry = eventGeometry(
       renderSvg(
         buildMetricPanelOption(
@@ -418,87 +477,76 @@ describe('buildMetricPanelOption', () => {
 
     expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed', 'Media', 'Sample']);
     expectNoLabelOverlap(geometry);
-    expect(geometry.labels[2].y - geometry.labels[0].y).toBeGreaterThanOrEqual(
-      estimatedTextLengthPx(geometry.labels[0].text)
-    );
+    expect(new Set(geometry.labels.map((label) => label.baseline)).size).toBe(2);
   });
 
-  it('keeps an adjacent pair off the y-axis gutter', () => {
+  it('fits the four process events of a 48 h run across a panel without overlap', () => {
     const geometry = eventGeometry(
       renderSvg(
         buildMetricPanelOption(
           input({
-            xDomain: [0, 96],
+            xDomain: [0, 48],
             productionBand: null,
             events: [
               { hours: 0, label: 'Inoculation' },
-              { hours: 1.5, label: 'Feed' },
+              { hours: 7, label: 'Feed start' },
+              { hours: 14, label: 'Induction' },
+              { hours: 48, label: 'Harvest' },
             ],
           })
         )
       )
     );
 
-    expect(geometry.labels).toHaveLength(2);
-    expect(geometry.labels.every(({ x }) => x >= PANEL_Y_GUTTER_PX)).toBe(true);
+    expect(geometry.labels).toHaveLength(4);
     expectNoLabelOverlap(geometry);
+    expectInsidePlot(geometry);
   });
 
-  it('keeps an adjacent pair inside the right edge', () => {
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 96],
-            productionBand: null,
-            events: [
-              { hours: 94.5, label: 'Feed' },
-              { hours: 96, label: 'Harvest' },
-            ],
-          })
-        )
-      )
-    );
-
-    expect(geometry.labels).toHaveLength(2);
-    expect(
-      geometry.labels.every(
-        (label, index) => labelBox(label, geometry.rules[index]).right <= PANEL_WIDTH
-      )
-    ).toBe(true);
-    expectNoLabelOverlap(geometry);
-  });
-
-  it('holds at a narrow panel', () => {
-    const width = 200;
+  it('keeps adjacent pairs inside the plot at both edges', () => {
     const render = (events: MetricPanelInput['events']) =>
       eventGeometry(
-        renderSvg(
-          buildMetricPanelOption(
-            input({ xDomain: [0, 96], productionBand: null, events, plotWidthPx: width })
-          ),
-          width
-        )
+        renderSvg(buildMetricPanelOption(input({ xDomain: [0, 96], productionBand: null, events })))
       );
-    const middle = render([
-      { hours: 70, label: 'Feed' },
-      { hours: 71.5, label: 'Media' },
-    ]);
     const start = render([
       { hours: 0, label: 'Inoculation' },
       { hours: 1.5, label: 'Feed' },
     ]);
+    const end = render([
+      { hours: 94.5, label: 'Feed' },
+      { hours: 96, label: 'Harvest' },
+    ]);
 
-    expect(middle.labels.map(({ text }) => text)).toEqual(['Feed', 'Media']);
-    expect(start.labels.map(({ text }) => text)).toEqual(['Inoculation', 'Feed']);
-    expect(middle.labels[0].x).toBeGreaterThan(middle.rules[0]);
-    expect(middle.labels[1].x).toBeLessThan(middle.rules[1]);
-    expect(Math.abs(middle.labels[0].x - middle.labels[1].x)).toBeGreaterThanOrEqual(
-      PANEL_LABEL_SIZE_PX
+    for (const geometry of [start, end]) {
+      expect(geometry.labels).toHaveLength(2);
+      expectInsidePlot(geometry);
+      expectNoLabelOverlap(geometry);
+    }
+  });
+
+  it('holds at a narrow panel', () => {
+    const width = 200;
+    const geometry = eventGeometry(
+      renderSvg(
+        buildMetricPanelOption(
+          input({
+            xDomain: [0, 96],
+            productionBand: null,
+            plotWidthPx: width,
+            events: [
+              { hours: 0, label: 'Inoculation' },
+              { hours: 70, label: 'Feed' },
+              { hours: 71.5, label: 'Media' },
+            ],
+          })
+        ),
+        width
+      )
     );
-    expect(start.labels.every(({ x }) => x >= PANEL_Y_GUTTER_PX)).toBe(true);
-    expectNoLabelOverlap(middle);
-    expectNoLabelOverlap(start);
+
+    expect(geometry.labels.map(({ text }) => text)).toEqual(['Inoculation', 'Feed', 'Media']);
+    expectInsidePlot(geometry, width);
+    expectNoLabelOverlap(geometry);
   });
 
   it('does not label the domain end, and keeps the one at t = 0', () => {
@@ -513,7 +561,9 @@ describe('buildMetricPanelOption', () => {
 
   it('keeps every tick inside the panel it is drawn in', () => {
     const svg = renderSvg(buildMetricPanelOption(input({ xDomain: [0, 312] })));
-    const xs = [...svg.matchAll(/\bx="(-?[\d.]+)"/g)].map((match) => Number(match[1]));
+    const xs = [
+      ...svg.matchAll(/\bx="(-?[\d.]+)"(?:[^>]*transform="translate\((-?[\d.]+))?/g),
+    ].map((match) => Number(match[1]) + Number(match[2] ?? 0));
 
     expect(xs.length).toBeGreaterThan(0);
     for (const x of xs) {
@@ -525,30 +575,39 @@ describe('buildMetricPanelOption', () => {
 
 describe('placeEventLabels', () => {
   it.each([
-    [0, 'insideEndBottom'],
-    [60, 'insideEndBottom'],
-    [75, 'insideEndBottom'],
-    [76, 'insideEndTop'],
-    [100, 'insideEndTop'],
-  ])('places a rule at t=%i as %s', (hours, position) => {
-    expect(placeEventLabels([{ hours, label: 'Event' }], [0, 100], PANEL_WIDTH)[0].position).toBe(
-      position
+    [0, 'left'],
+    [60, 'left'],
+    [75, 'left'],
+    [76, 'right'],
+    [100, 'right'],
+  ])('aligns the label of a rule at t=%i to the %s of the label', (hours, align) => {
+    expect(placeEventLabels([{ hours, label: 'Event' }], [0, 100], PANEL_WIDTH)[0].align).toBe(
+      align
     );
   });
 
   it('reads the fraction of the domain, not the absolute hour', () => {
-    expect(
-      placeEventLabels([{ hours: 80, label: 'Event' }], [0, 400], PANEL_WIDTH)[0].position
-    ).toBe('insideEndBottom');
-    expect(
-      placeEventLabels([{ hours: 80, label: 'Event' }], [0, 90], PANEL_WIDTH)[0].position
-    ).toBe('insideEndTop');
+    expect(placeEventLabels([{ hours: 80, label: 'Event' }], [0, 400], PANEL_WIDTH)[0].align).toBe(
+      'left'
+    );
+    expect(placeEventLabels([{ hours: 80, label: 'Event' }], [0, 90], PANEL_WIDTH)[0].align).toBe(
+      'right'
+    );
   });
 
   it('keeps a label off the gutter when the domain has collapsed to a point', () => {
-    expect(
-      placeEventLabels([{ hours: 12, label: 'Event' }], [12, 12], PANEL_WIDTH)[0].position
-    ).toBe('insideEndBottom');
+    expect(placeEventLabels([{ hours: 12, label: 'Event' }], [12, 12], PANEL_WIDTH)[0]).toMatchObject(
+      { align: 'left', row: 0 }
+    );
+  });
+
+  it('places a marker at the end of the domain against the plot inset it is given', () => {
+    const [placement] = placeEventLabels([{ hours: 64, label: 'Harvest' }], [0, 64], 400, {
+      left: 44,
+      right: 44,
+    });
+
+    expect(placement).toMatchObject({ align: 'right', row: 0 });
   });
 });
 
@@ -662,17 +721,10 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
     expect(lines[2].lineStyle?.type).toEqual([6, 3]);
   });
 
-  it('holds the shared y extent so a panel reads run to run', () => {
+  it('rounds the shared y extent out to whole steps above its maximum', () => {
     const option = buildMetricPanelOption(input({ points: [], series: cohort, yDomain: [0, 10] }));
 
-    expect(option.yAxis).toMatchObject({ min: 0, max: 10 });
-  });
-
-  it('lets a metric keep its own extent when no cohort domain is given', () => {
-    const option = buildMetricPanelOption(input());
-
-    expect(option.yAxis).not.toHaveProperty('min');
-    expect(option.yAxis).toMatchObject({ scale: true });
+    expect(option.yAxis).toMatchObject({ min: 0, max: 15, interval: 5 });
   });
 
   it('bands an event across the cohort instead of ruling it once per run', () => {

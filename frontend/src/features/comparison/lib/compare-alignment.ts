@@ -1,5 +1,7 @@
 import { clockLabel } from '@/components/charts/metric-panel-option';
+import { frameAxisName } from '@/lib/series-identity';
 import type { RunComparisonRequest, RunComparisonSeries } from '@/lib/validation/runs.schema';
+import type { CohortPanel } from './compare-cohort';
 
 export type CompareAlignment = 'inoculation' | 'induction' | 'clock';
 
@@ -87,4 +89,10 @@ export function alignmentAxisNote(alignment: CompareAlignment): string {
     default:
       return 'elapsed hours from inoculation';
   }
+}
+
+/** The x-axis title for a panel: the frame its series came back in. */
+export function cohortPanelXAxisName(panel: CohortPanel | undefined): string | undefined {
+  const view = panel?.series[0]?.descriptor.view;
+  return view ? frameAxisName(view.frame, view.anchor_event_type) : undefined;
 }

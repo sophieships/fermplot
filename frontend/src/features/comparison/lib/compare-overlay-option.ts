@@ -7,9 +7,17 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
+import { EVENT_LABEL_STRIP_PX } from '@/components/charts/event-label-placement';
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
-import { assaySeries, panelSlotColor, panelXAxisLabel } from '@/components/charts/metric-panel-option';
+import {
+  assaySeries,
+  AXIS_NAME_SIZE_PX,
+  panelSlotColor,
+  panelXAxisLabel,
+  panelXAxisName,
+} from '@/components/charts/metric-panel-option';
+import { runEventMarkLine } from '@/components/charts/run-event-markers';
 import {
   baseSeries,
   baseValueAxis,
@@ -19,7 +27,9 @@ import {
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';
+import { alignedNiceExtent, type NiceAxisExtent, niceExtent, numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
+import { cohortPanelXAxisName } from './compare-alignment';
 import { cohortXDomain, type CohortPanel } from './compare-cohort';
 
 export type CompareOverlayOption = ComposeOption<
@@ -36,10 +46,13 @@ export type CompareOverlayOption = ComposeOption<
 type MarkAreaDatum = NonNullable<MarkAreaComponentOption['data']>[number];
 
 export const OVERLAY_PLOT_HEIGHT_PX = 250;
-const OVERLAY_TOP_PX = 8;
-const OVERLAY_X_AXIS_BAND_PX = 18;
+const OVERLAY_TOP_PX = EVENT_LABEL_STRIP_PX + 2;
+const OVERLAY_X_AXIS_BAND_PX = 36;
 const OVERLAY_GUTTER_PX = 44;
+const OVERLAY_RIGHT_PX = 8;
 const LABEL_SIZE_PX = 12;
+const AXIS_LABEL_MARGIN_PX = 8;
+const OVERLAY_Y_TICKS = 4;
 const EVENT_BAND_ALPHA = 0.06;
 
 export const OVERLAY_CHART_HEIGHT_PX =
@@ -65,6 +78,8 @@ export interface CompareOverlayInput {
   clockOriginMs: number | null;
   eventBands: readonly MetricPanelEventBand[];
   theme: ChartTheme;
+  /** Measured canvas width, which the event labels are placed against. */
+  plotWidthPx: number;
 }
 
 export interface CompareOverlayAxes {
@@ -91,9 +106,20 @@ export function overlayAxisGroup(panels: readonly CohortPanel[]): CompareOverlay
 }
 
 function overlayEventSeries(
-  input: CompareOverlayInput
+  input: CompareOverlayInput,
+  xDomain: readonly [number, number],
+  rightPx: number
 ): (LineSeriesOption & { id: string }) | undefined {
-  if (input.eventBands.length === 0) return undefined;
+  const markLine = runEventMarkLine(
+    input.eventBands.map((band) => ({ hours: band.from, label: band.label })),
+    input.theme,
+    {
+      xDomain,
+      plotWidthPx: input.plotWidthPx,
+      insets: { left: OVERLAY_GUTTER_PX, right: rightPx },
+    }
+  );
+  if (!markLine) return undefined;
   const areas: MarkAreaDatum[] = input.eventBands
     .filter((band) => band.to > band.from)
     .map((band) => [
@@ -112,20 +138,7 @@ function overlayEventSeries(
     tooltip: { show: false },
     xAxisIndex: 0,
     yAxisIndex: 0,
-    markLine: {
-      silent: true,
-      symbol: 'none',
-      animation: CHART_ANIMATION,
-      lineStyle: { color: input.theme.event, type: 'solid', width: 1 },
-      label: {
-        show: true,
-        formatter: '{b}',
-        color: input.theme.event,
-        position: 'insideEndBottom',
-        rotate: 90,
-      },
-      data: input.eventBands.map((band) => ({ xAxis: band.from, name: band.label })),
-    },
+    markLine,
     ...(areas.length > 0
       ? { markArea: { silent: true, animation: CHART_ANIMATION, data: areas } }
       : {}),
@@ -148,6 +161,23 @@ function gapMarkArea(
       ]),
     },
   };
+}
+
+/**
+ * Each axis covers its panels' union with headroom, on round steps; the second axis takes
+ * as many steps as the first, so its ticks fall on the first axis's gridlines.
+ */
+function alignedAxisExtents(axes: readonly CohortPanel[][]): (NiceAxisExtent | null)[] {
+  const unions = axes.map((group) =>
+    numericExtent(group.flatMap((panel) => (panel.yDomain ? [...panel.yDomain] : [])))
+  );
+  const first = niceExtent(unions[0] ?? null, OVERLAY_Y_TICKS);
+  return unions.map((union, index) => {
+    if (index === 0) return first;
+    return first
+      ? alignedNiceExtent(union, Math.round((first.max - first.min) / first.interval))
+      : niceExtent(union, OVERLAY_Y_TICKS);
+  });
 }
 
 export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOverlayOption {
@@ -211,15 +241,17 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
 
   const plotted = axes.flat();
   const xDomain = cohortXDomain(plotted) ?? input.xDomain;
+  const rightPx = axes.length > 1 ? OVERLAY_GUTTER_PX : OVERLAY_RIGHT_PX;
   const events = plotted.some((panel) => panel.canUseRunAnnotations)
-    ? overlayEventSeries(input)
+    ? overlayEventSeries(input, xDomain, rightPx)
     : undefined;
+  const yExtents = alignedAxisExtents(axes);
 
   return {
     animation: CHART_ANIMATION,
     grid: {
       left: OVERLAY_GUTTER_PX,
-      right: axes.length > 1 ? OVERLAY_GUTTER_PX : 8,
+      right: rightPx,
       top: OVERLAY_TOP_PX,
       bottom: OVERLAY_X_AXIS_BAND_PX,
       containLabel: false,
@@ -244,6 +276,10 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       splitLine: { show: false },
       axisTick: { show: false },
       axisLine: { lineStyle: { color: theme.border } },
+      name: panelXAxisName(input.xMode, input.clockOriginMs, cohortPanelXAxisName(plotted[0])),
+      nameLocation: 'middle',
+      nameGap: 22,
+      nameTextStyle: { color: theme.axis, fontSize: AXIS_NAME_SIZE_PX },
       axisLabel: {
         ...labelStyle,
         hideOverlap: true,
@@ -269,29 +305,37 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         },
       },
     },
-    yAxis: axes.map((group) => ({
-      ...baseValueAxis(),
-      splitNumber: 4,
-      splitLine: { lineStyle: { color: theme.grid } },
-      axisTick: { show: false },
-      axisLine: { show: false },
-      axisLabel: {
-        ...labelStyle,
-        showMinLabel: false,
-        formatter: (value: number) => formatMeasurementValue(value),
-        width: OVERLAY_GUTTER_PX - 8,
-        overflow: 'truncate',
-      },
-      axisPointer: { show: false },
-      min: group.reduce<number | undefined>(
-        (min, panel) => (panel.yDomain ? Math.min(min ?? panel.yDomain[0], panel.yDomain[0]) : min),
-        undefined
-      ),
-      max: group.reduce<number | undefined>(
-        (max, panel) => (panel.yDomain ? Math.max(max ?? panel.yDomain[1], panel.yDomain[1]) : max),
-        undefined
-      ),
-    })),
+    yAxis: axes.map((group, index) => {
+      const extent = yExtents[index];
+      const right = index > 0;
+      return {
+        ...baseValueAxis(),
+        ...(extent ? { min: extent.min, max: extent.max, interval: extent.interval } : {}),
+        splitNumber: OVERLAY_Y_TICKS,
+        // One set of gridlines: the second axis is fitted to the first one's ticks.
+        splitLine: { show: !right, lineStyle: { color: theme.grid } },
+        axisTick: { show: false },
+        axisLine: { show: false },
+        name: formatUnitSymbol(group[0].unit) ?? undefined,
+        nameLocation: 'end' as const,
+        nameGap: 8,
+        nameTextStyle: {
+          color: theme.axis,
+          fontSize: AXIS_NAME_SIZE_PX,
+          align: right ? ('left' as const) : ('right' as const),
+          padding: right ? [0, 0, 0, AXIS_LABEL_MARGIN_PX] : [0, AXIS_LABEL_MARGIN_PX, 0, 0],
+        },
+        nameTruncate: { maxWidth: OVERLAY_GUTTER_PX - AXIS_LABEL_MARGIN_PX },
+        axisLabel: {
+          ...labelStyle,
+          showMinLabel: Boolean(extent),
+          formatter: (value: number) => formatMeasurementValue(value),
+          width: OVERLAY_GUTTER_PX - AXIS_LABEL_MARGIN_PX,
+          overflow: 'truncate' as const,
+        },
+        axisPointer: { show: false },
+      };
+    }),
     series: [...series, ...markers, ...(events ? [events] : [])],
   };
 }

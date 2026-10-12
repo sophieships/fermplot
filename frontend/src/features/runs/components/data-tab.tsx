@@ -203,6 +203,16 @@ export function DataTab({
   );
   const groups = useMemo(() => runPanelGroups(panels), [panels]);
   const domain = groups.find((group) => group.domain)?.domain ?? null;
+  const groupDomains = useMemo(
+    () =>
+      new Map(
+        groups.flatMap((group) => {
+          const shown = groups.length === 1 && visibleWindow ? visibleWindow : group.domain;
+          return shown ? [[group.key, shown] as const] : [];
+        })
+      ),
+    [groups, visibleWindow]
+  );
   const clockAvailable =
     panels.length > 0 && panels.every((panel) => seriesClockOriginMs(panel.descriptor) !== null);
   useEffect(() => {
@@ -215,7 +225,7 @@ export function DataTab({
       const group = panel
         ? groups.find((entry) => entry.key === seriesCoordinateKey(panel.descriptor))
         : null;
-      const panelDomain = groups.length === 1 && visibleWindow ? visibleWindow : group?.domain;
+      const panelDomain = group ? groupDomains.get(group.key) : undefined;
       if (!panel || !panelDomain) return;
       const panelOrigin = seriesClockOriginMs(panel.descriptor);
       const annotations = seriesCanUseRunAnnotations(panel.descriptor);
@@ -263,7 +273,7 @@ export function DataTab({
     [
       panels,
       groups,
-      visibleWindow,
+      groupDomains,
       data,
       runId,
       runName,
@@ -442,6 +452,7 @@ export function DataTab({
             onZoomChange={setVisibleWindow}
             logMetrics={plot.logMetrics}
             onMetricScaleChange={plot.setMetricScale}
+            xDomains={groupDomains}
           />
         ) : (
           <div className="space-y-4">
@@ -453,7 +464,7 @@ export function DataTab({
                       panels={group.panels}
                       originLabel={groupIndex > 0 ? group.label : undefined}
                       groupId={`run-panels-${runId}-${group.key}`}
-                      xDomain={groups.length === 1 && visibleWindow ? visibleWindow : group.domain}
+                      xDomain={groupDomains.get(group.key) ?? group.domain}
                       xMode={
                         seriesClockOriginMs(group.descriptor) === null ? 'relative' : plot.xMode
                       }

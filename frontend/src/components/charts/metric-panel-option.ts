@@ -19,12 +19,14 @@ import {
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
+import { niceExtent, numericExtent } from '@/lib/numeric-extent';
+import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import {
+  EVENT_LABEL_STRIP_PX,
   PANEL_LABEL_SIZE_PX,
   PANEL_RIGHT_PX,
   PANEL_Y_GUTTER_PX,
-  placeEventLabels,
 } from './event-label-placement';
 import { type FlaggedPoint, flaggedPointSeries } from './flagged-markers';
 import { RUN_EVENT_SERIES_ID, type RunEventMarker, runEventMarkLine } from './run-event-markers';
@@ -43,9 +45,14 @@ export type MetricPanelOption = ComposeOption<
 export const PANEL_PLOT_HEIGHT_PX = 150;
 /** Design desktop panel width, used until the panel has measured its canvas. */
 export const PANEL_WIDTH = 313;
-export const PANEL_X_AXIS_BAND_PX = 18;
-// At 0 a rotated event label is clipped by the canvas edge.
-const PANEL_TOP_PX = 8;
+// Tick labels, then the axis title under them.
+export const PANEL_X_AXIS_BAND_PX = 36;
+// The event labels and the y-axis unit sit above the plot, clear of the curves.
+const PANEL_TOP_PX = EVENT_LABEL_STRIP_PX + 2;
+export const AXIS_NAME_SIZE_PX = 11;
+const X_AXIS_NAME_GAP_PX = 22;
+const Y_AXIS_NAME_GAP_PX = 8;
+const AXIS_LABEL_MARGIN_PX = 8;
 
 /** Canvas height; skeleton and failed panels reserve the same box. */
 export const PANEL_CHART_HEIGHT_PX = PANEL_TOP_PX + PANEL_PLOT_HEIGHT_PX + PANEL_X_AXIS_BAND_PX;
@@ -115,8 +122,11 @@ export interface MetricPanelInput {
   productionBand: MetricPanelPhaseBand | null;
   xDomain: [number, number];
   plotWidthPx: number;
+  /** The values the y axis must cover; omitted, the plotted values inside `xDomain`. */
   yDomain?: [number, number] | null;
   xMode: RunTimeAxisMode;
+  /** What the x axis measures in relative mode; clock mode is always 'Clock time'. */
+  xAxisName?: string;
   /** Epoch ms of elapsed hour 0; null falls back to hour labels in either mode. */
   clockOriginMs: number | null;
   /** Clock axis labels are formatted in this locale and zone; omitted, the viewer's own. */
@@ -267,7 +277,10 @@ function panelAnnotationSeries(
     ...input.events,
     ...[...bands, ...phases].map((band) => ({ hours: band.from, label: band.label })),
   ];
-  const markLine = runEventMarkLine(markers, input.theme);
+  const markLine = runEventMarkLine(markers, input.theme, {
+    xDomain: input.xDomain,
+    plotWidthPx: input.plotWidthPx,
+  });
   const phase = input.productionBand;
   const gaps = metricPanelSeriesInputs(input).flatMap((entry) => entry.gapSpans);
   if (!markLine && !phase && gaps.length === 0) return undefined;
@@ -319,21 +332,7 @@ function panelAnnotationSeries(
     tooltip: { show: false },
     xAxisIndex: 0,
     yAxisIndex: 0,
-    ...(markLine
-      ? {
-          markLine: {
-            ...markLine,
-            lineStyle: { ...markLine.lineStyle, type: 'solid', width: 1 },
-            data: placeEventLabels(markers, input.xDomain, input.plotWidthPx).map(
-              ({ hours, label, position, distance }) => ({
-                xAxis: hours,
-                name: label,
-                label: { position, distance },
-              })
-            ),
-          },
-        }
-      : {}),
+    ...(markLine ? { markLine } : {}),
     ...(markArea ? { markArea } : {}),
   };
 }
@@ -393,11 +392,30 @@ function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSerie
   };
 }
 
-function linearExtent(yDomain: [number, number] | null | undefined): {
-  min?: number;
-  max?: number;
-} {
-  return yDomain ? { min: yDomain[0], max: yDomain[1] } : {};
+function plottedValueExtent(
+  plotted: readonly MetricPanelSeriesInput[],
+  [from, to]: readonly [number, number]
+): [number, number] | null {
+  const inWindow = (hours: number) => hours >= from && hours <= to;
+  return numericExtent(
+    plotted.flatMap((entry) => [
+      ...entry.points.flatMap(([hours, value]) =>
+        value !== null && Number.isFinite(value) && inWindow(hours) ? [value] : []
+      ),
+      ...[...(entry.assayPoints ?? []), ...entry.flaggedPoints].flatMap((point) =>
+        inWindow(point.hours) ? [point.value] : []
+      ),
+    ])
+  );
+}
+
+/** The x-axis title: the clock, or what the caller says the hours count from. */
+export function panelXAxisName(
+  xMode: RunTimeAxisMode,
+  clockOriginMs: number | null,
+  xAxisName = 'Elapsed hours'
+): string {
+  return xMode === 'clock' && clockOriginMs !== null ? 'Clock time' : xAxisName;
 }
 
 // ECharts computes log(0) for a nonpositive bound and for an axis with nothing drawable,
@@ -422,6 +440,9 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
   const safe = log ? logSafePanelSeries(metricPanelSeriesInputs(input)) : null;
   const plotted = safe ? safe.series : metricPanelSeriesInputs(input);
   const annotation = panelAnnotationSeries(input);
+  const yExtent = log
+    ? null
+    : niceExtent(input.yDomain ?? plottedValueExtent(plotted, input.xDomain));
 
   const labelStyle = {
     color: theme.axis,
@@ -460,10 +481,14 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       max: input.xDomain[1],
       // The domain is shared by the grid; nicing it would misalign the panels.
       scale: false,
-      splitNumber: 3,
+      splitNumber: 5,
       splitLine: { show: false },
       axisTick: { show: false },
       axisLine: { lineStyle: { color: theme.border } },
+      name: panelXAxisName(input.xMode, input.clockOriginMs, input.xAxisName),
+      nameLocation: 'middle',
+      nameGap: X_AXIS_NAME_GAP_PX,
+      nameTextStyle: { color: theme.axis, fontSize: AXIS_NAME_SIZE_PX },
       axisLabel: {
         ...labelStyle,
         hideOverlap: true,
@@ -494,18 +519,30 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
     },
     yAxis: {
       ...(log ? baseLogAxis() : baseValueAxis()),
-      ...(log ? logAxisExtent(input.yDomain, safe?.drawn ?? 0) : linearExtent(input.yDomain)),
+      ...(log ? logAxisExtent(input.yDomain, safe?.drawn ?? 0) : (yExtent ?? {})),
       splitNumber: 3,
       splitLine: { lineStyle: { color: theme.grid } },
       axisTick: { show: false },
       axisLine: { show: false },
+      // The panel heading names the metric; a dimensionless one has no axis title.
+      name: formatUnitSymbol(input.unit) ?? undefined,
+      nameLocation: 'end',
+      nameGap: Y_AXIS_NAME_GAP_PX,
+      nameTextStyle: {
+        color: theme.axis,
+        fontSize: AXIS_NAME_SIZE_PX,
+        align: 'right',
+        padding: [0, AXIS_LABEL_MARGIN_PX, 0, 0],
+      },
+      nameTruncate: { maxWidth: PANEL_Y_GUTTER_PX - AXIS_LABEL_MARGIN_PX },
       axisLabel: {
         ...labelStyle,
-        showMinLabel: false,
+        // A rounded minimum is a tick like any other; a log minimum is a data bound.
+        showMinLabel: yExtent !== null,
         formatter: (value: number) => formatMeasurementValue(value),
         // A label wider than the gutter must truncate visibly; clipping at the canvas
         // edge turns it into a different number.
-        width: PANEL_Y_GUTTER_PX - 8,
+        width: PANEL_Y_GUTTER_PX - AXIS_LABEL_MARGIN_PX,
         overflow: 'truncate',
       },
       axisPointer: { show: false },

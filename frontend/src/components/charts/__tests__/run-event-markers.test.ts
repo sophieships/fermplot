@@ -97,23 +97,30 @@ describe('runEventMarkers', () => {
 });
 
 describe('runEventMarkLine', () => {
-  it('draws one dashed line per event in the event colour, unanimated', () => {
+  const geometry = { xDomain: [0, 4] as const, plotWidthPx: 600 };
+
+  it('draws one thin solid rule per event in the event colour, unanimated', () => {
     const markLine = runEventMarkLine(
       runEventMarkers(fourUnitRun, EVENTS),
-      TEST_CHART_THEME
+      TEST_CHART_THEME,
+      geometry
     );
 
-    expect(markLine?.data).toEqual([
+    expect(markLine?.data).toMatchObject([
       { xAxis: 0, name: 'Inoculation' },
       { xAxis: 2, name: 'Feed start' },
     ]);
-    expect(markLine?.lineStyle).toMatchObject({ color: TEST_CHART_THEME.event, type: 'dashed' });
+    expect(markLine?.lineStyle).toMatchObject({
+      color: TEST_CHART_THEME.event,
+      type: 'solid',
+      width: 1,
+    });
     expect(markLine?.label).toMatchObject({ color: TEST_CHART_THEME.event });
     expect(markLine?.animation).toBe(false);
   });
 
   it('draws nothing at all when the run has no markers', () => {
-    expect(runEventMarkLine([], TEST_CHART_THEME)).toBeUndefined();
+    expect(runEventMarkLine([], TEST_CHART_THEME, geometry)).toBeUndefined();
   });
 });
 

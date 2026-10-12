@@ -93,10 +93,6 @@ describe('artifact evidence', () => {
       'Artifact run 0',
       'Artifact run 1',
     ]);
-    const chart = screen.getByRole('region', {
-      name: 'Chart: Synthetic artifact titer (g/L-artifact)',
-    });
-    expect(within(chart).getByText('Elapsed hours')).toBeInTheDocument();
   });
 
   it('drops a run from the chart when its legend entry is switched off', async () => {

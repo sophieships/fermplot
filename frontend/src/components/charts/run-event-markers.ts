@@ -3,6 +3,12 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { numericExtent } from '@/lib/numeric-extent';
 import { humanizeCode } from '@/lib/status';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
+import {
+  EVENT_LABEL_SIZE_PX,
+  eventLabelOption,
+  type PlotInsets,
+  placeEventLabels,
+} from './event-label-placement';
 
 // Run events as chart annotations: markers on the elapsed-hours axis and the series they ride.
 
@@ -13,7 +19,7 @@ export interface RunEventMarker {
   label: string;
 }
 
-function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
+export function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
   const times =
     data.unified_time.length > 0 ? data.unified_time : data.variables.flatMap((v) => v.times);
   return numericExtent(times);
@@ -44,19 +50,34 @@ export function runEventMarkers(
     .sort((left, right) => left.hours - right.hours);
 }
 
+/** Where the plot sits on the canvas, which the labels above it are placed against. */
+export interface EventLabelGeometry {
+  xDomain: readonly [number, number];
+  plotWidthPx: number;
+  insets?: PlotInsets;
+}
+
 export interface RunEventMarkLine {
   silent: true;
   symbol: 'none';
   animation: false;
-  lineStyle: { color: string; type: 'dashed'; width: number };
-  label: { show: true; formatter: string; color: string; position: 'insideEndTop'; rotate: number };
-  data: Array<{ xAxis: number; name: string }>;
+  lineStyle: { color: string; type: 'solid'; width: number; opacity: number };
+  label: { show: true; formatter: string; color: string; fontSize: number; opacity: number };
+  data: Array<{ xAxis: number; name: string; label: ReturnType<typeof eventLabelOption> }>;
 }
 
-/** The markLine for an event set, or undefined when there is nothing to mark. */
+// Below full strength: a rule spans the whole plot height, and at the series' own weight
+// it reads as data.
+const EVENT_RULE_OPACITY = 0.6;
+
+/**
+ * The markLine for an event set, or undefined when there is nothing to mark. The rules
+ * are drawn in the plot and their labels in the strip above it, so no label covers a curve.
+ */
 export function runEventMarkLine(
   markers: readonly RunEventMarker[],
-  theme: ChartTheme
+  theme: ChartTheme,
+  geometry: EventLabelGeometry
 ): RunEventMarkLine | undefined {
   if (markers.length === 0) return undefined;
 
@@ -64,15 +85,22 @@ export function runEventMarkLine(
     silent: true,
     symbol: 'none',
     animation: CHART_ANIMATION,
-    lineStyle: { color: theme.event, type: 'dashed', width: 1.5 },
+    lineStyle: { color: theme.event, type: 'solid', width: 1, opacity: EVENT_RULE_OPACITY },
+    // ECharts gives a markLine label its rule's opacity unless it has its own.
     label: {
       show: true,
       formatter: '{b}',
       color: theme.event,
-      position: 'insideEndTop',
-      rotate: 90,
+      fontSize: EVENT_LABEL_SIZE_PX,
+      opacity: 1,
     },
-    data: markers.map((marker) => ({ xAxis: marker.hours, name: marker.label })),
+    data: placeEventLabels(markers, geometry.xDomain, geometry.plotWidthPx, geometry.insets).map(
+      (placement) => ({
+        xAxis: placement.hours,
+        name: placement.label,
+        label: eventLabelOption(placement),
+      })
+    ),
   };
 }
 
@@ -100,9 +128,10 @@ export interface RunEventAnnotationSeries {
 
 export function runEventAnnotationSeries(
   markers: readonly RunEventMarker[],
-  theme: ChartTheme
+  theme: ChartTheme,
+  geometry: EventLabelGeometry
 ): RunEventAnnotationSeries | undefined {
-  const markLine = runEventMarkLine(markers, theme);
+  const markLine = runEventMarkLine(markers, theme, geometry);
   if (!markLine) return undefined;
 
   return {

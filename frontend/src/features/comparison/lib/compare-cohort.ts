@@ -167,25 +167,6 @@ export function panelSeriesNames(
   return names;
 }
 
-/** A y extent expanded to whole 1/2/5 × 10ⁿ tick steps, so the shared axis gets round labels. */
-export function niceExtent(extent: [number, number] | null, ticks = 3): [number, number] | null {
-  if (!extent) return null;
-  const [min, max] = extent;
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
-  if (min === max) {
-    // A flat series has no extent; 10% either side keeps it visible.
-    const pad = Math.abs(min) > 0 ? Math.abs(min) * 0.1 : 1;
-    return [min - pad, max + pad];
-  }
-  const rough = (max - min) / ticks;
-  const magnitude = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 5, 10]
-    .map((factor) => factor * magnitude)
-    .find((candidate) => candidate >= rough);
-  if (!step || !Number.isFinite(step)) return extent;
-  return [Math.floor(min / step) * step, Math.ceil(max / step) * step];
-}
-
 export interface CohortPanelInput {
   comparison: RunComparisonResponse;
   metricCodes: readonly string[];
@@ -287,11 +268,9 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
         excluded,
         converted: [],
         offline,
-        yDomain: niceExtent(
-          numericExtent(
-            series.flatMap((entry) =>
-              entry.samples.flatMap((sample) => (sample.value === null ? [] : [sample.value]))
-            )
+        yDomain: numericExtent(
+          series.flatMap((entry) =>
+            entry.samples.flatMap((sample) => (sample.value === null ? [] : [sample.value]))
           )
         ),
       };

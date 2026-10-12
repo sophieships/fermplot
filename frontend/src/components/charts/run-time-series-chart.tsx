@@ -51,6 +51,10 @@ interface RunTimeSeriesChartProps {
   onZoomChange?: (window: ChartWindow | null) => void;
   /** Keyed by the layout axis `id`; an axis this omits is linear (#803). */
   axisScales?: ReadonlyMap<AxisId, YAxisScale>;
+  /** Defaults to true. */
+  showLegend?: boolean;
+  /** Fixed x bounds; omitted, the axis fits the data. */
+  xDomain?: ChartWindow;
 }
 
 export function RunTimeSeriesChart({
@@ -61,13 +65,15 @@ export function RunTimeSeriesChart({
   events,
   onZoomChange,
   axisScales,
+  showLegend,
+  xDomain,
 }: RunTimeSeriesChartProps) {
   const theme = useChartTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
   const zoomRef = useRef(onZoomChange);
   zoomRef.current = onZoomChange;
-  const domain: ChartWindow = [
+  const domain: ChartWindow = xDomain ?? [
     data.unified_time[0] ?? 0,
     data.unified_time[data.unified_time.length - 1] ?? 0,
   ];
@@ -77,9 +83,10 @@ export function RunTimeSeriesChart({
     datazoom: (event: DataZoomEvent) => zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
   });
 
-  // A single axis is never measured: a rebuilt option resets the zoom, and its margins
-  // do not depend on the width. Counted as drawn, since `hidden` can leave one axis.
-  const needsWidth = drawnAxes(layout).length > 1;
+  // A single axis without events is never measured: a rebuilt option resets the zoom, and
+  // its margins do not depend on the width; event labels are placed against it. Counted as
+  // drawn, since `hidden` can leave one axis.
+  const needsWidth = drawnAxes(layout).length > 1 || (events?.length ?? 0) > 0;
 
   useEffect(() => {
     const element = containerRef.current;
@@ -108,6 +115,8 @@ export function RunTimeSeriesChart({
         overlay,
         events,
         axisScales,
+        showLegend,
+        xDomain,
       })
     : null;
 

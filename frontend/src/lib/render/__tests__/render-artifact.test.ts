@@ -124,6 +124,9 @@ describe('timeseries rendering', () => {
     }
     const anchored = renderArtifact(SeriesPayloadSchema.parse(document), 'Titer', options);
     expect(anchored.charts[0].xAxisLabel).toBe('Hours from inoculation');
+    expect(artifactChartOption(anchored.charts[0], options).xAxis).toMatchObject({
+      name: 'Hours from inoculation',
+    });
   });
 
   it('prints one timestamp per row and elapsed hours to two decimals', () => {

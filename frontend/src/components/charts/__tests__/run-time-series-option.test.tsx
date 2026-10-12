@@ -71,12 +71,16 @@ function optionFor(
     theme?: ChartTheme;
     width?: number | null;
     axisScales?: ReadonlyMap<AxisId, YAxisScale>;
+    showLegend?: boolean;
+    xDomain?: [number, number];
   } = {}
 ): RunTimeSeriesOption {
   return buildRunTimeSeriesOption(data, defaultAxisAssignment(data.variables), {
     theme: overrides.theme ?? TEST_CHART_THEME,
     width: overrides.width ?? null,
     axisScales: overrides.axisScales,
+    showLegend: overrides.showLegend,
+    xDomain: overrides.xDomain,
   });
 }
 
@@ -635,6 +639,40 @@ function leftAxisTickLabels(container: HTMLElement): number[] {
     .filter((value) => Number.isFinite(value));
 }
 
+function renderedTexts(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('text')].map((text) => text.textContent ?? '');
+}
+
+describe('buildRunTimeSeriesOption caller controls (#586)', () => {
+  it('names every series in a legend by default, and in none when the caller names them', () => {
+    const withLegend = optionFor(fourUnitRun, { width: RENDER_WIDTH });
+    const names = (withLegend.legend as { data: string[] }).data;
+    const shown = renderedTexts(renderExpectingNoMissingModules(withLegend));
+    const hidden = renderedTexts(
+      renderExpectingNoMissingModules(
+        optionFor(fourUnitRun, { width: RENDER_WIDTH, showLegend: false })
+      )
+    );
+
+    expect(names).toHaveLength(4);
+    for (const name of names) {
+      const count = (texts: string[]) => texts.filter((text) => text === name).length;
+      expect(count(shown)).toBe(count(hidden) + 1);
+    }
+  });
+
+  it('ends the x axis at the hour the caller gives, not at the next round number', () => {
+    const fitted = renderedTexts(renderExpectingNoMissingModules(optionFor(singleUnitRun)));
+    const fixed = renderedTexts(
+      renderExpectingNoMissingModules(optionFor(singleUnitRun, { xDomain: [0, 64] }))
+    );
+
+    expect(fitted).not.toContain('64');
+    expect(fixed).toContain('64');
+    expect(fixed).not.toContain('70');
+  });
+});
+
 describe('buildRunTimeSeriesOption value extents', () => {
   it('scales the axis to the data rather than to zero', () => {
     const container = renderExpectingNoMissingModules(optionFor(narrowBandRun, { width: 1200 }));
@@ -749,9 +787,7 @@ describe('formatRunTooltip', () => {
 
 function eventPaths(container: HTMLElement): SVGPathElement[] {
   return [...container.querySelectorAll('path')].filter(
-    (path) =>
-      path.getAttribute('stroke') === TEST_CHART_THEME.event &&
-      path.getAttribute('stroke-dasharray') !== null
+    (path) => path.getAttribute('stroke') === TEST_CHART_THEME.event
   );
 }
 

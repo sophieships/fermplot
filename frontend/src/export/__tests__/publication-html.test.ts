@@ -147,13 +147,14 @@ describe('static publication HTML', () => {
     const svg = rendered.html.match(/<svg [\s\S]*?<\/svg>/)?.[0] ?? '';
     const paths = [...svg.matchAll(/<path d="([^"]+)"[^>]+stroke-width="1.5"/g)];
     expect(paths).toHaveLength(2);
+    // The plot spans y 32–284 px of the 320 px canvas, and values up to 10 get a 0–12 axis.
     paths.forEach((path, seriesIndex) => {
       const points = [...path[1].matchAll(/[ML]([\d.]+) ([\d.]+)/g)];
       expect(points).toHaveLength(3);
       points.forEach((point, index) => {
         expect(Number(point[1])).toBeCloseTo(44 + payload.series[seriesIndex].times[index] * 486);
         expect(Number(point[2])).toBeCloseTo(
-          302 - payload.series[seriesIndex].values[index] * 24.5
+          284 - payload.series[seriesIndex].values[index] * 21
         );
       });
     });

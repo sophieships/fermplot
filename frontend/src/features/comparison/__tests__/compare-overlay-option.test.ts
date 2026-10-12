@@ -81,6 +81,7 @@ function optionFor(
     clockOriginMs: null,
     eventBands,
     theme,
+    plotWidthPx: 900,
   });
 }
 
@@ -298,7 +299,7 @@ describe('buildCompareOverlayOption', () => {
     ).toBe(false);
   });
 
-  it('spans the union of both panels on a shared axis', () => {
+  it('spans the union of both panels on a shared axis, rounded out above the maximum', () => {
     const option = optionFor([
       panel({ yDomain: [0, 4] }),
       panel({ code: 'dcw', name: 'Dry Cell Weight', yDomain: [-2, 30] }),
@@ -306,7 +307,30 @@ describe('buildCompareOverlayOption', () => {
     const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
 
     expect(axes).toHaveLength(1);
-    expect(axes[0]).toMatchObject({ min: -2, max: 30 });
+    expect(axes[0]).toMatchObject({ min: -10, max: 40, interval: 10 });
+  });
+
+  it('puts the second axis on as many round steps as the first, so they share gridlines', () => {
+    const option = optionFor([
+      panel({ yDomain: [0, 4] }),
+      panel({ code: 'ph', name: 'Acidity', unit: null, yDomain: [6.5, 7.3] }),
+    ]);
+    const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
+
+    expect(axes).toHaveLength(2);
+    expect(axes[0]).toMatchObject({ min: 0, max: 5, interval: 1, splitLine: { show: true } });
+    expect(axes[1]).toMatchObject({ min: 6.4, max: 7.4, interval: 0.2, splitLine: { show: false } });
+  });
+
+  it('names the x axis after the frame and each y axis after its unit', () => {
+    const option = optionFor([
+      panel(),
+      panel({ code: 'ph', name: 'Acidity', unit: null, yDomain: [6.5, 7.3] }),
+    ]);
+    const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
+
+    expect(option.xAxis).toMatchObject({ name: 'Elapsed hours' });
+    expect(axes.map((axis) => axis?.name)).toEqual(['g/L', undefined]);
   });
 });
 
@@ -320,7 +344,9 @@ describe('overlay event bands', () => {
       induction
     );
 
-    expect(eventMarkLinesOf(option)).toEqual([{ xAxis: 10, name: 'Induction' }]);
+    expect(eventMarkLinesOf(option)).toMatchObject([
+      { xAxis: 10, name: 'Induction', label: { position: 'end' } },
+    ]);
   });
 
   it('draws no bands when no plotted metric can carry run annotations', () => {

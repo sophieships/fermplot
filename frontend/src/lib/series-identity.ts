@@ -1,4 +1,5 @@
-import type { ObservationOrigin, SeriesDescriptor } from './validation/series.schema';
+import { humanizeCode } from './status';
+import type { ObservationOrigin, SeriesDescriptor, SeriesFrame } from './validation/series.schema';
 
 export function descriptorIdentity(descriptor: SeriesDescriptor): string {
   const { acquisition, ...meaning } = descriptor;
@@ -65,6 +66,15 @@ export function seriesCoordinateLabel(descriptor: SeriesDescriptor): string {
   if (origin.kind === 'sample_collection') return 'Sample-relative hours';
   if (origin.kind === 'manual_entry') return 'Manual-entry hours';
   return 'Native hours · no persisted run origin';
+}
+
+/** What the x axis measures, in the reader's words rather than the stored frame. */
+export function frameAxisName(frame: SeriesFrame, anchorEventType: string | null): string {
+  if (frame === 'absolute') return 'Clock time';
+  if (frame === 'anchor_relative' && anchorEventType) {
+    return `Hours from ${(humanizeCode(anchorEventType) || anchorEventType).toLowerCase()}`;
+  }
+  return 'Elapsed hours';
 }
 
 export function seriesClockOriginMs(descriptor: SeriesDescriptor): number | null {
