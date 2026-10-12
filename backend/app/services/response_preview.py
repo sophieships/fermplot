@@ -255,6 +255,7 @@ def preview_refusal(code: str) -> HTTPException:
         "preview_capability_disabled": 409,
         "preview_plan_changed": 409,
         "preview_context_changed": 409,
+        "preview_catalogue_changed": 409,
         "preview_containment_unproven": 503,
     }.get(code, 500)
     return HTTPException(
