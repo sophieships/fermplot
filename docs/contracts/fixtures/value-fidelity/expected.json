@@ -122,7 +122,7 @@
                 "quality": "suspect",
                 "time_hours": 0.5,
                 "ts_utc": null,
-                "value": -2.5
+                "value": 7.0
               },
               {
                 "quality": "good",
@@ -174,7 +174,7 @@
                 "quality": "suspect",
                 "time_hours": 0.5,
                 "ts_utc": null,
-                "value": 0.001
+                "value": 0.25
               },
               {
                 "quality": "good",
@@ -288,7 +288,7 @@
           "row_index": 4,
           "time_hours": 0.5,
           "ts_utc": null,
-          "value_numeric": -2.5,
+          "value_numeric": 7.0,
           "variable": "Glucose (g/L)"
         },
         {
@@ -328,7 +328,7 @@
           "row_index": 4,
           "time_hours": 0.5,
           "ts_utc": null,
-          "value_numeric": 0.001,
+          "value_numeric": 0.25,
           "variable": "OD 600"
         },
         {
@@ -389,8 +389,7 @@
             {
               "message": "Another row reports this metric at the same relative time",
               "params": {
-                "row_count": 2,
-                "time_hours": 0.5
+                "row_count": 2
               },
               "rule": "duplicate_timestamp",
               "severity": "warn"
@@ -417,20 +416,19 @@
         },
         {
           "original_unit": "g/L",
-          "original_value": -2.5,
+          "original_value": 7.0,
           "row_index": 4,
           "validation_flags": [
             {
               "message": "Another row reports this metric at the same relative time",
               "params": {
-                "row_count": 2,
-                "time_hours": 0.5
+                "row_count": 2
               },
               "rule": "duplicate_timestamp",
               "severity": "warn"
             }
           ],
-          "value_numeric": -2.5,
+          "value_numeric": 7.0,
           "variable": "Glucose (g/L)"
         },
         {
@@ -449,8 +447,7 @@
             {
               "message": "Another row reports this metric at the same relative time",
               "params": {
-                "row_count": 2,
-                "time_hours": 0.5
+                "row_count": 2
               },
               "rule": "duplicate_timestamp",
               "severity": "warn"
@@ -477,20 +474,19 @@
         },
         {
           "original_unit": null,
-          "original_value": 0.001,
+          "original_value": 0.25,
           "row_index": 4,
           "validation_flags": [
             {
               "message": "Another row reports this metric at the same relative time",
               "params": {
-                "row_count": 2,
-                "time_hours": 0.5
+                "row_count": 2
               },
               "rule": "duplicate_timestamp",
               "severity": "warn"
             }
           ],
-          "value_numeric": 0.001,
+          "value_numeric": 0.25,
           "variable": "OD 600"
         },
         {
@@ -509,8 +505,7 @@
             {
               "message": "Another row reports this metric at the same relative time",
               "params": {
-                "row_count": 2,
-                "time_hours": 0.5
+                "row_count": 2
               },
               "rule": "duplicate_timestamp",
               "severity": "warn"
@@ -543,8 +538,7 @@
             {
               "message": "Another row reports this metric at the same relative time",
               "params": {
-                "row_count": 2,
-                "time_hours": 0.5
+                "row_count": 2
               },
               "rule": "duplicate_timestamp",
               "severity": "warn"
@@ -586,8 +580,8 @@
         {
           "row_index": 4,
           "time_raw": "0.5",
-          "value_numeric": -2.5,
-          "value_raw": "-2.5",
+          "value_numeric": 7.0,
+          "value_raw": "7",
           "variable": "Glucose (g/L)"
         },
         {
@@ -621,8 +615,8 @@
         {
           "row_index": 4,
           "time_raw": "0.5",
-          "value_numeric": 0.001,
-          "value_raw": "1e-3",
+          "value_numeric": 0.25,
+          "value_raw": "0.25",
           "variable": "OD 600"
         },
         {
@@ -710,7 +704,7 @@
             "values": [
               0.001,
               -2.5,
-              -2.5,
+              7.0,
               123456.789012,
               0.1
             ],
@@ -747,7 +741,7 @@
             "values": [
               0.1,
               0.001,
-              0.001,
+              0.25,
               -2.5,
               123456.789012
             ],
