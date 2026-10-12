@@ -339,7 +339,7 @@ def test_list_ingestions_reports_what_each_job_landed(workspace_enforcement):
     failed["file_id"] = initial["file_id"]
     failed["job"].step_details = {"curate": {"rows_curated": 0}}
     assay["job"].step_details = {
-        "assay_ingest": {"samples_created": 3, "assay_results_created": 8},
+        "assay_ingest": {"rows_parsed": 8, "samples_created": 3, "assay_results_created": 8},
         "result": {"rows_processed": 8},
     }
     rows = [initial, replacement, failed, assay, pending]
@@ -348,6 +348,36 @@ def test_list_ingestions_reports_what_each_job_landed(workspace_enforcement):
     assert [jobs[str(row["job"].id)].row_count for row in rows] == [1204, 17, 0, None, None]
     assay_job = jobs[str(assay["job"].id)]
     assert (assay_job.samples_created, assay_job.assay_results_created, assay_job.rows_processed) == (3, 8, 8)
+
+
+def test_list_ingestions_counts_a_job_without_a_worker_result(workspace_enforcement, api_client):
+    workspace_id = uuid4()
+    corpus = _row(workspace_id)
+    corpus["job"].step_details = {
+        "parse": {"total_rows": 240},
+        "normalize": {},
+        "validate": {},
+        "curate": {"rows_curated": 1920},
+    }
+    stopped_before_curate = _row(workspace_id, status="failed")
+    stopped_before_curate["job"].step_details = {"parse": {"total_rows": 240}}
+    viewer = _viewer(workspace_id)
+    client = api_client(
+        principal=viewer,
+        authorization=viewer,
+        db=_FakeIngestionListDB([corpus, stopped_before_curate]),
+        lifespan=False,
+    )
+
+    response = client.get("/api/ingestions")
+
+    assert response.status_code == 200, response.text
+    counters = ("row_count", "rows_processed", "samples_created", "assay_results_created")
+    jobs = {job["id"]: tuple(job[name] for name in counters) for job in response.json()["jobs"]}
+    assert jobs == {
+        str(corpus["job"].id): (1920, 240, None, None),
+        str(stopped_before_curate["job"].id): (None, None, None, None),
+    }
 
 
 def test_list_ingestions_paginates_newest_first(workspace_enforcement):

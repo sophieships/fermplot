@@ -35,7 +35,11 @@ from app.schemas.ingestion import (
 )
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
-from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from app.workers.ingestion import (
+    IngestionWorker,
+    enqueue_reprocess_job,
+    processed_row_count,
+)
 from app.workers.retry_policy import policy_for
 
 logger = logging.getLogger(__name__)
@@ -232,14 +236,15 @@ def _job_counts(job: IngestionJob) -> dict[str, int | None]:
     details = job.step_details or {}
     fields = {
         "row_count": ("curate", "rows_curated"),
-        "rows_processed": ("result", "rows_processed"),
         "samples_created": ("assay_ingest", "samples_created"),
         "assay_results_created": ("assay_ingest", "assay_results_created"),
     }
-    return {
+    counts = {
         field: details.get(step, {}).get(counter)
         for field, (step, counter) in fields.items()
     }
+    counts["rows_processed"] = processed_row_count(details)
+    return counts
 
 
 @router.get(
