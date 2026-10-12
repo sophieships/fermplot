@@ -25,7 +25,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/endpoints/screening-imports', () => ({
   screeningImportsAPI: { preview: vi.fn(), commit: vi.fn(), batch: vi.fn(), result: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/screening-imports')>);
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
