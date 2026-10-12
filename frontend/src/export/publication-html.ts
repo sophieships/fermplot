@@ -10,6 +10,7 @@ import {
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import type { ChartTheme } from '@/lib/chart-theme';
+import { formulaSafe } from '@/lib/csv-safety';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { artifactChartOption } from '@/lib/render/artifact-chart-option';
 import type {
@@ -95,11 +96,6 @@ const RENDER_OPTIONS: RenderOptions = {
   theme: PUBLICATION_CHART_THEME,
 };
 
-// Mirrors backend/app/services/csv_safety.py: TAB and CR trigger because a reader that
-// trims them evaluates what follows; a plain number is never prefixed.
-const FORMULA_TRIGGERS = new Set(['=', '+', '-', '@', '\t', '\r']);
-const PLAIN_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-
 export function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')
@@ -107,15 +103,6 @@ export function escapeHtml(text: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
-}
-
-/** Prefix text a spreadsheet would evaluate, so a copied table cannot run a formula. */
-export function formulaSafe(text: string): string {
-  const probe = text.replace(/^ +/, '');
-  if (FORMULA_TRIGGERS.has(probe[0] ?? '') && !PLAIN_NUMBER.test(probe.trimEnd())) {
-    return `'${text}`;
-  }
-  return text;
 }
 
 function text(value: string): string {

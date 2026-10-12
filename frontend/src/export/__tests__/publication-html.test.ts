@@ -3,7 +3,6 @@ import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { manifestFixture as uiManifestFixture } from '@/features/reports/__tests__/report-test-fixtures';
 import {
   escapeHtml,
-  formulaSafe,
   PUBLICATION_PROFILE,
   renderPublicationHtml,
 } from '../publication-html';
@@ -248,14 +247,7 @@ describe('hostile narrative and labels', () => {
     expect(html).not.toMatch(/\s(src|href)=/i);
   });
 
-  it('prefixes formula-leading text and leaves numbers alone', () => {
-    expect(formulaSafe('=SUM(A1:A9)')).toBe("'=SUM(A1:A9)");
-    expect(formulaSafe('  @cmd')).toBe("'  @cmd");
-    expect(formulaSafe('\t-5')).toBe("'\t-5");
-    expect(formulaSafe('-1.5e3')).toBe('-1.5e3');
-    expect(formulaSafe('+42')).toBe('+42');
-    expect(formulaSafe('-inf')).toBe("'-inf");
-    expect(formulaSafe('plain text')).toBe('plain text');
+  it('prefixes formula-leading text in rendered narrative', () => {
     const html = renderPublicationHtml(withMarkdownText('=HYPERLINK("x")')).html;
     expect(html).toContain('&#39;=HYPERLINK(&quot;x&quot;)');
   });
