@@ -1168,6 +1168,52 @@ def test_failed_synchronous_remap_cannot_mutate_after_response(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("operation", ["apply", "reverse"])
+def test_failed_remap_reprocess_keeps_internal_exception_text_private(
+    requires_postgres, client, monkeypatch, tmp_path, operation,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    api_key = f"remap-leak-{uuid4()}"
+    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
+    headers = {"X-Api-Key": api_key}
+    source_id, run_id = payload["data_source_id"], payload["run_id"]
+    leaked_path = f"/srv/fermplot/uploads/{source_id}/curation-reprocess.csv"
+    remap_path = f"/api/curation/data-sources/{source_id}/columns/remap-metric"
+    remap_body = {
+        "column_name": "pH", "measurement_type_code": "temperature", "reason": "Probe identity",
+    }
+    if operation == "reverse":
+        applied = client.post(remap_path, json=remap_body, headers=headers)
+        assert applied.status_code == 200, applied.text
+        path, body = (
+            f"/api/curation/actions/{applied.json()['id']}/reverse",
+            {"reason": "Restore the pH mapping"},
+        )
+    else:
+        path, body = remap_path, remap_body
+
+    def fail_reprocess(pipeline, *args, **kwargs):
+        raise FileNotFoundError(leaked_path)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(IngestionPipeline, "reprocess", fail_reprocess)
+        response = client.post(path, json=body, headers=headers)
+
+    assert response.status_code == 500
+    assert response.json()["detail"]["status"] == "failed"
+    listed = client.get(f"/api/runs/{run_id}/curation-actions", headers=headers)
+    assert listed.status_code == 200, listed.text
+    failed = [item for item in listed.json()["actions"] if item["status"] == "failed"]
+    assert len(failed) == 1
+    with SessionLocal() as db:
+        stored = db.get(CurationAction, UUID(failed[0]["id"]))
+        job = db.get(IngestionJob, UUID(stored.after_state["reprocess_job"]["id"]))
+        assert stored.after_state["error"]["type"] == "FileNotFoundError"
+        for exposed in (response.text, listed.text, str(stored.after_state), job.error_message):
+            assert leaked_path not in exposed
+
+
+@pytest.mark.integration
 def test_concurrent_remap_requests_replay_one_action_and_revision(
     requires_postgres, client, monkeypatch, tmp_path,
 ):

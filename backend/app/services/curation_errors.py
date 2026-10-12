@@ -42,6 +42,10 @@ class RemapMetricError(CurationError):
     def __init__(self, message: str, action: CurationAction):
         super().__init__(message)
         self.action = action
+        # The HTTP handler runs after the request session closes and expires the action.
+        self.action_id = action.id
+        self.action_type = action.action_type
+        self.action_status = action.status
 
 
 class SynchronousRemapError(CurationError):

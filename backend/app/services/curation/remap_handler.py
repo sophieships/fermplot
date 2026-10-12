@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -49,8 +50,13 @@ from app.services.curation_errors import (
     CurationValidationError,
     RemapMetricError,
 )
+from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.unit_resolution import load_unit_resolver
+
+logger = logging.getLogger(__name__)
+
+REPROCESS_FAILED_MESSAGE = safe_failure_message("remap_metric_reprocess_failed", {})
 
 
 @dataclass(frozen=True)
@@ -161,16 +167,16 @@ class RemapHandler:
             if job is None:
                 self._db.rollback()
             restore_mapping_state(mapping, before_mapping)
+            logger.exception("remap_metric reprocess failed for mapping %s", mapping.id)
             failed_job = self._record_failed_reprocess_job(
                 mapping,
                 ctx=ctx,
-                error=exc,
                 job=job,
                 current_step="remap_metric",
             )
             error: ErrorSnapshot = {
                 "type": type(exc).__name__,
-                "message": str(exc),
+                "message": REPROCESS_FAILED_MESSAGE,
             }
             failed_before_state: RemapBeforeState = {
                 "mapping": before_mapping,
@@ -208,7 +214,7 @@ class RemapHandler:
                 log_event_fn=self._log_event,
             )
             raise RemapMetricError(
-                f"remap_metric failed during reprocess: {exc}",
+                REPROCESS_FAILED_MESSAGE,
                 failed_action,
             ) from exc
 
@@ -282,16 +288,16 @@ class RemapHandler:
             restore_mapping_state(mapping, current_mapping)
             action.status = original_status
             action.reversed_by_action_id = original_reversed_by_action_id
+            logger.exception("reverse remap_metric reprocess failed for mapping %s", mapping.id)
             failed_job = self._record_failed_reprocess_job(
                 mapping,
                 ctx=ctx,
-                error=exc,
                 job=job,
                 current_step="reverse_remap",
             )
             error: ErrorSnapshot = {
                 "type": type(exc).__name__,
-                "message": str(exc),
+                "message": REPROCESS_FAILED_MESSAGE,
             }
             failed_before_state: ReverseRemapBeforeState = {"mapping": current_mapping}
             failed_after_state: ReverseRemapFailedAfterState = {
@@ -322,7 +328,7 @@ class RemapHandler:
                 log_event_fn=self._log_event,
             )
             raise RemapMetricError(
-                f"reverse remap_metric failed during reprocess: {exc}",
+                REPROCESS_FAILED_MESSAGE,
                 failed_reversal,
             ) from exc
 
@@ -436,7 +442,6 @@ class RemapHandler:
         mapping: MetricMapping,
         *,
         ctx: AuditContext,
-        error: Exception,
         job: IngestionJob | None = None,
         current_step: str = "remap_metric",
     ) -> IngestionJob:
@@ -450,7 +455,7 @@ class RemapHandler:
             self._db.add(job)
         job.status = "failed"
         job.current_step = current_step
-        job.error_message = str(error)
+        job.error_message = REPROCESS_FAILED_MESSAGE
         job.error_detail = {
             "code": "remap_metric_reprocess_failed",
             "mapping_id": str(mapping.id),

@@ -337,7 +337,9 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
     assert action.action_type == "remap_metric"
     assert action.status == "failed"
     assert action.after_state["reprocess_job"]["status"] == "failed"
-    assert action.after_state["error"]["message"] == "source file missing"
+    assert action.after_state["error"]["type"] == "RuntimeError"
+    assert "source file missing" not in str(action.after_state)
+    assert "source file missing" not in str(exc_info.value)
     assert action.after_state["mapping"]["measurement_type_code"] == "old_metric"
     failed_job_id = UUID(action.after_state["reprocess_job"]["id"])
     failed_job = fixture.db.jobs[failed_job_id]
