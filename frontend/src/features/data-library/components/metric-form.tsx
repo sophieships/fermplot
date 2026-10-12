@@ -107,9 +107,9 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     }
 
     const molarValue = parseFiniteNumber(molarMass);
-    if (molarMass.trim() && (molarValue === null || molarValue < 0)) {
+    if (molarMass.trim() && (molarValue === null || molarValue <= 0)) {
       newErrors.molarMass =
-        molarValue === null ? 'Molar mass must be a number' : 'Molar mass must be positive';
+        molarValue === null ? 'Molar mass must be a number' : 'Molar mass must be greater than 0';
     }
 
     const minVal = parseFiniteNumber(validationMin);

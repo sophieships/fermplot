@@ -6,6 +6,7 @@ import {
   metricsAPI,
 } from '@/lib/api/endpoints/metrics';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 
 function getErrorMessage(error: unknown, action: string): string {
   if (isAPIError(error)) {
@@ -13,15 +14,13 @@ function getErrorMessage(error: unknown, action: string): string {
       case 401:
         return 'Your session has expired. Please log in again.';
       case 403:
-        return 'Admin access required. Please check your admin token.';
+        return 'Only a platform administrator can change metrics.';
       case 404:
         return 'Metric not found. It may have been deleted.';
       case 409:
         return 'A metric with this code already exists.';
       case 422:
-        return (
-          (error.body as { detail?: string })?.detail || 'Invalid data. Please check your inputs.'
-        );
+        return getApiErrorMessage(error);
     }
   }
   if (isNetworkError(error)) return 'Network error. Please check your connection.';
