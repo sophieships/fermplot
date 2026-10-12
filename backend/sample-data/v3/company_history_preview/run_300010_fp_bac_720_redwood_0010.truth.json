@@ -1,38 +1,38 @@
 {
   "anomaly_profile": "normal",
   "balance": {
-    "base_volume_l": 0.11252,
-    "carbon_biomass_mol": 1.17374,
+    "base_volume_l": 0.11254,
+    "carbon_biomass_mol": 1.17595,
     "carbon_closure_fraction": 0.0,
-    "carbon_co2_mol": 4.55026,
-    "carbon_input_mol": 7.15779,
-    "carbon_product_mol": 0.21343,
+    "carbon_co2_mol": 4.55592,
+    "carbon_input_mol": 7.16667,
+    "carbon_product_mol": 0.21362,
     "carbon_residual_mol": {
-      "acetate": 0.06208,
-      "acetoin": 0.00565,
-      "glucose": 0.09677,
-      "lysate": 0.53334,
-      "peptides": 0.13468,
-      "protease": 0.01173
+      "acetate": 0.06203,
+      "acetoin": 0.00561,
+      "glucose": 0.09676,
+      "lysate": 0.53391,
+      "peptides": 0.13485,
+      "protease": 0.01174
     },
-    "carbon_sampled_mol": 0.37611,
+    "carbon_sampled_mol": 0.37629,
     "clean_trajectory_carbon_audit": {
-      "accounted_carbon_mol": 7.157785,
-      "biomass_carbon_mol": 1.173743,
-      "byproduct_carbon_mol": 0.685391,
+      "accounted_carbon_mol": 7.166675,
+      "biomass_carbon_mol": 1.175953,
+      "byproduct_carbon_mol": 0.686112,
       "closure_fraction": 0.0,
-      "input_carbon_mol": 7.157785,
-      "offgas_co2_carbon_mol": 4.550256,
-      "product_carbon_mol": 0.213432,
-      "residual_substrate_carbon_mol": 0.158856,
-      "sampled_carbon_mol": 0.376108
+      "input_carbon_mol": 7.166675,
+      "offgas_co2_carbon_mol": 4.555918,
+      "product_carbon_mol": 0.213619,
+      "residual_substrate_carbon_mol": 0.158786,
+      "sampled_carbon_mol": 0.376287
     },
-    "evaporated_volume_l": 0.010892118241691586,
+    "evaporated_volume_l": 0.010894400146719203,
     "evaporation_fraction_per_h": 0.0001,
     "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
-    "gas_closure_fraction": 0.02803,
+    "gas_closure_fraction": 0.03161,
     "initial_working_volume_l": 1.2,
-    "maximum_working_volume_l": 1.3713702981411389,
+    "maximum_working_volume_l": 1.371923402807278,
     "sampled_volume_l": 0.296,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
     "vessel_capacity_l": 2.0,
@@ -52,7 +52,7 @@
     {
       "description": "Nitrogen limitation production transition",
       "event_type": "production_start",
-      "time_hours": 20.348
+      "time_hours": 20.356
     },
     {
       "description": "Harvest",
@@ -101,14 +101,14 @@
       "start_time_hours": 0.0
     },
     {
-      "end_time_hours": 20.348,
+      "end_time_hours": 20.356,
       "phase_type": "feed",
       "start_time_hours": 11.332
     },
     {
       "end_time_hours": 84.0,
       "phase_type": "production",
-      "start_time_hours": 20.348
+      "start_time_hours": 20.356
     }
   ],
   "planned_conditions": {
@@ -127,13 +127,13 @@
   "recipe": "fp-bac-720_redwood_0010",
   "recorded_conditions": {
     "clone": "parent",
-    "do_setpoint_percent": 32.7,
-    "feed_rate_g_l_h": 1.869,
+    "do_setpoint_percent": 32.6,
+    "feed_rate_g_l_h": 1.872,
     "feed_start_h": 11.332,
     "inoculum_density": 0.0322,
     "medium": "M1",
     "ph_setpoint": 6.997,
-    "production_start_h": 20.348,
+    "production_start_h": 20.356,
     "temperature_c": 37.0
   },
   "sample_times_h": [
@@ -234,23 +234,23 @@
       2.6,
       10.8
     ],
-    "final_acetate_g_per_L": 1.367,
+    "final_acetate_g_per_L": 1.366,
     "lag_h": 1.791,
     "max_acetate_g_per_L": 3.28,
     "max_co2_offgas_percent": 4.08,
-    "max_dcw_g_per_L": 23.884,
-    "max_protease_au_per_ml": 2.8829,
+    "max_dcw_g_per_L": 23.897,
+    "max_protease_au_per_ml": 2.8849,
     "min_do_percent": 10.85,
     "mu_max_fit_1_per_h": 0.6189,
-    "nitrogen_limitation_h": 20.35,
-    "peak_our_mmol_per_l_h": 156.85,
+    "nitrogen_limitation_h": 20.36,
+    "peak_our_mmol_per_l_h": 156.86,
     "rq_mean_batch": 1.126,
     "rq_mean_feed": 1.012,
     "rq_mean_production": 1.015,
     "sample_count": 38,
-    "titer_loss_after_peak_fraction": 0.1378,
-    "titer_peak_g_per_L": 4.056,
-    "titer_peak_h": 58.65
+    "titer_loss_after_peak_fraction": 0.1379,
+    "titer_peak_g_per_L": 4.058,
+    "titer_peak_h": 58.5
   },
   "site": "Redwood City PD",
   "tags": [
@@ -261,14 +261,14 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
-    "Yxs_observed_g_per_g": 0.1362,
-    "final_product_g_per_L": 3.497,
+    "Yxs_observed_g_per_g": 0.1363,
+    "final_product_g_per_L": 3.499,
     "max_acetate_g_per_L": 3.28,
-    "max_dcw_g_per_L": 23.884,
+    "max_dcw_g_per_L": 23.897,
     "max_foam_proxy": 0.229,
-    "max_protease_AU_per_mL": 2.8829,
-    "nitrogen_limitation_h": 20.35,
-    "peak_product_g_per_L": 4.056,
-    "productivity_g_per_L_per_h": 0.0416
+    "max_protease_AU_per_mL": 2.8849,
+    "nitrogen_limitation_h": 20.36,
+    "peak_product_g_per_L": 4.058,
+    "productivity_g_per_L_per_h": 0.0417
   }
 }

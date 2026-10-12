@@ -649,12 +649,18 @@ def _kla(config: ReactorConfig, state: State, viscosity_factor: float) -> float:
 
 
 def _apply_cascade(config: ReactorConfig, state: State) -> None:
-    """Map the controller output onto agitation steps, airflow, then O2 enrichment."""
+    """Map the controller output onto agitation steps, airflow, then O2 enrichment.
+
+    When the agitation range is not a whole number of steps, the last step up to the
+    maximum is shorter: the motor never runs above its configured maximum.
+    """
     u = state.controller_u
     span = config.agitation_max_rpm - config.agitation_min_rpm
     target = config.agitation_min_rpm + span * min(u, 0.5) / 0.5
     steps = round((target - config.agitation_min_rpm) / config.agitation_step_rpm)
-    state.agitation_rpm = config.agitation_min_rpm + steps * config.agitation_step_rpm
+    state.agitation_rpm = min(
+        config.agitation_min_rpm + steps * config.agitation_step_rpm, config.agitation_max_rpm
+    )
     air_span = config.airflow_max_vvm - config.airflow_min_vvm
     air_u = max(0.0, min(u - 0.5, 0.3)) / 0.3
     state.airflow_vvm = round((config.airflow_min_vvm + air_span * air_u) / 0.01) * 0.01

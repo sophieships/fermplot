@@ -260,19 +260,26 @@ class BacillusFamily:
         held in live cells and intact protein minus what left in samples. Lysis and product
         proteolysis therefore return their nitrogen to the pool, which is what the assay sees.
         """
-        held = self.assimilated_nitrogen_g_per_l(state) * state.v
+        return self._free_nitrogen_g(state, state.v) / max(state.v, 1e-9)
+
+    def _free_nitrogen_g(self, state: State, volume_l: float) -> float:
+        held = self.assimilated_nitrogen_g_per_l(state) * volume_l
         fed = state.feed_l.get("glucose_feed", 0.0) * NITROGEN_FEED_G_PER_L
-        mass = self.initial_nitrogen_g + fed - self.sampled_nitrogen_g - held
-        return max(mass, 0.0) / max(state.v, 1e-9)
+        return max(self.initial_nitrogen_g + fed - self.sampled_nitrogen_g - held, 0.0)
 
     def _account_for_samples(self, state: State) -> None:
-        """Charge nitrogen removed with sample volume to the ledger."""
+        """Charge nitrogen removed with sample volume to the ledger.
+
+        The ledger has not yet been debited for the withdrawn volume, so its free mass
+        is spread over the volume before withdrawal.
+        """
         removed = state.sampled_l - self._last_sampled_l
         if removed <= 0.0:
             return
         self._last_sampled_l = state.sampled_l
-        total = self.free_nitrogen_g_per_l(state) + self.assimilated_nitrogen_g_per_l(state)
-        self.sampled_nitrogen_g += total * removed
+        volume_before_l = state.v + removed
+        free = self._free_nitrogen_g(state, volume_before_l) / volume_before_l
+        self.sampled_nitrogen_g += (free + self.assimilated_nitrogen_g_per_l(state)) * removed
 
     def rates(self, state: State, ctx: Context) -> Rates:
         """Return specific rates for the current state."""
