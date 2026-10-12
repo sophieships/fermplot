@@ -12,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.models.core import IN_FLIGHT_JOB_STATUSES
 from app.models.domain import (
     DataSource,
     DataSourceKind,
@@ -27,7 +28,6 @@ from app.services.run_data_revisions import bump_run_data_revisions
 logger = logging.getLogger(__name__)
 
 DEFAULT_ACTOR = "reprocess-uploads"
-IN_FLIGHT_JOB_STATUSES = frozenset({"pending", "running"})
 
 
 class ReprocessUploadsError(RuntimeError):

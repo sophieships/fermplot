@@ -40,6 +40,8 @@ export function useMetrics({ isAdmin = false }: UseMetricsOptions = {}) {
         include_inactive: effectiveIncludeInactive,
         include_unreviewed: effectiveIncludeUnreviewed,
       }),
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === scopeKey ? previous : undefined,
   });
 
   const groupedMetrics = useMemo(

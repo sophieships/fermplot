@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatComparisonError } from '@/features/comparison/lib/comparison-errors';
 import type { ComparisonSnapshot } from '@/features/comparison/lib/comparison-provenance';
 import {
@@ -8,6 +8,7 @@ import {
   parseRunDataRevisionMessage,
   RUN_DATA_REVISION_CHANNEL,
 } from '@/features/runs/lib/run-data-revision-sync';
+import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import { isAPIError } from '@/lib/api/errors';
@@ -22,6 +23,10 @@ import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-optio
 
 // Rapid add/remove walks intermediate selections that can exhaust the comparison rate limit (#549).
 const COMPARISON_FETCH_DEBOUNCE_MS = 300;
+// Drawing a large comparison blocks the main thread for up to a second (#556), and edits made
+// while it is drawn arrive together once it finishes; a fetch inside this window after a chart
+// commit would send one of those intermediate selections.
+const COMPARISON_SETTLE_MS = 1000;
 
 export const CLOCK_ALIGNMENT_FALLBACK_NOTICE =
   'Clock time had no plottable timestamps in these runs, so this view fell back to elapsed hours from inoculation.';
@@ -93,10 +98,21 @@ export function useComparisonData(
 
     try {
       const discover = async () => {
-        const details = await Promise.all(runIds.map((runId) => runsAPI.get(runId, { signal: controller.signal })));
+        const [page, first] = await Promise.all([
+          runsAPI.list(
+            { ids: runIds, status: Object.values(RunStatus), limit: runIds.length, offset: 0 },
+            { signal: controller.signal }
+          ),
+          runsAPI.get(runIds[0], { signal: controller.signal }),
+        ]);
+        const revisions = new Map(page.runs.map((run) => [run.id, run.data_revision]));
         return {
-          expected_revisions: details.map((run) => ({ run_id: run.id, expected_data_revision: run.data_revision })),
-          expected_catalog_fingerprint: details[0].catalog_fingerprint,
+          expected_revisions: runIds.map((runId) => {
+            const revision = revisions.get(runId);
+            if (revision === undefined) throw new Error('One of the selected runs is no longer available.');
+            return { run_id: runId, expected_data_revision: revision };
+          }),
+          expected_catalog_fingerprint: first.catalog_fingerprint,
         };
       };
       let identity = pinned ? {
@@ -158,6 +174,13 @@ export function useComparisonData(
     }
   }, [runKey, metricKey, alignment, enabled, scopeKey, snapshotKey, showInvalidated]);
 
+  // A layout effect of this hook runs after the charts' own layout-phase updates below it, so
+  // the time it records is the end of the draw, not the start.
+  const committedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  useLayoutEffect(() => {
+    if (comparison) committedAtRef.current = Date.now();
+  }, [comparison]);
+
   const fetchedOnceRef = useRef(false);
   useEffect(() => {
     setComparison(null);
@@ -168,7 +191,8 @@ export function useComparisonData(
       return abortInFlight;
     }
     setLoading(enabled && runKey !== '');
-    const timer = setTimeout(() => void load(), COMPARISON_FETCH_DEBOUNCE_MS);
+    const settledIn = committedAtRef.current + COMPARISON_SETTLE_MS - Date.now();
+    const timer = setTimeout(() => void load(), Math.max(COMPARISON_FETCH_DEBOUNCE_MS, settledIn));
     return () => { clearTimeout(timer); abortInFlight(); };
   }, [load, enabled, runKey]);
 

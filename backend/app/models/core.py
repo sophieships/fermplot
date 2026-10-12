@@ -1879,6 +1879,9 @@ class AcquisitionSourceSegment(Base):
     )
 
 
+IN_FLIGHT_JOB_STATUSES = frozenset({"pending", "running"})
+
+
 class IngestionJob(Base):
     """Tracks a single ingestion pipeline execution for a data source.
 

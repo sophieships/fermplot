@@ -1,5 +1,5 @@
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -80,13 +80,22 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
   };
 }
 
-function renderPage(): RenderResult {
-  const client = createTestQueryClient();
+function renderPage(client: QueryClient = createTestQueryClient()): RenderResult {
   return render(<RunDetailPage />, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
   });
+}
+
+const experimentRunsKey = ['experiment', 'principal:workspace', 'E1', 'runs', {}];
+const otherWorkspaceRunsKey = ['experiment', 'principal:other', 'E1', 'runs', {}];
+
+function clientWithCachedRunListing(): QueryClient {
+  const client = createTestQueryClient();
+  client.setQueryData(experimentRunsKey, { runs: [{ id: runId, name: 'Run A' }], total: 1 });
+  client.setQueryData(otherWorkspaceRunsKey, { runs: [], total: 0 });
+  return client;
 }
 
 async function openActionsMenu(): Promise<ReturnType<typeof userEvent.setup>> {
@@ -139,6 +148,21 @@ describe('rename from run detail', () => {
       })
     );
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A renamed');
+  });
+
+  it('marks cached run listings in this workspace stale', async () => {
+    state.update.mockResolvedValue(run({ name: 'Run A renamed' }));
+    const client = clientWithCachedRunListing();
+    renderPage(client);
+    const user = await openActionsMenu();
+
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true)
+    );
+    expect(client.getQueryState(otherWorkspaceRunsKey)?.isInvalidated).toBe(false);
   });
 
   it('clears a description with null rather than an empty string', async () => {
@@ -210,6 +234,40 @@ describe('archive from run detail', () => {
       expect(state.archive).toHaveBeenCalledWith(runId, 'Superseded by the _1004 re-run')
     );
     expect(state.push).toHaveBeenCalledWith('/runs');
+  });
+
+  it('marks cached run listings stale after archiving', async () => {
+    state.archive.mockResolvedValue(null);
+    const client = clientWithCachedRunListing();
+    renderPage(client);
+    const user = await openArchiveForm();
+
+    await user.click(screen.getByRole('button', { name: 'Archive run' }));
+
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith('/runs'));
+    expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true);
+  });
+
+  it('leaves cached run listings alone when the archive fails', async () => {
+    state.archive.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
+    const client = clientWithCachedRunListing();
+    renderPage(client);
+    const user = await openArchiveForm();
+
+    await user.click(screen.getByRole('button', { name: 'Archive run' }));
+
+    await waitFor(() => expect(state.toastError).toHaveBeenCalled());
+    expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(false);
+  });
+
+  it('is not offered for a run that is already archived', async () => {
+    state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
+    renderPage();
+    await screen.findByTestId('run-archived-banner');
+    await openActionsMenu();
+
+    expect(await screen.findByRole('menuitem', { name: 'Rename run' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Archive run…' })).not.toBeInTheDocument();
   });
 
   it('refuses to archive without a reason', async () => {
@@ -306,6 +364,21 @@ describe('restore banner', () => {
     await waitFor(() => expect(state.update).toHaveBeenCalledWith(runId, { status: 'completed' }));
     await waitFor(() =>
       expect(screen.queryByTestId('run-archived-banner')).not.toBeInTheDocument()
+    );
+  });
+
+  it('marks cached run listings stale after restoring', async () => {
+    state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
+    state.update.mockResolvedValue(run({ status: RunStatus.COMPLETED }));
+    const client = clientWithCachedRunListing();
+    renderPage(client);
+    const user = userEvent.setup();
+
+    await screen.findByTestId('run-archived-banner');
+    await user.click(screen.getByRole('button', { name: 'Restore as completed' }));
+
+    await waitFor(() =>
+      expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true)
     );
   });
 });

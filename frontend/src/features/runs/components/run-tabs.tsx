@@ -107,7 +107,7 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
         <MappingReviewPanel runId={run.id} />
       </TabsContent>
       <TabsContent value="events" className="mt-4 min-w-0">
-        <EventsTab key={run.id} runId={run.id} />
+        <EventsTab key={run.id} runId={run.id} dataRevision={run.data_revision} />
       </TabsContent>
     </Tabs>
   );

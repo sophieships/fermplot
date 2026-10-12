@@ -1,7 +1,8 @@
 'use client';
 
 import { IconDeviceFloppy, IconRotate, IconShieldExclamation } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -43,6 +44,10 @@ import type {
 import { countLabel } from '@/lib/count-label';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { useCurrentUser } from '@/providers/auth-provider';
+
+const NO_ACTIONS: CurationAction[] = [];
+const NO_MEASUREMENTS: NormalizedMeasurement[] = [];
 
 type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_deviation_note';
 
@@ -173,13 +178,11 @@ function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialo
 }
 
 export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
-  const [actions, setActions] = useState<CurationAction[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { scopeKey } = useCurrentUser();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [mode, setMode] = useState<CurationMode>('mark_suspect');
-  const [measurements, setMeasurements] = useState<NormalizedMeasurement[]>([]);
   const [metricId, setMetricId] = useState('');
   const [startHours, setStartHours] = useState('');
   const [endHours, setEndHours] = useState('');
@@ -190,24 +193,23 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const [editValue, setEditValue] = useState('');
   const [editOpen, setEditOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  // staleTime 0 keeps the read-on-open the tab always had: assay entry and other screens
+  // change these rows without invalidating this key.
+  const curation = useQuery({
+    queryKey: ['curation', scopeKey, runId],
+    queryFn: async () => {
       const [actionList, measurementList] = await Promise.all([
         curationAPI.listRunActions(runId),
         curationAPI.listRunMeasurements(runId),
       ]);
-      setActions(actionList.actions);
-      setMeasurements(measurementList.measurements);
-    } catch (err) {
-      const errorMessage = getApiErrorMessage(err);
-      setError(errorMessage);
-      throw new Error(errorMessage);
-    } finally {
-      setLoading(false);
-    }
-  }, [runId]);
+      return { actions: actionList.actions, measurements: measurementList.measurements };
+    },
+    staleTime: 0,
+  });
+  const { refetch: refetchCuration } = curation;
+  const actions = curation.data?.actions ?? NO_ACTIONS;
+  const measurements = curation.data?.measurements ?? NO_MEASUREMENTS;
+  const shownError = error ?? (curation.error ? getApiErrorMessage(curation.error) : null);
 
   const metrics = useMemo(() => metricOptions(measurements), [measurements]);
   const selected = useMemo(() => {
@@ -221,24 +223,20 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     );
   }, [measurements, metricId, startHours, endHours]);
 
-  useEffect(() => {
-    void load().catch((loadError: unknown) => setError(getApiErrorMessage(loadError)));
-  }, [load]);
-
   const finishMutation = useCallback(
     async (successMessage: string, dataRevision?: DataRevision) => {
       setMessage(successMessage);
       setReason('');
       setNote('');
       try {
-        await load();
+        await refetchCuration({ throwOnError: true });
         if (dataRevision) onRunDataChanged(dataRevision);
-      } catch (error) {
-        logError(error);
+      } catch (refetchError) {
+        logError(refetchError);
         setError('Data may be stale; please refresh.');
       }
     },
-    [load, onRunDataChanged]
+    [refetchCuration, onRunDataChanged]
   );
 
   async function submitSelectionAction() {
@@ -481,7 +479,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               {countLabel(selected.length, 'measurement')} selected
             </p>
           ) : null}
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {shownError && <p className="text-sm text-destructive">{shownError}</p>}
           {message && <p className="text-sm text-muted-foreground">{message}</p>}
         </CardContent>
       </Card>
@@ -491,7 +489,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           <CardTitle>Curation history</CardTitle>
         </CardHeader>
         <CardContent>
-          {loading ? (
+          {curation.isPending ? (
             <Skeleton className="h-40 w-full" />
           ) : actions.length === 0 ? (
             <div className="py-10 text-center text-sm text-muted-foreground">
