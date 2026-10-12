@@ -112,9 +112,6 @@ PR gate and control jobs, `fermplot-full` the full lanes. While they are down, j
 instead of moving to GitHub-hosted runners. Only Sophie sets the `CI_HOSTED` repository
 variable to `true`, which moves every job to GitHub-hosted runners until she deletes it.
 
-If hosted execution never starts, `make ci-attest` runs the full gate on the clean,
-pushed head and posts its result. It refuses once a hosted job has started.
-
 ## Concurrent test runs
 
 The Makefile derives a default disposable database name from the checkout path.

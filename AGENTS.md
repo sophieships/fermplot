@@ -36,9 +36,6 @@ needs fixing.
   work moving.
   When only CI is running, use `notify-when-done` with `gh run watch --interval 60
   --exit-status`, report its log path, and end the turn.
-  When the hosted run never starts, `make ci-attest` runs `make ci` on the clean, pushed
-  head and posts `CI success` for it; it refuses once any hosted job has started, so it
-  is never a way past a slow or red run.
 - The self-hosted runners on the runner host are the only CI environment. Agents never
   dispatch a workflow manually and never add a temporary workflow. The `CI_HOSTED`
   repository variable moves CI to GitHub-hosted runners; only Sophie sets or deletes it.
