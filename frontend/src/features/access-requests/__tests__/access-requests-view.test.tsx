@@ -7,10 +7,11 @@ import { usersAPI } from '@/lib/api/endpoints/users';
 import type { AccessRequest } from '@/lib/validation/access-request.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import AccessRequestsView from '../access-requests-view';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/access-requests', () => ({
   accessRequestsAPI: { list: vi.fn(), approve: vi.fn(), decline: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/access-requests')>);
 
 vi.mock('@/lib/api/endpoints/users', () => ({
   usersAPI: { invite: vi.fn() },
