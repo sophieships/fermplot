@@ -10,6 +10,8 @@ from scripts.synth_data.organisms import core
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.studies.recipes import history_runs
 
+pytestmark = pytest.mark.synth
+
 PROGRAMS = ("FP-ECP-101", "FP-MAB-310", "FP-KOM-510", "FP-YEA-610", "FP-BAC-720", "FP-PEN-810")
 
 

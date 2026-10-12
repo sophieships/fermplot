@@ -16,6 +16,8 @@ import pytest
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.cho_fed_batch import DEFAULTS, MEDIA, simulate_clean
 
+pytestmark = pytest.mark.synth
+
 MAB_310 = {
     "program": "FP-MAB-310",
     "model_key": "cho_fed_batch",

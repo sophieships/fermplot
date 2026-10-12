@@ -12,6 +12,8 @@ from scripts.synth_data.organisms.pichia_methanol import (
     simulate_clean,
 )
 
+pytestmark = pytest.mark.synth
+
 PROGRAM_510 = dict(
     name="pichia_test",
     model_key="pichia_methanol",

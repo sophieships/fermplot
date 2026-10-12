@@ -20,6 +20,8 @@ from scripts.synth_data.organisms.penicillium_penicillin import (
 )
 from scripts.synth_data.organisms.parametric import CleanSimulation
 
+pytestmark = pytest.mark.synth
+
 PROGRAM = dict(
     model_key="penicillium_penicillin",
     organism="Penicillium chrysogenum",

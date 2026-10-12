@@ -8,6 +8,8 @@ from scripts.synth_data.observations import (
 )
 from scripts.synth_data.pathologies import apply_pathologies
 
+pytestmark = pytest.mark.synth
+
 
 def points(*values):
     return [SamplePoint(time_h=index * 24, value=value) for index, value in enumerate(values)]

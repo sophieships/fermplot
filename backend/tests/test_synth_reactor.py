@@ -8,6 +8,8 @@ import pytest
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms import core
 
+pytestmark = pytest.mark.synth
+
 
 class InertFamily:
     product_compound = "protein"

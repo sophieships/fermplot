@@ -63,6 +63,7 @@ markers = [
     "fault_injection: process-level ingestion crash and worker-race scenarios",
     "integration: marks tests that require Postgres (deselect with -m \"not integration\")",
     "performance: isolated wall-clock budgets; run by make ci-performance",
+    "synth: synthetic-data generator tests (backend/scripts/synth_data); run by `make test-synth`, excluded from `make ci-backend-unit`",
     "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration` (see docs/testing-speed-lessons.md)",
 ]
 testpaths = ["tests"]

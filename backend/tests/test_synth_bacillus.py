@@ -17,6 +17,8 @@ from scripts.synth_data.organisms.bacillus_secreted import (
 from scripts.synth_data.organisms.core import Context, State
 from scripts.synth_data.organisms.parametric import CleanSimulation
 
+pytestmark = pytest.mark.synth
+
 # FP-BAC-720 at 15 L is the program the bacillus-medium-ph study runs on.
 STUDY_RECIPE = dict(
     name="bacillus_study_unit",

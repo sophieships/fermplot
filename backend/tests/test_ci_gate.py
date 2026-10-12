@@ -205,7 +205,9 @@ with open(os.environ['CAPTURE'], 'a') as output:
         args = unit['args']
         assert unit['database'] is None
         assert args[args.index("-m") + 1] == (
-            "performance" if target == "ci-performance" else "not integration and not performance"
+            "performance" if target == "ci-performance"
+            else "not integration and not performance and not synth" if target == "ci-backend-unit"
+            else "not integration and not performance"
         )
         if target in {"coverage", "ci-scientific"}:
             steps = [c['args'] for c in commands]

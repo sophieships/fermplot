@@ -227,7 +227,7 @@ jobs:
           RATE_LIMIT_DATA: 2/minute
         run: >-
           uv run pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
-          tests -m "not integration and not performance"
+          tests -m "not integration and not performance and not synth"
 
       - name: Validate production worker compose
         working-directory: .
