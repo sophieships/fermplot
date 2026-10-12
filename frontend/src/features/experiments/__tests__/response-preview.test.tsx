@@ -30,7 +30,7 @@ vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
     phases: vi.fn(),
     metrics: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
