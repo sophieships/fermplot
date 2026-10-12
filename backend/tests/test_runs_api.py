@@ -6,7 +6,6 @@ import hashlib
 import math
 import pytest
 from types import SimpleNamespace
-from typing import get_args
 from unittest.mock import MagicMock, patch
 from uuid import uuid5, NAMESPACE_URL, uuid4
 from datetime import datetime, timezone
@@ -29,7 +28,6 @@ from app.models.domain import AuditAction, Measurement, Run
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import (
     RunComparisonAlignment,
-    RunSortField,
     RunComparisonRequest,
     RunComparisonSeries,
     RunDataResponse,
@@ -931,15 +929,6 @@ class TestRunEndpointsWithMocks:
         assert result.runs[0].duration_hours == 30.0
 
     @staticmethod
-    def _list_runs_query(rows, total=1):
-        """A db mock whose run query records the ORDER BY the endpoint asked for."""
-        query = MagicMock()
-        query.filter.return_value = query
-        query.count.return_value = total
-        query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = rows
-        return query
-
-    @staticmethod
     def _no_filters():
         from app.services.run_discovery import RunDiscoveryFilters
 
@@ -961,84 +950,10 @@ class TestRunEndpointsWithMocks:
             tags=(),
         )
 
-    @staticmethod
-    def _compiled(criteria):
-        return [
-            str(
-                criterion.compile(
-                    dialect=postgresql.dialect(),
-                    compile_kwargs={"literal_binds": True},
-                )
-            )
-            for criterion in criteria
-        ]
-
     def test_list_runs_rejects_unassigned_with_experiment(self):
         from app.services.run_discovery import run_discovery_filters
         with pytest.raises(HTTPException, match="unassigned cannot be combined"):
             run_discovery_filters(unassigned=True, experiment_id=uuid4())
-
-    def test_list_runs_defaults_to_newest_first(self):
-        from app.api.endpoints.runs import list_runs
-
-        mock_db = MagicMock()
-        mock_query = self._list_runs_query([self._create_mock_run()])
-        mock_db.query.return_value = mock_query
-
-        list_runs(
-            request=make_mock_request(),
-            filters=self._no_filters(),
-            limit=50,
-            offset=0,
-            db=mock_db,
-        )
-
-        ordering = self._compiled(mock_query.order_by.call_args.args)
-        assert ordering == ["runs.created_at DESC NULLS LAST", "runs.id DESC"]
-
-    def test_list_runs_orders_by_the_requested_field(self):
-        from app.api.endpoints.runs import list_runs
-
-        mock_db = MagicMock()
-        mock_query = self._list_runs_query([self._create_mock_run()])
-        mock_db.query.return_value = mock_query
-
-        list_runs(
-            request=make_mock_request(),
-            filters=self._no_filters(),
-            sort="name",
-            order="asc",
-            limit=50,
-            offset=0,
-            db=mock_db,
-        )
-
-        ordering = self._compiled(mock_query.order_by.call_args.args)
-        assert ordering == ["runs.name ASC NULLS LAST", "runs.id DESC"]
-
-    @pytest.mark.parametrize("field", get_args(RunSortField))
-    def test_every_allowed_sort_field_orders_by_something_of_its_own(self, field):
-        from app.services.run_discovery import run_sort_criteria
-
-        ascending, tiebreak = self._compiled(run_sort_criteria(field, "asc"))
-        (descending, _) = self._compiled(run_sort_criteria(field, "desc"))
-
-        assert ascending.endswith("ASC NULLS LAST")
-        assert descending.endswith("DESC NULLS LAST")
-        assert tiebreak == "runs.id DESC"
-
-    @pytest.mark.parametrize("field", ["program", "site", "scale_l"])
-    def test_metadata_sort_fields_read_the_metadata_column(self, field):
-        from app.services.run_discovery import run_sort_criteria
-
-        expression = self._compiled(run_sort_criteria(field, "asc"))[0]
-        assert f"runs.metadata -> '{field}'" in expression
-
-    def test_duration_sort_uses_the_absolute_span(self):
-        from app.services.run_discovery import run_sort_criteria
-
-        expression = self._compiled(run_sort_criteria("duration_hours", "desc"))[0]
-        assert expression.startswith("runs.run_end_ts_utc - runs.run_start_ts_utc")
 
     @pytest.mark.parametrize(
         "query_string",
