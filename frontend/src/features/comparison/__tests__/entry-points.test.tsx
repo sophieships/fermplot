@@ -61,7 +61,7 @@ vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
     }),
     confirm: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>);
 
 vi.mock('@/components/charts/run-time-series-chart', () => ({
   RunTimeSeriesChart: () => <div>chart</div>,

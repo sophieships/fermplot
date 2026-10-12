@@ -9,6 +9,7 @@ import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 import { UnitlessReviewNotice } from '../unitless-review-notice';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const state = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('@/providers/auth-provider', () => ({
@@ -24,7 +25,7 @@ vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
     previewUnitless: vi.fn(),
     confirmUnitless: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>);
 
 function render(element: ReactElement) {
   return renderDom(
