@@ -15,7 +15,7 @@ import {
 } from '../hooks/use-study-results';
 import { MatrixPageControls, MatrixTable } from '../components/results-matrix';
 import type { Freshness, Outcome } from '@/lib/validation/prepared-study.schema';
-import { FAST_POLL_MS } from '../hooks/use-response-jobs';
+import { FAST_POLL_MS } from '@/hooks/use-active-poll-interval';
 import { StudyResults } from '../components/study-results';
 import {
   cell,

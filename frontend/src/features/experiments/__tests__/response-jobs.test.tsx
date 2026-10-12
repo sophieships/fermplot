@@ -7,7 +7,7 @@ import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { APIError } from '@/lib/api/errors';
 import { StudyResults } from '../components/study-results';
-import { FAST_POLL_MS, SLOW_POLL_AFTER_MS, SLOW_POLL_MS } from '../hooks/use-response-jobs';
+import { FAST_POLL_MS, SLOW_POLL_AFTER_MS, SLOW_POLL_MS } from '@/hooks/use-active-poll-interval';
 import { experiment, ids, job, jobReceipt, study } from './study-results-fixtures';
 
 vi.mock('@/lib/api/endpoints/study-results', () => ({

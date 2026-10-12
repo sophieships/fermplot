@@ -1,29 +1,14 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
+import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { experimentKeys } from '@/features/experiments/lib/query-keys';
 import { runDataRunKey } from '@/features/runs/lib/run-data-query';
 import { isTerminal } from '../lib/screening-import';
-
-export const FAST_POLL_MS = 2_000;
-export const SLOW_POLL_MS = 10_000;
-export const SLOW_POLL_AFTER_MS = 30_000;
-
-function usePublicationPollInterval() {
-  const activeSince = useRef<number | null>(null);
-  return useCallback((active: boolean) => {
-    if (!active) {
-      activeSince.current = null;
-      return false as const;
-    }
-    activeSince.current ??= Date.now();
-    return Date.now() - activeSince.current >= SLOW_POLL_AFTER_MS ? SLOW_POLL_MS : FAST_POLL_MS;
-  }, []);
-}
 
 /**
  * Durable state for one batch id. The id survives a reload in the URL, so a reader who closed
@@ -31,7 +16,7 @@ function usePublicationPollInterval() {
  */
 export function useScreeningBatch(batchId: string | null) {
   const { scopeKey } = useCurrentUser();
-  const interval = usePublicationPollInterval();
+  const interval = useActivePollInterval();
   return useQuery({
     queryKey: ['screening-import', scopeKey, batchId],
     queryFn: ({ signal }) => screeningImportsAPI.batch(batchId as string, { signal }),
