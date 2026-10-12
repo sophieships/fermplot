@@ -70,7 +70,7 @@ def test_slow_summary_route_does_not_block_health(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setattr(runs, "_parse_summary_columns", slow_parse_summary_columns)
+    monkeypatch.setattr(runs, "parse_summary_columns", slow_parse_summary_columns)
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_scientific_db] = override_get_db
 

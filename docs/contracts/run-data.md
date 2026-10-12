@@ -588,7 +588,7 @@ from nor written into a default read's entry.
 ### Run-list coverage
 
 The quality visibility amendment below extends the shared default to
-`_summary_sparklines`, `_summary_metric_aggregates` and `_measured_durations`.
+`summary_sparklines`, `summary_metric_aggregates` and `_measured_durations`.
 Quality inventory counts retain every flag.
 
 ### Verification (amended)

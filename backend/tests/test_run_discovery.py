@@ -15,8 +15,6 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints.runs import (
-    RunDiscoveryFilters,
-    _run_discovery_filters,
     _run_summary_from_model,
     list_run_facets,
     list_runs,
@@ -28,6 +26,7 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.services.run_discovery import RunDiscoveryFilters, run_discovery_filters
 from tests.factories.run_discovery import create_run_discovery_fixture
 
 
@@ -71,7 +70,7 @@ def _actor(workspace: Workspace, *, role: str = "scientist") -> Principal:
 
 
 def _bounds(after: str | None, before: str | None) -> RunDiscoveryFilters:
-    return _run_discovery_filters(
+    return run_discovery_filters(
         status=None,
         started_after=after,
         started_before=before,
@@ -139,7 +138,7 @@ def test_discovery_rejects_identical_instant_bounds():
 
 def test_discovery_rejects_an_inverted_started_window():
     with pytest.raises(HTTPException, match="started_after must be earlier than"):
-        _run_discovery_filters(
+        run_discovery_filters(
             status=None,
             started_after="2025-07-01",
             started_before="2024-07-01",
@@ -162,7 +161,7 @@ def test_discovery_rejects_an_inverted_started_window():
 
 def test_discovery_rejects_a_blank_status():
     with pytest.raises(HTTPException, match="status values cannot be empty"):
-        _run_discovery_filters(
+        run_discovery_filters(
             status=[" "],
             started_after=None,
             started_before=None,
@@ -186,7 +185,7 @@ def test_discovery_rejects_a_blank_status():
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
 def test_discovery_rejects_non_finite_scale_bounds(bound: float):
     with pytest.raises(HTTPException, match="scale_l bounds must be finite") as error:
-        _run_discovery_filters(
+        run_discovery_filters(
             status=None,
             started_after=None,
             started_before=None,

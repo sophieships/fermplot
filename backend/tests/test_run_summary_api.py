@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Query, Session
 
-from app.api.endpoints.runs import _parse_summary_columns, _summary_quality_counts
+from app.services.run_summaries import parse_summary_columns, summary_quality_counts
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -41,13 +41,13 @@ class TestSummaryColumnParsing:
     """The column spec is a wire format, so a malformed one is a 422, never a guess."""
 
     def test_parses_metric_columns(self):
-        assert _parse_summary_columns(["metric:titer:last", "metric:vcd:max"]) == [
+        assert parse_summary_columns(["metric:titer:last", "metric:vcd:max"]) == [
             ("titer", "last"),
             ("vcd", "max"),
         ]
 
     def test_drops_a_repeated_column(self):
-        assert _parse_summary_columns(["metric:titer:last", "metric:titer:last"]) == [
+        assert parse_summary_columns(["metric:titer:last", "metric:titer:last"]) == [
             ("titer", "last")
         ]
 
@@ -57,13 +57,13 @@ class TestSummaryColumnParsing:
     )
     def test_rejects_a_malformed_spec(self, spec: str):
         with pytest.raises(HTTPException) as error:
-            _parse_summary_columns([spec])
+            parse_summary_columns([spec])
         assert error.value.status_code == 422
 
     def test_rejects_more_columns_than_a_page_can_show(self):
         specs = [f"metric:metric_{index}:last" for index in range(MAX_SUMMARY_COLUMNS + 1)]
         with pytest.raises(HTTPException) as error:
-            _parse_summary_columns(specs)
+            parse_summary_columns(specs)
         assert error.value.status_code == 422
 
 
@@ -443,7 +443,7 @@ def test_run_summary_quality_counts_are_index_only(
             _vacuum_until_all_visible(connection, "measurements")
 
         with Session(engine, query_cls=CapturingQuery) as db:
-            _summary_quality_counts(db, actor, [UUID(ids["visible"])])
+            summary_quality_counts(db, actor, [UUID(ids["visible"])])
             assert len(queries) == 1
             compiled = queries[0].statement.compile(
                 bind=db.get_bind(),

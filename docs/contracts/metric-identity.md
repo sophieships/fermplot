@@ -308,7 +308,7 @@ sequence does this point belong to".
 ## Read-path uniqueness amendment (2026-09-02)
 
 Metric `code` is globally unique and is not scoped to a workspace. The read
-path's code-to-id resolution in `metric_filter` and `_summary_metric_reference`
+path's code-to-id resolution in `metric_filter` and `summary_metric_reference`
 depends on that uniqueness. Workspace-scoping the metric catalog requires both
 call sites to resolve metric ids per workspace before filtering measurements.
 
