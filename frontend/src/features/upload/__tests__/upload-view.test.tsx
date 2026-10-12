@@ -14,8 +14,8 @@ vi.mock('@/lib/api', () => ({
   apiClient: { get: vi.fn().mockResolvedValue({ timezone: 'UTC' }), post: vi.fn(), upload: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api')>);
 vi.mock('@/lib/api/endpoints/upload', () => ({
-  uploadAPI: { limits: vi.fn(() => new Promise(() => {})) },
-}));
+  uploadAPI: { limits: vi.fn(() => new Promise<never>(() => {})) },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
 vi.mock('@/features/data-library/hooks/use-ingestion-jobs', () => ({
   useIngestionJobs: () => ({
     data: { jobs: [] },
