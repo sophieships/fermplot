@@ -175,7 +175,10 @@ def run_preview(
     except CatalogueEpochChanged:
         return PreviewChildFailure(code="preview_plan_changed")
     except RetainedStorageError as exc:
-        return PreviewChildFailure(code=storage_refusal_code(exc))
+        code = storage_refusal_code(exc)
+        if code == "preview_internal_error":
+            logger.warning("Preview %s refused by retained storage: %s", claim.preview_id, exc)
+        return PreviewChildFailure(code=code)
     except TransactionBudgetExceeded:
         return PreviewChildFailure(code="preview_deadline_exceeded")
     except DBAPIError as exc:
