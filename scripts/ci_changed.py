@@ -32,7 +32,6 @@ GATE_DEFINITION = (
 )
 # Root scripts whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
-    "scripts/ci_evidence.py",
     "scripts/ci_timing.py",
     "scripts/check-worker-compose.py",
 )

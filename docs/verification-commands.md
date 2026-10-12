@@ -97,8 +97,7 @@ lane-selection scripts) runs every lane; other root scripts run the lane holding
 tests, and paths no lane reads (agent configuration, prose outside `backend/docs/`,
 `infra/`, untested operations scripts) run none. When the diff can change a scientific
 result, full execution includes the scientific profile once, inside backend integration
-or the focused scientific job; a diff that cannot change one runs neither. Verified
-evidence for the exact tree can satisfy full lanes. The
+or the focused scientific job; a diff that cannot change one runs neither. The
 dependency audit runs on pull requests that change a `SENSITIVE` dependency file and
 weekly on main (`.github/workflows/dependency-audit.yml`), never on other runs.
 
