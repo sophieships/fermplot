@@ -389,21 +389,10 @@ class RunComparisonRequest(BaseModel):
         return normalized
 
 
-class RunDataVariable(BaseModel):
-    """Sparse time series data for a single variable within a run."""
+class DescribedSeries(BaseModel):
+    """A series whose identifiers come from its descriptor."""
 
     descriptor: SeriesDescriptor
-    variable_name: str
-    variable_display_name: str
-    unit: Optional[str] = None
-    observation_origins: list[ObservationOrigin]
-    times: list[FiniteFloat]
-    values: list[Optional[FiniteFloat]]
-    qualities: list[MeasurementQuality]
-    median_interval_hours: Optional[FiniteFloat]
-    gap_after: list[bool]
-    original_point_count: int
-    downsampled: bool = False
 
     @computed_field
     @property
@@ -416,6 +405,22 @@ class RunDataVariable(BaseModel):
     def acquisition_id(self) -> UUID:
         """Expose the acquisition independently of its opaque series key."""
         return self.descriptor.acquisition.id
+
+
+class RunDataVariable(DescribedSeries):
+    """Sparse time series data for a single variable within a run."""
+
+    variable_name: str
+    variable_display_name: str
+    unit: Optional[str] = None
+    observation_origins: list[ObservationOrigin]
+    times: list[FiniteFloat]
+    values: list[Optional[FiniteFloat]]
+    qualities: list[MeasurementQuality]
+    median_interval_hours: Optional[FiniteFloat]
+    gap_after: list[bool]
+    original_point_count: int
+    downsampled: bool = False
 
     @model_validator(mode="after")
     def _validate_series_lengths(self) -> "RunDataVariable":
@@ -607,10 +612,9 @@ class RunComparisonPoint(BaseModel):
     quality: MeasurementQuality
 
 
-class RunComparisonSeries(BaseModel):
+class RunComparisonSeries(DescribedSeries):
     """Sparse measurements for one run and one metric, in a single coordinate frame."""
 
-    descriptor: SeriesDescriptor
     run_id: str
     variable_name: str
     variable_display_name: str
@@ -623,18 +627,6 @@ class RunComparisonSeries(BaseModel):
     downsampled: bool = False
     frame: RunComparisonSeriesFrame
     anchor_event_type: Optional[str] = None
-
-    @computed_field
-    @property
-    def series_id(self) -> str:
-        """Identify the acquisition and complete scientific view of this sequence."""
-        return self.descriptor.series_id()
-
-    @computed_field
-    @property
-    def acquisition_id(self) -> UUID:
-        """Expose the acquisition independently of its opaque series key."""
-        return self.descriptor.acquisition.id
 
     @model_validator(mode="after")
     def _validate_frame(self) -> "RunComparisonSeries":
