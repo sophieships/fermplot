@@ -10,7 +10,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build")
+LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models")
 EXPORT_INPUTS = (
     "frontend/src/export/",
     "frontend/src/lib/",
@@ -131,12 +131,11 @@ class LaneSelection:
     frontend: bool = False
     docstyle: bool = False
     docs_models: bool = False
-    docs_build: bool = False
 
     @classmethod
     def all(cls) -> LaneSelection:
         """Return the fail-open selection."""
-        return cls(True, True, True, True, True)
+        return cls(True, True, True, True)
 
     def enable(self, *names: str) -> None:
         """Enable named lanes."""
@@ -158,8 +157,6 @@ class LaneSelection:
             targets.append("ci-backend-docs-validate")
         if self.frontend:
             targets.append("ci-frontend")
-        if self.docs_build:
-            targets.append("ci-docs")
         if self.backend:
             targets.extend(
                 ("ci-integration", "ci-response-containment", "ci-export-containment", "ci-security")
@@ -204,20 +201,10 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         }:
             lanes.enable("frontend")
         elif path.startswith("backend/app/models/"):
-            lanes.enable("backend", "docstyle", "docs_models", "docs_build")
-        elif path.startswith("backend/app/db/"):
-            lanes.enable("backend", "docstyle", "docs_build")
-        elif path.startswith("backend/app/"):
-            lanes.enable("backend", "docstyle")
-        elif path.startswith("backend/alembic/versions/"):
-            lanes.enable("backend", "docstyle", "docs_build")
-        elif path.startswith("backend/docs/"):
-            lanes.enable("backend", "docs_build")
-        elif path == "backend/pyproject.toml":
-            lanes.enable("backend", "docstyle", "docs_build")
-        elif path == "backend/uv.lock":
-            lanes.enable("backend", "docs_build")
-        elif path.startswith(("backend/tests/", "backend/scripts/")):
+            lanes.enable("backend", "docstyle", "docs_models")
+        elif path.startswith((
+            "backend/app/", "backend/alembic/versions/", "backend/tests/", "backend/scripts/"
+        )) or path == "backend/pyproject.toml":
             lanes.enable("backend", "docstyle")
         elif path.startswith(("backend/", "docker/backend/")):
             lanes.enable("backend")

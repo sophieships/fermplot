@@ -47,7 +47,6 @@ jobs:
       frontend: ${{ steps.changes.outputs.frontend }}
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
-      docs_build: ${{ steps.changes.outputs.docs_build }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
     steps:
       - name: Check the live pull request and event head
@@ -171,9 +170,9 @@ jobs:
     name: Backend (unit, integration, security, docs)
     needs: detect-changes
     # Every docs lane in scripts/ci_changed.py also enables `backend`, so gating on
-    # backend alone covers docstyle, docs_models and docs_build. Those lanes run as
-    # conditional steps below, so 10-40 seconds of work does not pay for its own
-    # checkout, uv install and billed minute.
+    # backend alone covers docstyle and docs_models. Those lanes and the main-only Sphinx
+    # build run as conditional steps below, so 10-40 seconds of work does not pay for its
+    # own checkout, uv install and billed minute.
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
@@ -234,31 +233,31 @@ jobs:
         working-directory: .
         run: python3 scripts/check-worker-compose.py
 
-      # --- Sphinx documentation (docs_build lane) ---------------------------------
+      # --- Sphinx documentation (main only) -----------------------------------------
       - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
-        if: needs.detect-changes.outputs.docs_build == 'true' && runner.environment == 'github-hosted'
+        if: github.event_name != 'pull_request' && runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y graphviz libgraphviz-dev
 
       - name: Install docs dependencies
-        if: needs.detect-changes.outputs.docs_build == 'true'
+        if: github.event_name != 'pull_request'
         run: uv sync --locked --no-dev --group test --group docs
 
       - name: Generate ER diagram
-        if: needs.detect-changes.outputs.docs_build == 'true'
+        if: github.event_name != 'pull_request'
         run: |
           cd docs/sphinx
           uv run --project ../.. python generate_diagram.py
 
       - name: Build HTML documentation
-        if: needs.detect-changes.outputs.docs_build == 'true'
+        if: github.event_name != 'pull_request'
         run: |
           cd docs/sphinx
           uv run --project ../.. make html
 
       - name: Verify critical documentation files
-        if: needs.detect-changes.outputs.docs_build == 'true'
+        if: github.event_name != 'pull_request'
         run: |
           test -f docs/sphinx/_build/html/index.html
           test -f docs/sphinx/_build/html/database/models.html

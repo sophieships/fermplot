@@ -33,7 +33,7 @@ root prints the same target list with one-line descriptions.
 | Frontend tests | `frontend` | `bun run test:run` | Vitest once |
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | The production build as CI and the image build run it |
 | Biome | `frontend` | `bun run check` | Formatting and lint; existing warnings in older UI and performance files are not blockers, new errors are |
-| Docs | root | `make ci-docs` | ER diagram and Sphinx HTML |
+| Docs | root | `make ci-docs` | ER diagram and Sphinx HTML; part of `make ci`, never of `make ci-changed` or `make ci-pr`; hosted CI builds it on main only |
 | Compose | root | `make ci-compose` | Production API/worker service definitions and DB budget |
 | Acceptance | root | `make acceptance` | Guarded workspace/persona profile, run twice, with baseline restoration checks; needs Bun and both test DSNs (`workspace-demo-runbook.md`) |
 | Test DSNs | root | `make test-db-check`, `test-db-create`, `test-db-reset`, `test-db-migrate` | Validate, create, recreate, migrate the disposable test database |

@@ -70,12 +70,12 @@ def test_export_image_inputs_select_containment(path):
     assert "ci-export-containment" in lanes.make_targets().split()
 
 
-def test_database_change_selects_backend_style_and_docs_lanes():
+def test_database_change_selects_backend_and_style_lanes():
     lanes, unknown = ci_changed.classify_paths(["backend/app/db/test_database.py"])
 
     assert unknown == []
     assert lanes.make_targets() == (
-        "ci-backend-unit ci-compose ci-backend-docstyle ci-docs ci-integration "
+        "ci-backend-unit ci-compose ci-backend-docstyle ci-integration "
         "ci-response-containment "
         "ci-export-containment ci-security"
     )
@@ -166,7 +166,6 @@ def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path
     assert unknown == []
     assert lanes.backend
     assert not lanes.frontend
-    assert not lanes.docs_build
 
 
 def test_an_untested_operations_script_selects_no_test_lane():
@@ -208,7 +207,6 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
     assert unknown == []
     assert not lanes.backend
     assert not lanes.frontend
-    assert not lanes.docs_build
 
 
 @pytest.mark.parametrize(
