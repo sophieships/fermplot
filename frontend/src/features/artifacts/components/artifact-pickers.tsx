@@ -151,6 +151,30 @@ export function MetricChecklist({
   );
 }
 
+export function MetricSelect({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const catalog = useMetricsCatalog();
+  return (
+    <select
+      className={designSelectClass}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      <option value="">Select metric</option>
+      {(catalog.data ?? []).map((metric) => (
+        <option key={metric.id} value={metric.id}>
+          {metric.display_name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function ExperimentSelect({
   value,
   onChange,

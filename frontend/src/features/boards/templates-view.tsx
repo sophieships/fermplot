@@ -10,6 +10,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ArtifactEvidence } from '@/features/artifacts/components/artifact-evidence';
+import {
+  AcquisitionChecklist,
+  ExperimentSelect,
+  MetricSelect,
+  ResponseSelect,
+  RunChecklist,
+  useExperimentResponses,
+} from '@/features/artifacts/components/artifact-pickers';
 import { KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
@@ -26,6 +34,7 @@ import type {
   TemplatePreviewRead,
   TemplateRead,
   TemplateSlotRead,
+  TemplateSlotType,
 } from '@/lib/validation/artifact-templates.schema';
 import { MODE_LABELS, SLOT_LABELS, refusalMessage } from './lib/board-display';
 import {
@@ -57,35 +66,102 @@ function slotHint(slot: TemplateSlotRead): string {
           ? ` At most ${slot.maximum}.`
           : '';
   const need = slot.required ? 'Required.' : 'Optional.';
-  return isListSlot(slot) ? `${need} One id per line.${bounds}` : need;
+  return isListSlot(slot) ? `${need}${bounds}` : need;
+}
+
+function citedTitles(template: TemplateRead, cites: readonly string[]): string {
+  return cites
+    .map((key) => template.items.find((entry) => entry.item_key === key)?.title ?? key)
+    .join(' and ');
+}
+
+function boundValue(template: TemplateRead, values: SlotValues, type: TemplateSlotType): string {
+  const slot = template.slots.find((entry) => entry.slot_type === type);
+  return slot ? (values[slot.name] ?? '') : '';
+}
+
+function ResponseSlot({
+  experimentId,
+  value,
+  onChange,
+}: {
+  experimentId: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const responses = useExperimentResponses(experimentId);
+  return (
+    <ResponseSelect
+      responses={responses}
+      emptyLabel="Select response"
+      value={value}
+      onChange={onChange}
+    />
+  );
 }
 
 function SlotField({
   slot,
-  value,
+  template,
+  values,
   onChange,
 }: {
   slot: TemplateSlotRead;
-  value: string;
-  onChange: (value: string) => void;
+  template: TemplateRead;
+  values: SlotValues;
+  onChange: (patch: SlotValues) => void;
 }) {
+  const value = values[slot.name] ?? '';
+  const set = (next: string) => onChange({ [slot.name]: next });
   const label = `${SLOT_LABELS[slot.slot_type]}${slot.required ? '' : ' (optional)'}`;
-  const multiline = isListSlot(slot) || slot.slot_type === 'text';
+
+  if (slot.slot_type === 'run_ids')
+    return <RunChecklist legend={label} hint={slotHint(slot)} value={value} onChange={set} />;
+  if (slot.slot_type === 'acquisition_ids')
+    return (
+      <AcquisitionChecklist
+        runIds={boundValue(template, values, 'run_ids')}
+        value={value}
+        onChange={set}
+      />
+    );
+
+  // A response belongs to one experiment, so choosing another experiment clears it.
+  const clearedResponses = Object.fromEntries(
+    template.slots
+      .filter((entry) => entry.slot_type === 'response_id')
+      .map((entry) => [entry.name, ''])
+  );
   return (
-    <label className="block text-sm">
-      <span className="mb-1 block font-medium">{label}</span>
-      {multiline ? (
-        <textarea
-          className={designTextareaClass}
-          rows={isListSlot(slot) ? 3 : 5}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      ) : (
-        <Input value={value} onChange={(event) => onChange(event.target.value)} />
-      )}
-      <span className="text-muted-foreground mt-1 block text-xs">{slotHint(slot)}</span>
-    </label>
+    <div>
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium">{label}</span>
+        {slot.slot_type === 'metric_id' ? (
+          <MetricSelect value={value} onChange={set} />
+        ) : slot.slot_type === 'experiment_id' ? (
+          <ExperimentSelect
+            value={value}
+            onChange={(next) => onChange({ ...clearedResponses, [slot.name]: next })}
+          />
+        ) : slot.slot_type === 'response_id' ? (
+          <ResponseSlot
+            experimentId={boundValue(template, values, 'experiment_id')}
+            value={value}
+            onChange={set}
+          />
+        ) : slot.slot_type === 'text' ? (
+          <textarea
+            className={designTextareaClass}
+            rows={5}
+            value={value}
+            onChange={(event) => set(event.target.value)}
+          />
+        ) : (
+          <Input value={value} onChange={(event) => set(event.target.value)} />
+        )}
+      </label>
+      <p className="text-muted-foreground mt-1 text-xs">{slotHint(slot)}</p>
+    </div>
   );
 }
 
@@ -104,10 +180,6 @@ function PreviewItem({
     return renderStoredPayload(item.payload, item.title, { ...PREVIEW_RENDER, theme }, capture);
   }, [capture, item.payload, item.title, theme]);
 
-  const citedTitles = item.cites.map(
-    (key) => template.items.find((entry) => entry.item_key === key)?.title ?? key
-  );
-
   return (
     <section aria-label={`Prepared item: ${item.title}`} className="space-y-2 rounded-md border p-4">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -120,7 +192,7 @@ function PreviewItem({
       ) : item.payload === null ? (
         <p className="text-sm">
           This narrative has no evidence yet: its citations resolve only once the template is
-          instantiated. It will cite {citedTitles.join(' and ')}.
+          instantiated. It will cite {citedTitles(template, item.cites)}.
         </p>
       ) : (
         <Alert variant="error">
@@ -189,8 +261,9 @@ function TemplateBinder({ template }: { template: TemplateRead }) {
           <div key={slot.name} className={slot.slot_type === 'text' ? 'sm:col-span-2' : undefined}>
             <SlotField
               slot={slot}
-              value={values[slot.name] ?? ''}
-              onChange={(value) => setValues({ ...values, [slot.name]: value })}
+              template={template}
+              values={values}
+              onChange={(patch) => setValues((current) => ({ ...current, ...patch }))}
             />
           </div>
         ))}
@@ -262,9 +335,6 @@ function TemplateCard({ template }: { template: TemplateRead }) {
         <h2 className="font-medium">{template.title}</h2>
         <p className="text-muted-foreground text-sm">{template.description}</p>
         <div className="flex flex-wrap gap-1">
-          <Badge variant="outline">
-            {template.key} v{template.version}
-          </Badge>
           <Badge variant="outline">{MODE_LABELS[template.mode]}</Badge>
         </div>
       </header>
@@ -290,7 +360,7 @@ function TemplateCard({ template }: { template: TemplateRead }) {
                 <span className="text-muted-foreground text-xs"> — {KIND_LABELS[item.kind]}</span>
                 {item.cites.length > 0 ? (
                   <span className="text-muted-foreground text-xs">
-                    , cites {item.cites.join(' and ')}
+                    , cites {citedTitles(template, item.cites)}
                   </span>
                 ) : null}
               </li>

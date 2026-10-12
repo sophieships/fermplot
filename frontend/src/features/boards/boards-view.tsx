@@ -30,7 +30,7 @@ import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import type { BoardMode, BoardRead, BoardState } from '@/lib/validation/boards.schema';
 import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
-import { useBoardPages } from './hooks/use-boards';
+import { useBoardPages, useTemplateTitle } from './hooks/use-boards';
 import { useBoardCommand } from './hooks/use-board-command';
 
 function NewBoard() {
@@ -94,7 +94,14 @@ function NewBoard() {
   );
 }
 
-function BoardRow({ board }: { board: BoardRead }) {
+function BoardRow({
+  board,
+  templateTitle,
+}: {
+  board: BoardRead;
+  templateTitle: (key: string) => string | null;
+}) {
+  const template = board.template ? templateTitle(board.template.key) : null;
   return (
     <TableRow>
       <TableCell className="align-top">
@@ -112,11 +119,7 @@ function BoardRow({ board }: { board: BoardRead }) {
           <Badge variant="outline" title={authorshipNote(board.creator)}>
               {authorshipLabel(board.authorship, board.creator)}
             </Badge>
-          {board.template ? (
-            <Badge variant="outline">
-              {board.template.key} v{board.template.version}
-            </Badge>
-          ) : null}
+          {template ? <Badge variant="outline">From {template}</Badge> : null}
         </span>
       </TableCell>
       <TableCell className="align-top">{board.creator.actor_name}</TableCell>
@@ -124,10 +127,17 @@ function BoardRow({ board }: { board: BoardRead }) {
   );
 }
 
+const EMPTY_SENTENCES: Record<BoardState | '', string> = {
+  active: 'No active boards.',
+  archived: 'No archived boards.',
+  '': 'No board has been created in this workspace yet.',
+};
+
 export default function BoardsView() {
   const [state, setState] = useState<BoardState | ''>('active');
   const query = useBoardPages(state === '' ? undefined : state);
   const boards = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
+  const templateTitle = useTemplateTitle(boards.some((board) => Boolean(board.template)));
 
   return (
     <PageContainer fill>
@@ -172,7 +182,7 @@ export default function BoardsView() {
 
         {query.isPending ? (
           <Skeleton className="h-40 w-full" />
-        ) : (
+        ) : query.data ? (
           <div className="min-h-0 flex-1 overflow-x-auto">
             <Table>
               <TableHeader>
@@ -188,17 +198,17 @@ export default function BoardsView() {
               </TableHeader>
               <TableBody>
                 {boards.map((board) => (
-                  <BoardRow key={board.id} board={board} />
+                  <BoardRow key={board.id} board={board} templateTitle={templateTitle} />
                 ))}
               </TableBody>
             </Table>
-            {boards.length === 0 ? (
+            {boards.length === 0 && !query.error ? (
               <p className="text-muted-foreground py-6 text-sm">
-                No board has been created in this workspace yet.
+                {EMPTY_SENTENCES[state]}
               </p>
             ) : null}
           </div>
-        )}
+        ) : null}
 
         {query.hasNextPage ? (
           <Button

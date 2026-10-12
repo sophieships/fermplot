@@ -6,6 +6,17 @@ import { PublicationDialog } from '@/features/reports/components/publication-dia
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,13 +44,14 @@ import {
   toDocument,
   withoutItem,
 } from './lib/board-document';
-import { useBoard, useItemMaterializations } from './hooks/use-boards';
+import { useBoard, useItemMaterializations, useTemplateTitle } from './hooks/use-boards';
 import { useBoardCommand } from './hooks/use-board-command';
 
 export default function BoardEditorView({ boardId }: { boardId: string }) {
   const notesId = useId();
   const query = useBoard(boardId);
   const command = useBoardCommand(boardId);
+  const templateTitle = useTemplateTitle(Boolean(query.data?.data.board.template));
   const [draft, setDraft] = useState<BoardDraft | null>(null);
   const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
   const [invalid, setInvalid] = useState<string[]>([]);
@@ -91,8 +103,15 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
     setItems(items.map((item) => (item.itemKey === itemKey ? { ...item, ...patch } : item)));
 
   // The read this draft was made from; a save against a newer one would overwrite the
-  // revision that moved, because the draft still holds the arrangement it replaced.
-  const moveOutOfDate = loadedRevision !== null && revision !== null && revision !== loadedRevision;
+  // revision that moved, because the draft still holds the arrangement it replaced. The
+  // revision the user's own last command produced is not a move: the refetch it triggers
+  // lands before the command resolves.
+  const ownRevision = command.receipt ? Number(command.receipt.result.record_revision) : null;
+  const moveOutOfDate =
+    loadedRevision !== null &&
+    revision !== null &&
+    revision !== loadedRevision &&
+    revision !== ownRevision;
 
   const save = async () => {
     if (!draft || !etag || moveOutOfDate) return;
@@ -142,6 +161,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   }
 
   const board = detail.board;
+  const template = board.template ? templateTitle(board.template.key) : null;
   const archived = board.state === 'archived';
   const dirty = saved !== null && draftChanged(saved, draft);
   const full = items.length >= BOARD_ITEM_LIMIT;
@@ -218,14 +238,31 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                     ])
                   }
                 />
-                <Button
-                  variant="outline"
-                  disabled={archived || dirty || etag === null || command.busy}
-                  aria-describedby={dirty ? notesId : undefined}
-                  onClick={() => void archive()}
-                >
-                  Archive
-                </Button>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      disabled={archived || dirty || etag === null || command.busy}
+                      aria-describedby={dirty ? notesId : undefined}
+                    >
+                      Archive
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Archive this board?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        An archived board cannot be edited or restored.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => void archive()}>
+                        Archive board
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               </div>
               {notes.length ? (
                 <p id={notesId} className="text-muted-foreground text-right text-xs">
@@ -242,11 +279,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 {authorshipLabel(board.authorship, board.creator)}
               </Badge>
             ) : null}
-            {board.template ? (
-              <Badge variant="outline">
-                From {board.template.key} v{board.template.version}
-              </Badge>
-            ) : null}
+            {template ? <Badge variant="outline">From {template}</Badge> : null}
           </div>
         </PageHeader>
 
@@ -259,10 +292,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
         {moveOutOfDate ? (
           <Alert variant="warning">
             <AlertDescription className="flex flex-wrap items-center gap-3">
-              <span className="flex-1">
-                This board is now at revision {revision}; these edits were made against{' '}
-                {loadedRevision}. Nothing was saved.
-              </span>
+              <span className="flex-1">Someone else changed this board. Nothing was saved.</span>
               <Button variant="outline" size="sm" onClick={adopt}>
                 Load the current board
               </Button>
