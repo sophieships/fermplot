@@ -1,8 +1,8 @@
 """Service boundary for running and persisting analysis results."""
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import logging
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -10,7 +10,7 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from app.core.calculations import BioprocessCalculator
-from app.core.measurement_identity import measurement_metric_identity, split_measurement_type_row
+from app.core.measurement_identity import measurement_metric_identity, metric_filter
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     normalize_quality_filter,
@@ -30,8 +30,10 @@ from app.services.audit_snapshots import (
     AnalysisVariableSnapshot,
     AnalysisVariableState,
     AnalysisWarning,
+    AnalysisWarningCode,
     AnalysisMethodVersion,
     JsonValue,
+    analysis_warning_snapshot,
 )
 from app.services.analysis_methods import (
     GrowthMethod,
@@ -40,10 +42,12 @@ from app.services.analysis_methods import (
     YieldMethod,
 )
 from app.services.analysis_errors import AnalysisValidationError
+from app.services.retained_measurements import measurement_series_statement
+from app.services.scientific_catalog import scientific_catalog_fingerprint
 
 METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V2
 ANALYSIS_TYPE = "growth_yield_productivity_peak"
-logger = logging.getLogger(__name__)
+ANALYSIS_ROLES = ("biomass", "product", "substrate", "peak")
 
 
 @dataclass
@@ -119,36 +123,36 @@ class AnalysisService:
             quality_filter,
             default=DEFAULT_QUALITY_FILTER,
         )
+        role_metrics = self._metrics_by_role(db)
         rows = self._measurement_rows(
             db,
             file_id=str(file_record.id) if file_record is not None else None,
             run_id=run_id,
             workspace_id=workspace_id,
-            quality_filter=effective_quality_filter,
+            metrics=[metric for metrics in role_metrics.values() for metric in metrics],
         )
-        variables = self._group_measurements_by_variable(rows, effective_quality_filter)
-        if not variables:
+        if not rows:
             raise AnalysisValidationError("No measurement data found for analysis input")
+        series, excluded = self._group_measurements_by_series(rows, effective_quality_filter)
 
         selected_variables: dict[str, AnalysisVariableSnapshot] = {}
-        warnings: list[AnalysisWarning] = []
+        warnings = _ineligible_observation_warnings(excluded)
         calculator = BioprocessCalculator()
         result_specs: list[AnalysisResultSpec] = []
 
-        biomass_codes = self._variable_codes_by_role(db, "biomass")
-        product_codes = self._variable_codes_by_role(db, "product")
-        substrate_codes = self._variable_codes_by_role(db, "substrate")
-        peak_codes = self._variable_codes_by_role(db, "peak")
-
-        role_variables = {
-            "biomass": self._find_first_match(variables, biomass_codes),
-            "product": self._find_first_match(variables, product_codes),
-            "substrate": self._find_first_match(variables, substrate_codes),
-            "peak": self._find_first_match(variables, peak_codes),
-        }
-        available_roles = {
-            role: variable for role, variable in role_variables.items() if variable is not None
-        }
+        available_roles: dict[str, AnalysisVariableState] = {}
+        excluded_codes = {code for code, _name, _reason in excluded}
+        for role, metrics in role_metrics.items():
+            variable, warning = _select_role_series(
+                role,
+                [str(metric.code) for metric in metrics],
+                series,
+                excluded_codes=excluded_codes,
+            )
+            if variable is not None:
+                available_roles[role] = variable
+            if warning is not None:
+                warnings.append(warning)
 
         for method in (
             GrowthMethod(calculator),
@@ -168,7 +172,11 @@ class AnalysisService:
             workspace_id=workspace_id,
             quality_filter=effective_quality_filter,
             parameters=parameters,
-            variables=variables,
+            variables={
+                f"{code}:{acquisition}": variable
+                for code, by_acquisition in series.items()
+                for acquisition, variable in by_acquisition.items()
+            },
             selected_variables=selected_variables,
             warnings=warnings,
             result_specs=result_specs,
@@ -183,46 +191,83 @@ class AnalysisService:
         file_id: str | None,
         run_id: UUID | None,
         workspace_id: UUID,
-        quality_filter: tuple[str, ...] | None,
-    ) -> Sequence[object]:
+        metrics: Sequence[MeasurementType],
+    ) -> Sequence[tuple[Measurement, MeasurementType | None, str | None]]:
         if file_id is None and run_id is None:
             raise AnalysisValidationError("Analysis requires file_id or run_id")
-        filters = []
+        filters = [
+            Measurement.workspace_id == workspace_id,
+            metric_filter(
+                [str(metric.code) for metric in metrics], [metric.id for metric in metrics]
+            ),
+        ]
         if file_id is not None:
             filters.append(Measurement.file_id == file_id)
         if run_id is not None:
             filters.append(Measurement.run_id == run_id)
-        filters.append(Measurement.workspace_id == workspace_id)
-        if quality_filter is not None:
-            filters.append(Measurement.quality.in_(quality_filter))
+        # Quality stays out of SQL: it must not decide how many eligible series a metric has.
+        domain = measurement_series_statement(
+            filters, catalog_fingerprint=scientific_catalog_fingerprint(db)
+        ).subquery()
         return (
-            db.query(Measurement, MeasurementType)
+            db.query(Measurement, MeasurementType, domain.c.ineligibility_reason)
+            .select_from(Measurement)
+            .join(domain, domain.c.measurement_id == Measurement.id)
             .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-            .filter(*filters)
             .order_by(Measurement.time_hours)
             .all()
         )
 
-    def _variable_codes_by_role(self, db: Session, role: str) -> list[str]:
-        types = (
+    def _metrics_by_role(self, db: Session) -> dict[str, list[MeasurementType]]:
+        metrics = (
             db.query(MeasurementType)
             .filter(
-                MeasurementType.analysis_role == role,
+                MeasurementType.analysis_role.in_(ANALYSIS_ROLES),
                 MeasurementType.is_active == True,  # noqa: E712
             )
             .order_by(MeasurementType.name)
             .all()
         )
-        return [str(metric.code) for metric in types]
+        return {
+            role: [metric for metric in metrics if metric.analysis_role == role]
+            for role in ANALYSIS_ROLES
+        }
 
-    def _group_measurements_by_variable(
+    def _group_measurements_by_series(
         self,
-        rows: Sequence[object],
-        allowed_qualities: tuple[str, ...] | None = None,
-    ) -> dict[str, AnalysisVariableState]:
-        variables: dict[str, AnalysisVariableState] = {}
-        for row in rows:
-            measurement, metric = split_measurement_type_row(row)
+        rows: Sequence[tuple[Measurement, MeasurementType | None, str | None]],
+        allowed_qualities: tuple[str, ...] | None,
+    ) -> tuple[dict[str, dict[str, AnalysisVariableState]], Counter[tuple[str, str, str]]]:
+        """Group eligible rows by metric and acquisition and count the rest by reason.
+
+        A series exists once it has an eligible row, whatever that row's quality or value.
+        """
+        series: dict[str, dict[str, AnalysisVariableState]] = {}
+        excluded: Counter[tuple[str, str, str]] = Counter()
+        for measurement, metric, reason in rows:
+            identity = measurement_metric_identity((measurement, metric))
+            code = str(identity.variable_name)
+            display_name = identity.variable_display_name or code
+            if reason is not None:
+                excluded[(code, display_name, reason)] += 1
+                continue
+            variable = series.setdefault(code, {}).setdefault(
+                str(measurement.acquisition_id),
+                {
+                    "code": code,
+                    "times": [],
+                    "values": [],
+                    "measurement_ids": [],
+                    "display_name": display_name,
+                    "unit": None,
+                    "units": [],
+                    "method": getattr(metric, "method", None),
+                    "basis": getattr(metric, "basis", None),
+                    "qualities": [],
+                    "measurement_type_id": getattr(metric, "id", None),
+                    "run_id": getattr(measurement, "run_id", None),
+                },
+            )
             if not quality_matches_filter(
                 getattr(measurement, "quality", "good"),
                 allowed_qualities,
@@ -230,55 +275,17 @@ class AnalysisService:
                 continue
             if measurement.time_hours is None or measurement.value_numeric is None:
                 continue
-            identity = measurement_metric_identity(row)
-            if identity.used_metadata_fallback:
-                logger.warning(
-                    "Using legacy metadata metric identity for analysis measurement",
-                    extra={
-                        "measurement_id": str(getattr(measurement, "id", "")),
-                        "file_id": str(getattr(measurement, "file_id", "")),
-                        "variable_name": identity.variable_name,
-                    },
-                )
-            var_name = identity.variable_name
-            if not var_name:
-                continue
-            if var_name not in variables:
-                variables[var_name] = {
-                    "code": var_name,
-                    "times": [],
-                    "values": [],
-                    "measurement_ids": [],
-                    "display_name": identity.variable_display_name or var_name,
-                    "unit": identity.unit,
-                    "units": [identity.unit] if identity.unit is not None else [],
-                    "method": getattr(metric, "method", None),
-                    "basis": getattr(metric, "basis", None),
-                    "qualities": [],
-                    "measurement_type_id": getattr(metric, "id", None),
-                    "run_id": getattr(measurement, "run_id", None),
-                }
-            variables[var_name]["times"].append(measurement.time_hours)
-            variables[var_name]["values"].append(measurement.value_numeric)
-            variables[var_name]["qualities"].append(getattr(measurement, "quality", "good"))
-            if identity.unit is not None and identity.unit not in variables[var_name]["units"]:
-                variables[var_name]["units"].append(identity.unit)
-            observed_units = variables[var_name]["units"]
-            variables[var_name]["unit"] = observed_units[0] if len(observed_units) == 1 else None
+            variable["times"].append(measurement.time_hours)
+            variable["values"].append(measurement.value_numeric)
+            variable["qualities"].append(getattr(measurement, "quality", "good"))
+            if identity.unit is not None and identity.unit not in variable["units"]:
+                variable["units"].append(identity.unit)
+            observed_units = variable["units"]
+            variable["unit"] = observed_units[0] if len(observed_units) == 1 else None
             measurement_id = getattr(measurement, "id", None)
             if measurement_id is not None:
-                variables[var_name]["measurement_ids"].append(str(measurement_id))
-        return variables
-
-    def _find_first_match(
-        self,
-        variables: Mapping[str, AnalysisVariableState],
-        candidates: list[str],
-    ) -> AnalysisVariableState | None:
-        for name in candidates:
-            if name in variables:
-                return variables[name]
-        return None
+                variable["measurement_ids"].append(str(measurement_id))
+        return series, excluded
 
     def _persist(
         self,
@@ -356,6 +363,61 @@ class AnalysisService:
         if commit:
             db.commit()
         return analysis_run
+
+
+def _select_role_series(
+    role: str,
+    codes: Sequence[str],
+    series: Mapping[str, Mapping[str, AnalysisVariableState]],
+    *,
+    excluded_codes: set[str],
+) -> tuple[AnalysisVariableState | None, AnalysisWarning | None]:
+    """Return the role's one eligible series, or withhold the role with a warning."""
+    for code in codes:
+        candidates = series.get(code)
+        if not candidates:
+            continue
+        if len(candidates) > 1:
+            display_name = next(iter(candidates.values()))["display_name"]
+            return None, analysis_warning_snapshot(
+                code=AnalysisWarningCode.MULTIPLE_SERIES,
+                message=(
+                    f"{role.capitalize()} analysis was withheld: {display_name} has "
+                    f"{len(candidates)} eligible series."
+                ),
+                detail={"role": role, "variable_code": code, "series_count": len(candidates)},
+            )
+        (variable,) = candidates.values()
+        return (variable if variable["values"] else None), None
+    withheld_codes = [code for code in codes if code in excluded_codes]
+    if not withheld_codes:
+        return None, None
+    return None, analysis_warning_snapshot(
+        code=AnalysisWarningCode.NO_ELIGIBLE_SERIES,
+        message=f"{role.capitalize()} analysis was withheld: no eligible series.",
+        detail={
+            "role": role,
+            "variable_codes": cast(JsonValue, withheld_codes),
+            "series_count": 0,
+        },
+    )
+
+
+def _ineligible_observation_warnings(
+    excluded: Counter[tuple[str, str, str]],
+) -> list[AnalysisWarning]:
+    """One warning per metric and ineligibility reason that excluded measurements."""
+    return [
+        analysis_warning_snapshot(
+            code=AnalysisWarningCode.INELIGIBLE_OBSERVATIONS,
+            message=(
+                f"{count} {display_name} measurement{'' if count == 1 else 's'} excluded from "
+                f"analysis: {reason.replace('_', ' ')}."
+            ),
+            detail={"variable_code": code, "reason": reason, "count": count},
+        )
+        for (code, display_name, reason), count in sorted(excluded.items())
+    ]
 
 
 def _required_workspace_id(record: object, label: str) -> UUID:
