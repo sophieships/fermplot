@@ -180,6 +180,28 @@ describe('run detail tab addressing', () => {
     expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
   });
 
+  it('reads the events once for the tab count and the Events tab', async () => {
+    state.search = 'tab=events';
+    state.getEvents.mockResolvedValue({
+      run_id: runId,
+      total: 1,
+      events: [
+        {
+          id: 'event-1',
+          event_type: 'Feed started',
+          event_ts_utc: '2026-08-17T02:00:00Z',
+          time_source: 'manual',
+          created_at: '2026-08-17T02:00:00Z',
+        },
+      ],
+    });
+    renderPage();
+
+    expect(await screen.findByRole('cell', { name: 'Feed started' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Events 1' })).toBeInTheDocument();
+    expect(state.getEvents).toHaveBeenCalledTimes(1);
+  });
+
   it('summarizes the latest analysis on the overview and links to the tab', async () => {
     renderPage();
 
