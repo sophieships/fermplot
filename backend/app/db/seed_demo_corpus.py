@@ -4,12 +4,16 @@ The workspace row is written in the container over ``ssh``. ``--profile qa``
 (default) then uploads ten v2 CSVs over HTTPS through ``POST /api/upload``;
 ``--profile company-full`` generates the 1,000-run corpus, copies it to the
 deploy host, and runs ``app.db.load_demo_corpus`` detached in the container.
-Re-running is safe: the workspace is adopted and already-loaded runs are skipped.
+Each QA run's origin is declared so that it ends when the seeder runs.
+Re-running is safe: the workspace is adopted, already-loaded runs are not
+uploaded again, and one that still has no origin is anchored to the new run time.
+The run listing leaves out archived runs, so an archived QA run is uploaded again.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import getpass
 import json
 import os
@@ -24,11 +28,14 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from http.cookiejar import CookieJar
 from pathlib import Path
 from typing import Any, Protocol
 
+from app.core.csv_processor import CSVProcessor
 from app.db.ensure_demo_workspace import demo_workspace_slug
+from app.models.core import IN_FLIGHT_JOB_STATUSES
 
 DEFAULT_BASE_URL = "https://alpha.fermplot.com"
 DEFAULT_SSH_HOST = "fermplot-alpha"
@@ -61,6 +68,8 @@ DEFAULT_PACE_SECONDS = 13.0
 DEFAULT_RETRY_AFTER_SECONDS = 60.0
 MAX_RATE_LIMIT_RETRIES = 4
 RUN_PAGE_LIMIT = 200
+DEFAULT_INGESTION_POLL_SECONDS = 5.0
+DEFAULT_INGESTION_TIMEOUT_SECONDS = 10 * 60
 
 QA_PROFILE = "qa"
 COMPANY_FULL_PROFILE = "company-full"
@@ -229,8 +238,49 @@ def default_sample_data_root() -> Path:
     return Path(__file__).resolve().parents[2] / "sample-data" / "v2"
 
 
+def run_duration_hours(path: Path) -> float:
+    """Return the largest elapsed hour in any of a CSV's ``Time (h)`` columns.
+
+    Raises:
+        DemoCorpusError: If the file has no ``Time (h)`` column or a cell in one
+            is not a number.
+    """
+    pattern = CSVProcessor(require_db=False).time_hours_pattern
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        reader = csv.reader(handle)
+        header = next(reader, [])
+        columns = [index for index, name in enumerate(header) if pattern.search(name)]
+        if not columns:
+            raise DemoCorpusError(f"{path.name} has no 'Time (h)' column.")
+        longest: float | None = None
+        for line_number, row in enumerate(reader, start=2):
+            for index in columns:
+                cell = row[index].strip() if index < len(row) else ""
+                if not cell:
+                    continue
+                try:
+                    hours = float(cell)
+                except ValueError:
+                    raise DemoCorpusError(
+                        f"{path.name} line {line_number}, column {header[index]!r}: "
+                        f"{cell!r} is not a number of hours."
+                    ) from None
+                longest = hours if longest is None else max(longest, hours)
+    if longest is None:
+        raise DemoCorpusError(f"{path.name} has no elapsed hours to place the run with.")
+    return longest
+
+
+@dataclass(frozen=True)
+class ExistingRun:
+    """A run already in the workspace; ``origin_ts_utc`` is None while it is unanchored."""
+
+    id: str
+    origin_ts_utc: str | None
+
+
 class DemoSeedApi:
-    """The three API calls the seeder makes, against one deployment."""
+    """The API calls the seeder makes, against one deployment."""
 
     def __init__(self, base_url: str, transport: Transport):
         self._base_url = base_url.rstrip("/")
@@ -259,23 +309,64 @@ class DemoSeedApi:
         workspaces = response.json().get("workspaces") or []
         return list(workspaces)
 
-    def run_names(self, workspace_id: str) -> set[str]:
-        """Return the names of the runs already in a workspace.
+    def existing_runs(self, workspace_id: str) -> dict[str, ExistingRun]:
+        """Return every run already in a workspace, by name.
 
         Raises:
             DemoCorpusError: If the listing was refused.
         """
+        runs: dict[str, ExistingRun] = {}
+        offset = 0
+        while True:
+            response = self._transport.send(
+                "GET",
+                self._url(f"/api/runs?limit={RUN_PAGE_LIMIT}&offset={offset}"),
+                headers={"Accept": "application/json", "X-Workspace-ID": workspace_id},
+                body=None,
+            )
+            if response.status != 200:
+                raise DemoCorpusError(
+                    f"Listing runs failed with HTTP {response.status}: {response.detail()}"
+                )
+            payload = response.json()
+            page = payload.get("runs", [])
+            for run in page:
+                runs[run["name"]] = ExistingRun(str(run["id"]), run.get("origin_ts_utc"))
+            offset += len(page)
+            if not page or offset >= int(payload.get("total", 0)):
+                return runs
+
+    def ingestion_status(self, workspace_id: str, job_id: str) -> str:
+        """Return the status of one ingestion job.
+
+        Raises:
+            DemoCorpusError: If the job could not be read.
+        """
         response = self._transport.send(
             "GET",
-            self._url(f"/api/runs?limit={RUN_PAGE_LIMIT}&offset=0"),
+            self._url(f"/api/ingestions/{job_id}"),
             headers={"Accept": "application/json", "X-Workspace-ID": workspace_id},
             body=None,
         )
         if response.status != 200:
             raise DemoCorpusError(
-                f"Listing runs failed with HTTP {response.status}: {response.detail()}"
+                f"Reading ingestion job {job_id} failed with HTTP {response.status}: "
+                f"{response.detail()}"
             )
-        return {run["name"] for run in response.json().get("runs", [])}
+        return str(response.json()["status"])
+
+    def declare_origin(self, workspace_id: str, run_id: str, origin: datetime) -> Response:
+        """Declare the absolute time a run's elapsed hours count from."""
+        return self._transport.send(
+            "PATCH",
+            self._url(f"/api/runs/{run_id}"),
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "X-Workspace-ID": workspace_id,
+            },
+            body=json.dumps({"origin_ts_utc": origin.isoformat()}).encode("utf-8"),
+        )
 
     def upload(self, workspace_id: str, path: Path) -> Response:
         """Upload one CSV into a workspace through the public upload endpoint."""
@@ -310,11 +401,16 @@ def select_workspace(workspaces: Iterable[Mapping[str, Any]], slug: str) -> str:
 
 @dataclass
 class UploadOutcome:
-    """What happened to one corpus file; ``state`` is uploaded, duplicate, present or failed."""
+    """What happened to one corpus file; ``state`` is uploaded, duplicate, present or failed.
+
+    ``run_id`` and ``job_id`` name the run to anchor and the ingestion to wait for.
+    """
 
     name: str
     state: str
     detail: str = ""
+    run_id: str | None = None
+    job_id: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -350,12 +446,85 @@ def _upload_with_retry(
             print(f"  {name:<34} rate limited; waiting {wait:.0f}s{note}")
             sleep(wait)
             continue
-        if response.status not in (200, 201):
+        if response.status not in (200, 202):
             return UploadOutcome(name, "failed", f"HTTP {response.status}: {response.detail()}")
         payload = response.json()
-        state = "duplicate" if payload.get("is_duplicate") else "uploaded"
-        return UploadOutcome(name, state, f"run_id={payload.get('run_id')}")
+        run_id = payload.get("run_id")
+        if payload.get("is_duplicate"):
+            return UploadOutcome(name, "duplicate", f"run_id={run_id}")
+        return UploadOutcome(
+            name,
+            "uploaded",
+            f"run_id={run_id}",
+            run_id=run_id,
+            job_id=payload.get("job_id"),
+        )
     raise AssertionError("unreachable: the retry loop always returns")
+
+
+def _wait_for_ingestion(
+    api: DemoSeedApi,
+    workspace_id: str,
+    job_id: str,
+    *,
+    sleep: Callable[[float], None],
+    poll_seconds: float,
+    timeout_seconds: float,
+) -> str:
+    """Poll one ingestion job until it leaves pending and running, and return its status."""
+    waited = 0.0
+    while True:
+        status = api.ingestion_status(workspace_id, job_id)
+        if status not in IN_FLIGHT_JOB_STATUSES or waited >= timeout_seconds:
+            return status
+        sleep(poll_seconds)
+        waited += poll_seconds
+
+
+def _anchor(
+    api: DemoSeedApi,
+    workspace_id: str,
+    path: Path,
+    outcome: UploadOutcome,
+    seed_time: datetime,
+    *,
+    sleep: Callable[[float], None],
+    poll_seconds: float,
+    timeout_seconds: float,
+) -> None:
+    """Declare the origin that makes a completed run end at the seed time.
+
+    The declaration waits for the run's own ingestion to finish, because the
+    worker reads the origin when it parses.
+    """
+    if outcome.run_id is None:
+        return
+    if outcome.job_id is not None:
+        status = _wait_for_ingestion(
+            api,
+            workspace_id,
+            outcome.job_id,
+            sleep=sleep,
+            poll_seconds=poll_seconds,
+            timeout_seconds=timeout_seconds,
+        )
+        if status in IN_FLIGHT_JOB_STATUSES:
+            outcome.state = "failed"
+            outcome.detail += (
+                f"  ingestion still {status} after {timeout_seconds:.0f}s; re-run to anchor it"
+            )
+            return
+        if status != "completed":
+            outcome.state = "failed"
+            outcome.detail += f"  ingestion {status}"
+            return
+    origin = seed_time - timedelta(hours=run_duration_hours(path))
+    response = api.declare_origin(workspace_id, outcome.run_id, origin)
+    if response.status != 200:
+        outcome.state = "failed"
+        outcome.detail += f"  anchoring refused: HTTP {response.status}: {response.detail()}"
+        return
+    outcome.detail += f"  anchored at {origin.isoformat()}"
 
 
 def seed_uploads(
@@ -365,24 +534,53 @@ def seed_uploads(
     *,
     sleep: Callable[[float], None] = time.sleep,
     pace_seconds: float = DEFAULT_PACE_SECONDS,
+    seed_time: datetime | None = None,
+    poll_seconds: float = DEFAULT_INGESTION_POLL_SECONDS,
+    ingestion_timeout_seconds: float = DEFAULT_INGESTION_TIMEOUT_SECONDS,
 ) -> list[UploadOutcome]:
     """Upload every corpus file that is not already a run in the workspace.
+
+    Every run uploaded now, and every run already present without an origin, is
+    anchored so that it ends at ``seed_time``: every QA run is ``completed``, so
+    none may end in the future.
 
     Returns:
         One outcome per file, in the same order.
     """
-    existing = api.run_names(workspace_id)
+    seed_time = seed_time or datetime.now(UTC)
+    existing = api.existing_runs(workspace_id)
     outcomes: list[UploadOutcome] = []
     uploaded_any = False
     for path in paths:
-        if path.stem in existing:
-            outcomes.append(UploadOutcome(path.stem, "present", "already seeded"))
+        present = existing.get(path.stem)
+        if present is not None:
+            unanchored = present.origin_ts_utc is None
+            outcomes.append(
+                UploadOutcome(
+                    path.stem,
+                    "present",
+                    "already seeded",
+                    run_id=present.id if unanchored else None,
+                )
+            )
             continue
         if uploaded_any and pace_seconds > 0:
             sleep(pace_seconds)
         outcome = _upload_with_retry(api, workspace_id, path, sleep=sleep)
         uploaded_any = True
         outcomes.append(outcome)
+    for path, outcome in zip(paths, outcomes, strict=True):
+        if outcome.ok:
+            _anchor(
+                api,
+                workspace_id,
+                path,
+                outcome,
+                seed_time,
+                sleep=sleep,
+                poll_seconds=poll_seconds,
+                timeout_seconds=ingestion_timeout_seconds,
+            )
     for outcome in outcomes:
         print(outcome.line())
     return outcomes
