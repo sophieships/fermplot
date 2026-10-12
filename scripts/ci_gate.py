@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -338,6 +339,16 @@ class Gate:
         return 0
 
 
+def hold_sleep_assertion() -> subprocess.Popen | None:
+    """Return a process keeping macOS awake until this one exits, or None elsewhere."""
+    if sys.platform != "darwin":
+        return None
+    caffeinate = shutil.which("caffeinate")
+    if caffeinate is None:
+        return None
+    return subprocess.Popen([caffeinate, "-i", "-w", str(os.getpid())])
+
+
 def main(argv: list[str] | None = None) -> int:
     """Command-line entry point."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -367,12 +378,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     started = time.monotonic()
-    gate = Gate(names, cpu_budget=args.cpu_budget, label=args.label, quiet=args.quiet)
-    gate.say(
-        f"running {len(names)} lanes on a {args.cpu_budget}-cpu budget: " + ", ".join(names)
-    )
-    code = gate.run_all()
-    gate.say(f"total {time.monotonic() - started:.1f}s")
+    awake = hold_sleep_assertion()
+    try:
+        gate = Gate(names, cpu_budget=args.cpu_budget, label=args.label, quiet=args.quiet)
+        gate.say(
+            f"running {len(names)} lanes on a {args.cpu_budget}-cpu budget: " + ", ".join(names)
+        )
+        code = gate.run_all()
+        gate.say(f"total {time.monotonic() - started:.1f}s")
+    finally:
+        if awake is not None:
+            awake.terminate()
     return code
 
 

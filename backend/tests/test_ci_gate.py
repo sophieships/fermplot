@@ -195,3 +195,62 @@ with open(os.environ['CAPTURE'], 'a') as output:
             verify = steps.index(['run', 'python', '-m', 'tests.scientific_regression.report', 'verify'])
             integration = next(i for i, args in enumerate(steps) if '--reset' in args)
             assert prepare < integration < verify
+
+
+class _Spawned:
+    def __init__(self, argv):
+        self.argv = argv
+        self.terminated = False
+
+    def terminate(self):
+        self.terminated = True
+
+
+class _PassingGate:
+    def __init__(self, *_args, **_kwargs):
+        pass
+
+    def say(self, _message):
+        pass
+
+    def run_all(self):
+        return 0
+
+
+@pytest.fixture
+def spawned(monkeypatch):
+    calls: list[_Spawned] = []
+
+    def popen(argv, *_args, **_kwargs):
+        calls.append(_Spawned(argv))
+        return calls[-1]
+
+    monkeypatch.setattr(ci_gate.subprocess, "Popen", popen)
+    monkeypatch.setattr(ci_gate, "Gate", _PassingGate)
+    return calls
+
+
+def test_the_gate_keeps_macos_awake_until_it_finishes(monkeypatch, spawned):
+    monkeypatch.setattr(ci_gate.sys, "platform", "darwin")
+    monkeypatch.setattr(ci_gate.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    assert ci_gate.main(["ci-fast"]) == 0
+
+    assert [call.argv for call in spawned] == [
+        ["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())]
+    ]
+    assert spawned[0].terminated
+
+
+@pytest.mark.parametrize(
+    ("platform", "caffeinate"), [("linux", "/usr/bin/caffeinate"), ("darwin", None)]
+)
+def test_the_gate_spawns_nothing_without_macos_caffeinate(
+    monkeypatch, spawned, platform, caffeinate
+):
+    monkeypatch.setattr(ci_gate.sys, "platform", platform)
+    monkeypatch.setattr(ci_gate.shutil, "which", lambda _name: caffeinate)
+
+    assert ci_gate.main(["ci-fast"]) == 0
+
+    assert spawned == []
