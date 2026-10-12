@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
@@ -38,6 +39,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/artifacts/a' }));
 vi.mock('../components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string; series: { name: string }[] } }) => (
@@ -241,7 +243,8 @@ describe('artifact commands', () => {
         `"artifact:${ids.artifact}:3"`
       )
     );
-    expect(await screen.findByText(/Committed as receipt/)).toBeInTheDocument();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Data updated'));
+    expect(screen.queryByText(new RegExp(ids.request))).toBeNull();
   });
 
   it('says a version conflict saved nothing and offers a reload', async () => {

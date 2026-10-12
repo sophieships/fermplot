@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/sheet';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import type {
   ResponseFieldChange,
   ResponseHistoryEntry,
@@ -38,7 +39,7 @@ function executionLabel(entry: ResponseHistoryEntry): string {
     symbol: entry.science.output_unit?.symbol ?? null,
     dimensionless: entry.science.spec.output.dimensionless,
   });
-  return `${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${new Date(entry.created_at).toLocaleString()}${entry.is_current ? ' · Current' : ''}`;
+  return `${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${entry.is_current ? ' · Current' : ''}`;
 }
 
 function changeLabel(path: string): string {

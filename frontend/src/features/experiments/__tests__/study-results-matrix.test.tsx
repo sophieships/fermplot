@@ -20,6 +20,7 @@ import { StudyResults } from '../components/study-results';
 import {
   cell,
   experiment,
+  historyEntry,
   ids,
   preparedResponse,
   recomputeReceipt,
@@ -722,43 +723,7 @@ describe('refreshing the visible selection', () => {
 });
 
 it('opens immutable history, compares exact science separately from metadata, and restores keyboard focus', async () => {
-  const retained = cell();
-  const entry = {
-    job_id: ids.job,
-    spec_version_id: ids.specVersion,
-    analysis_run_id: ids.analysisRun,
-    analysis_result_id: ids.analysisResult,
-    input_manifest_id: ids.manifest,
-    created_at: '2026-09-12T00:00:00Z',
-    is_current: false,
-    science: {
-      spec: study().specs[0].spec,
-      input_evidence: { digest: 'f'.repeat(64), observation_count: 8, provenance_count: 1 },
-      scalar: retained.scalar!,
-      output_unit: retained.evidence!.output_unit,
-      units: [retained.evidence!.output_unit!],
-      metric_id: ids.metric,
-      metric_name: 'Titer',
-      acquisition: null,
-      acquisition_reason: null,
-      eligible_acquisition_count: 1,
-      output_unit_reason: null,
-      window: retained.evidence!.window,
-      selected_count: 8,
-      resolver_exclusions: { observation_withheld: 1 },
-      run_origin_ts_utc: null,
-      run_origin_kind: null,
-    },
-    dependencies: {
-      run_data_revision: '7',
-      catalogue_epoch: '3',
-      plan_registration_id: ids.plan,
-      plan_digest: 'b'.repeat(64),
-      evaluator_implementation_digest: 'c'.repeat(64),
-      resolver_implementation_digest: 'd'.repeat(64),
-    },
-    metadata: { runtime_python: '3.12', runtime_implementation: 'CPython' },
-  };
+  const entry = historyEntry();
   const newer = {
     ...entry,
     analysis_run_id: ids.secondRun,
