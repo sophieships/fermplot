@@ -77,10 +77,9 @@ vi.mock('@/lib/api/endpoints/analysis', () => ({
       has_more: false,
     }),
     derivedMetrics: vi.fn(),
-    create: vi.fn(),
     recompute: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),

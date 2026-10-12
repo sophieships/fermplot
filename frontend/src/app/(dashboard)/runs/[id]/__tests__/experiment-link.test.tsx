@@ -43,7 +43,7 @@ vi.mock('@/lib/api/endpoints/experiments', () => ({
 }));
 vi.mock('@/lib/api/endpoints/analysis', () => ({
   analysisAPI: { list: state.listAnalysisRuns },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
