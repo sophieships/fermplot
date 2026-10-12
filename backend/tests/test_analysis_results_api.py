@@ -69,6 +69,9 @@ class FakeAnalysisDB:
             return FakeQuery(items=self.measurements)
         return FakeQuery()
 
+    def execute(self, *_args, **_kwargs):
+        return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: []))
+
     def get(self, model, object_id):
         if model is AnalysisRun:
             return next((run for run in self.analysis_runs if run.id == object_id), None)
@@ -126,12 +129,17 @@ def _measurement(metric, time_hours, value, quality="good", unit="g/L"):
         id=uuid4(),
         file_id=uuid4(),
         run_id=uuid4(),
+        acquisition_id=metric.id,
         measurement_type_id=metric.id,
         quality=quality,
         time_hours=time_hours,
         value_numeric=value,
         measurement_metadata={"unit_symbol": unit},
     )
+
+
+def _eligible(rows):
+    return [(measurement, metric, None) for measurement, metric in rows]
 
 
 def _lineage_measurement(run_id, metric_id, value, quality="good"):
@@ -198,11 +206,8 @@ def test_analysis_service_persists_run_inputs_and_results():
     )
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=rows),
-            FakeQuery(items=[biomass]),
-            FakeQuery(items=[product]),
-            FakeQuery(items=[substrate]),
-            FakeQuery(items=[peak]),
+            FakeQuery(items=[biomass, product, substrate, peak]),
+            FakeQuery(items=_eligible(rows)),
         ]
     )
 
@@ -246,11 +251,8 @@ def test_analysis_service_defaults_exclude_bad_quality_measurements():
     )
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=rows),
             FakeQuery(items=[biomass]),
-            FakeQuery(items=[]),
-            FakeQuery(items=[]),
-            FakeQuery(items=[]),
+            FakeQuery(items=_eligible(rows)),
         ]
     )
 
@@ -284,11 +286,8 @@ def test_analysis_service_stores_quality_filters_in_canonical_order():
     )
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=rows),
             FakeQuery(items=[biomass]),
-            FakeQuery(items=[]),
-            FakeQuery(items=[]),
-            FakeQuery(items=[]),
+            FakeQuery(items=_eligible(rows)),
         ]
     )
 
@@ -331,11 +330,8 @@ def test_analysis_service_records_structured_warnings():
     )
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=rows),
-            FakeQuery(items=[]),
-            FakeQuery(items=[product]),
-            FakeQuery(items=[substrate]),
-            FakeQuery(items=[]),
+            FakeQuery(items=[product, substrate]),
+            FakeQuery(items=_eligible(rows)),
         ]
     )
 
@@ -372,11 +368,8 @@ def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning(
         measurement.run_id = run_id
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=rows),
-            FakeQuery(items=[]),
-            FakeQuery(items=[product]),
-            FakeQuery(items=[substrate]),
-            FakeQuery(items=[]),
+            FakeQuery(items=[product, substrate]),
+            FakeQuery(items=_eligible(rows)),
         ]
     )
 
@@ -408,6 +401,55 @@ def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning(
     ]
 
 
+@pytest.mark.parametrize(
+    ("product_points", "substrate_points"),
+    [
+        (
+            [(0.0, 0.0), (24.0, 5.0), (48.0, 10.0)],
+            [(float(hour), 40.0 - 40.0 * hour / 48) for hour in range(49)],
+        ),
+        (
+            [(float(hour), 10.0 * hour / 48) for hour in range(49)],
+            [(0.0, 40.0), (48.0, 0.0)],
+        ),
+    ],
+    ids=["substrate-sampled-more-often", "product-sampled-more-often"],
+)
+def test_yield_pairs_each_series_with_its_own_sample_times(product_points, substrate_points):
+    product = _metric("product", "Product", "product", basis="mass")
+    substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
+    run_id = uuid4()
+    rows = [(_measurement(product, time, value), product) for time, value in product_points] + [
+        (_measurement(substrate, time, value), substrate) for time, value in substrate_points
+    ]
+    for measurement, _ in rows:
+        measurement.run_id = run_id
+    db = FakeAnalysisDB(
+        query_sequence=[
+            FakeQuery(items=[product, substrate]),
+            FakeQuery(items=_eligible(rows)),
+        ]
+    )
+
+    execution = AnalysisService().run_run_analysis(
+        db,
+        run_record=SimpleNamespace(id=run_id, workspace_id=uuid4()),
+        quality_filter=None,
+        parameters=None,
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+    metrics = DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=execution.analysis_run,
+        lineage_hash="current-hash",
+    )
+    yield_metric = next(metric for metric in metrics if metric.result_type == "yield")
+
+    assert yield_metric.value_numeric == 0.25
+    assert yield_metric.value_json["scalar_outputs"]["substrate_consumed"] == 40.0
+    assert yield_metric.value_json["scalar_outputs"]["product_formed"] == 10.0
+
+
 def test_mixed_product_units_warn_and_leave_derived_metrics_unlabelled():
     product = _metric("product", "Product", "product", basis="mass")
     substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
@@ -422,11 +464,8 @@ def test_mixed_product_units_warn_and_leave_derived_metrics_unlabelled():
         measurement.run_id = run_id
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=rows),
-            FakeQuery(items=[]),
-            FakeQuery(items=[product]),
-            FakeQuery(items=[substrate]),
-            FakeQuery(items=[]),
+            FakeQuery(items=[product, substrate]),
+            FakeQuery(items=_eligible(rows)),
         ]
     )
 
@@ -468,11 +507,8 @@ def test_analysis_service_can_run_against_run_input():
         measurement.run_id = run_id
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=rows),
             FakeQuery(items=[biomass]),
-            FakeQuery(items=[]),
-            FakeQuery(items=[]),
-            FakeQuery(items=[]),
+            FakeQuery(items=_eligible(rows)),
         ]
     )
 

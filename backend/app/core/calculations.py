@@ -126,12 +126,13 @@ class BioprocessCalculator:
     @staticmethod
     def calculate_yield(
         product: list[float],
+        product_time: list[float],
         substrate: list[float],
-        time: list[float],
+        substrate_time: list[float],
     ) -> dict:
         """Calculate yield coefficient from initial/final product and substrate values."""
-        valid_product = [(t, p) for t, p in zip(time, product) if p is not None]
-        valid_substrate = [(t, s) for t, s in zip(time, substrate) if s is not None]
+        valid_product = [(t, p) for t, p in zip(product_time, product) if p is not None]
+        valid_substrate = [(t, s) for t, s in zip(substrate_time, substrate) if s is not None]
 
         if not valid_product or not valid_substrate:
             return {"yield": None, "error": "No valid data"}

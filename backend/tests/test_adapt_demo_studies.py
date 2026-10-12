@@ -5,7 +5,13 @@ import uuid
 
 import pytest
 
-from app.db.adapt_demo_studies import COMPARISON_NAMES, QA_NAMES, Journal, build_plan
+from app.db.adapt_demo_studies import (
+    COMPARISON_NAMES,
+    QA_NAMES,
+    Journal,
+    StudyApi,
+    build_plan,
+)
 from scripts.synth_data.select_demo_corpus import select_entries
 
 
@@ -99,6 +105,41 @@ def test_journal_replays_original_precondition_after_ambiguous_commit(tmp_path):
         Journal(path, {**identity, "workspace_id": "other"})
 
 
+def _job_pages(total: int) -> tuple[StudyApi, list[str]]:
+    api = object.__new__(StudyApi)
+    api.pending_jobs = True
+    seen = []
+
+    def request(method, path, *, body=None, headers=None):
+        seen.append(path)
+        offset = int(path.rsplit("offset=", 1)[1])
+        jobs = [
+            {"id": f"job-{i}", "state": "succeeded", "failure_code": None}
+            for i in range(offset, min(offset + 200, total))
+        ]
+        return {"jobs": jobs, "total": total}
+
+    api.request = request
+    return api, seen
+
+
+def test_wait_batch_reads_every_page_of_an_admitted_batch_above_one_page():
+    api, seen = _job_pages(250)
+    jobs = api.wait_batch("exp", "batch", 250)
+    assert len(jobs) == 250
+    assert len({job["id"] for job in jobs}) == 250
+    assert api.pending_jobs is False
+    assert [path.rsplit("offset=", 1)[1] for path in seen] == ["0", "200"]
+    assert all("batch_id=batch" in path for path in seen)
+
+
+def test_wait_batch_refuses_a_batch_whose_jobs_differ_from_the_admitted_count():
+    api, _ = _job_pages(250)
+    with pytest.raises(RuntimeError, match="cardinality"):
+        api.wait_batch("exp", "batch", 251)
+    assert api.pending_jobs is True
+
+
 # ---------------------------------------------------------------------------------------
 # Designed studies from a studies.json sidecar
 # ---------------------------------------------------------------------------------------
@@ -108,6 +149,7 @@ from app.db.adapt_demo_studies import (  # noqa: E402
     build_study_plan,
     load_sidecar,
     resolve_corpus_runs,
+    verify_studies,
 )
 from app.db.corpus.studies import StudiesSidecar  # noqa: E402
 
@@ -261,6 +303,7 @@ class FakeStudyApi:
         self.existing_names = list(existing_names)
         self.archived_names = list(archived_names)
         self.status = {}
+        self.created = {}
         self.base_url = "http://fake"
         self.workspace_id = "ws"
         self.principal_id = "me"
@@ -272,9 +315,14 @@ class FakeStudyApi:
         if path == "/api/experiments":
             experiment_id = "exp-" + body["name"].lower().replace(" ", "-")
             self.status[experiment_id] = "planned"
+            self.created[body["name"]] = experiment_id
             return {"result": {"id": experiment_id}}
         if path.endswith("/runs"):
-            self.status[path.split("/")[3]] = "active"
+            experiment_id = path.split("/")[3]
+            self.status[experiment_id] = "active"
+            for binding in body["bindings"]:
+                key = next(k for k, v in RUN_IDS.items() if v == binding["run_id"])
+                self.homes[key] = experiment_id
         if path.endswith("/transitions"):
             self.status[path.split("/")[3]] = (
                 "completed" if body["action"] == "complete" else "active"
@@ -314,6 +362,10 @@ class FakeStudyApi:
             ]
             rows += [
                 {"name": name, "id": "gone", "status": "archived"} for name in self.archived_names
+            ]
+            rows += [
+                {"name": name, "id": experiment_id, "status": self.status[experiment_id]}
+                for name, experiment_id in self.created.items()
             ]
             return {"experiments": rows, "total": len(rows)}
         experiment_id = path.split("/")[3]
@@ -503,3 +555,74 @@ def test_load_sidecar_validates_the_generated_document(tmp_path):
     )
     with pytest.raises(Exception):
         load_sidecar(path)
+
+
+def _sidecar_with(edit) -> StudiesSidecar:
+    document = _sidecar().model_dump()
+    edit(document)
+    return StudiesSidecar.model_validate(document)
+
+
+def test_study_plan_refuses_a_non_finite_condition_before_any_command():
+    def nan_recorded(document):
+        document["studies"][0]["units"][0]["recorded"]["Temp"] = float("nan")
+
+    sidecar = _sidecar_with(nan_recorded)
+    api = FakeStudyApi()
+    runs = resolve_corpus_runs(api, sidecar)
+    with pytest.raises(ValueError, match="decimal strings"):
+        build_study_plan(sidecar, runs, {"metrics": METRIC_IDS, "units": UNIT_IDS})
+    assert all(call[0] == "GET" for call in api.calls)
+
+
+def test_apply_study_plan_refuses_two_studies_binding_one_run_before_any_command(tmp_path):
+    def camp_binds_demo_run(document):
+        document["studies"][1]["units"][0]["corpus_run_key"] = "demo:U01"
+
+    sidecar = _sidecar_with(camp_binds_demo_run)
+    api = FakeStudyApi()
+    plan = build_study_plan(
+        sidecar, resolve_corpus_runs(api, sidecar), {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    )
+    path = tmp_path / "journal.json"
+    journal = Journal(path, {"plan_digest": "d", "mode": "studies"})
+    with pytest.raises(ValueError, match="demo and camp both bind run"):
+        apply_study_plan(api, plan, journal)
+    assert all(call[0] == "GET" for call in api.calls)
+    assert journal.data["steps"] == {}
+    assert not path.exists()
+
+
+def test_apply_study_plan_lets_studies_share_a_reference_run(tmp_path):
+    def camp_references_demo_reference(document):
+        document["studies"][1]["references"] = [
+            {"corpus_run_key": "history:X-0001", "label": "Reference", "position": 1}
+        ]
+
+    sidecar = _sidecar_with(camp_references_demo_reference)
+    api = FakeStudyApi()
+    plan = build_study_plan(
+        sidecar, resolve_corpus_runs(api, sidecar), {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    )
+    results = apply_study_plan(api, plan, Journal(tmp_path / "j.json", {"plan_digest": "d"}))
+    assert [r["references"] for r in results] == [1, 1]
+
+
+def test_verify_studies_refuses_a_workspace_without_the_declared_experiments():
+    with pytest.raises(RuntimeError, match="no experiments; the sidecar declares 2"):
+        verify_studies(FakeStudyApi(), _sidecar())
+    with pytest.raises(RuntimeError, match="camp: no study named 'Campaign'"):
+        verify_studies(FakeStudyApi(existing_names=["Demo DoE"]), _sidecar())
+
+
+def test_verify_studies_accepts_an_applied_plan_and_counts_its_bound_runs(tmp_path):
+    api = FakeStudyApi()
+    sidecar = _sidecar()
+    plan = build_study_plan(
+        sidecar, resolve_corpus_runs(api, sidecar), {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    )
+    apply_study_plan(api, plan, Journal(tmp_path / "j.json", {"plan_digest": "d"}))
+    assert verify_studies(api, sidecar) == {"demo": 2, "camp": 1}
+    del api.homes["demo:U02"]
+    with pytest.raises(RuntimeError, match="demo: 1 runs bound, the sidecar binds 2"):
+        verify_studies(api, sidecar)

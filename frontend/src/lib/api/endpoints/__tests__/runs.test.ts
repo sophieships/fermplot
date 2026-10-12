@@ -8,7 +8,7 @@ import {
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
 import { runsAPI } from '../runs';
 
@@ -166,6 +166,86 @@ describe('runsAPI.getConditional', () => {
     expect(result.notModified).toBe(false);
     if (!result.notModified) expect(result.data.data_revision).toBe('7');
     expect(result.etag).toBe('"r8"');
+  });
+});
+
+describe('runsAPI started bounds', () => {
+  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+  const hostZone = process.env.TZ;
+  const emptyFacet = { buckets: [], missing_count: 0 };
+
+  beforeAll(() => {
+    process.env.TZ = 'America/Los_Angeles';
+  });
+  afterAll(() => {
+    if (hostZone === undefined) delete process.env.TZ;
+    else process.env.TZ = hostZone;
+  });
+  beforeEach(() => mockFetch.mockReset());
+
+  it('sends a picked day as the reader\'s local midnights', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ runs: [], total: 0, limit: 25, offset: 0 }));
+
+    await runsAPI.list({ started_after: '2026-10-10', started_before: '2026-10-10', limit: 25 });
+
+    expect(requestUrl(mockFetch.mock.lastCall![0]).params).toMatchObject({
+      started_after: '2026-10-10T07:00:00.000Z',
+      started_before: '2026-10-11T07:00:00.000Z',
+    });
+  });
+
+  it('ends a day that leaves daylight time at the next local midnight', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ runs: [], total: 0, limit: 25, offset: 0 }));
+
+    await runsAPI.list({ started_after: '2026-11-01', started_before: '2026-11-01' });
+
+    expect(requestUrl(mockFetch.mock.lastCall![0]).params).toMatchObject({
+      started_after: '2026-11-01T07:00:00.000Z',
+      started_before: '2026-11-02T08:00:00.000Z',
+    });
+  });
+
+  it('applies the same day to the facet counts', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        facets: Object.fromEntries(
+          [
+            'program',
+            'site',
+            'scale_l',
+            'organism',
+            'product',
+            'model_key',
+            'operation_mode',
+            'anomaly_profile',
+            'campaign',
+            'seed',
+            'tags',
+          ].map((field) => [field, emptyFacet])
+        ),
+        total: 0,
+      })
+    );
+
+    await runsAPI.facets({ started_after: '2026-10-10', started_before: '2026-10-10' });
+
+    expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
+      path: '/api/runs/facets',
+      params: {
+        started_after: '2026-10-10T07:00:00.000Z',
+        started_before: '2026-10-11T07:00:00.000Z',
+      },
+    });
+  });
+
+  it('sends a bound that carries a time as given', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ runs: [], total: 0, limit: 25, offset: 0 }));
+
+    await runsAPI.list({ started_after: '2026-10-10T03:00:00Z' });
+
+    const { params } = requestUrl(mockFetch.mock.lastCall![0]);
+    expect(params.started_after).toBe('2026-10-10T03:00:00Z');
+    expect(params).not.toHaveProperty('started_before');
   });
 });
 

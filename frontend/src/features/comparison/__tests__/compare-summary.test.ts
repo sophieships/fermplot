@@ -643,7 +643,7 @@ describe('formatComparisonError', () => {
 
   it('falls back to the exception’s own words when there is no detail to read', () => {
     expect(formatComparisonError(new Error('Network error'))).toBe('Network error');
-    expect(formatComparisonError(apiError(500, { detail: null }))).toBe('API Error: 500 Not Found');
+    expect(formatComparisonError(apiError(404, { detail: null }))).toBe('API Error: 404 Not Found');
   });
 });
 

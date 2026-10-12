@@ -42,7 +42,6 @@ const BUNDLE_TIMEOUT_MS = 120_000;
 export function exportErrorMessage(error: unknown): string {
   if (isAPIError(error)) {
     if (error.status === 403) return 'Exporting this run needs access to its workspace.';
-    // A non-JSON error body is read as text, so a gateway's HTML page would be shown in full.
     if (error.status >= 500) return 'The server could not build the bundle. Try again shortly.';
   }
   if (isTimeoutError(error)) {
