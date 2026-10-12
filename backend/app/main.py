@@ -195,10 +195,10 @@ def _curation_error_handler(request: Request, exc: CurationError) -> JSONRespons
             status_code=500,
             content={
                 "detail": {
-                    "code": f"{exc.action.action_type}_reprocess_failed",
+                    "code": f"{exc.action_type}_reprocess_failed",
                     "message": str(exc),
-                    "curation_action_id": str(exc.action.id),
-                    "status": exc.action.status,
+                    "curation_action_id": str(exc.action_id),
+                    "status": exc.action_status,
                 }
             },
         )
