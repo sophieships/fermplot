@@ -44,7 +44,7 @@ vi.mock('@/lib/api/endpoints/metrics', () => ({
 
 vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn(async () => []) },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: navigationMocks.push, replace: vi.fn() }),
