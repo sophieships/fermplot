@@ -44,7 +44,7 @@ vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
     history: vi.fn(),
     diff: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
 vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
   experimentActionsAPI: { references: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);

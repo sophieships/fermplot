@@ -24,7 +24,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 const access = vi.hoisted(() => ({ write: true }));
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { list: vi.fn(), save: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { catalogUnits: vi.fn(), units: vi.fn() },
