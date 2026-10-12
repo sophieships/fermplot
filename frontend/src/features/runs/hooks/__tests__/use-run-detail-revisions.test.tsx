@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { RunDetail } from '@/lib/validation/runs.schema';
 import { runDataQueryKey } from '../../lib/run-data-query';
 import { RUN_DATA_REVISION_CHANNEL } from '../../lib/run-data-revision-sync';
 import { useRunDetail } from '../use-run-detail';
@@ -164,18 +165,59 @@ describe('useRunDetail revision freshness', () => {
   });
 });
 
-it('does not overwrite a broadcast revision with an older detail refresh', async () => {
+it('keeps the broadcast revision and its ETag when an older detail refresh resolves late', async () => {
   vi.mocked(runsAPI.getConditional).mockReset();
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
   let finishRefresh: ((value: unknown) => void) | undefined;
   vi.mocked(runsAPI.getConditional)
     .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"run-7"' })
-    .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }) as never);
+    .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }) as never)
+    .mockResolvedValueOnce({ notModified: true, etag: '"run-7"' });
   const client = createTestQueryClient();
+  const removeQueries = vi.spyOn(client, 'removeQueries');
   const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
   await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
   act(() => window.dispatchEvent(new Event('focus')));
   act(() => result.current.refreshData('8'));
-  await act(async () => finishRefresh?.({ notModified: false, data: run('7'), etag: '"run-7"' }));
+  await waitFor(() => expect(removeQueries).toHaveBeenCalledTimes(1));
+  removeQueries.mockClear();
+
+  await act(async () => finishRefresh?.({ notModified: false, data: run('7'), etag: '"stale-7"' }));
+
   expect(result.current.run?.data_revision).toBe('8');
+  expect(removeQueries).not.toHaveBeenCalled();
+  act(() => window.dispatchEvent(new Event('focus')));
+  await waitFor(() => expect(runsAPI.getConditional).toHaveBeenCalledTimes(3));
+  expect(runsAPI.getConditional).toHaveBeenLastCalledWith(
+    RUN_ID,
+    '"run-7"',
+    expect.objectContaining({ signal: expect.any(AbortSignal) })
+  );
+});
+
+it('keeps the newer rename when two rename responses resolve newest first', async () => {
+  vi.mocked(runsAPI.getConditional).mockReset();
+  vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+  vi.mocked(runsAPI.getConditional).mockResolvedValueOnce({
+    notModified: false, data: run('7'), etag: '"run-7"',
+  });
+  const client = createTestQueryClient();
+  const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
+  await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
+  const firstRename = Promise.withResolvers<RunDetail>();
+  const secondRename = Promise.withResolvers<RunDetail>();
+  const firstInstalled = firstRename.promise.then((detail) => result.current.installRunDetail(detail));
+  const secondInstalled = secondRename.promise.then((detail) => result.current.installRunDetail(detail));
+
+  await act(async () => {
+    secondRename.resolve(Object.assign({}, run('9'), { name: 'Second name' }));
+    await secondInstalled;
+  });
+  await act(async () => {
+    firstRename.resolve(Object.assign({}, run('8'), { name: 'First name' }));
+    await firstInstalled;
+  });
+
+  expect(result.current.run?.data_revision).toBe('9');
+  expect(result.current.run?.name).toBe('Second name');
 });
