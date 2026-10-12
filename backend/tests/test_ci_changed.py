@@ -157,7 +157,6 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
 @pytest.mark.parametrize(
     "path",
     [
-        "scripts/ci_timing.py",
         "scripts/check-worker-compose.py",
     ],
 )

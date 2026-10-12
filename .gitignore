@@ -95,8 +95,6 @@ frontend/scripts/performance/results/
 # local prod-like data root (FERMPLOT_DATA_ROOT in docker-compose.prod.yml)
 .data/
 
-# local CI timing records (scripts/ci_timing.py); evidence lives in PRs, not here
-.ci-timings/
 
 # Scientific comparison artifacts and candidate expectations
 .scientific-regression/

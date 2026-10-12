@@ -36,7 +36,6 @@ root prints the same target list with one-line descriptions.
 | Docs | root | `make ci-docs` | ER diagram and Sphinx HTML |
 | Compose | root | `make ci-compose` | Production API/worker service definitions and DB budget |
 | Acceptance | root | `make acceptance` | Guarded workspace/persona profile, run twice, with baseline restoration checks; needs Bun and both test DSNs (`workspace-demo-runbook.md`) |
-| Gate timings | root | `make ci-benchmark RUNS=5`, `make ci-timing-report` | Timed full gates (`LABEL=cold` clears caches); p50/p95 per lane from `.ci-timings/lanes.ndjson` |
 | Test DSNs | root | `make test-db-check`, `test-db-create`, `test-db-reset`, `test-db-migrate` | Validate, create, recreate, migrate the disposable test database |
 | Dev database | root | `make dev-db-rebuild`, `db-inventory`, `db-backup` | Guarded rebuild; read-only inventory; `pg_dump` under ignored `backend/backups/` |
 
@@ -125,10 +124,9 @@ Standalone create, reset, and base-prune commands use the same lock. An explicit
 `--all-test-databases --yes` prune remains a server-wide operator action; stop test
 runs before using it. The disposable-name checks and pruning scope still apply.
 
-Hosted CI retains failing node IDs, phases, and outcomes in the existing
-`.ci-timings/*-phases.ndjson` and JUnit reports. Database contents and uploads are
-cleaned between cases and at session finish; reproduce failures from those reports
-and the scientific evidence.
+Hosted CI job logs carry failing node IDs and the 20 slowest tests. Database contents
+and uploads are cleaned between cases and at session finish; reproduce failures from
+those logs and the scientific evidence.
 
 Ordinary unit gates use `RATE_LIMIT_DATA=2/minute` to exercise repeated refusal
 behavior with few requests. The rate-configuration tests verify the application

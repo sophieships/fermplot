@@ -1,4 +1,4 @@
-.PHONY: ci-performance test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
+.PHONY: ci-performance test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -38,8 +38,6 @@ help:
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
 	@echo "                             these tests also run as part of ci-integration"
-	@echo "  make ci-benchmark RUNS=5   Time RUNS warm full gates (LABEL=cold clears caches first)"
-	@echo "  make ci-timing-report      Summarise .ci-timings/lanes.ndjson (p50/p95 per lane)"
 	@echo "  make coverage              Run backend unit + integration coverage and write HTML"
 	@echo "  make acceptance            Run guarded local acceptance twice"
 	@echo "  make test-db-check         Validate explicit disposable test DSNs"
@@ -99,19 +97,6 @@ test-changed:
 
 ci-fast:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci-fast
-
-RUNS ?= 5
-LABEL ?= warm
-ci-benchmark:
-	@for i in $$(seq 1 $(RUNS)); do \
-		echo "== ci-benchmark $(LABEL) run $$i/$(RUNS)"; \
-		if [ "$(LABEL)" = "cold" ]; then rm -rf frontend/.next frontend/tsconfig.tsbuildinfo backend/.venv; fi; \
-		CI_TIMING_LABEL=$(LABEL) python3 scripts/ci_timing.py run --lane ci -- $(MAKE) ci || exit 1; \
-	done
-	python3 scripts/ci_timing.py report --label $(LABEL)
-
-ci-timing-report:
-	python3 scripts/ci_timing.py report
 
 acceptance:
 	@echo "Requires Bun plus explicit TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL."
