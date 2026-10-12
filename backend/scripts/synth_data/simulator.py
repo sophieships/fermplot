@@ -48,8 +48,10 @@ def simulate_recipe(
     expected_flags = apply_pathologies(series, recipe.pathologies)
     derive_observations(series, observation_contract(recipe.model_key))
     slug = _safe_slug(recipe.name)
-    csv_path = out_dir / f"run_{recipe.seed}_{slug}.csv"
-    truth_path = out_dir / f"run_{recipe.seed}_{slug}.truth.json"
+    prefix = f"run_{recipe.seed}_"
+    stem = slug if slug.startswith(prefix) else prefix + slug
+    csv_path = out_dir / f"{stem}.csv"
+    truth_path = out_dir / f"{stem}.truth.json"
     phases = clean.phases
     events = clean.events
     truth: dict[str, object] = {

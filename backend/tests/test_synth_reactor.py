@@ -196,3 +196,40 @@ def test_online_accuracy_and_drift_are_bounded_and_deterministic(monkeypatch):
     assert max(abs(point.value - 10.0 - accuracy) for point in first) <= 0.100001
     changes = {round(b.value - a.value, 6) for a, b in zip(first, first[1:])}
     assert len(changes) > 100
+
+
+def _longest_do_excursion_h(rows, above_percent: float) -> float:
+    longest, start = 0.0, None
+    for row in rows:
+        if row["Time (h)"] < 1.0 or row["DO (%)"] <= above_percent:
+            start = None
+            continue
+        start = row["Time (h)"] if start is None else start
+        longest = max(longest, row["Time (h)"] - start)
+    return longest
+
+
+@pytest.mark.parametrize(
+    ("model_key", "seed", "overrides"),
+    [
+        (
+            "ecoli_recombinant",
+            1001,
+            {"program": "FP-ECP-101", "duration_h": 12.0, "dt_h": 0.05, "scale_l": 250.0},
+        ),
+        (
+            "pichia_methanol",
+            42,
+            {"program": "FP-KOM-510", "duration_h": 48.0, "dt_h": 0.1, "feed_start_h": 12.0},
+        ),
+    ],
+)
+def test_enriched_do_spike_at_substrate_exhaustion_ends_within_fifteen_minutes(
+    model_key, seed, overrides
+):
+    from scripts.synth_data.organisms.registry import get_simulator
+
+    recipe = RunRecipe(model_key=model_key, seed=seed, **overrides)
+    rows = get_simulator(model_key)(recipe).rows
+    assert max(row["Inlet O2 Fraction"] for row in rows) > 0.28
+    assert _longest_do_excursion_h(rows, above_percent=105.0) < 0.25

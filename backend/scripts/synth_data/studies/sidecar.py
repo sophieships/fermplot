@@ -16,7 +16,7 @@ from typing import Any
 
 from app.db.corpus.studies import SIDECAR_FILENAME, StudiesSidecar, StudyDefinition
 from scripts.synth_data.models import GENERATOR_REVISION, Artifact
-from scripts.synth_data.studies.definitions import STUDIES, StudySpec, sidecar_study
+from scripts.synth_data.studies.definitions import STUDIES, FactorSpec, StudySpec, sidecar_study
 from scripts.synth_data.studies.recipes import ALPHA_STUDIES_CAMPAIGN
 
 
@@ -117,12 +117,7 @@ def _fill_recorded(
                     "recorded_provenance": (
                         f"{truth_path} ({unit.corpus_run_key}); "
                         + "; ".join(
-                            f"{factor.name}: "
-                            + (
-                                "assigned metadata"
-                                if factor.recipe_field is None
-                                else "simulated condition"
-                            )
+                            f"{factor.name}: {_factor_provenance(factor)}"
                             for factor in spec.factors
                         )
                     ),
@@ -130,6 +125,14 @@ def _fill_recorded(
             )
         )
     return study.model_copy(update={"units": units})
+
+
+def _factor_provenance(factor: FactorSpec) -> str:
+    if factor.simulated_via is not None:
+        return f"simulated condition ({factor.simulated_via})"
+    if factor.recipe_field is not None:
+        return "simulated condition"
+    return "assigned metadata"
 
 
 def _recorded_values(
