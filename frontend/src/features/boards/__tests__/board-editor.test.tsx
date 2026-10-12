@@ -23,6 +23,7 @@ import {
   versionedBoard,
 } from './board-test-fixtures';
 import { freshness } from '@/features/artifacts/__tests__/artifact-test-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({
   boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
@@ -30,7 +31,7 @@ vi.mock('@/lib/api/endpoints/boards', () => ({
 }));
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',

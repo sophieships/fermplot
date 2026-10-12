@@ -16,6 +16,7 @@ import {
   versionRead,
   versionedDetail,
 } from './artifact-test-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: {
@@ -31,7 +32,7 @@ vi.mock('@/lib/api/endpoints/artifacts', () => ({
     kinds: vi.fn(),
     list: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
