@@ -86,7 +86,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: { listForRun: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),

@@ -21,7 +21,7 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: ingestionMocks,
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),

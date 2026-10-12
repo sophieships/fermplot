@@ -22,7 +22,7 @@ vi.mock('@/lib/api', () => ({
 }) satisfies ApiModuleMock<typeof import('@/lib/api')>);
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: { get: mocks.ingestionGet, retry: mocks.ingestionRetry },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 vi.mock('@/lib/api/endpoints/upload', () => ({
   uploadAPI: { limits: vi.fn(), toDestination: mocks.toDestination },
 }));
