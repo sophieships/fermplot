@@ -113,7 +113,6 @@ def test_repository_prose_selects_no_lane():
 
     assert unknown == []
     assert lanes.make_targets() == ""
-    assert "scientific=false" in lanes.outputs().splitlines()
 
 
 @pytest.mark.parametrize(
@@ -129,21 +128,13 @@ def test_repository_prose_selects_no_lane():
         ("docs/verification-commands.md", False),
     ],
 )
-def test_science_runs_once_exactly_when_the_diff_can_change_it(path, science):
+def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_change_it(
+    path, science
+):
     lanes, unknown = ci_changed.classify_paths([path])
-    targets = lanes.make_targets().split()
 
     assert unknown == []
-    assert ("ci-integration" in targets or "ci-scientific" in targets) == science
-    assert not ("ci-integration" in targets and "ci-scientific" in targets)
-
-
-def test_sample_data_alone_runs_the_focused_scientific_job():
-    lanes, unknown = ci_changed.classify_paths(["sample-data/company/manifest.json"])
-
-    assert unknown == []
-    assert lanes.make_targets() == "ci-scientific"
-    assert {"backend=false", "scientific=true"} <= set(lanes.outputs().splitlines())
+    assert ("ci-integration" in lanes.make_targets().split()) == science
 
 
 @pytest.mark.parametrize(

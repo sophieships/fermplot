@@ -96,8 +96,8 @@ files that define the gate (`GATE_DEFINITION`: the Makefile, the workflows and t
 lane-selection scripts) runs every lane; other root scripts run the lane holding their
 tests, and paths no lane reads (agent configuration, prose outside `backend/docs/`,
 `infra/`, untested operations scripts) run none. When the diff can change a scientific
-result, full execution includes the scientific profile once, inside backend integration
-or the focused scientific job; a diff that cannot change one runs neither. The
+result, full execution selects the backend lane, whose integration run executes the
+scientific profile and verifies it complete. The
 dependency audit runs on pull requests that change a `SENSITIVE` dependency file and
 weekly on main (`.github/workflows/dependency-audit.yml`), never on other runs.
 

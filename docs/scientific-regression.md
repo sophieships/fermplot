@@ -29,13 +29,12 @@ The test-database guard validates the pair before any reset. Do not run two
 reset-owning targets against the same base concurrently. Separate invocation tokens
 isolate report files, not database resets.
 
-`make ci` and `make ci-integration` run the profile once in ordinary integration;
-it is not scale-marked. `make ci-changed` uses that run when backend integration is
-selected, otherwise it adds the focused scientific lane. Hosted CI follows the same
-rule, including frontend-only and documentation-only changes and every push to main.
-Draft PRs keep the existing no-jobs policy. `CI success` requires exactly one
-successful backend or focused scientific execution. `make ci-fast` remains the
-no-services subset and does not supply this evidence.
+`make ci` and `make ci-integration` run the profile once in ordinary integration and
+verify it complete; it is not scale-marked. A diff that can change a scientific result
+(the `scientific algorithms` prefixes in `scripts/ci_changed.py`) selects the backend
+lane, so `make ci-changed` and hosted full lanes run the profile there. Every push to
+main runs it. Draft PRs keep the existing no-jobs policy. `make ci-fast` remains the
+no-services subset and does not run the profile.
 
 For a partial debugging run:
 
@@ -166,8 +165,8 @@ The assertion names the case, affected fields and report path. A digest-only
 baseline cannot provide old-versus-new observation records; inspect the actual
 input artifact and the committed source bytes to trace the change.
 
-Hosted backend and focused jobs upload this generated report directory even on
-failure, including hidden files, with 14-day retention. Missing artifacts fail the
+The hosted backend job uploads this generated report directory even on failure,
+including hidden files, with 7-day retention. Missing artifacts fail the
 upload step. Tracked expectations and candidate files are never accepted as CI
 output automatically.
 

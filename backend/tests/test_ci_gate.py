@@ -86,13 +86,6 @@ assert gate.cancelled == signal.SIGINT
     assert result.returncode == 0, result.stderr
 
 
-def test_scientific_fallback_is_independent_and_not_duplicated_in_full_gate():
-    assert ci_gate.resolve(["ci-scientific"]) == ["backend-env", "ci-scientific"]
-    assert "ci-scientific" not in ci_gate.resolve(["ci"])
-    assert "ci-scientific" not in ci_gate.resolve(["ci-fast"])
-    assert "ci-scientific" not in ci_gate.resolve(["ci-scientific", "ci-integration"])
-
-
 @pytest.mark.parametrize("supplied", [None, "hosted-42-3-scientific"])
 def test_scientific_invocation_is_stable_and_inherited_by_child_make(tmp_path, supplied):
     probe = tmp_path / "probe.mk"

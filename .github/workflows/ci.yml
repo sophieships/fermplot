@@ -48,7 +48,6 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       docs_build: ${{ steps.changes.outputs.docs_build }}
-      scientific: ${{ steps.changes.outputs.scientific }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
     steps:
       - name: Check the live pull request and event head
@@ -369,7 +368,7 @@ jobs:
           path: .scientific-regression/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
       # A wait step always runs, so a failing test cannot hide a vulnerable dependency.
       - name: Wait for the dependency audit
@@ -384,52 +383,7 @@ jobs:
           path: .ci-timings/
           include-hidden-files: true
           if-no-files-found: warn
-          retention-days: 14
-
-  scientific:
-    name: Scientific regression (focused)
-    needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'false' && needs.detect-changes.outputs.scientific == 'true'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
-    timeout-minutes: 20
-    services:
-      postgres: *ci-postgres
-    env:
-      SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
-      SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-scientific
-      CI_UNIT_WORKERS: "2"
-      CI_INTEGRATION_WORKERS: "2"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Install UV
-        uses: astral-sh/setup-uv@v7
-        with:
-          version: "latest"
-          enable-cache: ${{ runner.environment == 'github-hosted' }}
-          cache-dependency-glob: "backend/uv.lock"
-
-      - name: Install dependencies (base + test)
-        working-directory: backend
-        run: uv sync --locked --no-dev --group test
-
-      - name: Run scientific profile and independent goldens
-        run: make ci-scientific CI_ENV_READY=1
-        env:
-          TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
-          TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
-
-      - name: Upload scientific comparison artifacts
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: scientific-regression-${{ github.job }}-${{ github.sha }}
-          path: .scientific-regression/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
   frontend:
     name: Frontend (lint, typecheck, unit tests, build)
@@ -545,7 +499,6 @@ jobs:
       - detect-changes
       - pr-gate
       - backend
-      - scientific
       - frontend
       - response-containment
       - export-containment
@@ -569,16 +522,3 @@ jobs:
         run: |
           echo "::error::One or more CI jobs failed or were cancelled."
           exit 1
-
-      # A diff that cannot change a scientific result skips both; backend always runs it.
-      - name: Require exactly one successful scientific execution
-        if: >-
-          needs.detect-changes.outputs.mode == 'full' &&
-          !((needs.backend.result == 'success' && needs.scientific.result == 'skipped') ||
-          (needs.backend.result == 'skipped' && needs.scientific.result == 'success') ||
-          (needs.backend.result == 'skipped' && needs.scientific.result == 'skipped' &&
-          needs.detect-changes.outputs.scientific == 'false'))
-        run: |
-          echo "::error::Scientific validation must succeed in exactly one backend or focused job when the diff can change a scientific result."
-          exit 1
-
