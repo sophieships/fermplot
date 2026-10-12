@@ -19,7 +19,6 @@ import numpy as np
 
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.core import (
-    COMPOUNDS,
     Context,
     FeedSolution,
     Rates,
@@ -44,10 +43,6 @@ from scripts.synth_data.organisms.parametric import (
     round_rows,
     standard_groups,
 )
-
-# Re-exported for callers that audited the earlier single-family implementation.
-BIOMASS_CARBON_FRACTION_G_PER_G = COMPOUNDS["biomass"].carbon_mol_per_g * 12.011
-PRODUCT_CARBON_FRACTION_G_PER_G = COMPOUNDS["protein"].carbon_mol_per_g * 12.011
 
 OFFLINE_METRICS = ["OD 600", "Product (kg)"]
 PROCESS_METRICS = [

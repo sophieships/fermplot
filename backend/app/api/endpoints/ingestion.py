@@ -447,7 +447,6 @@ def reprocess_data_source(
     )
     if data_source is None:
         raise workspace_not_found(f"DataSource {data_source_id} not found")
-    # Before the active-job check: an assay source is refused whatever its queue state (#644).
     workspace_id = getattr(data_source, "workspace_id", LEGACY_QUARANTINE_ID)
     run = db.get(Run, data_source.run_id)
     if run is None:

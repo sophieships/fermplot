@@ -97,7 +97,6 @@ export function useDashboardActivity() {
   };
 }
 
-/** Daily counts from `GET /api/activity`: sampling the 200-row list pages clipped a busy day at 200 (#534). */
 export function useDashboardUsage() {
   const { scopeKey } = useCurrentUser();
   const since = windowStart(utcDayKeys(new Date(), USAGE_WINDOW_DAYS));

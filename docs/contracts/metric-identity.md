@@ -282,11 +282,7 @@ administrator gives an analyte a canonical unit, its assay results are
 
 ## Scientific series identity amendment (2026-08-30)
 
-Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
-implementation tracked by `#635`. This section states requirements that upcoming
-work must satisfy, **not** current behavior: retained series are today
-partitioned by `(run, metric)` alone, so rows recorded in different units
-collapse into a single reduced curve.
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
 
 This amendment extends metric identity to **series** identity. Metric identity
 answers "which quantity is this"; series identity answers "which single plottable
