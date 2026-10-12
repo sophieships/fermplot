@@ -22,7 +22,7 @@ vi.mock('@/lib/api/endpoints/boards', () => ({ boardsAPI: { get: vi.fn() } }) sa
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: { materialization: vi.fn(), versions: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
-vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { publish: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { publish: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
 }));

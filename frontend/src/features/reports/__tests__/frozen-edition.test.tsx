@@ -12,7 +12,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 vi.mock('@/lib/api/endpoints/reports', () => ({
   reportsAPI: { get: vi.fn() },
   reportExportsAPI: { get: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>);
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: { get: vi.fn(), materialization: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
