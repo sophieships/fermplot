@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.models.domain import (
-    Experiment,
     ExperimentDesignUnit,
     ExperimentReferenceRun,
     ExperimentUnitBinding,
@@ -19,7 +18,7 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _capacity, _json_value
 from app.services.experiments import (
     assert_experiment_editable,
-    record_experiment_change,
+    publish_experiment_change,
     visible_experiment,
 )
 
@@ -57,33 +56,6 @@ def check_binding_visibility(
 def _binding_conflict(pointer: str, code: str) -> None:
     raise HTTPException(
         409, detail={"code": code, "errors": [{"pointer": pointer, "code": code}], "error_total": 1}
-    )
-
-
-def _publish_binding_change(
-    db: Session,
-    context: CommandContext,
-    experiment: Experiment,
-    before: dict,
-    after: dict,
-    change_id: UUID,
-    *,
-    reason: str | None = None,
-) -> CommandResult:
-    if after:
-        experiment.record_revision += 1
-        experiment.context_revision += 1
-        db.flush()
-        record_experiment_change(
-            db, context, experiment, before, after, change_id=change_id, reason=reason
-        )
-    return CommandResult(
-        200,
-        "experiment",
-        experiment.id,
-        experiment.record_revision,
-        experiment.context_revision,
-        experiment.id,
     )
 
 
@@ -250,8 +222,8 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
             before_snapshot["started_at"] = None
             experiment.started_at = now
             after_snapshot["started_at"] = now.isoformat()
-    return _publish_binding_change(
-        db, context, experiment, before_snapshot, after_snapshot, change_id
+    return publish_experiment_change(
+        db, context, experiment, before_snapshot, after_snapshot, change_id=change_id
     )
 
 
@@ -269,7 +241,7 @@ def unassign_execution(
         raise HTTPException(409, detail={"code": "run_home_conflict"})
     change_id = uuid4()
     if run.experiment_id is None:
-        return _publish_binding_change(db, context, experiment, {}, {}, change_id)
+        return publish_experiment_change(db, context, experiment, {}, {}, change_id=change_id)
     if run.status in {"running", "archived"}:
         raise HTTPException(409, detail={"code": "run_not_assignable"})
     unit = (
@@ -314,6 +286,12 @@ def unassign_execution(
     after = {
         "bindings": {str(run_id): {"experiment_id": None, "unit_id": None, "binding_id": None}}
     }
-    return _publish_binding_change(
-        db, context, experiment, before, after, change_id, reason=context.request.body["reason"]
+    return publish_experiment_change(
+        db,
+        context,
+        experiment,
+        before,
+        after,
+        change_id=change_id,
+        reason=context.request.body["reason"],
     )

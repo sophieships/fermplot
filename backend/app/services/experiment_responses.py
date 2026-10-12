@@ -25,7 +25,7 @@ from app.services.experiment_design import (
     _unique_ids,
     _visible_rows,
 )
-from app.services.experiments import record_experiment_change, visible_experiment
+from app.services.experiments import publish_experiment_change, visible_experiment
 
 RESPONSE_LIMIT = 12
 DEFINITION_FIELDS = (
@@ -249,24 +249,12 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             "spec_version_id": str(version.id),
             "spec_digest": version.spec_digest,
         }
-    if after:
-        experiment.record_revision += 1
-        if context_changed:
-            experiment.context_revision += 1
-        db.flush()
-        record_experiment_change(
-            db,
-            context,
-            experiment,
-            {"responses": before},
-            {"responses": after},
-            change_id=change_id,
-        )
-    return CommandResult(
-        200,
-        "experiment",
-        experiment.id,
-        experiment.record_revision,
-        experiment.context_revision,
-        experiment.id,
+    return publish_experiment_change(
+        db,
+        context,
+        experiment,
+        {"responses": before},
+        {"responses": after} if after else {},
+        change_id=change_id,
+        context_changed=context_changed,
     )

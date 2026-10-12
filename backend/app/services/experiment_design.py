@@ -21,7 +21,7 @@ from app.models.domain import (
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import (
     assert_experiment_editable,
-    record_experiment_change,
+    publish_experiment_change,
     visible_experiment,
 )
 
@@ -141,30 +141,6 @@ def _capacity(
         )
 
 
-def _finish(
-    db: Session,
-    context: CommandContext,
-    experiment: Experiment,
-    before: dict,
-    after: dict,
-    *,
-    change_id: UUID | None = None,
-) -> CommandResult:
-    if after:
-        experiment.record_revision += 1
-        experiment.context_revision += 1
-        db.flush()
-        record_experiment_change(db, context, experiment, before, after, change_id=change_id)
-    return CommandResult(
-        200,
-        "experiment",
-        experiment.id,
-        experiment.record_revision,
-        experiment.context_revision,
-        experiment.id,
-    )
-
-
 def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
     """Apply explicit factor upserts and retirements, preserving pinned versions."""
     experiment = _locked_experiment(db, context, experiment_id)
@@ -282,7 +258,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
             )
             db.add(version)
         after[str(row.id)] = {**content, "position": position, "version_id": str(version.id)}
-    return _finish(
+    return publish_experiment_change(
         db,
         context,
         experiment,
@@ -379,7 +355,9 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
                 setattr(row, field, value)
             db.add(row)
             after[str(row.id)] = content
-    return _finish(db, context, experiment, {"units": before}, {"units": after} if after else {})
+    return publish_experiment_change(
+        db, context, experiment, {"units": before}, {"units": after} if after else {}
+    )
 
 
 def _condition_snapshot(row: ConditionAssignment) -> dict:
@@ -508,7 +486,7 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
     for _, replacement in changes:
         if replacement is not None:
             db.add(replacement)
-    return _finish(
+    return publish_experiment_change(
         db,
         context,
         experiment,
