@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from threading import Barrier
 from uuid import UUID, uuid4
 
@@ -144,21 +145,33 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
     return ids
 
 
+def _generation_rows(ids, *, job, source, workspace, run, count, curated_job=None):
+    raw = [MeasurementRaw(
+        id=uuid4(), job_id=job, data_source_id=source, row_index=i + 1, column_name="value",
+    ) for i in range(count)]
+    normalized = [MeasurementNormalized(
+        id=uuid4(), raw_measurement_id=row.id, job_id=job, data_source_id=source,
+        measurement_type_id=ids["measurement_type"], time_hours=i, value_numeric=i,
+        unit_resolution="resolved",
+    ) for i, row in enumerate(raw)]
+    curated = [Measurement(
+        id=uuid4(), workspace_id=workspace, run_id=run, ingestion_job_id=curated_job,
+        normalized_measurement_id=row.id, measurement_type_id=ids["measurement_type"],
+        time_hours=i, value_numeric=i,
+    ) for i, row in enumerate(normalized)]
+    return raw, normalized, curated
+
+
 @pytest.mark.integration
 @pytest.mark.scale
 def test_curate_more_observations_than_bind_parameters(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)
     ids = _seed_workspace_graph(engine)
     with Session(engine) as db:
-        raw = [MeasurementRaw(
-            id=uuid4(), job_id=ids["job_a"], data_source_id=ids["source_a"],
-            row_index=i + 1, column_name="value",
-        ) for i in range(65_536)]
-        normalized = [MeasurementNormalized(
-            id=uuid4(), raw_measurement_id=row.id, job_id=ids["job_a"],
-            data_source_id=ids["source_a"], measurement_type_id=ids["measurement_type"],
-            time_hours=i, value_numeric=i, unit_resolution="resolved",
-        ) for i, row in enumerate(raw)]
+        raw, normalized, _ = _generation_rows(
+            ids, job=ids["job_a"], source=ids["source_a"], workspace=ids["workspace_a"],
+            run=ids["run_a"], count=65_536,
+        )
         insert_models_in_batches(db, raw)
         insert_models_in_batches(db, normalized)
         expected = {(row.id, row.value_numeric, ids["workspace_a"]) for row in normalized}
@@ -171,6 +184,48 @@ def test_curate_more_observations_than_bind_parameters(guarded_database):
             Measurement.workspace_id,
         ).where(Measurement.normalized_measurement_id.is_not(None))).all()
         assert set(actual) == expected
+
+
+@pytest.mark.integration
+@pytest.mark.scale
+def test_replace_generation_with_more_prior_rows_than_bind_parameters(guarded_database):
+    engine = create_engine(guarded_database.migration_database_url)
+    ids = _seed_workspace_graph(engine)
+    new_job = uuid4()
+    with Session(engine) as db:
+        previous_job = db.get(IngestionJob, ids["job_a"])
+        previous_job.status = "completed"
+        previous_job.completed_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        db.flush()
+        db.add(IngestionJob(id=new_job, data_source_id=ids["source_a"]))
+        db.flush()
+        source_a = {"source": ids["source_a"], "workspace": ids["workspace_a"], "run": ids["run_a"]}
+        # Older curated rows carry no generation tag, so only their normalized rows
+        # tie them to this source.
+        old = _generation_rows(ids, job=ids["job_a"], count=65_536, **source_a)
+        new = _generation_rows(ids, job=new_job, count=2, curated_job=new_job, **source_a)
+        sibling = _generation_rows(
+            ids, job=ids["job_b"], source=ids["source_b"], workspace=ids["workspace_b"],
+            run=ids["run_b"], count=2, curated_job=ids["job_b"],
+        )
+        for layer in range(3):
+            for generation in (old, new, sibling):
+                insert_models_in_batches(db, generation[layer])
+
+        IngestionPipeline(db)._replace_canonical_generation(
+            db.get(IngestionJob, new_job), db.get(DataSource, ids["source_a"]),
+        )
+
+        assert set(db.scalars(select(Measurement.id).where(
+            Measurement.normalized_measurement_id.is_not(None)
+        ))) == {row.id for row in new[2] + sibling[2]}
+        assert set(db.scalars(select(MeasurementNormalized.id))) == {
+            row.id for row in new[1] + sibling[1]
+        }
+        assert set(db.scalars(select(MeasurementRaw.id))) == {
+            ids["raw_b"], *(row.id for row in new[0] + sibling[0]),
+        }
+        assert db.scalar(select(IngestionJob.status).where(IngestionJob.id == ids["job_a"])) == "superseded"
 
 
 @pytest.mark.integration
