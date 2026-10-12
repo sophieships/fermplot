@@ -71,20 +71,20 @@ needs a new explicit recompute command after the cause is fixed: `authority_revo
 
 ## Verifying containment
 
-`make ci-response-containment` is part of `make ci` and of the hosted gate. It builds a
-task-owned Linux image from `docker/backend/Dockerfile`. Each invocation uses a fresh UUID
-for its image, container, upload volume and `_containment_<uuid>` database. Both explicit
-test URLs pass the disposable database guard, retain their separate credentials and query
-parameters, and change only the database name and loopback host (to `host.docker.internal`).
-The launcher refuses an existing database and removes only its resources after stopping
-the runner. It never starts or reuses a Compose project. Before pytest, the app user proves
-pidfd and `pgrep` availability, writable uploads, and distinct named-volume/tmpfs devices.
-Native integration excludes containment; the dedicated lane requires Linux.
-It proves parent loss before and after extraction, cancellation during
-pure computation and SQL with a surviving supervisor, the child's own wall timer with
-parent and watchdog gone, refusal to
-signal a recycled PID, foreign-host attempts left alone, backend cancellation of a long SQL
-statement and same-volume admission with a mismatched-device refusal.
+`make ci-response-containment` is part of `make ci` and of every main run; pull requests
+do not run it. It builds a task-owned Linux image from `docker/backend/Dockerfile`. Each
+invocation uses a fresh UUID for its image, container, upload volume and
+`_containment_<uuid>` database. Both explicit test URLs pass the disposable database
+guard, retain their separate credentials and query parameters, and change only the
+database name and loopback host (to `host.docker.internal`). The launcher refuses an
+existing database and removes only its resources after stopping the runner. It never
+starts or reuses a Compose project. Before pytest, the app user proves pidfd and `pgrep`
+availability, writable uploads, and distinct named-volume/tmpfs devices. Native
+integration excludes containment; the dedicated lane requires Linux. It proves parent
+loss before and after extraction, cancellation during pure computation and SQL with a
+surviving supervisor, the child's own wall timer with parent and watchdog gone, refusal
+to signal a recycled PID, foreign-host attempts left alone, backend cancellation of a
+long SQL statement and same-volume admission with a mismatched-device refusal.
 
 The minimum R2 preview runs API, ingestion worker, response runtime and operator commands
 in Linux containers sharing the `/app/storage` parent; macOS processes must not share a
