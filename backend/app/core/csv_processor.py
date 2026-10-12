@@ -167,6 +167,10 @@ class CSVProcessor:
             if not self.interpretation.is_current:
                 return self._unsupported_interpretation_result()
             df = pd.read_csv(file_path, encoding="utf-8-sig")
+            # pandas turns the first column into the index when data rows carry one more
+            # field than the header; the loop below reads index labels as row positions.
+            if not isinstance(df.index, pd.RangeIndex):
+                raise ValueError("CSV data rows have more fields than the header")
             source_text_df = pd.read_csv(
                 file_path,
                 dtype=str,
@@ -188,6 +192,7 @@ class CSVProcessor:
             for time_col_idx, group in time_groups.items():
                 variable_cols = group["variables"]
                 kind = group["kind"]
+                time_texts = source_text_df.iloc[:, time_col_idx].to_numpy(dtype=object)
                 for var_col_idx in variable_cols:
                     var_col_name = df.columns[var_col_idx]
                     unit = self._extract_unit(var_col_name)
@@ -204,11 +209,18 @@ class CSVProcessor:
                         summary["unit"] = unit
 
                     subset = df.iloc[:, [time_col_idx, var_col_idx]].dropna()
+                    row_positions = subset.index.to_numpy()
+                    value_texts = source_text_df.iloc[:, var_col_idx].to_numpy(dtype=object)
 
-                    for row_idx, row in subset.iterrows():
-                        time_cell = row.iloc[0]
-                        time_text = source_text_df.iat[int(row_idx), time_col_idx]
-                        val_cell = source_text_df.iat[int(row_idx), var_col_idx]
+                    # Read the time cell from both columns together: their shared dtype sets
+                    # the text a rejected numeric timestamp reports (2025.0 beside floats).
+                    for row_idx, time_cell, time_text, val_cell in zip(
+                        row_positions.tolist(),
+                        subset.to_numpy()[:, 0],
+                        time_texts[row_positions],
+                        value_texts[row_positions],
+                        strict=True,
+                    ):
                         value_numeric = _parse_finite(
                             val_cell,
                             row_index=int(row_idx),
