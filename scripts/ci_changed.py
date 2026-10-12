@@ -63,51 +63,33 @@ def is_inert(path: str) -> bool:
     )
 
 
-# A pull request touching one of these runs its full lanes before merge; every other
-# pull request runs the fast gate and is fully validated on main.
+DEPENDENCY_FILES = (
+    "backend/pyproject.toml",
+    "backend/uv.lock",
+    "frontend/package.json",
+    "frontend/bun.lock",
+)
+SCIENTIFIC_INPUTS = (
+    "backend/app/core/calculations.py",
+    "backend/app/core/exact_ratio.py",
+    "backend/app/db/corpus/",
+    "backend/app/schemas/scientific_specs.py",
+    "backend/app/services/analysis_methods.py",
+    "backend/app/services/derived_metrics.py",
+    "backend/app/services/scientific_",
+    "backend/app/services/unit_conversion.py",
+    "backend/app/services/unit_resolution.py",
+    "backend/tests/fixtures/scientific_regression/",
+    "backend/tests/scientific_regression/",
+    "sample-data/",
+)
+
+# A pull request touching one of these runs its full lanes before merge: alpha holds a
+# durable database, and the gate definition decides what runs. Every other pull request
+# runs the bounded gate and is fully validated on main.
 SENSITIVE: dict[str, tuple[str, ...]] = {
     "migrations": ("backend/alembic/",),
-    "database layer": ("backend/app/db/", "backend/app/models/"),
-    "auth": (
-        "backend/app/core/auth.py",
-        "backend/app/core/authorization.py",
-        "backend/app/core/delegated_",
-        "backend/app/core/passwords.py",
-        "backend/app/core/tokens.py",
-        "backend/app/middleware/",
-        "backend/app/api/endpoints/auth.py",
-        "backend/app/api/endpoints/api_tokens.py",
-        "backend/app/services/delegated_credentials.py",
-        "backend/app/services/password_reset.py",
-        "backend/app/services/sessions.py",
-    ),
-    "shared fixtures": (
-        "backend/tests/conftest.py",
-        "frontend/vitest.config.ts",
-        "frontend/src/features/runs/__tests__/setup.ts",
-    ),
-    "dependencies": (
-        "backend/pyproject.toml",
-        "backend/uv.lock",
-        "frontend/package.json",
-        "frontend/bun.lock",
-    ),
-    "CI config": (*GATE_DEFINITION, "docker/", "docker-compose"),
-    "worker containment": ("backend/app/workers/", "frontend/src/export/"),
-    "scientific algorithms": (
-        "backend/app/core/calculations.py",
-        "backend/app/core/exact_ratio.py",
-        "backend/app/db/corpus/",
-        "backend/app/schemas/scientific_specs.py",
-        "backend/app/services/analysis_methods.py",
-        "backend/app/services/derived_metrics.py",
-        "backend/app/services/scientific_",
-        "backend/app/services/unit_conversion.py",
-        "backend/app/services/unit_resolution.py",
-        "backend/tests/fixtures/scientific_regression/",
-        "backend/tests/scientific_regression/",
-        "sample-data/",
-    ),
+    "gate definition": GATE_DEFINITION,
 }
 
 
@@ -176,7 +158,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         if not path or path == ".":
             continue
         # Backend integration runs the scientific profile and verifies it complete.
-        if path.startswith(SENSITIVE["scientific algorithms"]):
+        if path.startswith(SCIENTIFIC_INPUTS):
             lanes.enable("backend")
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()

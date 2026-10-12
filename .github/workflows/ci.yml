@@ -94,15 +94,15 @@ jobs:
           python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
           import os, sys
           sys.path.insert(0, "scripts")
-          from ci_changed import SENSITIVE, github_paths
+          from ci_changed import DEPENDENCY_FILES, github_paths
           changed = os.environ["EVENT_NAME"] == "pull_request" and (
               (paths := github_paths()) is None
-              or any(path.startswith(SENSITIVE["dependencies"]) for path in paths)
+              or any(path.startswith(DEPENDENCY_FILES) for path in paths)
           )
           print(f"dependencies={str(changed).lower()}")
           PY
 
-      - name: Choose the fast gate or the full lanes
+      - name: Choose the bounded gate or the full lanes
         id: mode
         if: steps.live.outputs.active == 'true'
         env:
