@@ -181,6 +181,9 @@ class AnalysisWarningCode(StrEnum):
     NON_NUMERIC_SKIPPED = "non_numeric_skipped"
     NO_CURATED_MEASUREMENTS = "no_curated_measurements"
     RESOLVER_EXCLUSION = "resolver_exclusion"
+    INELIGIBLE_OBSERVATIONS = "ineligible_observations"
+    MULTIPLE_SERIES = "multiple_series"
+    NO_ELIGIBLE_SERIES = "no_eligible_series"
 
 
 class AnalysisWarning(TypedDict):
