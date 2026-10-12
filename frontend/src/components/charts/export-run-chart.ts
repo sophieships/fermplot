@@ -11,6 +11,7 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
+import { OBJECT_URL_GRACE_MS } from '@/features/runs/lib/export';
 import { lightChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
@@ -69,9 +70,6 @@ function slug(runName: string): string {
 function exportFilename(runName: string, format: RunChartExportFormat): string {
   return `${slug(runName)}-${new Date().toISOString().slice(0, 10)}.${format}`;
 }
-
-// Revoking the object URL in the same task as `click()` aborts the download on some browsers.
-const OBJECT_URL_GRACE_MS = 1000;
 
 function triggerDownload(href: string, filename: string): void {
   const link = document.createElement('a');
