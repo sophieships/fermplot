@@ -1,12 +1,8 @@
 import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
+import { sanitizeCsvCell } from '@/features/runs/lib/export';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortSample, CohortRunSeries } from './compare-cohort';
-
-/** RFC 4180 quoting where needed: a run name may hold a comma. */
-function csvCell(value: string): string {
-  return /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
-}
 
 const MS_PER_HOUR = 3_600_000;
 
@@ -100,7 +96,7 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
       `${column.series.seriesId} — observation origin`,
     ]),
   ];
-  return `# fermplot_series,${csvCell(JSON.stringify(descriptors))}\n${[header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n')}`;
+  return `# fermplot_series,${sanitizeCsvCell(JSON.stringify(descriptors))}\n${[header, ...rows].map((row) => row.map(sanitizeCsvCell).join(',')).join('\n')}`;
 }
 
 export function cohortPanelCsv(
@@ -189,7 +185,7 @@ export function cohortBundleLongCsv(
     )
   );
   return withProvenance(
-    [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n'),
+    [header, ...rows].map((row) => row.map(sanitizeCsvCell).join(',')).join('\n'),
     provenance
   );
 }
@@ -213,7 +209,7 @@ const OBJECT_URL_GRACE_MS = 1000;
 
 function withProvenance(content: string, provenance?: ScientificProvenance): string {
   return provenance
-    ? `# fermplot_provenance,${csvCell(JSON.stringify(provenance))}\n${content}`
+    ? `# fermplot_provenance,${sanitizeCsvCell(JSON.stringify(provenance))}\n${content}`
     : content;
 }
 
