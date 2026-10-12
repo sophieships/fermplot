@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
+import { PageSchema, UuidSchema } from './common.schema';
 
 export const RevisionSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
 export const ExperimentStatusFilterSchema = z.enum([
@@ -54,11 +54,6 @@ export const ExperimentDetailSchema = ExperimentSchema.extend({
       status: ExperimentStatusFilterSchema,
     })
     .nullable(),
-});
-const PageSchema = z.object({
-  total: z.number().int().nonnegative(),
-  limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
 });
 export const ExperimentListResponseSchema = PageSchema.extend({
   experiments: z.array(ExperimentSchema),
