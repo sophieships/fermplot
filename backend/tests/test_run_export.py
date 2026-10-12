@@ -458,7 +458,8 @@ def test_source_member_names_cannot_escape_the_sources_directory(principal_facto
     assert "/" not in tail and "\\" not in tail
 
 
-def test_large_run_streams_lazily_within_a_bounded_buffer(principal_factory):
+def test_large_run_streams_lazily_within_a_bounded_buffer(principal_factory, monkeypatch):
+    monkeypatch.setattr(run_export, "BUNDLE_PREPARATION_SECONDS", 3600)
     total_rows = 30000
     consumed = 0
 

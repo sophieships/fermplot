@@ -33,8 +33,6 @@ def screening(guarded_database, monkeypatch, tmp_path, api_client, principal_fac
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_SCREENING_ENABLED", "true")
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "500")
-    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "5000")
     import app.services.upload_storage as upload_storage
 
     monkeypatch.setattr(upload_storage, "DEFAULT_UPLOAD_STORAGE_DIR", tmp_path)

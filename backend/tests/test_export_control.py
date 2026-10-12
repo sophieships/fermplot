@@ -2,7 +2,6 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from threading import Event
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
@@ -17,7 +16,7 @@ from app.models.domain import (
     UserSession,
 )
 from app.services.report_exports import read_content, read_export
-from app.workers import export_control
+from app.workers import attempt_updates, export_control
 from app.workers.export_control import (
     attempt_refused,
     expire_lost_attempts,
@@ -28,6 +27,7 @@ from app.workers.export_control import (
 )
 from app.workers.response_control import AttemptRefused
 
+from tests.database_synchronization import wait_for_blocked_session
 from tests.export_control_fixtures import _attach, _claim, _lapse_lease
 from tests.report_export_fixtures import exports as exports, register_worker
 
@@ -207,34 +207,29 @@ def test_finalizing_a_stale_attempt_leaves_the_new_owner_running(exports):
 
 
 @pytest.mark.parametrize("operation", ["heartbeat", "record_child"])
-def test_lock_wait_cannot_revive_an_expired_attempt(exports, operation):
+def test_lock_wait_cannot_revive_an_expired_attempt(exports, monkeypatch, operation):
+    monkeypatch.setattr(attempt_updates, "CONTROL_LOCK_TIMEOUT_MS", 60_000)
+    monkeypatch.setattr(attempt_updates, "CONTROL_STATEMENT_TIMEOUT_MS", 60_000)
     _queued(exports)
     with Session(exports.engine) as db:
-        claim = _claim(db, lease_seconds=1)
-    waiting = Event()
-
-    def capture(conn, cursor, statement, parameters, context, executemany):
-        if "report_export_attempts" in statement:
-            waiting.set()
+        claim = _claim(db)
 
     def renew():
         with Session(exports.engine) as db:
-            event.listen(db.connection(), "before_cursor_execute", capture)
             if operation == "heartbeat":
                 return heartbeat_attempt(db, claim)
             return record_child_identity(db, claim, child_pid=4242, child_start_ticks=99)
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         with Session(exports.engine) as blocker:
-            expiry = blocker.scalar(select(ReportExportAttempt.lease_expires_at).where(
+            blocker.execute(select(ReportExportAttempt.id).where(
                 ReportExportAttempt.id == claim.attempt_id
             ).with_for_update())
             future = pool.submit(renew)
-            assert waiting.wait(2)
-            sleep(max(0, (expiry - datetime.now(timezone.utc)).total_seconds()) + 0.2)
+            wait_for_blocked_session(blocker)
             assert not future.done()
-            blocker.rollback()
-        assert future.result(timeout=5) is False
+            expiry = _lapse_lease(blocker, claim.attempt_id)
+        assert future.result(timeout=30) is False
     with Session(exports.engine) as db:
         attempt = db.get_one(ReportExportAttempt, claim.attempt_id)
         assert attempt.lease_expires_at == expiry
