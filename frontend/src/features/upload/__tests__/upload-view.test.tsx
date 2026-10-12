@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UploadView from '../upload-view';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const state = vi.hoisted(() => ({ role: 'viewer' }));
 
@@ -10,8 +11,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/lib/api', () => ({
-  apiClient: { get: vi.fn(async () => ({ timezone: 'UTC' })), post: vi.fn(), upload: vi.fn() },
-}));
+  apiClient: { get: vi.fn().mockResolvedValue({ timezone: 'UTC' }), post: vi.fn(), upload: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api')>);
 vi.mock('@/lib/api/endpoints/upload', () => ({
   uploadAPI: { limits: vi.fn(() => new Promise(() => {})) },
 }));
