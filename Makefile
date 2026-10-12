@@ -426,11 +426,17 @@ publish-images:
 	fi
 	@# Outside the FORCE block: FORCE=1 exists for a dirty tree, which has no commit to look up.
 	@if [ -z "$$(git status --porcelain --untracked-files=normal)" ]; then \
-		python3 scripts/ci_evidence.py require-full --repo "$(IMAGE_OWNER)/fermplot-redesign" \
-			--stale-audit-command "$(MAKE) ci-security" || { \
-			echo "publish-images: refusing to publish a commit without green full validation." >&2; \
+		sha="$$(git rev-parse HEAD)" || exit 1; \
+		green="$$(gh run list -R "$(IMAGE_OWNER)/fermplot-redesign" --workflow ci.yml --branch main \
+			--commit "$$sha" --status success --json event \
+			--jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')" || { \
+			echo "publish-images: could not read the CI runs for $$sha; refusing." >&2; \
 			exit 1; \
 		}; \
+		if [ "$$green" = "0" ]; then \
+			echo "publish-images: no green CI run on main for $$sha. Main coalesces runs, so not every commit gets one; publish a main commit whose CI run is green." >&2; \
+			exit 1; \
+		fi; \
 	fi
 	@# `docker login` records the registry in config.json even when the secret lives in a
 	@# credential store, so this detects "never logged in" without prompting.

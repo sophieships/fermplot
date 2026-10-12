@@ -103,10 +103,9 @@ dependency audit runs on pull requests that change a `SENSITIVE` dependency file
 weekly on main (`.github/workflows/dependency-audit.yml`), never on other runs.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
-Every push to main and every manual dispatch runs every lane. Manual dispatch is how a
-tree gets the full evidence image publication needs. The [agent guide](../AGENTS.md#gates)
-defines the development, merge and repair sequence; image publication requires full
-green evidence for its source tree.
+Every push to main and every manual dispatch runs every lane. The
+[agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
+`make publish-images` requires a green CI run on main for the exact commit.
 
 Every job runs on the self-hosted runners on the runner host: `fermplot-fast` takes the
 PR gate and control jobs, `fermplot-full` the full lanes. While they are down, jobs queue

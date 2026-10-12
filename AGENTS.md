@@ -20,8 +20,8 @@ needs fixing.
   `scripts/ci_changed.py`, or that the selection cannot classify, runs its full lanes
   instead. Shared frontend libraries and charts use selected tests before merge;
   direct export-runtime changes require full lanes. Main keeps one active run and the
-  newest pending snapshot; every main run runs every lane. Publishing an image needs every lane green for its tree, so Sophie
-  dispatches a full run first.
+  newest pending snapshot; every main run runs every lane. `make publish-images`
+  requires a green CI run on main for the exact commit.
   An invariant every pull request must keep is a test module marked `pytest.mark.core`;
   a path whose change must never wait for main is a `SENSITIVE` prefix.
 - Main's state never blocks a pull request; a failing `CI success` means the pull
@@ -35,8 +35,7 @@ needs fixing.
   overlapping edits against current main and rerun affected tests; keep independent
   work moving.
   When only CI is running, use `notify-when-done` with `gh run watch --interval 60
-  --exit-status`, report its log path, and end the turn. Image publishing requires
-  full green evidence for the exact source tree.
+  --exit-status`, report its log path, and end the turn.
   When the hosted run never starts, `make ci-attest` runs `make ci` on the clean, pushed
   head and posts `CI success` for it; it refuses once any hosted job has started, so it
   is never a way past a slow or red run.
