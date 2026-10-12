@@ -418,7 +418,7 @@ jobs:
   response-containment:
     name: Response runtime containment (Linux)
     needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
+    if: github.event_name == 'push' && needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
@@ -443,7 +443,7 @@ jobs:
   export-containment:
     name: Report export containment (Linux)
     needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
+    if: github.event_name == 'push' && needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
