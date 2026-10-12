@@ -23,7 +23,7 @@ vi.mock('@/lib/api/endpoints/experiment-design', () => ({
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
 vi.mock('@/lib/api/endpoints/experiment-membership', () => ({
   experimentMembershipAPI: { bind: vi.fn(), unassign: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-membership')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
