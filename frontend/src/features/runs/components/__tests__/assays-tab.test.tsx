@@ -1,7 +1,12 @@
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement, ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssaysTab } from '../assays-tab';
+
+vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
@@ -67,6 +72,13 @@ const results = [
   },
 ];
 
+function renderTab(ui: ReactElement, client: QueryClient = createTestQueryClient()) {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return render(ui, { wrapper });
+}
+
 function isSecondaryColumn(cell: Element): boolean {
   return cell.classList.contains('hidden') && cell.classList.contains('md:table-cell');
 }
@@ -108,7 +120,7 @@ describe('AssaysTab', () => {
   });
 
   it('lists assay results joined with sample time, including non-overlapping analytes', async () => {
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
     expect(screen.getByText('Lactate')).toBeInTheDocument();
@@ -119,7 +131,7 @@ describe('AssaysTab', () => {
   });
 
   it('re-sorts rows when a sortable header is clicked', async () => {
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Sort by Analyte' }));
@@ -130,7 +142,7 @@ describe('AssaysTab', () => {
   });
 
   it('reverses order when the active sort header is clicked again', async () => {
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
     const timeHeader = screen.getByRole('button', { name: 'Sort by Time (h)' });
@@ -168,7 +180,7 @@ describe('AssaysTab', () => {
       truncated: false,
     } as never);
 
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Observation')).toBeInTheDocument());
     const [row] = dataRowTexts();
@@ -194,7 +206,7 @@ describe('AssaysTab', () => {
       truncated: false,
     } as never);
 
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Metric 0')).toBeInTheDocument());
 
@@ -210,7 +222,7 @@ describe('AssaysTab', () => {
   });
 
   it('drops the secondary columns below md, head and cells together', async () => {
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
 
@@ -250,7 +262,7 @@ describe('AssaysTab', () => {
       truncated: false,
     } as never);
 
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
     const cells = Array.from(screen.getAllByRole('row')[1].querySelectorAll('td'));
@@ -261,7 +273,7 @@ describe('AssaysTab', () => {
   });
 
   it('keeps the pagination controls on as many lines as they need', async () => {
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
 
@@ -276,7 +288,7 @@ describe('AssaysTab', () => {
       truncated: false,
     } as never);
 
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     expect(await screen.findByText('No assay results recorded for this run.')).toBeInTheDocument();
   });
@@ -295,7 +307,7 @@ describe('AssaysTab', () => {
       }) as never
     );
 
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     expect(screen.queryByRole('button', { name: 'Save assay result' })).not.toBeInTheDocument();
 
@@ -319,7 +331,7 @@ describe('AssaysTab', () => {
       truncated: false,
     } as never);
 
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Analyte 000')).toBeInTheDocument());
     expect(screen.getAllByRole('row')).toHaveLength(101);
@@ -347,7 +359,7 @@ describe('AssaysTab', () => {
       truncated: true,
     } as never);
 
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     expect(await screen.findByText(/Assay data is incomplete/)).toHaveTextContent(
       'Loaded 2 of 5100 results. Loaded 2 of 5200 samples.'
@@ -369,7 +381,7 @@ describe('AssaysTab', () => {
     vi.mocked(assayResultsAPI.listAllRun)
       .mockReturnValueOnce(oldResults as never)
       .mockResolvedValueOnce({ items: results, total: 2, truncated: false } as never);
-    const { rerender } = render(<AssaysTab runId="old-run" onAssaysChanged={vi.fn()} />);
+    const { rerender } = renderTab(<AssaysTab runId="old-run" onAssaysChanged={vi.fn()} />);
 
     rerender(<AssaysTab runId="new-run" onAssaysChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
@@ -428,7 +440,7 @@ describe('AssaysTab', () => {
     } as never);
     vi.mocked(assayResultsAPI.create).mockResolvedValue({ id: 'new-result' } as never);
 
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     expect(await screen.findByText('Later-page glucose')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Sample code'), 'S-501');
@@ -443,7 +455,7 @@ describe('AssaysTab', () => {
     expect(assayResultsAPI.create).toHaveBeenCalledWith('s501', expect.any(Object));
   });
 
-  it('reloads and notifies the parent after a new assay is saved', async () => {
+  it('shows the saved assay, refreshes the tab count and notifies the parent', async () => {
     vi.mocked(metricsAPI.list).mockResolvedValue({
       total: 1,
       metrics: [
@@ -465,9 +477,32 @@ describe('AssaysTab', () => {
       id: 'r-new',
       data_revision: '11',
     } as never);
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValueOnce({
+      items: samples,
+      total: 2,
+      truncated: false,
+    } as never);
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValueOnce({
+      items: results,
+      total: 2,
+      truncated: false,
+    } as never);
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
+      items: [...samples, { ...samples[0], id: 's-new', sample_code: 'S-100', sample_time_hours: 48 }],
+      total: 3,
+      truncated: false,
+    } as never);
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [...results, { ...results[0], id: 'r-new', sample_id: 's-new', value_numeric: 3.3 }],
+      total: 3,
+      truncated: false,
+    } as never);
     const onAssaysChanged = vi.fn();
+    const client = createTestQueryClient();
+    const countKey = ['run-assay-count', 'person:workspace', RUN_ID];
+    client.setQueryData(countKey, 2);
 
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />);
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />, client);
 
     await userEvent.type(await screen.findByLabelText('Sample code'), 'S-100');
     await userEvent.type(screen.getByLabelText('Sample time (h)'), '48');
@@ -477,6 +512,8 @@ describe('AssaysTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
     await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledWith('11'));
-    expect(vi.mocked(assayResultsAPI.listAllRun).mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('S-100')).toBeInTheDocument();
+    expect(screen.getByText('Showing 1–3 of 3 loaded results (3 total)')).toBeInTheDocument();
+    expect(client.getQueryState(countKey)?.isInvalidated).toBe(true);
   });
 });

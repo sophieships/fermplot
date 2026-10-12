@@ -18,6 +18,7 @@ from app.core.clock import utc_now
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import PreviewClaim, ResponsePreview
 from app.services.retained_storage import RetainedStorageError
+from app.services.scientific_admission import finish_admission
 from app.workers.attempt_updates import (
     bound_control_session,
     clear_attempt_backend,
@@ -132,8 +133,9 @@ def finalize_preview(
     """Finish one preview, store any payload, and release its slot once containment is proven.
 
     Returns the terminal reason the row now carries, or None when a stale owner matched
-    nothing. Occupancy, the recorded child identity and the registered backend triple all
-    survive until ``exit_confirmed`` and ``backend_confirmed`` are both true.
+    nothing. Occupancy, the recorded child identity, the registered backend triple and the
+    unfinished preparation admission all survive until ``exit_confirmed`` and
+    ``backend_confirmed`` are both true.
     """
     moment = utc_now()
     bound_control_session(db)
@@ -162,6 +164,7 @@ def finalize_preview(
         preview.backend_pid = preview.backend_start = None
         preview.backend_application_name = None
         preview.released_at = moment
+        finish_admission(db, preview.admission_id, now=moment)
     db.flush()
     return code
 
@@ -238,6 +241,7 @@ PREVIEW_STORAGE_REFUSALS = {
     "retained_context_limit": "preview_payload_too_large",
     "retained_record_limit": "preview_payload_too_large",
     "retained_source_limit": "preview_payload_too_large",
+    "retained_catalogue_unapproved": "preview_catalogue_changed",
 }
 
 

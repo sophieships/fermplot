@@ -13,12 +13,14 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
+    MeasurementType,
     ResponseJob,
     ScientificBlob,
     ScientificInputManifest,
@@ -229,6 +231,7 @@ def test_the_guard_refuses_on_cancellation_and_on_the_original_deadline():
         ("retained_context_limit", "preview_payload_too_large"),
         ("retained_record_limit", "preview_payload_too_large"),
         ("retained_source_limit", "preview_payload_too_large"),
+        ("retained_catalogue_unapproved", "preview_catalogue_changed"),
         ("retained_accounting_mismatch", "preview_internal_error"),
     ],
 )
@@ -247,6 +250,7 @@ def test_shared_core_refusals_map_onto_closed_preview_codes(raised, code):
         ("preview_payload_too_large", 413),
         ("preview_authority_revoked", 403),
         ("preview_plan_changed", 409),
+        ("preview_catalogue_changed", 409),
         ("preview_internal_error", 500),
     ],
 )
@@ -584,6 +588,58 @@ def test_occupancy_is_a_database_predicate_that_outlives_the_logical_deadline(pr
         db.rollback()
 
 
+def _finalize_every_preview(db, *, backend_confirmed: bool) -> None:
+    for preview in db.scalars(select(ScientificPreviewAttempt)).all():
+        finalize_preview(
+            db,
+            preview_id=preview.id,
+            token=preview.token,
+            code="prepared",
+            payload=None,
+            exit_confirmed=True,
+            backend_confirmed=backend_confirmed,
+        )
+    db.commit()
+
+
+@pytest.mark.integration
+def test_a_contained_preview_gives_its_preparation_slot_back_before_the_ttl(previewable):
+    """Completed previews used to hold the principal's allowance until their TTL expired."""
+
+    engine = previewable.engine
+    _admit(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
+    with Session(engine) as db:
+        _claim_with_child(db)
+        db.commit()
+        _finalize_every_preview(db, backend_confirmed=True)
+        admissions = db.scalars(select(ScientificPreparationAdmission)).all()
+        assert len(admissions) == 2
+        assert all(admission.finished_at is not None for admission in admissions)
+        assert all(admission.expires_at > utc_now() for admission in admissions)
+    _admit(previewable)
+    assert _rows(engine, ScientificPreviewAttempt) == 3
+
+
+@pytest.mark.integration
+def test_a_preview_without_proven_containment_keeps_its_preparation_slot(previewable):
+    engine = previewable.engine
+    _admit(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
+    with Session(engine) as db:
+        _claim_with_child(db)
+        db.commit()
+        _finalize_every_preview(db, backend_confirmed=False)
+        assert db.scalars(select(ScientificPreparationAdmission.finished_at)).all() == [None, None]
+        assert db.scalars(select(ScientificPreviewAttempt.released_at)).all() == [None, None]
+        with pytest.raises(AdmissionRefused, match="preparation_concurrency_exceeded"):
+            admit_preparation(
+                db,
+                workspace_id=previewable.actor.active_workspace.id,
+                principal_id=previewable.actor.id,
+                ttl_seconds=PREVIEW_TOTAL_SECONDS,
+            )
+        db.rollback()
+
+
 @pytest.mark.integration
 def test_expiry_deletes_an_unclaimed_preview_and_keeps_one_with_a_live_child(previewable):
 
@@ -749,7 +805,7 @@ def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previe
         assert held.backend_pid is not None and held.released_at is None
 
 
-def _be_the_consumer(fixture, storage_root):
+def _consume(fixture, storage_root):
     """Claim, evaluate and finalise one preview exactly as the real consumer does."""
 
     url = str(fixture.engine.url.render_as_string(hide_password=False))
@@ -767,18 +823,25 @@ def _be_the_consumer(fixture, storage_root):
         storage_root=storage_root,
         stop=threading.Event(),
     )
-    assert report.outcome == "prepared", report
+    prepared = report.outcome == "prepared"
     with Session(fixture.engine) as db:
         finalize_preview(
             db,
             preview_id=claim.preview_id,
             token=claim.token,
-            code="prepared",
-            payload=report.preview,
+            code="prepared" if prepared else report.code,
+            payload=report.preview if prepared else None,
             exit_confirmed=True,
             backend_confirmed=True,
         )
         db.commit()
+    return claim, report
+
+
+def _be_the_consumer(fixture, storage_root):
+    claim, report = _consume(fixture, storage_root)
+    assert report.outcome == "prepared", report
+    with Session(fixture.engine) as db:
         settled = db.get(ScientificPreviewAttempt, claim.preview_id)
         assert settled.released_at is not None, "occupancy is freed on containment proof"
         assert settled.payload is not None, "the payload is waiting for its caller"
@@ -851,3 +914,70 @@ def test_the_handshake_wait_is_taken_from_the_original_deadline(
     assert (report, refusal) == (None, "preview_deadline_exceeded")
     assert waits == [pytest.approx(expected, abs=0.2)]
     assert written, "the descriptor is sent before the child is waited on"
+
+
+def _consume_on_first_poll(monkeypatch, fixture, storage_root) -> None:
+    consumed = []
+
+    def poll(db, preview_id, token):
+        if not consumed:
+            consumed.append(_consume(fixture, storage_root))
+        return service.preview_terminal_reason(db, preview_id, token)
+
+    monkeypatch.setattr("app.api.endpoints.response_preview.preview_terminal_reason", poll)
+
+
+@pytest.mark.integration
+def test_a_catalogue_changed_since_plan_approval_is_a_conflict_naming_the_catalogue(
+    previewable, monkeypatch, tmp_path
+):
+    """A stale approved catalogue digest used to reach the caller as a bare 500."""
+
+    engine = previewable.engine
+    with Session(engine) as db:
+        db.add(
+            MeasurementType(
+                id=uuid4(),
+                code="synthetic_yield",
+                name="Synthetic yield",
+                data_type="numeric",
+                default_unit_id=previewable.catalogue["unit_id"],
+                is_active=True,
+                is_reviewed=True,
+                current_version=1,
+            )
+        )
+        db.commit()
+    _consume_on_first_poll(monkeypatch, previewable, tmp_path)
+    response = _post(previewable)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {"code": "preview_catalogue_changed"}
+    with Session(engine) as db:
+        preview = db.scalars(select(ScientificPreviewAttempt)).one()
+        assert preview.payload is None and preview.released_at is not None
+        assert db.scalars(select(ScientificPreparationAdmission.finished_at)).one() is not None
+
+
+@pytest.mark.integration
+def test_an_unmapped_storage_refusal_is_an_internal_error_with_its_code_logged(
+    previewable, monkeypatch, tmp_path, caplog
+):
+    def refuse(*_args, **_kwargs):
+        raise RetainedStorageError("retained_accounting_mismatch")
+
+    monkeypatch.setattr(preview_child, "prepare_scalar_preview", refuse)
+    _consume_on_first_poll(monkeypatch, previewable, tmp_path)
+    with caplog.at_level("WARNING", logger=preview_child.__name__):
+        response = _post(previewable)
+    assert response.status_code == 500, response.text
+    assert response.json()["detail"] == {"code": "preview_internal_error"}
+    child_records = [r for r in caplog.records if r.name == preview_child.__name__]
+    assert [record.getMessage() for record in child_records] == [
+        f"Preview {_only_preview_id(previewable)} refused by retained storage:"
+        " retained_accounting_mismatch"
+    ]
+
+
+def _only_preview_id(fixture):
+    with Session(fixture.engine) as db:
+        return db.scalars(select(ScientificPreviewAttempt.id)).one()
