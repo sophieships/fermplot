@@ -25,12 +25,12 @@
       "residual_substrate_carbon_mol": 0.000235,
       "sampled_carbon_mol": 0.130389
     },
-    "evaporated_volume_l": 0.005913588676456944,
+    "evaporated_volume_l": 0.005913588687316075,
     "evaporation_fraction_per_h": 0.0001,
     "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
     "gas_closure_fraction": 0.04414,
     "initial_working_volume_l": 1.2,
-    "maximum_working_volume_l": 1.3287621445420597,
+    "maximum_working_volume_l": 1.3287621454859124,
     "sampled_volume_l": 0.176,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
     "vessel_capacity_l": 2.0,
@@ -227,7 +227,7 @@
     "max_co2_offgas_percent": 2.01,
     "min_do_percent": 22.25,
     "mu_max_fit_1_per_h": 0.6819,
-    "peak_our_mmol_per_l_h": 68.83,
+    "peak_our_mmol_per_l_h": 68.86,
     "rq_max_production": 1.049,
     "rq_mean_batch": 1.075,
     "rq_mean_feed_phase": 1.062,
@@ -249,7 +249,7 @@
     "max_acetate_g_per_L": 0.865,
     "max_dcw_g_per_L": 26.758,
     "mu_max_observed_1_per_h": 0.6952,
-    "peak_OUR_mmol_per_L_per_h": 68.833,
+    "peak_OUR_mmol_per_L_per_h": 68.861,
     "productivity_g_per_L_per_h": 0.0665,
     "total_product_g_per_L": 4.236
   }
