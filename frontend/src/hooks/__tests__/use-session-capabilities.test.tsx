@@ -8,6 +8,7 @@ import { APIError } from '@/lib/api/errors';
 import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
 import type { SessionCapabilities } from '@/lib/validation/capabilities.schema';
 import { useSessionCapabilities } from '../use-session-capabilities';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const auth = vi.hoisted(() => ({
   workspaceId: 'ffffffff-1111-4222-8333-444444444444',
@@ -21,7 +22,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: auth.switching,
   }),
 }));
-vi.mock('@/lib/api/endpoints/capabilities', () => ({ capabilitiesAPI: { get: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/capabilities', () => ({ capabilitiesAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/capabilities')>);
 function payload(enabled = true): SessionCapabilities {
   const unavailable = { enabled: false, operations: [] };
   return {

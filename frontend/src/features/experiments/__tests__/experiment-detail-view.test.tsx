@@ -42,7 +42,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { list: vi.fn(), save: vi.fn() },
 }));
-vi.mock('@/lib/api/endpoints/capabilities', () => ({ capabilitiesAPI: { get: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/capabilities', () => ({ capabilitiesAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/capabilities')>);
 vi.mock('@/hooks/use-session-capabilities', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/hooks/use-session-capabilities')>();
   return { useSessionCapabilities: () => {
