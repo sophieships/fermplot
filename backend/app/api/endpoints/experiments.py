@@ -22,6 +22,7 @@ from app.models.domain import (
     Experiment,
     ExperimentChange,
     ExperimentDesignUnit,
+    ExperimentStatus,
     Run,
     User,
     WorkspaceMembership,
@@ -30,7 +31,6 @@ from app.schemas.auth import Principal
 from app.schemas.experiments import (
     ExperimentListResponse,
     ExperimentRead,
-    ExperimentStatusFilter,
     ExperimentDetail,
     ExperimentOwnerOption,
     ExperimentOwnersResponse,
@@ -125,7 +125,7 @@ def _experiment_read(
 def list_experiments(
     request: Request,
     response: Response,
-    status: ExperimentStatusFilter | None = Query(None),
+    status: ExperimentStatus | None = Query(None),
     search: str | None = Query(None, min_length=1, max_length=255),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),

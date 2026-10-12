@@ -8,7 +8,6 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_valida
 
 from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead, Revision
 
-ExperimentStatusFilter = Literal["planned", "active", "completed", "archived", "legacy"]
 ExperimentTypeInput = Literal[
     "process_development", "optimization", "characterization", "comparison", "other"
 ]

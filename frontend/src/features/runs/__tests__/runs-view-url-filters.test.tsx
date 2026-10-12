@@ -611,6 +611,91 @@ describe('RunsView filter chips and the URL', () => {
   });
 });
 
+describe('RunsView in a workspace with more experiments than one names page', () => {
+  const OLDER_ID = 'eeeeeeee-1111-4222-8333-444444444444';
+
+  beforeEach(() => {
+    vi.mocked(experimentsAPI.list).mockResolvedValue({
+      experiments: Array.from({ length: 200 }, (_, index) => ({
+        ...EXPERIMENT,
+        id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+        name: `Recent study ${index}`,
+      })),
+      total: 201,
+      limit: 200,
+      offset: 0,
+    });
+    vi.mocked(experimentsAPI.get).mockResolvedValue({
+      ...EXPERIMENT,
+      id: OLDER_ID,
+      name: 'Older seed train',
+    } as never);
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [
+        {
+          id: 'run-1',
+          name: 'Filterable Run',
+          status: 'completed',
+          created_at: '2026-01-01T00:00:00Z',
+          experiment_id: OLDER_ID,
+        },
+      ] as never,
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it('names the filter chip for an experiment past the first page', async () => {
+    mocks.searchParams = new URLSearchParams(`experiment_id=${OLDER_ID}`);
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('Older seed train')
+    );
+    expect(experimentsAPI.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the group of an experiment past the first page', async () => {
+    mocks.searchParams = new URLSearchParams();
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'No grouping' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Grouped by experiment' }));
+
+    expect(
+      await screen.findByRole('button', { name: 'Older seed train 1 run here' })
+    ).toBeInTheDocument();
+  });
+
+  it('names the filter chip after one failed read of that experiment', async () => {
+    mocks.searchParams = new URLSearchParams(`experiment_id=${OLDER_ID}`);
+    vi.mocked(experimentsAPI.get).mockRejectedValueOnce(new Error('rate limited'));
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('Older seed train'),
+      { timeout: 3000 }
+    );
+    expect(experimentsAPI.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the id prefix when that experiment cannot be read', async () => {
+    mocks.searchParams = new URLSearchParams(`experiment_id=${OLDER_ID}`);
+    vi.mocked(experimentsAPI.get).mockRejectedValue(new Error('not found'));
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(experimentsAPI.get).toHaveBeenCalled());
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent('eeeeeeee');
+    expect(screen.queryByText(/Error loading runs/)).toBeNull();
+  });
+});
+
 describe('RunsView metric columns and the URL', () => {
   it('asks the summary route for the columns the URL names', async () => {
     mocks.searchParams = new URLSearchParams('column=titer:last&column=vcd:max');
