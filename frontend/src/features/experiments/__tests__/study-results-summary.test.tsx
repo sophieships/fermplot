@@ -16,7 +16,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 
 vi.mock('@/lib/api/endpoints/study-results', () => ({
   studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>);
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: {
     list: vi.fn(),

@@ -23,7 +23,7 @@ vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
 vi.mock('@/lib/api/endpoints/study-results', () => ({
   studyResultsAPI: { exportMatrix: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
 }));
