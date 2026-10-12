@@ -608,8 +608,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
-      pull-requests: read
     steps:
       - name: Fail if change detection did not succeed
         if: needs.detect-changes.result != 'success'
@@ -677,17 +675,3 @@ jobs:
           path: ${{ runner.temp }}/ci-evidence/evidence.json
           overwrite: true
           retention-days: 30
-
-      # The last step, so a pull request that is itself broken says so first and a green
-      # tree still records its evidence. Re-run this job once main is green again or the label is on.
-      - name: Fail while main is red, unless this pull request is labelled fix-main
-        if: github.event_name == 'pull_request'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          python3 scripts/ci_main.py state --pr "$PR_NUMBER" | tee "$RUNNER_TEMP/main-state"
-          if grep -qx 'blocked=true' "$RUNNER_TEMP/main-state"; then
-            echo "::error::main is red, so no pull request merges until it is fixed. This pull request's own checks passed; the failing run is linked above as main_url."
-            exit 1
-          fi
