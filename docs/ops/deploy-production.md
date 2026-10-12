@@ -1344,12 +1344,19 @@ login (mode 600, outside the repository):
 
 ```bash
 cd backend
-uv run python -m app.db.adapt_demo_studies --base-url https://alpha.fermplot.com \
+DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
+  uv run python -m app.db.adapt_demo_studies --base-url https://alpha.fermplot.com \
   --credentials /private/operator/alpha-login.json --workspace alpha-studies \
   --studies generated-data/alpha_studies/studies.json --output /private/operator/alpha-study-plan.json
 ```
 
+The adapter talks only HTTP, but it imports a module that refuses to load without
+`DATABASE_URL`, so the placeholder above is enough and is never connected to.
+
 Review the plan, then repeat with `--apply --journal /private/operator/alpha-study-journal.json`.
+After the last study, `--apply` checks that every declared study exists with all its runs
+bound and fails otherwise. Repeat with `--verify` in place of `--output` to run that check
+alone.
 The adapter's user agent is `fermplot-alpha-study-adapter/1`. If Cloudflare challenges
 it, add a WAF skip rule for the operator address or run the adapter on the box against
 `http://127.0.0.1:8080` with a matching `ALLOWED_ORIGINS` entry.
