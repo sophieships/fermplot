@@ -257,7 +257,7 @@ def test_get_file_data_treats_stored_nan_as_no_reading():
 
     result = get_file_data(
         request=make_request(),
-        file_id="file-1",
+        file_id="7a1c0d4e-2b3f-4c5d-8e6f-901a2b3c4d5e",
         quality=None,
         actor=MagicMock(),
         db=db,
@@ -280,7 +280,7 @@ def test_get_normalized_data_returns_stored_nan_value_as_null():
 
     result = get_normalized_data(
         request=make_request(path="/api/data/normalized?run_id=run-1"),
-        run_id="run-1",
+        run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
         quality=None,
         actor=MagicMock(),
         db=db,
