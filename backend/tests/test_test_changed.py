@@ -238,11 +238,11 @@ def test_a_sensitive_path_no_lane_reads_passes_the_gate_without_running_lanes():
 
 
 def test_a_tested_root_script_takes_the_fast_gate_and_runs_its_own_tests():
-    paths = ["scripts/ci_evidence.py"]
+    paths = ["scripts/check-worker-compose.py"]
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=fast"
 
     plan = _cli("--dry-run", paths=paths).stderr
-    assert "tests/test_ci_evidence.py" in plan
+    assert "tests/test_worker_compose_check.py" in plan
     assert "ci-integration" not in plan
 
 

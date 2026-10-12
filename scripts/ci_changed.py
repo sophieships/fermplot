@@ -7,14 +7,10 @@ import argparse
 import os
 import subprocess
 import sys
-import urllib.error
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ci_main import main_runs  # noqa: E402
-
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "docs_build", "scientific")
+LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models")
 EXPORT_INPUTS = (
     "frontend/src/export/",
     "frontend/src/lib/",
@@ -36,10 +32,6 @@ GATE_DEFINITION = (
 )
 # Root scripts whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
-    "scripts/ci_attest.py",
-    "scripts/ci_evidence.py",
-    "scripts/ci_main.py",
-    "scripts/ci_timing.py",
     "scripts/check-worker-compose.py",
 )
 
@@ -139,14 +131,11 @@ class LaneSelection:
     frontend: bool = False
     docstyle: bool = False
     docs_models: bool = False
-    docs_build: bool = False
-    # Whether the diff can change a scientific result; the backend lane always checks them.
-    scientific: bool = False
 
     @classmethod
     def all(cls) -> LaneSelection:
         """Return the fail-open selection."""
-        return cls(True, True, True, True, True, True)
+        return cls(True, True, True, True)
 
     def enable(self, *names: str) -> None:
         """Enable named lanes."""
@@ -168,14 +157,10 @@ class LaneSelection:
             targets.append("ci-backend-docs-validate")
         if self.frontend:
             targets.append("ci-frontend")
-        if self.docs_build:
-            targets.append("ci-docs")
         if self.backend:
             targets.extend(
                 ("ci-integration", "ci-response-containment", "ci-export-containment", "ci-security")
             )
-        elif self.scientific:
-            targets.append("ci-scientific")
         return " ".join(targets)
 
 
@@ -190,8 +175,9 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         path = PurePosixPath(raw_path.strip()).as_posix()
         if not path or path == ".":
             continue
+        # Backend integration runs the scientific profile and verifies it complete.
         if path.startswith(SENSITIVE["scientific algorithms"]):
-            lanes.enable("scientific")
+            lanes.enable("backend")
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
         elif path in BACKEND_SCRIPTS or path.startswith(
@@ -215,20 +201,10 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         }:
             lanes.enable("frontend")
         elif path.startswith("backend/app/models/"):
-            lanes.enable("backend", "docstyle", "docs_models", "docs_build")
-        elif path.startswith("backend/app/db/"):
-            lanes.enable("backend", "docstyle", "docs_build")
-        elif path.startswith("backend/app/"):
-            lanes.enable("backend", "docstyle")
-        elif path.startswith("backend/alembic/versions/"):
-            lanes.enable("backend", "docstyle", "docs_build")
-        elif path.startswith("backend/docs/"):
-            lanes.enable("backend", "docs_build")
-        elif path == "backend/pyproject.toml":
-            lanes.enable("backend", "docstyle", "docs_build")
-        elif path == "backend/uv.lock":
-            lanes.enable("backend", "docs_build")
-        elif path.startswith(("backend/tests/", "backend/scripts/")):
+            lanes.enable("backend", "docstyle", "docs_models")
+        elif path.startswith((
+            "backend/app/", "backend/alembic/versions/", "backend/tests/", "backend/scripts/"
+        )) or path == "backend/pyproject.toml":
             lanes.enable("backend", "docstyle")
         elif path.startswith(("backend/", "docker/backend/")):
             lanes.enable("backend")
@@ -287,39 +263,13 @@ def worktree_changed_files(base_ref: str, cwd: Path | None = None) -> list[str] 
     return sorted({path for path in committed + untracked if path})
 
 
-def last_green_main_sha() -> str | None:
-    """Return the head commit of main's newest green push run, or None if unknown."""
-    repo = os.environ.get("GITHUB_REPOSITORY")
-    if not repo or not os.environ.get("GITHUB_TOKEN"):
-        return None
-    try:
-        runs = main_runs(repo)
-    except (urllib.error.URLError, OSError, ValueError) as error:
-        print(f"ci_changed: could not read main's runs: {error!r}", file=sys.stderr)
-        return None
-    return next((run["head_sha"] for run in runs if run["conclusion"] == "success"), None)
-
-
-def _is_ancestor(commit: str, head: str) -> bool:
-    return subprocess.run(
-        ["git", "merge-base", "--is-ancestor", commit, head], capture_output=True
-    ).returncode == 0
-
-
 def github_paths() -> list[str] | None:
-    """Return the paths the Actions event must validate, or None to validate everything."""
-    event_name = os.environ.get("EVENT_NAME")
-    if event_name == "pull_request":
-        base = os.environ.get("PR_BASE_SHA", "")
-        head = os.environ.get("PR_HEAD_SHA", "")
-        return _git_changed_files(base, head) if base and head else None
-    if event_name == "push":
-        # Since the last green run, not the last push: a coalesced run covers several
-        # merges, and a red run's changes stay unvalidated until a run goes green.
-        base = last_green_main_sha()
-        if base and _is_ancestor(base, "HEAD"):
-            return _git_changed_files(base, "HEAD")
-    return None
+    """Return a pull request's changed paths, or None so every other event runs every lane."""
+    if os.environ.get("EVENT_NAME") != "pull_request":
+        return None
+    base = os.environ.get("PR_BASE_SHA", "")
+    head = os.environ.get("PR_HEAD_SHA", "")
+    return _git_changed_files(base, head) if base and head else None
 
 
 def main() -> int:

@@ -7,7 +7,7 @@ Facts from the 2026-08-30 speed work (PR #626, `make ci` 415 s to about 47 s) th
 ## Where the time goes
 
 Measured on the 12-core reference host with warm caches, Docker Desktop VM at 2 CPUs
-and 3.8 GiB. Raw records: `.ci-timings/lanes.ndjson` (`make ci-timing-report`).
+and 3.8 GiB.
 
 - `make ci`: 415 s as a serial list, 46-48 s as the lane graph. The critical path is
   the integration lane. About 450 CPU-seconds of lane work over 12 cores is 37 s if
@@ -57,21 +57,7 @@ privileges before choosing a test-side workaround.
 
 A speed change is accepted when the median improves by at least 10 % (or it removes
 material complexity), p95 does not regress, and the collected test count is unchanged.
-`make ci-timing-report` reports p50 and p95 per lane from `.ci-timings/lanes.ndjson`.
 Record test counts beside durations so "faster" cannot mean "ran less".
-
-## Hosted test evidence
-
-Backend jobs retain `ci-timings-<run-id>-<attempt>-backend` for 14 days, including failures.
-`lanes.ndjson` records wall time, source/run/runner metadata and JUnit counts;
-`unit.xml` / `integration.xml` hold results, and `<lane>-phases.ndjson` holds each
-setup/call/teardown with worker identity. `<lane>-<worker>-collection.json` records
-collection counts; workers collect the same suite, so never sum their counts.
-`make ci-timing-report` separates machine/worker/workload/cache cohorts; downloaded
-records use `python3 scripts/ci_timing.py report --file <path>`. Cache warmth is unmeasured.
-After completion, `python3 scripts/ci_timing.py github-run --repo <owner/repo> --run-id <id>
---attempt <n>` reports job creation-to-start waits, execution and final-gate latency.
-Compare identical inputs under comparable host load; phase totals are worker time.
 
 ## Next experiments, by expected payoff
 

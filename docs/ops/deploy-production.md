@@ -167,9 +167,10 @@ make publish-images
 `make publish-images` refuses a dirty tree, a non-`main` branch, a local `main` behind
 `origin/main`, a missing or CRLF `.env.publish`, and a `.env.publish` missing any
 `NEXT_PUBLIC_*` name. `FORCE=1` overrides the tree checks and then deliberately does
-**not** move `:latest`. It also refuses a commit whose tree no green CI run validated
-with every lane, which `FORCE=1` does not override; `gh workflow run ci.yml --ref main`
-produces that run. When the run is more than a day old it repeats the dependency audit. It builds `linux/arm64,linux/amd64` through the buildx builder
+**not** move `:latest`. It also refuses a commit without a successful `ci.yml` run on
+`main` (push or dispatch) for that exact SHA, which `FORCE=1` does not override. Main
+coalesces runs, so not every merged commit has one; publish the head of a green main run.
+It builds `linux/arm64,linux/amd64` through the buildx builder
 `fermplot-multiarch`, pushes `sha-<short>` for the backend, frontend and export images,
 and moves `:latest` only after all three are pushed.
 

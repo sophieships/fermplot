@@ -1,6 +1,7 @@
 """Tests for the shared local/hosted changed-lane classifier."""
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -69,12 +70,12 @@ def test_export_image_inputs_select_containment(path):
     assert "ci-export-containment" in lanes.make_targets().split()
 
 
-def test_database_change_selects_backend_style_and_docs_lanes():
+def test_database_change_selects_backend_and_style_lanes():
     lanes, unknown = ci_changed.classify_paths(["backend/app/db/test_database.py"])
 
     assert unknown == []
     assert lanes.make_targets() == (
-        "ci-backend-unit ci-compose ci-backend-docstyle ci-docs ci-integration "
+        "ci-backend-unit ci-compose ci-backend-docstyle ci-integration "
         "ci-response-containment "
         "ci-export-containment ci-security"
     )
@@ -112,7 +113,6 @@ def test_repository_prose_selects_no_lane():
 
     assert unknown == []
     assert lanes.make_targets() == ""
-    assert "scientific=false" in lanes.outputs().splitlines()
 
 
 @pytest.mark.parametrize(
@@ -128,21 +128,13 @@ def test_repository_prose_selects_no_lane():
         ("docs/verification-commands.md", False),
     ],
 )
-def test_science_runs_once_exactly_when_the_diff_can_change_it(path, science):
+def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_change_it(
+    path, science
+):
     lanes, unknown = ci_changed.classify_paths([path])
-    targets = lanes.make_targets().split()
 
     assert unknown == []
-    assert ("ci-integration" in targets or "ci-scientific" in targets) == science
-    assert not ("ci-integration" in targets and "ci-scientific" in targets)
-
-
-def test_sample_data_alone_runs_the_focused_scientific_job():
-    lanes, unknown = ci_changed.classify_paths(["sample-data/company/manifest.json"])
-
-    assert unknown == []
-    assert lanes.make_targets() == "ci-scientific"
-    assert {"backend=false", "scientific=true"} <= set(lanes.outputs().splitlines())
+    assert ("ci-integration" in lanes.make_targets().split()) == science
 
 
 @pytest.mark.parametrize(
@@ -165,10 +157,6 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
 @pytest.mark.parametrize(
     "path",
     [
-        "scripts/ci_attest.py",
-        "scripts/ci_evidence.py",
-        "scripts/ci_main.py",
-        "scripts/ci_timing.py",
         "scripts/check-worker-compose.py",
     ],
 )
@@ -178,7 +166,6 @@ def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path
     assert unknown == []
     assert lanes.backend
     assert not lanes.frontend
-    assert not lanes.docs_build
 
 
 def test_an_untested_operations_script_selects_no_test_lane():
@@ -220,7 +207,6 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
     assert unknown == []
     assert not lanes.backend
     assert not lanes.frontend
-    assert not lanes.docs_build
 
 
 @pytest.mark.parametrize(
@@ -282,3 +268,22 @@ def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path):
         "edited.txt",
         "untracked.txt",
     ]
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+def test_every_event_but_a_pull_request_runs_every_lane(tmp_path, event):
+    subprocess.run(["git", "init", "-qb", "main"], cwd=tmp_path, check=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "PR_"))}
+    env["EVENT_NAME"] = event
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--github"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
+    )
+    mode = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH.parent / "test_changed.py"), "--github", "--mode"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
+    )
+
+    assert {line.split("=")[1] for line in result.stdout.splitlines()} == {"true"}
+    assert mode.stdout.strip() == "mode=full"

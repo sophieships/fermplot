@@ -69,7 +69,7 @@ def test_cancel_can_reenter_the_scheduler_lock_without_deadlocking():
 import signal
 from scripts.ci_gate import Gate
 
-gate = Gate([], cpu_budget=1, label="test", quiet=True)
+gate = Gate([], cpu_budget=1, quiet=True)
 with gate.lock:
     gate.cancel(signal.SIGINT)
 assert gate.cancelled == signal.SIGINT
@@ -84,13 +84,6 @@ assert gate.cancelled == signal.SIGINT
     )
 
     assert result.returncode == 0, result.stderr
-
-
-def test_scientific_fallback_is_independent_and_not_duplicated_in_full_gate():
-    assert ci_gate.resolve(["ci-scientific"]) == ["backend-env", "ci-scientific"]
-    assert "ci-scientific" not in ci_gate.resolve(["ci"])
-    assert "ci-scientific" not in ci_gate.resolve(["ci-fast"])
-    assert "ci-scientific" not in ci_gate.resolve(["ci-scientific", "ci-integration"])
 
 
 @pytest.mark.parametrize("supplied", [None, "hosted-42-3-scientific"])
@@ -145,12 +138,12 @@ import sys
 from pathlib import Path
 from scripts import ci_gate
 ci_gate.REPO_ROOT = Path(sys.argv[1])
-gate = ci_gate.Gate(ci_gate.resolve(sys.argv[2:]), cpu_budget=8, label="test", quiet=True)
+gate = ci_gate.Gate(ci_gate.resolve(sys.argv[2:]), cpu_budget=8, quiet=True)
 raise SystemExit(gate.run_all())
 """
     result = subprocess.run(
         [sys.executable, "-c", code, str(tmp_path), *reversed(names)],
-        cwd=REPO_ROOT, env=dict(os.environ, CI_TIMING_FILE=str(tmp_path / "timings.ndjson")),
+        cwd=REPO_ROOT,
         capture_output=True, text=True, timeout=10,
     )
     assert result.returncode == 1, result.stderr

@@ -20,7 +20,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TIMING = REPO_ROOT / "scripts" / "ci_timing.py"
 
 
 @dataclass(frozen=True)
@@ -48,16 +47,14 @@ LANES: dict[str, Lane] = {
         Lane("ci-backend-unit", deps=("backend-env",), cpu=4, expected=18),
         Lane("ci-integration", deps=("backend-env",),
              after=("test-integration",), cpu=4, expected=40),
-        Lane("ci-scientific", deps=("backend-env",),
-             after=("test-integration",), cpu=4, expected=40),
         Lane("test-unit", deps=("backend-env",), cpu=4, expected=15),
         Lane("test-integration", deps=("backend-env",), cpu=4, expected=40),
         Lane("test-frontend", deps=("frontend-env",), cpu=4, expected=20),
         Lane("ci-response-containment", deps=("backend-env",),
-             after=("ci-integration", "test-integration", "ci-scientific"), cpu=2, expected=240),
+             after=("ci-integration", "test-integration"), cpu=2, expected=240),
         Lane("ci-export-containment", deps=("backend-env",),
-             after=("ci-response-containment", "ci-integration", "test-integration",
-                    "ci-scientific"), cpu=2, expected=300),
+             after=("ci-response-containment", "ci-integration", "test-integration"),
+             cpu=2, expected=300),
         Lane("ci-docs", deps=("backend-env",), cpu=2, expected=20),
         Lane("ci-frontend-static", deps=("frontend-env",), cpu=2, expected=12),
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),
@@ -78,7 +75,7 @@ PATH_SCOPED = {"test-unit", "test-integration", "test-frontend"}
 GATES: dict[str, tuple[str, ...]] = {
     "ci": tuple(
         name for name, lane in LANES.items()
-        if not lane.env and name not in PATH_SCOPED | {"ci-scientific"}
+        if not lane.env and name not in PATH_SCOPED
     ),
     "ci-fast": tuple(
         name
@@ -86,7 +83,6 @@ GATES: dict[str, tuple[str, ...]] = {
         if not lane.env
         and name not in PATH_SCOPED | {
             "ci-integration", "ci-security", "ci-response-containment", "ci-export-containment",
-            "ci-scientific",
         }
     ),
 }
@@ -121,9 +117,6 @@ def resolve(selected: list[str]) -> list[str]:
 
     for name in wanted:
         visit(name)
-    # Full integration already owns the profile and its database reset.
-    if "ci-integration" in closed and "ci-scientific" in closed:
-        closed.remove("ci-scientific")
     return closed
 
 
@@ -144,10 +137,9 @@ class Run:
 class Gate:
     """Schedule lanes against a CPU budget and report grouped results."""
 
-    def __init__(self, names: list[str], *, cpu_budget: int, label: str, quiet: bool):
+    def __init__(self, names: list[str], *, cpu_budget: int, quiet: bool):
         self.runs = {name: Run(LANES[name]) for name in names}
         self.cpu_budget = cpu_budget
-        self.label = label
         self.quiet = quiet
         self.cancelled: int | None = None
         self.log_dir = Path(tempfile.mkdtemp(prefix="fermplot-ci-gate-"))
@@ -205,24 +197,14 @@ class Gate:
 
     def start(self, run: Run) -> None:
         run.log = self.log_dir / f"{run.lane.name}.log"
-        env = dict(os.environ, CI_ENV_READY="1", CI_TIMING_LABEL=self.label)
+        env = dict(os.environ, CI_ENV_READY="1")
         # CI_STATIC_CHECKED: ci-frontend-static is a declared dependency of the build.
         if run.lane.name == "ci-frontend-build":
             env["CI_STATIC_CHECKED"] = "1"
         run.started = time.monotonic()
         handle = run.log.open("w")
         run.process = subprocess.Popen(
-            [
-                sys.executable,
-                str(TIMING),
-                "run",
-                "--lane",
-                run.lane.name,
-                "--",
-                "make",
-                "--no-print-directory",
-                run.lane.name,
-            ],
+            ["make", "--no-print-directory", run.lane.name],
             cwd=REPO_ROOT,
             env=env,
             stdout=handle,
@@ -359,7 +341,6 @@ def main(argv: list[str] | None = None) -> int:
         help="gates, aliases or lanes to run (default: ci)",
     )
     parser.add_argument("--cpu-budget", type=int, default=os.cpu_count() or 4)
-    parser.add_argument("--label", default=os.environ.get("CI_TIMING_LABEL", "warm"))
     parser.add_argument(
         "--quiet",
         action="store_true",
@@ -380,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     awake = hold_sleep_assertion()
     try:
-        gate = Gate(names, cpu_budget=args.cpu_budget, label=args.label, quiet=args.quiet)
+        gate = Gate(names, cpu_budget=args.cpu_budget, quiet=args.quiet)
         gate.say(
             f"running {len(names)} lanes on a {args.cpu_budget}-cpu budget: " + ", ".join(names)
         )

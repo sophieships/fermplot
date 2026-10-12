@@ -1,4 +1,4 @@
-.PHONY: ci-performance test-integration ci-attest test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
+.PHONY: ci-performance test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -7,8 +7,6 @@ help:
 	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow) as a"
 	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
 	@echo "                             frontend static/test/build, Sphinx, integration, containment, security"
-	@echo "  make ci-attest             Only when the hosted run never starts: run make ci on the clean,"
-	@echo "                             pushed PR head and post its CI success status from this machine"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
 	@echo "  make ci-pr BASE_REF=origin/main  The pull-request gate: static checks, selected tests and"
@@ -40,8 +38,6 @@ help:
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
 	@echo "                             these tests also run as part of ci-integration"
-	@echo "  make ci-benchmark RUNS=5   Time RUNS warm full gates (LABEL=cold clears caches first)"
-	@echo "  make ci-timing-report      Summarise .ci-timings/lanes.ndjson (p50/p95 per lane)"
 	@echo "  make coverage              Run backend unit + integration coverage and write HTML"
 	@echo "  make acceptance            Run guarded local acceptance twice"
 	@echo "  make test-db-check         Validate explicit disposable test DSNs"
@@ -82,9 +78,6 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-attest:
-	python3 scripts/ci_attest.py --repo "$(IMAGE_OWNER)/fermplot-redesign"
-
 ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-response-containment ci-export-containment ci-security
 
 BASE_REF ?= origin/main
@@ -104,19 +97,6 @@ test-changed:
 
 ci-fast:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci-fast
-
-RUNS ?= 5
-LABEL ?= warm
-ci-benchmark:
-	@for i in $$(seq 1 $(RUNS)); do \
-		echo "== ci-benchmark $(LABEL) run $$i/$(RUNS)"; \
-		if [ "$(LABEL)" = "cold" ]; then rm -rf frontend/.next frontend/tsconfig.tsbuildinfo backend/.venv; fi; \
-		CI_TIMING_LABEL=$(LABEL) python3 scripts/ci_timing.py run --lane ci -- $(MAKE) ci || exit 1; \
-	done
-	python3 scripts/ci_timing.py report --label $(LABEL)
-
-ci-timing-report:
-	python3 scripts/ci_timing.py report
 
 acceptance:
 	@echo "Requires Bun plus explicit TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL."
@@ -426,11 +406,17 @@ publish-images:
 	fi
 	@# Outside the FORCE block: FORCE=1 exists for a dirty tree, which has no commit to look up.
 	@if [ -z "$$(git status --porcelain --untracked-files=normal)" ]; then \
-		python3 scripts/ci_evidence.py require-full --repo "$(IMAGE_OWNER)/fermplot-redesign" \
-			--stale-audit-command "$(MAKE) ci-security" || { \
-			echo "publish-images: refusing to publish a commit without green full validation." >&2; \
+		sha="$$(git rev-parse HEAD)" || exit 1; \
+		green="$$(gh run list -R "$(IMAGE_OWNER)/fermplot-redesign" --workflow ci.yml --branch main \
+			--commit "$$sha" --status success --json event \
+			--jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')" || { \
+			echo "publish-images: could not read the CI runs for $$sha; refusing." >&2; \
 			exit 1; \
 		}; \
+		if [ "$$green" = "0" ]; then \
+			echo "publish-images: no green CI run on main for $$sha. Main coalesces runs, so not every commit gets one; publish a main commit whose CI run is green." >&2; \
+			exit 1; \
+		fi; \
 	fi
 	@# `docker login` records the registry in config.json even when the secret lives in a
 	@# credential store, so this detects "never logged in" without prompting.

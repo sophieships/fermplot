@@ -33,10 +33,9 @@ root prints the same target list with one-line descriptions.
 | Frontend tests | `frontend` | `bun run test:run` | Vitest once |
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | The production build as CI and the image build run it |
 | Biome | `frontend` | `bun run check` | Formatting and lint; existing warnings in older UI and performance files are not blockers, new errors are |
-| Docs | root | `make ci-docs` | ER diagram and Sphinx HTML |
+| Docs | root | `make ci-docs` | ER diagram and Sphinx HTML; part of `make ci`, never of `make ci-changed` or `make ci-pr`; hosted CI builds it on main only |
 | Compose | root | `make ci-compose` | Production API/worker service definitions and DB budget |
 | Acceptance | root | `make acceptance` | Guarded workspace/persona profile, run twice, with baseline restoration checks; needs Bun and both test DSNs (`workspace-demo-runbook.md`) |
-| Gate timings | root | `make ci-benchmark RUNS=5`, `make ci-timing-report` | Timed full gates (`LABEL=cold` clears caches); p50/p95 per lane from `.ci-timings/lanes.ndjson` |
 | Test DSNs | root | `make test-db-check`, `test-db-create`, `test-db-reset`, `test-db-migrate` | Validate, create, recreate, migrate the disposable test database |
 | Dev database | root | `make dev-db-rebuild`, `db-inventory`, `db-backup` | Guarded rebuild; read-only inventory; `pg_dump` under ignored `backend/backups/` |
 
@@ -96,28 +95,20 @@ files that define the gate (`GATE_DEFINITION`: the Makefile, the workflows and t
 lane-selection scripts) runs every lane; other root scripts run the lane holding their
 tests, and paths no lane reads (agent configuration, prose outside `backend/docs/`,
 `infra/`, untested operations scripts) run none. When the diff can change a scientific
-result, full execution includes the scientific profile once, inside backend integration
-or the focused scientific job; a diff that cannot change one runs neither. Verified
-evidence for the exact tree can satisfy full lanes. The
+result, full execution selects the backend lane, whose integration run executes the
+scientific profile and verifies it complete. The
 dependency audit runs on pull requests that change a `SENSITIVE` dependency file and
 weekly on main (`.github/workflows/dependency-audit.yml`), never on other runs.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
-A push runs the lanes selected by the diff from the head of main's newest green push
-run, so a red run's changes are validated again by the next one; with no green run in
-the recent history, or one whose head is not an ancestor, it runs every lane. Manual
-dispatch runs every lane, which is how a tree gets the full evidence image publication
-needs. The [agent guide](../AGENTS.md#gates)
-defines the development, merge and repair sequence; image publication requires full
-green evidence for its source tree.
+Every push to main and every manual dispatch runs every lane. The
+[agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
+`make publish-images` requires a green CI run on main for the exact commit.
 
 Every job runs on the self-hosted runners on the runner host: `fermplot-fast` takes the
 PR gate and control jobs, `fermplot-full` the full lanes. While they are down, jobs queue
 instead of moving to GitHub-hosted runners. Only Sophie sets the `CI_HOSTED` repository
 variable to `true`, which moves every job to GitHub-hosted runners until she deletes it.
-
-If hosted execution never starts, `make ci-attest` runs the full gate on the clean,
-pushed head and posts its result. It refuses once a hosted job has started.
 
 ## Concurrent test runs
 
@@ -133,10 +124,9 @@ Standalone create, reset, and base-prune commands use the same lock. An explicit
 `--all-test-databases --yes` prune remains a server-wide operator action; stop test
 runs before using it. The disposable-name checks and pruning scope still apply.
 
-Hosted CI retains failing node IDs, phases, and outcomes in the existing
-`.ci-timings/*-phases.ndjson` and JUnit reports. Database contents and uploads are
-cleaned between cases and at session finish; reproduce failures from those reports
-and the scientific evidence.
+Hosted CI job logs carry failing node IDs and the 20 slowest tests. Database contents
+and uploads are cleaned between cases and at session finish; reproduce failures from
+those logs and the scientific evidence.
 
 Ordinary unit gates use `RATE_LIMIT_DATA=2/minute` to exercise repeated refusal
 behavior with few requests. The rate-configuration tests verify the application

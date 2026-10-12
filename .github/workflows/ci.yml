@@ -39,22 +39,14 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
       pull-requests: read
     outputs:
       active: ${{ steps.live.outputs.active }}
-      reuse: ${{ steps.evidence.outputs.reuse }}
-      audit: ${{ steps.evidence.outputs.audit }}
-      evidence_url: ${{ steps.evidence.outputs.evidence_url }}
-      tree: ${{ steps.evidence.outputs.tree }}
-      config: ${{ steps.evidence.outputs.config }}
       mode: ${{ steps.mode.outputs.mode }}
       backend: ${{ steps.changes.outputs.backend }}
       frontend: ${{ steps.changes.outputs.frontend }}
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
-      docs_build: ${{ steps.changes.outputs.docs_build }}
-      scientific: ${{ steps.changes.outputs.scientific }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
     steps:
       - name: Check the live pull request and event head
@@ -87,8 +79,6 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          # A push diffs against main's last green run, which needs the Actions API.
-          GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
 
       # The audit runs where a pull request changes what is installed, and weekly in
@@ -121,22 +111,6 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
-      - name: Look up green evidence for the checked-out tree
-        id: evidence
-        if: steps.mode.outputs.mode == 'full'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          CI_RUNNER_LABEL: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || 'fleet' }}
-        run: >-
-          python3 scripts/ci_evidence.py lookup --runner "$CI_RUNNER_LABEL"
-          --lane backend=${{ steps.changes.outputs.backend }}
-          --lane frontend=${{ steps.changes.outputs.frontend }}
-          --lane docstyle=${{ steps.changes.outputs.docstyle }}
-          --lane docs_models=${{ steps.changes.outputs.docs_models }}
-          --lane docs_build=${{ steps.changes.outputs.docs_build }}
-          --lane scientific=${{ steps.changes.outputs.scientific }}
-          | tee -a "$GITHUB_OUTPUT"
-
   pr-gate:
     name: Pull-request gate (static, selected tests, core set)
     needs: detect-changes
@@ -163,7 +137,6 @@ jobs:
       CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
       CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
       CI_VITEST_WORKERS: "2"
-      CI_TIMING_WORKLOAD: pr-gate
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-pr-gate
     steps:
@@ -197,10 +170,10 @@ jobs:
     name: Backend (unit, integration, security, docs)
     needs: detect-changes
     # Every docs lane in scripts/ci_changed.py also enables `backend`, so gating on
-    # backend alone covers docstyle, docs_models and docs_build. Those lanes run as
-    # conditional steps below, so 10-40 seconds of work does not pay for its own
-    # checkout, uv install and billed minute.
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
+    # backend alone covers docstyle and docs_models. Those lanes and the main-only Sphinx
+    # build run as conditional steps below, so 10-40 seconds of work does not pay for its
+    # own checkout, uv install and billed minute.
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
     timeout-minutes: 45
@@ -213,9 +186,6 @@ jobs:
     # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
       UV_NO_SYNC: "1"
-      CI_TIMING_FILE: ${{ github.workspace }}/.ci-timings/lanes.ndjson
-      CI_TIMING_LABEL: ci
-      CI_TIMING_WORKLOAD: backend-full
       CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
       CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
@@ -255,43 +225,39 @@ jobs:
       - name: Run unit tests
         env:
           RATE_LIMIT_DATA: 2/minute
-          PYTHONPATH: ${{ github.workspace }}/scripts
         run: >-
-          python3 ../scripts/ci_timing.py run --lane ci-backend-unit
-          --workers "$CI_UNIT_WORKERS" --junit ../.ci-timings/unit.xml --
-          uv run pytest -p ci_timing -n "$CI_UNIT_WORKERS" --dist=worksteal
-          --durations=20 --junitxml=../.ci-timings/unit.xml
+          uv run pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
           tests -m "not integration and not performance"
 
       - name: Validate production worker compose
         working-directory: .
         run: python3 scripts/check-worker-compose.py
 
-      # --- Sphinx documentation (docs_build lane) ---------------------------------
+      # --- Sphinx documentation (main only) -----------------------------------------
       - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
-        if: needs.detect-changes.outputs.docs_build == 'true' && runner.environment == 'github-hosted'
+        if: github.event_name != 'pull_request' && runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y graphviz libgraphviz-dev
 
       - name: Install docs dependencies
-        if: needs.detect-changes.outputs.docs_build == 'true'
+        if: github.event_name != 'pull_request'
         run: uv sync --locked --no-dev --group test --group docs
 
       - name: Generate ER diagram
-        if: needs.detect-changes.outputs.docs_build == 'true'
+        if: github.event_name != 'pull_request'
         run: |
           cd docs/sphinx
           uv run --project ../.. python generate_diagram.py
 
       - name: Build HTML documentation
-        if: needs.detect-changes.outputs.docs_build == 'true'
+        if: github.event_name != 'pull_request'
         run: |
           cd docs/sphinx
           uv run --project ../.. make html
 
       - name: Verify critical documentation files
-        if: needs.detect-changes.outputs.docs_build == 'true'
+        if: github.event_name != 'pull_request'
         run: |
           test -f docs/sphinx/_build/html/index.html
           test -f docs/sphinx/_build/html/database/models.html
@@ -370,14 +336,9 @@ jobs:
         run: uv run python -m tests.scientific_regression.report prepare
 
       - name: Run integration tests
-        env:
-          PYTHONPATH: ${{ github.workspace }}/scripts
         run: >-
-          python3 ../scripts/ci_timing.py run --lane ci-integration
-          --workers "$CI_INTEGRATION_WORKERS" --junit ../.ci-timings/integration.xml --
-          uv run python -m app.db.test_database run -- uv run pytest -p ci_timing
+          uv run python -m app.db.test_database run -- uv run pytest
           -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20
-          --junitxml=../.ci-timings/integration.xml
           tests -m "integration and not scale and not containment and not export_containment"
 
       - name: Require complete scientific profile
@@ -393,100 +354,16 @@ jobs:
           path: .scientific-regression/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
       # A wait step always runs, so a failing test cannot hide a vulnerable dependency.
       - name: Wait for the dependency audit
         wait: audit
 
-      - name: Upload backend timing evidence
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: ci-timings-${{ github.run_id }}-${{ github.run_attempt }}-backend
-          path: .ci-timings/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 14
-
-  audit:
-    name: Dependency audit (tests reused)
-    needs: detect-changes
-    if: >-
-      needs.detect-changes.outputs.backend == 'true' &&
-      needs.detect-changes.outputs.dependencies == 'true' &&
-      needs.detect-changes.outputs.reuse == 'true' &&
-      needs.detect-changes.outputs.audit == 'run'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Install UV
-        uses: astral-sh/setup-uv@v7
-        with:
-          version: "latest"
-          enable-cache: ${{ runner.environment == 'github-hosted' }}
-          cache-dependency-glob: "backend/uv.lock"
-
-      - name: Audit dependencies
-        working-directory: .
-        run: make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
-
-  scientific:
-    name: Scientific regression (focused)
-    needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'false' && needs.detect-changes.outputs.scientific == 'true' && needs.detect-changes.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
-    timeout-minutes: 20
-    services:
-      postgres: *ci-postgres
-    env:
-      SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
-      SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-scientific
-      CI_UNIT_WORKERS: "2"
-      CI_INTEGRATION_WORKERS: "2"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Install UV
-        uses: astral-sh/setup-uv@v7
-        with:
-          version: "latest"
-          enable-cache: ${{ runner.environment == 'github-hosted' }}
-          cache-dependency-glob: "backend/uv.lock"
-
-      - name: Install dependencies (base + test)
-        working-directory: backend
-        run: uv sync --locked --no-dev --group test
-
-      - name: Run scientific profile and independent goldens
-        run: make ci-scientific CI_ENV_READY=1
-        env:
-          TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
-          TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
-
-      - name: Upload scientific comparison artifacts
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: scientific-regression-${{ github.job }}-${{ github.sha }}
-          path: .scientific-regression/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 14
-
   frontend:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true' && needs.detect-changes.outputs.reuse != 'true'
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 15
     defaults:
@@ -541,7 +418,7 @@ jobs:
   response-containment:
     name: Response runtime containment (Linux)
     needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
@@ -566,7 +443,7 @@ jobs:
   export-containment:
     name: Report export containment (Linux)
     needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.reuse != 'true'
+    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
@@ -597,8 +474,6 @@ jobs:
       - detect-changes
       - pr-gate
       - backend
-      - audit
-      - scientific
       - frontend
       - response-containment
       - export-containment
@@ -622,56 +497,3 @@ jobs:
         run: |
           echo "::error::One or more CI jobs failed or were cancelled."
           exit 1
-
-      # A diff that cannot change a scientific result skips both; backend always runs it.
-      - name: Require exactly one successful scientific execution
-        if: >-
-          needs.detect-changes.outputs.mode == 'full' &&
-          needs.detect-changes.outputs.reuse != 'true' &&
-          !((needs.backend.result == 'success' && needs.scientific.result == 'skipped') ||
-          (needs.backend.result == 'skipped' && needs.scientific.result == 'success') ||
-          (needs.backend.result == 'skipped' && needs.scientific.result == 'skipped' &&
-          needs.detect-changes.outputs.scientific == 'false'))
-        run: |
-          echo "::error::Scientific validation must succeed in exactly one backend or focused job when the diff can change a scientific result."
-          exit 1
-
-      - name: Report reused evidence
-        if: needs.detect-changes.outputs.reuse == 'true'
-        env:
-          EVIDENCE_URL: ${{ needs.detect-changes.outputs.evidence_url }}
-          TREE: ${{ needs.detect-changes.outputs.tree }}
-        run: echo "Tree $TREE was already validated green by $EVIDENCE_URL" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Checkout the gate scripts
-        uses: actions/checkout@v6
-        with:
-          sparse-checkout: scripts
-
-      - name: Record evidence for this tree
-        if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.reuse != 'true'
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: >-
-          python3 scripts/ci_evidence.py record
-          --tree "${{ needs.detect-changes.outputs.tree }}"
-          --config "${{ needs.detect-changes.outputs.config }}"
-          --needs-json "$NEEDS"
-          --lane backend=${{ needs.detect-changes.outputs.backend }}
-          --lane frontend=${{ needs.detect-changes.outputs.frontend }}
-          --lane docstyle=${{ needs.detect-changes.outputs.docstyle }}
-          --lane docs_models=${{ needs.detect-changes.outputs.docs_models }}
-          --lane docs_build=${{ needs.detect-changes.outputs.docs_build }}
-          --lane scientific=${{ needs.detect-changes.outputs.scientific }}
-          --out "$RUNNER_TEMP/ci-evidence/evidence.json"
-
-      # A lost upload only means the next run of this tree validates again.
-      - name: Upload evidence
-        if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.reuse != 'true'
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: ci-evidence-${{ needs.detect-changes.outputs.tree }}
-          path: ${{ runner.temp }}/ci-evidence/evidence.json
-          overwrite: true
-          retention-days: 30
