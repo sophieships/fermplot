@@ -94,15 +94,15 @@ jobs:
           python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
           import os, sys
           sys.path.insert(0, "scripts")
-          from ci_changed import SENSITIVE, github_paths
+          from ci_changed import DEPENDENCY_FILES, github_paths
           changed = os.environ["EVENT_NAME"] == "pull_request" and (
               (paths := github_paths()) is None
-              or any(path.startswith(SENSITIVE["dependencies"]) for path in paths)
+              or any(path.startswith(DEPENDENCY_FILES) for path in paths)
           )
           print(f"dependencies={str(changed).lower()}")
           PY
 
-      - name: Choose the fast gate or the full lanes
+      - name: Choose the bounded gate or the full lanes
         id: mode
         if: steps.live.outputs.active == 'true'
         env:
@@ -116,7 +116,7 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'fast'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-fast"]') }}
-    timeout-minutes: 20
+    timeout-minutes: 10
     services:
       postgres: &ci-postgres
         image: postgres:16-alpine
@@ -134,8 +134,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
-      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
+      CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '1' }}
+      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '3' }}
       CI_VITEST_WORKERS: "2"
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-pr-gate
@@ -156,6 +156,19 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
+
+      # Durability off on the disposable service container: every per-case DROP DATABASE
+      # forces a checkpoint + fsync. fsync and full_page_writes only need a reload.
+      - &relax-postgres-durability
+        name: Relax durability on the disposable Postgres service
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for setting in fsync synchronous_commit full_page_writes; do
+            docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "ALTER SYSTEM SET $setting = off"
+          done
+          docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SELECT pg_reload_conf()"
+          docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SHOW fsync"
 
       - name: Run the pull-request gate
         run: make ci-pr CI_PR_DIFF=--github
@@ -227,7 +240,7 @@ jobs:
           RATE_LIMIT_DATA: 2/minute
         run: >-
           uv run pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
-          tests -m "not integration and not performance"
+          tests -m "not integration and not performance and not synth"
 
       - name: Validate production worker compose
         working-directory: .
@@ -313,21 +326,7 @@ jobs:
           sys.exit(1)
           PY
 
-      # Durability off on the disposable service container: every per-case DROP DATABASE
-      # forces a checkpoint + fsync. fsync and full_page_writes only need a reload.
-      - name: Relax durability on the disposable Postgres service
-        run: |
-          uv run python - <<'PY'
-          import os
-          import psycopg
-          url = os.environ["TEST_DATABASE_URL"].replace("+psycopg", "")
-          url = url.rsplit("/", 1)[0] + "/postgres"
-          with psycopg.connect(url, autocommit=True) as connection:
-              for setting in ("fsync", "synchronous_commit", "full_page_writes"):
-                  connection.execute(f"ALTER SYSTEM SET {setting} = off")
-              connection.execute("SELECT pg_reload_conf()")
-              print(connection.execute("SHOW fsync").fetchone())
-          PY
+      - *relax-postgres-durability
 
       - name: Run Alembic migrations
         run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
@@ -418,7 +417,7 @@ jobs:
   response-containment:
     name: Response runtime containment (Linux)
     needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
+    if: github.event_name == 'push' && needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
@@ -443,7 +442,7 @@ jobs:
   export-containment:
     name: Report export containment (Linux)
     needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
+    if: github.event_name == 'push' && needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:

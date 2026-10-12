@@ -59,6 +59,8 @@ from scripts.synth_data.sensors import sample_metric
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
 from scripts.synth_data.visual_qa import _load_corpus, _parse_csv, _qa_report, _read_manifest
 
+pytestmark = pytest.mark.synth
+
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 
 

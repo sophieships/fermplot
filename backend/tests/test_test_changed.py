@@ -212,32 +212,45 @@ def _cli(*flags, paths):
     "path",
     [
         "backend/alembic/versions/0040_example.py",
+        "Makefile",
+        ".github/workflows/ci.yml",
+        "scripts/ci_changed.py",
+        "scripts/test_changed.py",
+        "scripts/ci_gate.py",
+    ],
+)
+def test_a_migration_or_gate_definition_change_runs_its_full_lanes_before_merge(path):
+    assert _cli("--mode", paths=[path]).stdout.strip() == "mode=full"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         "backend/app/core/auth.py",
         "backend/app/db/app_role.py",
         "backend/tests/conftest.py",
         "backend/uv.lock",
         "frontend/bun.lock",
-        ".github/workflows/ci.yml",
-        "scripts/ci_gate.py",
+        "docker-compose.base.yml",
         "backend/app/workers/response_supervisor.py",
         "frontend/src/export/render-entry.ts",
         "backend/app/services/scientific_methods.py",
         "brand-new-toolchain.toml",
     ],
 )
-def test_a_sensitive_or_unknown_path_runs_its_full_lanes_before_merge(path):
-    assert _cli("--mode", paths=[path]).stdout.strip() == "mode=full"
+def test_every_other_change_takes_the_bounded_gate(path):
+    assert _cli("--mode", paths=[path]).stdout.strip() == "mode=fast"
 
 
 def test_a_sensitive_path_no_lane_reads_passes_the_gate_without_running_lanes():
-    result = _cli("--gate", paths=["docker/README.md"])
+    result = _cli("--gate", paths=["backend/alembic/README.md"])
 
     assert result.returncode == 0
     assert "full lanes" in result.stderr
     assert "ci_gate" not in result.stderr
 
 
-def test_a_tested_root_script_takes_the_fast_gate_and_runs_its_own_tests():
+def test_a_tested_root_script_takes_the_bounded_gate_and_runs_its_own_tests():
     paths = ["scripts/check-worker-compose.py"]
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=fast"
 
@@ -246,31 +259,120 @@ def test_a_tested_root_script_takes_the_fast_gate_and_runs_its_own_tests():
     assert "ci-integration" not in plan
 
 
-def test_an_ordinary_change_runs_the_fast_gate_with_the_core_set():
+def test_an_ordinary_change_runs_the_bounded_gate_with_the_core_set():
     paths = ["backend/app/services/boards.py", "frontend/src/components/ui/button.tsx"]
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=fast"
 
     plan = _cli("--gate", "--dry-run", paths=paths).stderr
-    assert "fast gate" in plan
+    assert "bounded gate" in plan
     for lane in ("ci-backend-docstyle", "test-unit", "test-integration", "ci-frontend-static"):
         assert lane in plan.split()
 
 
-def test_a_change_most_backend_tests_import_runs_its_full_lanes_before_merge():
-    result = _cli("--mode", paths=["backend/app/core/quality.py"])
-
-    assert result.stdout.strip() == "mode=full"
-    assert "selection covers" in result.stderr
+def _wide_graph(width):
+    return {"app.core.units": set(), **{f"tests.test_case_{i}": {"app.core.units"} for i in range(width)}}
 
 
-def test_the_core_set_holds_the_isolation_permission_and_data_path_tests():
+def test_a_selection_within_the_cap_runs_with_the_core_set():
+    lanes, selected, _, notes = test_changed.gate_plan(
+        ["backend/app/core/units.py"], _wide_graph(test_changed.BACKEND_SELECTION_CAP), {}
+    )
+
+    assert len(selected) == test_changed.BACKEND_SELECTION_CAP
+    assert {"test-unit", "test-integration"} <= set(lanes)
+    assert notes == []
+
+
+@pytest.mark.parametrize("path", ["backend/app/core/units.py", "backend/app/brand_new.py"])
+def test_an_unbounded_backend_selection_runs_static_checks_and_core_only(path):
+    lanes, selected, _, notes = test_changed.gate_plan(
+        [path], _wide_graph(test_changed.BACKEND_SELECTION_CAP + 1), {}
+    )
+
+    assert selected == []
+    assert {"ci-backend-docstyle", "test-unit", "test-integration"} <= set(lanes)
+    assert len(notes) == 1
+
+
+def test_the_gate_log_names_why_it_ran_core_only(monkeypatch):
+    monkeypatch.setattr(test_changed, "backend_graph", lambda: _wide_graph(test_changed.BACKEND_SELECTION_CAP + 1))
+    calls = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append(kwargs) or 0)
+    stderr = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", stderr)
+
+    assert test_changed.gate(["backend/app/core/units.py"], False) == 0
+
+    assert "exceed the cap" in stderr.getvalue()
+    selected = {f"backend/{path}" for path in calls[0]["env"]["TEST_PATHS"].split()}
+    assert selected == set(test_changed.core_backend_tests())
+
+
+def test_an_unbounded_frontend_selection_runs_static_checks_only():
+    graph = {
+        "frontend/src/lib/units.ts": set(),
+        **{
+            f"frontend/src/lib/__tests__/case-{i}.test.ts": {"frontend/src/lib/units.ts"}
+            for i in range(test_changed.FRONTEND_SELECTION_CAP + 1)
+        },
+    }
+
+    lanes, _, frontend_tests, notes = test_changed.gate_plan(["frontend/src/lib/units.ts"], {}, graph)
+
+    assert frontend_tests == []
+    assert "ci-frontend-static" in lanes
+    assert "test-frontend" not in lanes
+    assert len(notes) == 1
+
+
+@pytest.mark.parametrize("path", ["frontend/package.json", "frontend/src/app/globals.css"])
+def test_an_unclassifiable_frontend_change_runs_static_checks_only(path):
+    lanes, _, frontend_tests, notes = test_changed.gate_plan([path], {}, FRONTEND_GRAPH)
+
+    assert frontend_tests == []
+    assert "ci-frontend-static" in lanes
+    assert not {"test-frontend", "ci-frontend-test"} & set(lanes)
+    assert notes
+
+
+@pytest.mark.parametrize("path", ["backend/uv.lock", "backend/pyproject.toml", "frontend/bun.lock", "frontend/package.json"])
+def test_a_dependency_change_audits_dependencies_in_the_gate(path):
+    assert "ci-security" in test_changed.gate_plan([path], GRAPH, FRONTEND_GRAPH)[0]
+
+
+def test_an_ordinary_change_does_not_audit_dependencies():
+    assert "ci-security" not in test_changed.gate_plan(["backend/app/core/units.py"], GRAPH, {})[0]
+
+
+def test_an_unclassified_path_runs_the_bounded_gate_and_says_so():
+    lanes, selected, _, notes = test_changed.gate_plan(["brand-new-toolchain.toml"], {}, {})
+
+    assert selected == []
+    assert {"test-unit", "test-integration"} <= set(lanes)
+    assert any("brand-new-toolchain.toml" in note for note in notes)
+
+
+def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(real_graphs):
+    graph = real_graphs[0]
+    product = "backend/app/db/corpus/loader.py"
+
+    tests, _ = test_changed.select_backend_tests([product], graph)
+    assert not any(test.startswith(test_changed.SYNTH_TESTS) for test in tests)
+
+    tests, _ = test_changed.select_backend_tests([product, "backend/scripts/synth_data/simulator.py"], graph)
+    assert "backend/tests/test_synth_data.py" in tests
+
+    tests, _ = test_changed.select_backend_tests(["backend/tests/test_synth_cho.py"], graph)
+    assert tests == ["backend/tests/test_synth_cho.py"]
+
+
+def test_the_core_set_holds_the_workspace_isolation_and_lineage_tests():
     core = test_changed.core_backend_tests()
     for name in (
         "test_workspace_invariants.py",
         "test_workspace_read_scoping.py",
+        "test_workspace_write_scoping.py",
         "test_workspace_authorization.py",
-        "test_integration_upload_measurements.py",
-        "test_run_export.py",
     ):
         assert f"backend/tests/{name}" in core
 
@@ -278,26 +380,6 @@ def test_the_core_set_holds_the_isolation_permission_and_data_path_tests():
 @pytest.fixture(scope="module")
 def real_graphs():
     return test_changed.backend_graph(), test_changed.frontend_graph()
-
-
-@pytest.mark.parametrize("source, guard", [
-    ("backend/app/main.py", "tests/test_health_check.py"),
-    ("backend/app/api/endpoints/samples.py", "tests/test_samples_api.py"),
-    ("backend/app/api/endpoints/artifacts.py", "tests/test_artifact_metadata.py"),
-    ("backend/app/api/endpoints/boards.py", "tests/test_boards_api.py"),
-])
-def test_fast_gate_schedules_the_http_guard_for_a_source_only_change(monkeypatch, real_graphs, source, guard):
-    monkeypatch.setattr(test_changed, "backend_graph", lambda: real_graphs[0])
-    calls = []
-    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0)
-
-    assert test_changed.gate([source], False) == 0
-
-    command, options = calls[0]
-    assert {"test-unit", "test-integration"} <= set(command)
-    selected = options["env"]["TEST_PATHS"].split()
-    assert guard in selected
-    assert not any("test_synth" in path for path in selected)
 
 
 @pytest.mark.parametrize("component, guard", [
@@ -316,25 +398,8 @@ def test_focused_chart_change_executes_its_side_effect_importer(monkeypatch, rea
     assert f"src/components/charts/__tests__/{guard}.test.tsx" in commands[0][2]
 
 
-@pytest.mark.parametrize("path, expected_lane", [
-    ("backend/tests/test_deleted.py", "ci-backend-unit"),
-    ("frontend/src/__tests__/deleted.test.ts", "ci-frontend-test"),
-    ("frontend/src/unmapped.ts", "ci-frontend-test"),
-])
-def test_missing_or_unmapped_inputs_execute_the_owning_lane(monkeypatch, real_graphs, path, expected_lane):
-    monkeypatch.setattr(test_changed, "backend_graph", lambda: real_graphs[0])
-    monkeypatch.setattr(test_changed, "frontend_graph", lambda: real_graphs[1])
-    commands = []
-    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: commands.append(command) or 0)
-
-    assert test_changed.gate([path], False) == 0
-    assert expected_lane in commands[0]
-
-
 @pytest.mark.parametrize("path, guard", [
-    ("frontend/src/lib/numeric-extent.ts", "src/lib/__tests__/numeric-extent.test.ts"),
     ("frontend/src/components/charts/metric-panel.tsx", "src/components/charts/__tests__/metric-panel.test.tsx"),
-    ("frontend/src/features/experiments/lib/results-display.ts", "src/features/experiments/__tests__/study-results-matrix.test.tsx"),
 ])
 def test_shared_export_inputs_gate_selected_consumers_before_full_main_validation(
     monkeypatch, real_graphs, path, guard

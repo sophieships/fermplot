@@ -16,6 +16,8 @@ import pytest
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.ecoli_glucose import DEFAULTS, MEDIA, simulate_clean
 
+pytestmark = pytest.mark.synth
+
 ECP_101 = {
     "program": "FP-ECP-101",
     "duration_h": 48.0,

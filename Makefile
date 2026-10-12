@@ -1,4 +1,4 @@
-.PHONY: ci-performance test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
+.PHONY: ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -9,8 +9,8 @@ help:
 	@echo "                             frontend static/test/build, Sphinx, integration, containment, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
-	@echo "  make ci-pr BASE_REF=origin/main  The pull-request gate: static checks, selected tests and"
-	@echo "                             the core set; a sensitive diff runs its full lanes instead"
+	@echo "  make ci-pr BASE_REF=origin/main  The pull-request gate: static checks, the core set and"
+	@echo "                             capped selected tests; a sensitive diff runs its full lanes instead"
 	@echo "  make test-integration TEST_PATHS=tests/test_example.py  Selected integration tests"
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: only tests the diff (incl. uncommitted)"
 	@echo "                             can affect, via import graphs; unknown inputs run the owning lane"
@@ -34,6 +34,8 @@ help:
 	@echo "  make ci-scientific         Run scientific corpus and independent scalar/unit goldens"
 	@echo "  make ci-scientific-candidate-verify  Check complete candidates for an explicit invocation"
 	@echo "  make ci-performance        Run isolated wall-clock budgets on an idle machine"
+	@echo "  make test-synth            Run the synthetic-data generator tests (marker: synth);"
+	@echo "                             not part of ci, run nightly and by a pull request that changes them"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -140,7 +142,11 @@ CI_UNIT_WORKERS ?= 4
 UNIT_PYTEST_ARGS := -n $(CI_UNIT_WORKERS) --dist=worksteal
 ci-backend-unit:
 	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) tests -m "not integration and not performance"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) tests -m "not integration and not performance and not synth"
+
+test-synth:
+	$(BACKEND_SYNC)
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) tests -m "synth and not integration"
 
 ci-performance:
 	$(BACKEND_SYNC)

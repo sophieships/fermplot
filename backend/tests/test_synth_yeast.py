@@ -20,6 +20,8 @@ from scripts.synth_data.organisms.yeast_ethanol import (
     simulate_clean,
 )
 
+pytestmark = pytest.mark.synth
+
 PROGRAM_610 = {
     "model_key": "yeast_ethanol",
     "program": "FP-YEA-610",

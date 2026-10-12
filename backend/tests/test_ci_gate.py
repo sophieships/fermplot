@@ -159,6 +159,31 @@ raise SystemExit(gate.run_all())
         assert executed.index("ci-frontend-static") < executed.index("ci-frontend-build")
 
 
+def test_the_pull_request_gate_runs_its_test_lanes_together_on_six_cpus(tmp_path):
+    together = ["test-unit", "test-integration", "ci-frontend-static"]
+    (tmp_path / "Makefile").write_text(
+        " ".join(together) + ":\n"
+        "\t@touch started-$@\n"
+        "\t@for i in $$(seq 400); do [ $$(ls started-* | wc -l) -ge 3 ] && exit 0; sleep 0.05; done; exit 1\n"
+        "backend-env frontend-env ci-compose test-frontend:\n"
+        "\t@true\n"
+    )
+    code = """
+import sys
+from pathlib import Path
+from scripts import ci_gate
+ci_gate.REPO_ROOT = Path(sys.argv[1])
+gate = ci_gate.Gate(ci_gate.resolve(sys.argv[2:]), cpu_budget=6, quiet=True)
+raise SystemExit(gate.run_all())
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path), "ci-compose", *together, "test-frontend"],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_make_routes_preserve_scientific_evidence_and_isolate_performance(tmp_path):
     probe = tmp_path / "uv"
     probe.write_text(f"#!{sys.executable}\n" + """
@@ -180,7 +205,9 @@ with open(os.environ['CAPTURE'], 'a') as output:
         args = unit['args']
         assert unit['database'] is None
         assert args[args.index("-m") + 1] == (
-            "performance" if target == "ci-performance" else "not integration and not performance"
+            "performance" if target == "ci-performance"
+            else "not integration and not performance and not synth" if target == "ci-backend-unit"
+            else "not integration and not performance"
         )
         if target in {"coverage", "ci-scientific"}:
             steps = [c['args'] for c in commands]

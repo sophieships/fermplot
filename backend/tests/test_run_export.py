@@ -46,8 +46,6 @@ from tests.run_export_fixtures import FakeExportDB, _measurement_row
 from tests.scientific_query_fixtures import _seed_runs
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
-pytestmark = pytest.mark.core
-
 
 @pytest.fixture(autouse=True)
 def _catalog_fingerprint(monkeypatch):

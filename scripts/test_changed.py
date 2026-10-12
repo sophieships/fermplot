@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_changed import (  # noqa: E402
     BACKEND_SCRIPTS,
+    DEPENDENCY_FILES,
     classify_paths,
     github_paths,
     sensitive_reasons,
@@ -31,6 +32,12 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
 FRONTEND = REPO_ROOT / "frontend"
 TRACKED_ROOTS = ("app", "scripts")
+SYNTH_TESTS = "backend/tests/test_synth_"
+SYNTH_INPUTS = ("backend/scripts/synth_data/", SYNTH_TESTS)
+# Selections are either narrow (under 30 backend files) or reach app.main (80+); the
+# gate must stay near two minutes, so a wider one is left to main.
+BACKEND_SELECTION_CAP = 30
+FRONTEND_SELECTION_CAP = 25
 FRONTEND_GLOBAL_INPUTS = (
     "frontend/vitest.config.ts",
     "frontend/package.json",
@@ -229,6 +236,8 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
         if not affected:
             return [], True
         selected.update(affected)
+    if not any(raw.startswith(SYNTH_INPUTS) for raw in paths):
+        selected = {test for test in selected if not test.startswith(SYNTH_TESTS)}
     return sorted(selected), False
 
 
@@ -332,28 +341,46 @@ def core_backend_tests() -> list[str]:
     )
 
 
-def full_lane_reasons(
-    paths: list[str], graph: dict[str, set[str]] | None = None
-) -> list[str]:
-    """Return why a pull request must run its full lanes, or an empty list for the fast gate."""
-    reasons = sensitive_reasons(paths)
-    if reasons:
-        return reasons
+def gate_plan(
+    paths: list[str],
+    backend: dict[str, set[str]],
+    frontend: dict[str, set[str]],
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Return (lanes, selected backend tests, frontend tests, notes) for the bounded gate."""
+    lanes = ["ci-compose", "ci-backend-docstyle", "ci-backend-docs-validate"]
+    notes: list[str] = []
+    if any(path.startswith(DEPENDENCY_FILES) for path in paths):
+        lanes.append("ci-security")
     backend_paths = [p for p in paths if p.startswith("backend/")]
-    if backend_paths:
-        selected, fail_open = select_backend_tests(
-            backend_paths, backend_graph() if graph is None else graph
-        )
-        total = sum(1 for _ in (BACKEND / "tests").rglob("test_*.py"))
+    selected, fail_open = select_backend_tests(backend_paths, backend) if backend_paths else ([], False)
+    selected = sorted({*selected, *script_tests(paths)})
+    if fail_open:
+        notes.append("backend change the import graph cannot classify: core only")
+        selected = []
+    elif len(selected) > BACKEND_SELECTION_CAP:
+        notes.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: core only")
+        selected = []
+    lanes += ["test-unit", "test-integration"]
+    frontend_tests: list[str] = []
+    frontend_paths = [p for p in paths if p.startswith("frontend/")]
+    if frontend_paths:
+        lanes.append("ci-frontend-static")
+        frontend_tests, fail_open = select_frontend_tests(frontend_paths, frontend)
         if fail_open:
-            reasons.append("unclassifiable backend change")
-        # The fast gate's job timeout cannot hold most of the suite; the full lanes can.
-        elif 2 * len(selected) > total:
-            reasons.append(f"selection covers {len(selected)} of {total} backend test files")
-    other = [p for p in paths if not p.startswith(("backend/", "frontend/"))]
-    if classify_paths(other)[1]:
-        reasons.append("unclassified path")
-    return reasons
+            notes.append("frontend change the import graph cannot classify: static checks only")
+            frontend_tests = []
+        elif len(frontend_tests) > FRONTEND_SELECTION_CAP:
+            notes.append(
+                f"{len(frontend_tests)} frontend test files exceed the cap of {FRONTEND_SELECTION_CAP}: "
+                "static checks only"
+            )
+            frontend_tests = []
+        if frontend_tests:
+            lanes.append("test-frontend")
+    unknown = classify_paths([p for p in paths if not p.startswith(("backend/", "frontend/"))])[1]
+    if unknown:
+        notes.append("unclassified paths: " + ", ".join(unknown))
+    return lanes, selected, frontend_tests, notes
 
 
 def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> int:
@@ -364,10 +391,8 @@ def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> 
 
 
 def gate(paths: list[str], dry_run: bool) -> int:
-    """Run the pull-request gate: full lanes for a sensitive diff, else the fast gate."""
-    backend_paths = [p for p in paths if p.startswith("backend/")]
-    graph = backend_graph() if backend_paths and not sensitive_reasons(paths) else {}
-    reasons = full_lane_reasons(paths, graph)
+    """Run the pull-request gate: full lanes for a sensitive diff, else the bounded gate."""
+    reasons = sensitive_reasons(paths)
     if reasons:
         targets = classify_paths(paths)[0].make_targets().split()
         print("ci-pr: full lanes, " + "; ".join(reasons) + ": " + " ".join(targets), file=sys.stderr)
@@ -376,33 +401,24 @@ def gate(paths: list[str], dry_run: bool) -> int:
         command = [sys.executable, "scripts/ci_gate.py", *targets]
         return 0 if dry_run else run(command, cwd=REPO_ROOT)
 
-    frontend_paths = [p for p in paths if p.startswith("frontend/")]
-    lanes = ["ci-compose"]
-    env = dict(os.environ)
     core = core_backend_tests()
     if not core:
         print("ci-pr: no test carries the core marker; refusing an empty core set.", file=sys.stderr)
         return 1
-    selected = sorted({
-        *(select_backend_tests(backend_paths, graph)[0] if backend_paths else []),
-        *script_tests(paths),
-    })
-    backend_tests = sorted({*core, *selected})
-    env["TEST_PATHS"] = " ".join(t.removeprefix("backend/") for t in backend_tests)
-    lanes += ["ci-backend-docstyle", "ci-backend-docs-validate", "test-unit", "test-integration"]
-    if frontend_paths:
-        lanes.append("ci-frontend-static")
-        tests, fail_open = select_frontend_tests(frontend_paths, frontend_graph())
-        if fail_open:
-            lanes.append("ci-frontend-test")
-        elif tests:
-            env["FRONTEND_TEST_PATHS"] = " ".join(
-                shlex.quote(t.removeprefix("frontend/")) for t in tests
-            )
-            lanes.append("test-frontend")
+    backend = backend_graph() if any(p.startswith("backend/") for p in paths) else {}
+    frontend = frontend_graph() if any(p.startswith("frontend/") for p in paths) else {}
+    lanes, selected, frontend_tests, notes = gate_plan(paths, backend, frontend)
+    env = dict(os.environ)
+    env["TEST_PATHS"] = " ".join(t.removeprefix("backend/") for t in sorted({*core, *selected}))
+    if frontend_tests:
+        env["FRONTEND_TEST_PATHS"] = " ".join(
+            shlex.quote(t.removeprefix("frontend/")) for t in frontend_tests
+        )
+    for note in notes:
+        print(f"ci-pr: {note}; main validates the rest", file=sys.stderr)
     print(
-        f"ci-pr: fast gate, {len(core)} core + {len(selected)} selected backend files: "
-        + " ".join(lanes),
+        f"ci-pr: bounded gate, {len(core)} core + {len(selected)} selected backend files, "
+        f"{len(frontend_tests)} frontend files: " + " ".join(lanes),
         file=sys.stderr,
     )
     if dry_run:
@@ -432,7 +448,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         paths = worktree_changed_files(args.base_ref, REPO_ROOT)
     if args.mode:
-        reasons = ["diff unresolvable"] if paths is None else full_lane_reasons(paths)
+        reasons = ["diff unresolvable"] if paths is None else sensitive_reasons(paths)
         for reason in reasons:
             print(f"full lanes: {reason}", file=sys.stderr)
         print("mode=full" if reasons else "mode=fast")

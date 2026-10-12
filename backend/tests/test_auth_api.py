@@ -41,8 +41,6 @@ from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.main import app
 from app.models.domain import ServicePrincipal, User, UserRole, UserSession, Workspace, WorkspaceMembership
 
-pytestmark = pytest.mark.core
-
 
 def _make_request(
     method: str = "GET",

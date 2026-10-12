@@ -47,9 +47,11 @@ LANES: dict[str, Lane] = {
         Lane("ci-backend-unit", deps=("backend-env",), cpu=4, expected=18),
         Lane("ci-integration", deps=("backend-env",),
              after=("test-integration",), cpu=4, expected=40),
-        Lane("test-unit", deps=("backend-env",), cpu=4, expected=15),
-        Lane("test-integration", deps=("backend-env",), cpu=4, expected=40),
-        Lane("test-frontend", deps=("frontend-env",), cpu=4, expected=20),
+        # The pull-request gate's lanes fit one 6-CPU runner together (1 + 3 + 2 workers in
+        # ci.yml); test-frontend sorts after ci-frontend-static, the longer frontend lane.
+        Lane("test-unit", deps=("backend-env",), cpu=1, expected=15),
+        Lane("test-integration", deps=("backend-env",), cpu=3, expected=40),
+        Lane("test-frontend", deps=("frontend-env",), cpu=2, expected=10),
         Lane("ci-response-containment", deps=("backend-env",),
              after=("ci-integration", "test-integration"), cpu=2, expected=240),
         Lane("ci-export-containment", deps=("backend-env",),

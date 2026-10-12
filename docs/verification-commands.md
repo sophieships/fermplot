@@ -10,11 +10,12 @@ root prints the same target list with one-line descriptions.
 | Full gate | root | `make ci` | Every lane `ci.yml` runs, scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
-| Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, affected tests and the backend core set; sensitive or unclassifiable diffs expand to full lanes |
+| Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, the backend core set and the tests the diff selects, up to 30 backend and 25 frontend test files; over the cap or unclassifiable runs static checks and core only; migrations and the gate definition expand to full lanes |
 | Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything, a diff no lane reads runs nothing |
 | Inner loop | root | `make test-changed BASE_REF=origin/main` | Tests the diff (including uncommitted work) can affect, selected by import graph (`scripts/test_changed.py`); unclassifiable inputs run the owning lane. Not merge evidence |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
-| Backend unit | `backend` | `uv run pytest -m "not integration and not performance"` | Tests that need no PostgreSQL |
+| Backend unit | `backend` | `uv run pytest -m "not integration and not performance and not synth"` | Tests that need no PostgreSQL |
+| Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run nightly by `.github/workflows/synth-tests.yml` |
 | Backend lint | `backend` | `uv run ruff check .` | Lint and docstring rules from `pyproject.toml` |
 | Focused integration | root | `make test-integration TEST_PATHS=tests/test_runs_api.py` | Selected PostgreSQL tests; skips the scientific-profile verification |
 | Integration | root | `make ci-integration` | Creates the test database if absent, migrates one template per pytest worker, clones a database per case; includes the complete scientific regression profile, excludes `scale` |
@@ -24,7 +25,7 @@ root prints the same target list with one-line descriptions.
 | Scale | root | `make ci-scale` | `@pytest.mark.scale` cases (production-sized data); not part of `ci` |
 | Runtime budgets | root | `make ci-performance` | Serial `performance` cases on an idle machine; run before releases and after simulator performance changes |
 | Fault injection | root | `make ci-fault-injection` | The process-level ingestion fault suite, serially (also inside `ci-integration`) |
-| Response containment | root | `make ci-response-containment` | The `@pytest.mark.containment` Linux response runtime suite, in Docker; part of `make ci`, not of `ci-fast`. Each invocation owns a UUID-named image, container, upload volume and `_containment_<uuid>` test database and removes only those. A skipped native case is not containment evidence ([response runtime](ops/response-runtime.md)) |
+| Response containment | root | `make ci-response-containment` | The `@pytest.mark.containment` Linux response runtime suite, in Docker; part of `make ci` and of every main run, not of `ci-fast` or the pull-request gate. Each invocation owns a UUID-named image, container, upload volume and `_containment_<uuid>` test database and removes only those. A skipped native case is not containment evidence ([response runtime](ops/response-runtime.md)) |
 | Coverage | root | `make coverage` | Unit + integration with coverage; HTML in `backend/htmlcov/` |
 | Module coverage | `backend` | `env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app.<dotted.module> --cov-report=term-missing tests/<test_file>.py` | Unit-test coverage of one module, for checking that a test change lost no lines; lines only integration tests reach need `make coverage` |
 | Security | root | `make ci-security` | `pip-audit` on backend dependencies (needs the network) |
@@ -88,17 +89,20 @@ live PR head and draft state before selecting work. Drafts and obsolete heads sk
 validation; duplicate events for the same head queue without canceling each other.
 `CI success` is the required check.
 
-Ordinary PRs run `make ci-pr`: static checks, import-selected tests and the backend
-core set. Shared frontend libraries and charts use this gate. Sensitive paths in
-`scripts/ci_changed.py` and unclassifiable diffs select full lanes. A change to the
-files that define the gate (`GATE_DEFINITION`: the Makefile, the workflows and the
-lane-selection scripts) runs every lane; other root scripts run the lane holding their
-tests, and paths no lane reads (agent configuration, prose outside `backend/docs/`,
-`infra/`, untested operations scripts) run none. When the diff can change a scientific
-result, full execution selects the backend lane, whose integration run executes the
-scientific profile and verifies it complete. The
-dependency audit runs on pull requests that change a `SENSITIVE` dependency file and
-weekly on main (`.github/workflows/dependency-audit.yml`), never on other runs.
+Pull requests run `make ci-pr`: static checks, the backend core set and the
+import-selected tests, up to 30 backend and 25 frontend test files. A diff whose
+selection exceeds the cap, or that the selection cannot classify, runs static checks and
+core only, and main validates the rest. Only the `SENSITIVE` paths in
+`scripts/ci_changed.py` select full lanes: a migration, or a change to the files that
+define the gate (`GATE_DEFINITION`: the Makefile, the workflows and the lane-selection
+scripts), which runs every lane. Other root scripts run the lane holding their tests,
+and paths no lane reads (agent configuration, prose outside `backend/docs/`, `infra/`,
+untested operations scripts) run none. When the diff can change a scientific result,
+full execution selects the backend lane, whose integration run executes the scientific
+profile and verifies it complete. The dependency audit runs on pull requests that change
+a dependency file and weekly on main (`.github/workflows/dependency-audit.yml`), never
+on other runs. The synthetic-data tests run on pull requests that change them and
+nightly (`.github/workflows/synth-tests.yml`). The containment jobs run on main only.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every manual dispatch runs every lane. The

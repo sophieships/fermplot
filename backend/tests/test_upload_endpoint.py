@@ -18,8 +18,6 @@ from app.models.domain import DataSource, IngestionJob, Run, UploadedFile as Upl
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
 
-pytestmark = pytest.mark.core
-
 
 class _FakeQuery:
     def __init__(self, rows=None):

@@ -31,10 +31,10 @@ isolate report files, not database resets.
 
 `make ci` and `make ci-integration` run the profile once in ordinary integration and
 verify it complete; it is not scale-marked. A diff that can change a scientific result
-(the `scientific algorithms` prefixes in `scripts/ci_changed.py`) selects the backend
-lane, so `make ci-changed` and hosted full lanes run the profile there. Every push to
-main runs it. Draft PRs keep the existing no-jobs policy. `make ci-fast` remains the
-no-services subset and does not run the profile.
+(`SCIENTIFIC_INPUTS` in `scripts/ci_changed.py`) selects the backend lane, so `make
+ci-changed` runs the profile there. The pull-request gate runs only the tests it
+selects; every push to main runs the profile. Draft PRs keep the existing no-jobs
+policy. `make ci-fast` remains the no-services subset and does not run the profile.
 
 For a partial debugging run:
 

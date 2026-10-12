@@ -15,15 +15,17 @@ needs fixing.
 - The test and CI targets run against guarded, disposable test databases. Run and
   rerun them without asking. Each checkout has a default database; overlapping runs
   against the same base, including explicit DSNs, refuse before resetting it.
-- `CI success` on a pull request runs `make ci-pr`: static checks, the tests the diff
-  selects and the `core` set. A diff that touches a `SENSITIVE` prefix in
-  `scripts/ci_changed.py`, or that the selection cannot classify, runs its full lanes
-  instead. Shared frontend libraries and charts use selected tests before merge;
-  direct export-runtime changes require full lanes. Main keeps one active run and the
-  newest pending snapshot; every main run runs every lane. `make publish-images`
-  requires a green CI run on main for the exact commit.
-  An invariant every pull request must keep is a test module marked `pytest.mark.core`;
-  a path whose change must never wait for main is a `SENSITIVE` prefix.
+- `CI success` on a pull request runs `make ci-pr`: static checks, the `core` set and
+  the tests the diff selects, up to 30 backend and 25 frontend test files. A diff over
+  that cap, or one the selection cannot classify, runs static checks and `core` only
+  and is validated on main. A dependency file adds the dependency audit. Only a
+  `SENSITIVE` prefix in `scripts/ci_changed.py` (migrations and the gate definition)
+  runs the full lanes. Main keeps one active run and the newest pending snapshot;
+  every main run runs every lane. `make publish-images` requires a green CI run on
+  main for the exact commit.
+  An invariant every pull request must keep is a test module marked `pytest.mark.core`.
+  When main fails because of a pull request that passed its gate, add the narrowest
+  missing `core` test, never a `SENSITIVE` prefix.
 - Main's state never blocks a pull request; a failing `CI success` means the pull
   request itself is broken. When a main run fails, whoever sees it first reruns its
   failed jobs once (`gh run rerun <id> --failed`). If they fail again, a fix-forward
