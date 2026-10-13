@@ -769,6 +769,33 @@ def test_reconciler_abandons_an_upload_that_left_no_row_and_no_file(upload_capac
 
 
 @pytest.mark.integration
+def test_reconciler_never_abandons_an_upload_its_writer_published_meanwhile(
+    upload_capacity, monkeypatch
+):
+    engine, _, root = upload_capacity
+    request_id = uuid4()
+    reservation = _reserve_upload(upload_capacity, request_id=request_id)
+    plan = storage._plan_upload_reconciliation
+
+    def writer_finishes_after_planning(db, planned, storage_root):
+        outcome = plan(db, planned, storage_root)
+        (root / "source").mkdir()
+        (root / "source" / "data.csv").write_bytes(b"x" * 120)
+        _committed_upload(upload_capacity, request_id)
+        storage.finish_retained_upload(
+            engine, reservation, retained_paths=(root / "source" / "data.csv",), storage_root=root
+        )
+        return outcome
+
+    monkeypatch.setattr(storage, "_plan_upload_reconciliation", writer_finishes_after_planning)
+
+    assert _reconcile(upload_capacity, apply=True) == [
+        ("needs_operator", "retained_reservation_mismatch")
+    ]
+    assert _upload_state(upload_capacity, reservation) == (0, 0, "published")
+
+
+@pytest.mark.integration
 def test_reconciler_leaves_reservations_younger_than_the_cutoff(upload_capacity):
     reservation = _reserve_upload(upload_capacity)
 
