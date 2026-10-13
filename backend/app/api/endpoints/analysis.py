@@ -22,7 +22,6 @@ from app.models.domain import AnalysisRun, Run, UploadedFile
 from app.schemas.analysis_results import (
     AnalysisResultRead,
     AnalysisRunCreate,
-    AnalysisRunListItem,
     AnalysisRunListResponse,
     AnalysisRunRead,
     DerivedMetricListResponse,
@@ -105,8 +104,8 @@ def _analysis_result_read(result) -> AnalysisResultRead:
     )
 
 
-def _analysis_run_list_item(analysis_run: AnalysisRun) -> AnalysisRunListItem:
-    return AnalysisRunListItem(
+def _analysis_run_read(analysis_run: AnalysisRun) -> AnalysisRunRead:
+    return AnalysisRunRead(
         id=analysis_run.id,
         uploaded_file_id=analysis_run.uploaded_file_id,
         run_id=analysis_run.run_id,
@@ -121,13 +120,6 @@ def _analysis_run_list_item(analysis_run: AnalysisRun) -> AnalysisRunListItem:
         created_at=analysis_run.created_at,
         created_by=analysis_run.created_by,
         results=[_analysis_result_read(result) for result in analysis_run.results],
-    )
-
-
-def _analysis_run_read(analysis_run: AnalysisRun) -> AnalysisRunRead:
-    return AnalysisRunRead(
-        **_analysis_run_list_item(analysis_run).model_dump(),
-        input_measurement_ids=analysis_run.input_measurement_ids,
     )
 
 
@@ -156,7 +148,6 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
         computed_quality_filter=(
             list(read.computed_quality_filter) if read.computed_quality_filter is not None else None
         ),
-        input_measurement_ids=metric.input_measurement_ids,
         created_at=metric.created_at,
         created_by=metric.created_by,
     )
@@ -228,7 +219,7 @@ def list_analysis_runs(
     total = query.count()
     runs = query.order_by(AnalysisRun.created_at.desc()).offset(offset).limit(limit).all()
     return AnalysisRunListResponse(
-        analysis_runs=[_analysis_run_list_item(analysis_run) for analysis_run in runs],
+        analysis_runs=[_analysis_run_read(analysis_run) for analysis_run in runs],
         total=total,
         limit=limit,
         offset=offset,
@@ -251,7 +242,7 @@ def get_analysis_run(
     """Get one persisted analysis run."""
     analysis_run = (
         scope_workspace_query(
-            db.query(AnalysisRun),
+            db.query(AnalysisRun).options(defer(AnalysisRun.input_measurement_ids)),
             AnalysisRun.workspace_id,
             actor,
         )

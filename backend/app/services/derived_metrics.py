@@ -5,13 +5,15 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import hashlib
+from itertools import chain
 import logging
 from uuid import UUID, uuid4
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
+from app.core.measurement_identity import metric_filter
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     normalize_quality_filter,
@@ -206,11 +208,13 @@ class DerivedMetricService:
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
         workspace_id: UUID | None = None,
     ) -> str:
-        """Hash current curated Measurement inputs for freshness checks."""
+        """Hash the role metrics and the run's Measurement inputs analysis reads from them."""
         effective_quality_filter = normalize_quality_filter(
             quality_filter,
             default=DEFAULT_QUALITY_FILTER,
         )
+        role_metrics = self._analysis_service.metrics_by_role(db)
+        metrics = [metric for candidates in role_metrics.values() for metric in candidates]
         query = select(
             Measurement.id,
             Measurement.measurement_type_id,
@@ -220,7 +224,12 @@ class DerivedMetricService:
             Measurement.value_numeric,
             Measurement.value_text,
             Measurement.value_json,
-        ).where(Measurement.run_id == run_id)
+        ).where(
+            Measurement.run_id == run_id,
+            metric_filter(
+                [str(metric.code) for metric in metrics], [metric.id for metric in metrics]
+            ),
+        )
         if workspace_id is not None:
             query = query.where(Measurement.workspace_id == workspace_id)
         if effective_quality_filter is not None:
@@ -228,18 +237,27 @@ class DerivedMetricService:
         rows = db.execute(
             query.order_by(Measurement.id).execution_options(yield_per=LINEAGE_HASH_PAGE_SIZE)
         )
+        roles = {
+            role: sorted(str(metric.id) for metric in candidates)
+            for role, candidates in role_metrics.items()
+        }
         return canonical_sequence_digest(
-            {
-                "id": str(row.id),
-                "measurement_type_id": str(row.measurement_type_id),
-                "measurement_type_version": row.measurement_type_version,
-                "quality": row.quality,
-                "time_hours": row.time_hours,
-                "value_numeric": row.value_numeric,
-                "value_text": row.value_text,
-                "value_json": json_safe(row.value_json),
-            }
-            for row in rows
+            chain(
+                [{"roles": roles}],
+                (
+                    {
+                        "id": str(row.id),
+                        "measurement_type_id": str(row.measurement_type_id),
+                        "measurement_type_version": row.measurement_type_version,
+                        "quality": row.quality,
+                        "time_hours": row.time_hours,
+                        "value_numeric": row.value_numeric,
+                        "value_text": row.value_text,
+                        "value_json": json_safe(row.value_json),
+                    }
+                    for row in rows
+                ),
+            )
         )
 
     def latest_for_run(
@@ -263,6 +281,7 @@ class DerivedMetricService:
         )
         rows: Sequence[DerivedMetric] = (
             db.query(DerivedMetric)
+            .options(defer(DerivedMetric.input_measurement_ids))
             .filter(DerivedMetric.run_id == run_id)
             .order_by(DerivedMetric.version.desc(), DerivedMetric.created_at.desc())
             .all()

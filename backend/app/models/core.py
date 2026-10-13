@@ -1343,7 +1343,7 @@ class DerivedMetric(Base):
         variable_code: Selected source variable code.
         method_version: Versioned calculation method identifier.
         version: Monotonic append-only version for this run/result/method key.
-        lineage_hash: Hash of curated Measurement inputs used for freshness checks.
+        lineage_hash: Hash of the role metrics and their curated Measurement inputs.
         value_numeric: Primary numeric value when the output has one.
         value_json: Full structured output payload.
         quality_filter: Quality values included during recomputation. ``NULL`` on
