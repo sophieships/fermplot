@@ -24,6 +24,8 @@ from app.services.password_reset import (
 )
 from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
 
+pytestmark = pytest.mark.usefixtures("jwt_session_mode")
+
 PASSWORD = "a-perfectly-good-password"
 SENT = "app.core.mail.send_email"
 
@@ -40,17 +42,6 @@ def _user(
         password_hash=password_hash,
         is_active=is_active,
     )
-
-
-@pytest.fixture(autouse=True)
-def _session_mode(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda *_: False)
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    monkeypatch.setenv("AUTH_MODE", "jwt")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("JWT_SECRET", "password-reset-suite-secret-of-enough-length")
-    monkeypatch.setenv("EMAIL_BACKEND", "console")
-    monkeypatch.setenv("PUBLIC_APP_URL", "https://beta.example")
 
 
 def test_issue_password_reset_binds_the_current_credential_for_an_hour():

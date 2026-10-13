@@ -38,6 +38,8 @@ from app.services.access_requests import (
 from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
 from tests.test_users_api import _principal
 
+pytestmark = pytest.mark.usefixtures("jwt_session_mode")
+
 PASSWORD = "a-perfectly-good-password"
 SENT = "app.core.mail.send_email"
 
@@ -71,18 +73,6 @@ def _user(email: str = "ada@example.com", password_hash: str | None = None) -> U
 
 def _workspace(slug: str, name: str | None = None) -> Workspace:
     return Workspace(id=uuid4(), slug=slug, name=name or slug.title(), status="active")
-
-
-@pytest.fixture(autouse=True)
-def _session_mode(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda *_: False)
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    monkeypatch.setenv("AUTH_MODE", "jwt")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("JWT_SECRET", "access-request-suite-secret-of-enough-length")
-    monkeypatch.setenv("EMAIL_BACKEND", "console")
-    monkeypatch.setenv("PUBLIC_APP_URL", "https://beta.example")
-    monkeypatch.setenv("ACCESS_REQUEST_NOTIFY_TO", "admin@example.com")
 
 
 def test_request_access_records_a_row_and_notifies_the_administrator(api_client):

@@ -26,6 +26,8 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
 
+pytestmark = pytest.mark.usefixtures("jwt_session_mode")
+
 ADMIN_PASSWORD = "administrator-set-password"
 
 
@@ -52,15 +54,6 @@ def _principal(platform_roles: list[str], registered: bool = True) -> Principal:
         platform_roles=platform_roles,
         registered=registered,
     )
-
-
-@pytest.fixture(autouse=True)
-def _enforcement_on(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda *_: False)
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    monkeypatch.setenv("AUTH_MODE", "jwt")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("JWT_SECRET", "user-admin-suite-secret-of-enough-length")
 
 
 @pytest.fixture
