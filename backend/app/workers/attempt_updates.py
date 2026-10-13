@@ -1,8 +1,9 @@
-"""Write unfinished response, artifact and preview attempts through their ownership tokens."""
+"""Write and close leased attempts through their ownership tokens."""
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Connection, Engine, text, update
+from sqlalchemy import ColumnElement, Connection, Engine, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -18,6 +19,9 @@ type AttemptModel = (
     type[ResponseJobAttempt]
     | type[ArtifactMaterializationAttempt]
     | type[ScientificPreviewAttempt]
+)
+type ContainedAttempt = (
+    ResponseJobAttempt | ArtifactMaterializationAttempt | ScientificPreviewAttempt
 )
 
 
@@ -43,6 +47,40 @@ def update_unfinished_attempt(
         .execution_options(synchronize_session=False)
     )
     return result.rowcount == 1
+
+
+def lock_unreleased_attempt[Attempt](
+    db: Session, model: type[Attempt], attempt_id: UUID, token: UUID, *fence: ColumnElement[bool]
+) -> Attempt | None:
+    """Lock the matching unreleased attempt, or return None for a stale owner."""
+    return db.execute(
+        select(model)
+        .where(model.id == attempt_id, model.token == token, model.released_at.is_(None), *fence)
+        .with_for_update()
+    ).scalar_one_or_none()
+
+
+def close_attempt(
+    attempt: ContainedAttempt, code: str, moment: datetime, *, exit_confirmed: bool,
+    backend_confirmed: bool,
+) -> tuple[str, bool]:
+    """Finish a locked attempt and release it once child exit and backend absence are proven.
+
+    An attempt finished earlier keeps its own terminal reason. Returns that reason and
+    whether the attempt is now released.
+    """
+    if attempt.finished_at is None:
+        attempt.finished_at = moment
+        attempt.terminal_reason = code
+    else:
+        code = attempt.terminal_reason
+    if exit_confirmed and attempt.exit_confirmed_at is None:
+        attempt.exit_confirmed_at = moment
+    released = exit_confirmed and backend_confirmed
+    if released:
+        attempt.backend_pid = attempt.backend_start = attempt.backend_application_name = None
+        attempt.released_at = moment
+    return code, released
 
 
 def _record_backend(

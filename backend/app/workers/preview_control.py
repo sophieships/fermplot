@@ -22,6 +22,8 @@ from app.services.scientific_admission import finish_admission
 from app.workers.attempt_updates import (
     bound_control_session,
     clear_attempt_backend,
+    close_attempt,
+    lock_unreleased_attempt,
     register_attempt_backend,
     update_unfinished_attempt,
 )
@@ -139,31 +141,16 @@ def finalize_preview(
     """
     moment = utc_now()
     bound_control_session(db)
-    preview = db.execute(
-        select(ScientificPreviewAttempt)
-        .where(
-            ScientificPreviewAttempt.id == preview_id,
-            ScientificPreviewAttempt.token == token,
-            ScientificPreviewAttempt.released_at.is_(None),
-        )
-        .with_for_update()
-    ).scalar_one_or_none()
+    preview = lock_unreleased_attempt(db, ScientificPreviewAttempt, preview_id, token)
     if preview is None:
         return None
-    if preview.finished_at is None:
-        preview.finished_at = moment
-        preview.terminal_reason = code
-        if payload is not None and preview.cancel_requested_at is None:
-            preview.payload = payload.model_dump(mode="json")
-            preview.payload_bytes = len(payload.model_dump_json().encode())
-    else:
-        code = preview.terminal_reason
-    if exit_confirmed and preview.exit_confirmed_at is None:
-        preview.exit_confirmed_at = moment
-    if exit_confirmed and backend_confirmed:
-        preview.backend_pid = preview.backend_start = None
-        preview.backend_application_name = None
-        preview.released_at = moment
+    if preview.finished_at is None and payload is not None and preview.cancel_requested_at is None:
+        preview.payload = payload.model_dump(mode="json")
+        preview.payload_bytes = len(payload.model_dump_json().encode())
+    code, released = close_attempt(
+        preview, code, moment, exit_confirmed=exit_confirmed, backend_confirmed=backend_confirmed
+    )
+    if released:
         finish_admission(db, preview.admission_id, now=moment)
     db.flush()
     return code
