@@ -1,26 +1,19 @@
 'use client';
 
-import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table';
+import { createColumnHelper } from '@tanstack/react-table';
 import { useMemo } from 'react';
 import { clockLabel, type RunTimeAxisMode } from '@/components/charts/metric-panel-option';
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+  MAX_TABLE_ROWS,
+  PanelTableSheet,
+  panelTableFeatures,
+} from '@/components/charts/panel-table-sheet';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { observationOriginLabel } from '@/lib/series-identity';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { formatUnitSymbol } from '@/lib/units';
-
-/** Row cap, stated in the sheet; the CSV export has the rest. */
-const MAX_TABLE_ROWS = 500;
-
-const features = tableFeatures({});
 
 interface CohortTableRow {
   hours: number;
@@ -31,7 +24,7 @@ interface CohortTableRow {
   observationOrigin: ObservationOrigin;
 }
 
-const helper = createColumnHelper<typeof features, CohortTableRow>();
+const helper = createColumnHelper<typeof panelTableFeatures, CohortTableRow>();
 
 interface CohortTableSheetProps {
   panel: CohortPanel | null;
@@ -93,59 +86,24 @@ export function CohortTableSheet({
     [xMode, clockOriginMs]
   );
 
-  const table = useTable({ features, columns, data: rows });
-
   return (
-    <Sheet open={panel !== null} onOpenChange={onOpenChange}>
-      <SheetContent
-        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
-        data-testid="cohort-table-sheet"
-      >
-        <SheetHeader>
-          <SheetTitle>
-            {panel?.name}
-            {unit && <span className="ml-1.5 font-mono text-sm font-normal">{unit}</span>}
-          </SheetTitle>
-          <SheetDescription>
-            {all.length > rows.length
-              ? `First ${rows.length.toLocaleString()} of ${all.length.toLocaleString()} observations, across ${panel?.series.length ?? 0} independent series. Export the panel as CSV for all of them.`
-              : `${all.length.toLocaleString()} observations, across ${panel?.series.length ?? 0} independent series, as plotted.`}
-          </SheetDescription>
-        </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <th
-                      key={header.id}
-                      scope="col"
-                      className="sticky top-0 bg-background py-1.5 pr-3 text-left font-medium shadow-[inset_0_-1px_0_var(--border)]"
-                    >
-                      <table.FlexRender header={header} />
-                    </th>
-                  ))}
-                </tr>
-              ))}
-            </thead>
-            <tbody>
-              {table.getRowModel().rows.map((row) => (
-                <tr key={row.id} className="border-b last:border-b-0">
-                  {row.getAllCells().map((cell) => (
-                    <td
-                      key={cell.id}
-                      className="py-1 pr-3 font-mono text-[13px] tabular-nums first:w-20"
-                    >
-                      <table.FlexRender cell={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </SheetContent>
-    </Sheet>
+    <PanelTableSheet
+      open={panel !== null}
+      onOpenChange={onOpenChange}
+      testId="cohort-table-sheet"
+      title={
+        <>
+          {panel?.name}
+          {unit && <span className="ml-1.5 font-mono text-sm font-normal">{unit}</span>}
+        </>
+      }
+      description={
+        all.length > rows.length
+          ? `First ${rows.length.toLocaleString()} of ${all.length.toLocaleString()} observations, across ${panel?.series.length ?? 0} independent series. Export the panel as CSV for all of them.`
+          : `${all.length.toLocaleString()} observations, across ${panel?.series.length ?? 0} independent series, as plotted.`
+      }
+      columns={columns}
+      data={rows}
+    />
   );
 }
