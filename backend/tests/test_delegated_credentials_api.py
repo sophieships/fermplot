@@ -41,6 +41,8 @@ from app.db.seeds.workspaces import (
     WORKSPACE_ADMIN_USER_ID,
 )
 from app.main import app
+from app.mcp.client import ROUTES
+from app.mcp.tools import TOOL_ROUTES
 from app.models.domain import (
     AuditLog,
     Board,
@@ -827,6 +829,27 @@ def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated, operat
     assert answered.status_code == probe.status, answered.text
     assert _detail_code(answered) not in DELEGATED_REFUSALS
     assert answered.headers["Cache-Control"] == "private, no-store"
+
+
+def test_every_mcp_route_is_open_to_exactly_its_declared_scopes(delegated):
+    client, _ = delegated
+    routes = {*ROUTES, *(route for routes in TOOL_ROUTES.values() for route in routes)}
+
+    def send(probe: Probe, scopes: list[str]):
+        secret, _ = _mint(client, scopes=scopes, role_ceiling="scientist")
+        headers = {**_bearer(secret), "Idempotency-Key": str(uuid4())}
+        return getattr(client, probe.method)(
+            probe.path, headers=headers, **({"json": probe.body()} if probe.body else {})
+        )
+
+    for route in sorted(routes, key=lambda route: route.operation):
+        probe = ALLOWED_REQUESTS[route.operation]
+        answered = send(probe, list(route.scopes) or ["data:read"])
+        assert answered.status_code == probe.status, (route.operation, answered.text)
+        assert _detail_code(answered) not in DELEGATED_REFUSALS, route.operation
+        for scope in route.scopes:
+            refused = send(probe, [granted for granted in DRAFT_SCOPES if granted != scope])
+            assert _detail_code(refused) == "delegated_scope_denied", (route.operation, scope)
 
 
 def test_a_real_secret_reaches_a_read_through_the_guard_the_clamp_and_the_grant(delegated):

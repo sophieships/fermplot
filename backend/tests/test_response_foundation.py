@@ -1326,33 +1326,48 @@ def test_table_retained_artifact_spec_and_presentation_keep_original_hash_inputs
     assert _presentation(new)["sort"] == {"kind": "run_name", "direction": "desc"}
 
 
-def test_table_artifact_pins_original_candidates_even_when_filter_matches_no_rows(monkeypatch):
-    from sqlalchemy import select
+@pytest.mark.integration
+def test_table_artifact_pins_the_first_512_candidates_even_when_filter_matches_no_rows(
+    guarded_database, monkeypatch,
+):
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+    from app.db.seeds.runner import seed_development
+    from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
     from app.models.domain import Run
     from app.schemas.prepared_study import PreparedSelection
     from app.services import artifact_kinds
 
     study = _table_study(3)
-    candidates = [(row.id, int(row.data_revision)) for row in study.rows]
     study = study.model_copy(update={"rows": [], "resolved_run_ids": [], "selection": PreparedSelection(
         value_filter={"kind": "response", "response_id": study.responses[0].id,
                       "operator": "gt", "value": "1000"},
     )})
-    workspace = uuid4()
 
     def cohort(db, workspace_id, experiment_id, selection):
-        assert workspace_id == workspace and experiment_id == study.experiment_id
+        assert workspace_id == DEVELOPMENT_SANDBOX_ID and experiment_id == study.experiment_id
         assert selection.value_filter is not None
-        return select(Run), {}
-
-    def execute(query):
-        assert query._limit_clause.value == 512
-        return SimpleNamespace(all=lambda: candidates)
+        return select(Run).where(Run.workspace_id == workspace_id), {}
 
     monkeypatch.setattr(artifact_kinds, "_cohort", cohort)
-    edges = artifact_kinds._prepared_edges(SimpleNamespace(execute=execute), workspace,
-                                           study, response_ids=None)
-    assert {edge["run_id"] for edge in edges if "run_id" in edge} == {identity for identity, _ in candidates}
+    monkeypatch.setenv("ENV", "development")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            run_ids = [uuid4() for _ in range(600)]
+            db.add_all(
+                Run(id=run_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Candidate")
+                for run_id in run_ids
+            )
+            db.commit()
+            edges = artifact_kinds._prepared_edges(db, DEVELOPMENT_SANDBOX_ID, study,
+                                                   response_ids=None)
+    finally:
+        engine.dispose()
+
+    pinned = {edge["run_id"] for edge in edges if "run_id" in edge}
+    assert pinned == set(sorted(run_ids)[:512])
 
 
 @pytest.mark.parametrize("control", [

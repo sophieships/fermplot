@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import get_args
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
@@ -24,8 +26,10 @@ from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
+from app.main import app
 from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.runs import RunSortField
 from app.services.run_discovery import RunDiscoveryFilters, run_discovery_filters
 from tests.factories.run_discovery import create_run_discovery_fixture
 
@@ -693,5 +697,107 @@ def test_discovery_contract_is_workspace_local_and_bounded(
                 "Program 0"
             ]
             assert filtered_facets.facets.program.missing_count == 0
+    finally:
+        engine.dispose()
+
+
+def _sort_value(run: Run, field: str):
+    metadata = run.run_metadata or {}
+    if field == "start_time":
+        return run.run_start_ts_utc
+    if field == "end_time":
+        return run.run_end_ts_utc
+    if field == "duration_hours":
+        if run.run_start_ts_utc is None or run.run_end_ts_utc is None:
+            return None
+        return run.run_end_ts_utc - run.run_start_ts_utc
+    if field in {"program", "site", "scale_l"}:
+        return metadata.get(field)
+    return getattr(run, field)
+
+
+@pytest.mark.integration
+def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    day = datetime(2025, 1, 1, tzinfo=timezone.utc)
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            twin_fields = {
+                "name": "Bravo",
+                "status": "running",
+                "run_start_ts_utc": day + timedelta(hours=48),
+                "run_end_ts_utc": day + timedelta(hours=72),
+                "created_at": day + timedelta(seconds=2),
+                "run_metadata": {"program": "Pear", "site": "Oslo", "scale_l": 250},
+            }
+            runs = [
+                Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, **twin_fields),
+                Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, **twin_fields),
+                Run(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    name="Alpha",
+                    status="completed",
+                    run_start_ts_utc=day,
+                    run_end_ts_utc=day + timedelta(hours=120),
+                    created_at=day + timedelta(seconds=5),
+                    run_metadata={"program": "Fig", "site": "Zurich", "scale_l": 2},
+                ),
+                Run(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    name="Charlie",
+                    status="draft",
+                    run_start_ts_utc=day + timedelta(hours=96),
+                    run_end_ts_utc=day + timedelta(hours=144),
+                    created_at=day + timedelta(seconds=1),
+                    run_metadata={"program": "Apple", "site": "Lima", "scale_l": 15},
+                ),
+                Run(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    name="Delta",
+                    status="completed",
+                    created_at=day + timedelta(seconds=3),
+                    run_metadata={},
+                ),
+            ]
+            db.add_all(runs)
+            db.commit()
+            for run in runs:
+                db.refresh(run)
+
+            def expected(field: str, order: str) -> list[str]:
+                by_id = sorted(runs, key=lambda run: run.id, reverse=True)
+                present = [run for run in by_id if _sort_value(run, field) is not None]
+                missing = [run for run in by_id if _sort_value(run, field) is None]
+                ordered = sorted(
+                    present,
+                    key=lambda run: _sort_value(run, field),
+                    reverse=order == "desc",
+                )
+                return [str(run.id) for run in [*ordered, *missing]]
+
+            with TestClient(app) as client:
+                default = client.get("/api/runs")
+                assert default.status_code == 200
+                assert [run["id"] for run in default.json()["runs"]] == expected(
+                    "created_at", "desc"
+                )
+                for field in get_args(RunSortField):
+                    for order in ("asc", "desc"):
+                        response = client.get(f"/api/runs?sort={field}&order={order}")
+                        assert response.status_code == 200
+                        assert [run["id"] for run in response.json()["runs"]] == expected(
+                            field, order
+                        ), f"{field} {order}"
     finally:
         engine.dispose()

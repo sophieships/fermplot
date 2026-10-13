@@ -5,7 +5,9 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app.api.endpoints.metric_mappings import (
     confirm_metric_mapping,
@@ -13,6 +15,9 @@ from app.api.endpoints.metric_mappings import (
     list_run_metric_mappings,
     update_metric_mapping,
 )
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.main import app
 from app.models.domain import (
     DataSource,
     MeasurementRaw,
@@ -254,25 +259,91 @@ def test_list_run_metric_mappings_returns_review_table_context(http_request):
     assert row.source_data_context.value_numeric_max == 0.5
 
 
-def test_list_data_source_metric_mappings_applies_review_filters(http_request):
-    fixture = _mapping_fixture()
+@pytest.mark.integration
+def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    states = {
+        "confirmed auto": (True, "auto_created"),
+        "unconfirmed auto": (False, "auto_created"),
+        "confirmed exact": (True, "exact"),
+        "unconfirmed manual": (False, "manual"),
+    }
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(), code="review_filter_metric", name="Review Filter Metric",
+                current_version=1,
+            )
+            run = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Review Run")
+            db.add_all([metric, run])
+            db.flush()
+            sources = []
+            for label in ("reviewed", "sibling"):
+                uploaded = UploadedFile(
+                    id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, filename=f"{label}.csv",
+                    file_size=0, status="completed",
+                )
+                db.add(uploaded)
+                db.flush()
+                source = DataSource(
+                    id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=run.id,
+                    uploaded_file_id=uploaded.id, source_type="csv_upload",
+                    source_name=f"{label}.csv",
+                )
+                db.add(source)
+                sources.append(source)
+            db.flush()
+            reviewed, sibling = sources
+            for source in sources:
+                for column_name, (is_confirmed, method) in states.items():
+                    db.add(
+                        MetricMapping(
+                            id=uuid4(),
+                            data_source_id=source.id,
+                            column_name=column_name,
+                            measurement_type_id=metric.id,
+                            resolution_method=method,
+                            confidence=100,
+                            is_confirmed=is_confirmed,
+                        )
+                    )
+            db.commit()
+            reviewed_id = reviewed.id
 
-    result = list_data_source_metric_mappings(
-        request=http_request(path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"),
-        data_source_id=fixture.data_source.id,
-        confirmation_state="confirmed",
-        resolution_method="auto_created",
-        limit=100,
-        offset=0,
-        db=fixture.db,
-    )
-
-    assert result.total == 1
-    mapping_query = fixture.db.queries[MetricMapping][0]
-    filter_text = " ".join(str(arg) for arg in mapping_query.criteria)
-    assert "metric_mappings.data_source_id IN" in filter_text
-    assert "metric_mappings.is_confirmed IS true" in filter_text
-    assert "metric_mappings.resolution_method" in filter_text
+        with TestClient(app) as client:
+            for confirmation_state in ("all", "confirmed", "unconfirmed"):
+                for resolution_method in (None, "auto_created"):
+                    params = {"confirmation_state": confirmation_state}
+                    if resolution_method is not None:
+                        params["resolution_method"] = resolution_method
+                    response = client.get(
+                        f"/api/data-sources/{reviewed_id}/metric-mappings", params=params
+                    )
+                    assert response.status_code == 200
+                    expected = {
+                        column_name
+                        for column_name, (is_confirmed, method) in states.items()
+                        if confirmation_state == "all"
+                        or is_confirmed == (confirmation_state == "confirmed")
+                        if resolution_method is None or method == resolution_method
+                    }
+                    body = response.json()
+                    assert body["total"] == len(expected), params
+                    assert {
+                        mapping["original_column"] for mapping in body["mappings"]
+                    } == expected, params
+                    assert {
+                        mapping["data_source"]["id"] for mapping in body["mappings"]
+                    } == {str(reviewed_id)}, params
+    finally:
+        engine.dispose()
 
 
 def test_large_raw_rows_response_bounded(http_request):
