@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
 import type { Principal } from '@/lib/validation/auth.schema';
-import { useCurrentUser } from '@/providers/auth-provider';
 import { DemoEntry } from '../components/demo-entry';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
+import { principalFixture } from '@/__tests__/fixtures/principal';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { startDemo: vi.fn() },
@@ -18,29 +19,15 @@ vi.mock('@/providers/auth-provider', () => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-const principal: Principal = {
+const principal = principalFixture({
   id: '00000000-0000-0000-0000-000000000300',
   display_name: 'Demo visitor',
-  principal_type: 'user',
-  roles: [],
   email: null,
-  platform_roles: [],
-  workspaces: [],
-  active_workspace: null,
-  catalogue_stale: false,
-  context_required: false,
   demo: true,
-  example_workspace_id: null,
-};
-
-const signIn = vi.fn();
+});
 
 function signedIn(current: Principal | null, isLoading = false): void {
-  vi.mocked(useCurrentUser).mockReturnValue({
-    principal: current,
-    isLoading,
-    signIn,
-  } as unknown as ReturnType<typeof useCurrentUser>);
+  mockCurrentUser({ principal: current, isLoading });
 }
 
 describe('DemoEntry', () => {

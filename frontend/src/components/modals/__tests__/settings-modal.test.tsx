@@ -1,12 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsModal } from '../settings-modal';
+import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
 
-const shortcutMocks = vi.hoisted(() => ({
-  isModalOpen: vi.fn((modalId: string) => modalId === 'settings'),
-  openModal: vi.fn(),
-  closeModal: vi.fn(),
-}));
 const access = vi.hoisted(() => ({ role: 'scientist', agentAccess: true }));
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -18,14 +14,7 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
   }),
 }));
 
-vi.mock('@/components/keyboard-shortcuts-provider', () => ({
-  useKeyboardShortcuts: () => ({
-    shortcuts: [],
-    isMac: false,
-    toggleModal: vi.fn(),
-    ...shortcutMocks,
-  }),
-}));
+vi.mock('@/components/keyboard-shortcuts-provider', () => import('@/__tests__/keyboard-shortcuts-mock'));
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({ theme: 'system', resolvedTheme: 'light', setTheme: vi.fn() }),

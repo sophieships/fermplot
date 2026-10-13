@@ -30,6 +30,7 @@ import {
 } from '../metric-panel-option';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
+import { seriesOf } from '@/__tests__/chart-series';
 
 // SVG: happy-dom cannot paint a 2d context. echarts.use() is process-wide, so these
 // assertions only hold while vitest gives this file its own module registry.
@@ -61,12 +62,6 @@ function input(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
     theme: TEST_CHART_THEME,
     ...overrides,
   };
-}
-
-function seriesOf(option: ReturnType<typeof buildMetricPanelOption>) {
-  const series = option.series;
-  if (!Array.isArray(series)) throw new Error('expected an array of series');
-  return series as (LineSeriesOption | ScatterSeriesOption)[];
 }
 
 function lineSeries(option: ReturnType<typeof buildMetricPanelOption>): LineSeriesOption {

@@ -5,6 +5,7 @@ import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
+import { seriesOf } from '@/__tests__/chart-series';
 
 function event(overrides: Partial<RunEventSummary> & { id: string }): RunEventSummary {
   return {
@@ -123,12 +124,6 @@ describe('runEventMarkLine', () => {
     expect(runEventMarkLine([], TEST_CHART_THEME, geometry)).toBeUndefined();
   });
 });
-
-function seriesOf(option: ReturnType<typeof buildRunTimeSeriesOption>): Array<
-  Record<string, unknown>
-> {
-  return option.series as Array<Record<string, unknown>>;
-}
 
 function legendData(option: ReturnType<typeof buildRunTimeSeriesOption>): string[] {
   return (option.legend as { data: string[] }).data;

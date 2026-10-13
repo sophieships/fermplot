@@ -3,21 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ONBOARDING_STEPS } from '@/lib/onboarding';
 import { HelpModal } from '../help-modal';
+import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
 
-const shortcutMocks = vi.hoisted(() => ({
-  isModalOpen: vi.fn((modalId: string) => modalId === 'help'),
-  openModal: vi.fn(),
-  closeModal: vi.fn(),
-}));
-
-vi.mock('@/components/keyboard-shortcuts-provider', () => ({
-  useKeyboardShortcuts: () => ({
-    shortcuts: [],
-    isMac: false,
-    toggleModal: vi.fn(),
-    ...shortcutMocks,
-  }),
-}));
+vi.mock('@/components/keyboard-shortcuts-provider', () => import('@/__tests__/keyboard-shortcuts-mock'));
 
 describe('HelpModal', () => {
   beforeEach(() => {

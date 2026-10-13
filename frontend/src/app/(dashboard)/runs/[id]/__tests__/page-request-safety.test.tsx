@@ -1,7 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { QueryClientProvider } from '@tanstack/react-query';
-import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/features/runs/types';
 import { APIError } from '@/lib/api/errors';
@@ -10,6 +8,7 @@ import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema'
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { openRun, renderPage } from '@/__tests__/run-detail-page';
 
 const state = vi.hoisted(() => ({
   get: vi.fn(),
@@ -18,11 +17,6 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
-
-function openRun(id: string) {
-  navigation.pathname = `/runs/${id}`;
-  navigation.params = { id };
-}
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
@@ -44,15 +38,6 @@ vi.mock('@/lib/api/endpoints/analysis', () => ({
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
-
-function renderPage(): RenderResult {
-  const client = createTestQueryClient();
-  return render(<RunDetailPage />, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
-}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

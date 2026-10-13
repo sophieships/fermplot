@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '../app-sidebar';
 import { navigation } from '@/__tests__/navigation-mock';
+import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
 
-const shortcutMocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const authMocks = vi.hoisted(() => ({ platformRoles: [] as string[] }));
 const capabilityMocks = vi.hoisted(() => ({ artifacts: false, reports: false, loading: false, error: null as Error | null }));
 const accessRequestMocks = vi.hoisted(() => ({
@@ -15,9 +15,7 @@ const accessRequestMocks = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/components/keyboard-shortcuts-provider', () => ({
-  useKeyboardShortcuts: () => ({ openModal: shortcutMocks.openModal }),
-}));
+vi.mock('@/components/keyboard-shortcuts-provider', () => import('@/__tests__/keyboard-shortcuts-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({

@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
-import type { Principal } from '@/lib/validation/auth.schema';
-import { useCurrentUser } from '@/providers/auth-provider';
 import { AcceptInviteForm } from '../components/accept-invite-form';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { mockCurrentUser, signIn, submitPasswords } from '@/__tests__/auth-form';
+import { principalFixture } from '@/__tests__/fixtures/principal';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { invitePreview: vi.fn(), acceptInvite: vi.fn() },
@@ -19,37 +19,21 @@ vi.mock('@/providers/auth-provider', () => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-const principal: Principal = {
-  id: '00000000-0000-0000-0000-000000000200',
+const principal = principalFixture({
   display_name: 'New Person',
-  principal_type: 'user',
   roles: ['admin'],
   email: 'new@example.com',
-  platform_roles: [],
-  workspaces: [],
-  active_workspace: null,
-  catalogue_stale: false,
-  demo: false,
-  example_workspace_id: null,
-  context_required: false,
-};
+});
 
-const signIn = vi.fn();
 const STRONG = 'a-perfectly-long-password';
-
-async function setPasswords(password: string, confirm = password) {
-  await userEvent.type(screen.getByLabelText('Password'), password);
-  await userEvent.type(screen.getByLabelText('Confirm password'), confirm);
-  await userEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
-}
+const setPasswords = (password: string, confirm = password) =>
+  submitPasswords('Set password and sign in', password, confirm);
 
 describe('AcceptInviteForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     navigation.search = 'token=abc.def';
-    vi.mocked(useCurrentUser).mockReturnValue({ signIn } as unknown as ReturnType<
-      typeof useCurrentUser
-    >);
+    mockCurrentUser();
     vi.mocked(authAPI.invitePreview).mockResolvedValue({
       email: 'new@example.com',
       display_name: 'New Person',
