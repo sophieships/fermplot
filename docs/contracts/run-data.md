@@ -781,3 +781,18 @@ serves, built by one function, so it carries `origin_ts_utc` and `origin_kind`
 with the values that route reports. The bundle's timeseries frame is
 run-relative against that origin, and a member that omitted it would describe a
 frame the same archive cannot reconstruct.
+
+## Derived metric freshness scope (2026-10-13)
+
+A derived metric's `lineage_hash` and the `current_lineage_hash` it is compared with
+cover what analysis reads, not the whole run: the active catalogue metrics that can fill
+each analysis role (biomass, product, substrate, peak), grouped by role, and the run's
+measurements of those metrics within the quality filter. A measurement of a metric no
+role names never enters the hash, so editing it never stales a result. Moving a role to
+another metric stales every result, even when the run's rows are unchanged. Recompute
+and `GET /api/runs/{run_id}/derived-metrics` resolve the role metrics the same way.
+
+`AnalysisRunRead` (the analysis-run list, detail, create and recompute responses) and
+`DerivedMetricRead` no longer carry `input_measurement_ids`. The ids stay in
+`analysis_runs` and `derived_metrics`, where the database checks each one against the
+run and workspace.
