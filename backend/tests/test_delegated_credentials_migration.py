@@ -7,8 +7,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.core.delegated_credentials import fingerprint_of
-from app.db.test_database import reset_test_database
-from tests.migration_fixtures import _alembic, migrated_engine as migrated_engine
+from tests.migration_fixtures import _alembic, migrated_engine as migrated_engine, prepared_target
 
 pytestmark = pytest.mark.integration
 
@@ -99,14 +98,9 @@ def minted(migrated_engine):
 
 @pytest.fixture
 def historical_credential(guarded_database):
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_delegated"
-    )
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "delegated", REVISION)
     engine = create_engine(target.migration_database_url)
     try:
-        upgraded = _alembic(target, "upgrade", REVISION)
-        assert upgraded.returncode == 0, upgraded.stderr
         with engine.begin() as connection:
             credential = _seed_credential(connection)
         yield target, engine, *credential

@@ -9,7 +9,6 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.test_database import reset_test_database
 from app.models.domain import (
     AuditAction,
     AuditLog,
@@ -28,7 +27,7 @@ from app.services.retained_storage_operations import (
     measure,
     plan_template,
 )
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = pytest.mark.integration
 
@@ -36,13 +35,10 @@ pytestmark = pytest.mark.integration
 def test_storage_upgrade_preserves_audit_history_and_applies_measured_capacity(
     guarded_database, tmp_path
 ):
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_storage")
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "storage", "response_jobs_20260905_01")
     engine = create_engine(target.migration_database_url)
     workspace_id = uuid4()
     try:
-        previous = _alembic(target, "upgrade", "response_jobs_20260905_01")
-        assert previous.returncode == 0, previous.stderr
         with Session(engine) as db:
             db.add(
                 Workspace(id=workspace_id, slug=f"storage-{workspace_id}", name="Storage fixture")

@@ -9,7 +9,6 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.test_database import reset_test_database
 from app.models.domain import (
     ConditionAssignment,
     Experiment,
@@ -21,22 +20,19 @@ from app.models.domain import (
     Workspace,
 )
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
-from tests.migration_fixtures import _alembic, _refused
+from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = pytest.mark.integration
 
 
 def test_populated_planning_upgrade_preserves_identity_and_unknown_science(guarded_database):
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_planning")
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "planning", "sample_imports_20260905_01")
     engine = create_engine(target.migration_database_url)
     workspace_id = uuid4()
     experiment_ids = [uuid4() for _ in range(3)]
     runs = sorted([uuid4(), uuid4()])
     timestamp = datetime(2025, 1, 2, tzinfo=timezone.utc)
     try:
-        previous = _alembic(target, "upgrade", "sample_imports_20260905_01")
-        assert previous.returncode == 0, previous.stderr
         with engine.begin() as connection:
             connection.execute(
                 text("INSERT INTO workspaces (id,slug,name) VALUES (:id,'planning','Planning')"),
