@@ -17,9 +17,11 @@ from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import Unit
+from app.models.domain import AuditAction, TargetType, Unit
 from app.schemas.auth import Principal
 from app.schemas.units import UnitChainItem, UnitDetailResponse, UnitResponse, UnitUpdate
+from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +51,15 @@ def _serialize_unit_detail(unit: Unit) -> UnitDetailResponse:
         **UnitResponse.model_validate(unit).model_dump(),
         base_unit_chain=_build_base_unit_chain(unit),
     )
+
+
+def _conversion_snapshot(unit: Unit) -> dict[str, str | None]:
+    return {
+        "symbol": unit.symbol,
+        "base_unit_id": None if unit.base_unit_id is None else str(unit.base_unit_id),
+        "conversion_factor": unit.conversion_factor_exact,
+        "conversion_offset": unit.conversion_offset_exact,
+    }
 
 
 def _get_unit_or_404(unit_id: UUID, db: Session) -> Unit:
@@ -137,9 +148,9 @@ def update_unit(
     db: Session = Depends(get_db),
 ):
     """Update the conversion metadata for a unit."""
-    del actor
     lock_rate_catalogue_write(db)
     unit = _get_unit_or_404(unit_id, db)
+    before = _conversion_snapshot(unit)
     payload = update.model_dump(exclude_unset=True)
 
     if "base_unit_id" in payload:
@@ -172,6 +183,16 @@ def update_unit(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
+        db.flush()
+        log_event(
+            db,
+            ctx=AuditContext.from_request(request, actor),
+            action=AuditAction.UPDATE,
+            target_type=TargetType.UNIT,
+            target_id=str(unit.id),
+            before=before,
+            after=_conversion_snapshot(unit),
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()

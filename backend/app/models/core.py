@@ -90,6 +90,8 @@ class TargetType(StrEnum):
     SAMPLE = "sample"
     SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
     SCREENING_IMPORT = "screening_import"
+    SYSTEM_SETTING = "system_setting"
+    UNIT = "unit"
     UPLOAD = "upload"
     USER = "user"
 

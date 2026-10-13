@@ -687,3 +687,12 @@ is separate. Unknown or mixed selected lineage is a generic 404.
 Workspace enforcement is no longer a deployment setting, so every writer in this inventory
 runs inside the workspace boundary. The `app/api/endpoints/users.py` row of the identity
 writers amendment keeps its platform-admin gate; there is no longer a flag for it to wait on.
+
+## Global unit and setting audit (2026-10-13)
+
+`PUT /api/units/{unit_id}` (`app/api/endpoints/units.py`) and `PUT /api/settings/{key}`
+(`app/api/endpoints/settings.py`) write one global audit row in the transaction that
+commits the change, with no `workspace_id`. A unit edit is recorded under target type
+`unit` with the unit's symbol, base unit and exact factor and offset before and after;
+a setting edit under `system_setting` with its value before and after. A request the
+handler rejects writes neither the change nor an audit row.

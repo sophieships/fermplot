@@ -8,8 +8,11 @@ from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.models.domain import AuditAction, TargetType
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
+from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 
 router = APIRouter()
 
@@ -73,7 +76,17 @@ def update_setting(
     if not setting:
         raise HTTPException(404, f"Setting '{key}' not found")
 
+    before = {"value": setting.value}
     setting.value = update.value
+    log_event(
+        db,
+        ctx=AuditContext.from_request(request, actor),
+        action=AuditAction.UPDATE,
+        target_type=TargetType.SYSTEM_SETTING,
+        target_id=key,
+        before=before,
+        after={"value": update.value},
+    )
     db.commit()
     db.refresh(setting)
 

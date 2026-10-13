@@ -8,10 +8,12 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.api.endpoints import units
+from app.db.database import SessionLocal
 from app.schemas.units import UnitUpdate
-from app.models.domain import Unit
+from app.models.domain import AuditLog, Unit
 
 
 def _make_unit(symbol: str, **overrides) -> Unit:
@@ -166,6 +168,73 @@ def test_update_unit_rejects_invalid_base_chains(
     assert exc.value.status_code == status
     assert message in exc.value.detail
     db.commit.assert_not_called()
+
+
+@pytest.fixture
+def milligram_audit(requires_postgres, api_client, principal_factory):
+    with SessionLocal() as db:
+        base = Unit(symbol="audit-g", name="audit gram", unit_type="audit_mass")
+        db.add(base)
+        db.flush()
+        unit = Unit(
+            symbol="audit-mg", name="audit milligram", unit_type="audit_mass",
+            base_unit_id=base.id,
+        )
+        unit.set_conversion_factor(Fraction(1, 1000))
+        db.add(unit)
+        db.commit()
+        ids = base.id, unit.id
+    admin = principal_factory(
+        display_name="Platform Admin", principal_type="user", platform_roles=["admin"]
+    )
+    return api_client(principal=admin), ids
+
+
+def _unit_audit_rows(unit_id):
+    with SessionLocal() as db:
+        return db.scalars(
+            select(AuditLog).where(
+                AuditLog.target_type == "unit", AuditLog.target_id == str(unit_id)
+            )
+        ).all()
+
+
+@pytest.mark.integration
+def test_update_unit_records_the_admin_and_previous_factor(milligram_audit):
+    client, (base_id, unit_id) = milligram_audit
+
+    response = client.put(f"/api/units/{unit_id}", json={"conversion_factor": "0.01"})
+
+    assert response.status_code == 200, response.text
+    (row,) = _unit_audit_rows(unit_id)
+    assert row.actor == "Platform Admin"
+    assert row.action == "update"
+    assert row.workspace_id is None
+    assert row.request_id == response.headers["X-Request-ID"]
+    assert row.before_json == {
+        "symbol": "audit-mg",
+        "base_unit_id": str(base_id),
+        "conversion_factor": "1/1000",
+        "conversion_offset": None,
+    }
+    assert row.after_json == {
+        "symbol": "audit-mg",
+        "base_unit_id": str(base_id),
+        "conversion_factor": "1/100",
+        "conversion_offset": None,
+    }
+
+
+@pytest.mark.integration
+def test_rejected_unit_update_records_no_audit_row(milligram_audit):
+    client, (_, unit_id) = milligram_audit
+
+    response = client.put(f"/api/units/{unit_id}", json={"base_unit_id": str(unit_id)})
+
+    assert response.status_code == 422
+    assert _unit_audit_rows(unit_id) == []
+    with SessionLocal() as db:
+        assert db.get(Unit, unit_id).conversion_factor_exact == "1/1000"
 
 
 def test_update_unit_requires_factor_when_base_unit_set(http_request, principal_factory):
