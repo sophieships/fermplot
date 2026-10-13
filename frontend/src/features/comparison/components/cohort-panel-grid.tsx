@@ -1,13 +1,11 @@
 'use client';
 
-import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import type {
   MetricPanelEventBand,
   RunTimeAxisMode,
 } from '@/components/charts/metric-panel-option';
-import { Button } from '@/components/ui/button';
 import type { UnitReconciliation } from '@/features/comparison/hooks/use-comparison-params';
 import {
   type CohortPanel,
@@ -22,7 +20,11 @@ import {
   MetricHoverCard,
   type MetricHoverRow,
 } from '@/features/runs/components/metric-hover-card';
-import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
+import {
+  MetricPanelBoundary,
+  PanelFailureBanner,
+  usePanelFailures,
+} from '@/features/runs/components/metric-panel-boundary';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
@@ -73,30 +75,8 @@ export function CohortPanelGrid({
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
-  // One token per metric code: a grid-wide token would remount every healthy panel and drop the reader's zoom.
-  const [retryTokens, setRetryTokens] = useState<ReadonlyMap<string, number>>(new Map());
-  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
 
-  const markFailed = useCallback((code: string, isFailed: boolean) => {
-    setFailed((current) => {
-      if (current.has(code) === isFailed) return current;
-      const next = new Set(current);
-      if (isFailed) next.add(code);
-      else next.delete(code);
-      return next;
-    });
-  }, []);
-
-  // Only panels still on screen: removing a chip must not leave its failure in the count.
-  const failedCount = panels.filter((panel) => failed.has(panel.code)).length;
-
-  const retryFailed = useCallback(() => {
-    setRetryTokens((current) => {
-      const next = new Map(current);
-      for (const code of failed) next.set(code, (next.get(code) ?? 0) + 1);
-      return next;
-    });
-  }, [failed]);
+  const { failedCount, markFailed, retryFailed, boundaryKey } = usePanelFailures(panels);
 
   // Rebuilt only when the figure changes: a fresh `chart` prop on every cursor move rebuilds
   // every panel's ECharts option and, through `onEvents`, the instance.
@@ -191,26 +171,11 @@ export function CohortPanelGrid({
         onMouseLeave={clear}
         data-testid="cohort-panel-grid"
       >
-        {failedCount > 0 && (
-          <div
-            className="mb-4 flex items-center gap-2 rounded-md border border-error/40 bg-error-bg px-2.5 py-2 text-sm text-error"
-            data-testid="panel-failure-banner"
-          >
-            <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
-            <span>
-              <b className="font-medium">
-                {failedCount} of {countLabel(panels.length, 'panel')} failed
-                to draw.
-              </b>{' '}
-              The rest are current.
-            </span>
-            <span className="flex-1" />
-            <Button variant="ghost" size="sm" className="text-error" onClick={retryFailed}>
-              <IconRefresh aria-hidden="true" />
-              Retry {pluralize(failedCount, 'failed panel')}
-            </Button>
-          </div>
-        )}
+        <PanelFailureBanner
+          failedCount={failedCount}
+          panelCount={panels.length}
+          onRetry={retryFailed}
+        />
         <div className={COHORT_GRID_CLASS}>
           {panels.map((panel, index) => {
             const footnote = [cohortPanelFootnote(panel), cohortUnitNote(panel, units)]
@@ -219,7 +184,7 @@ export function CohortPanelGrid({
             const runCount = new Set(panel.series.map((entry) => entry.runId)).size;
             return (
               <MetricPanelBoundary
-                key={`${panel.code}-${retryTokens.get(panel.code) ?? 0}`}
+                key={boundaryKey(panel.code)}
                 metricName={panel.name}
                 slotColor="transparent"
                 unit={panel.unit}
