@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import random
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
@@ -13,7 +11,7 @@ from tests.scientific_read_fixtures import establish_scientific_read_fixture
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, select, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Query, Session
 
 from app.services.run_summaries import parse_summary_columns, summary_quality_counts
@@ -32,6 +30,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import MAX_SUMMARY_COLUMNS, SPARKLINE_MAX_POINTS
 from tests.downsample_reference import downsample_series
+from tests.database_synchronization import _count_statements
 
 # Points per seeded run for the headline metric; past SPARKLINE_MAX_POINTS so decimation runs.
 SERIES_POINTS = 240
@@ -363,20 +362,6 @@ def _seed_nan_headline_rows(database_url: str) -> tuple[str, str, str]:
             return str(run.id), nan_code, real_code
     finally:
         engine.dispose()
-
-
-@contextmanager
-def _count_statements(engine) -> Iterator[list[str]]:
-    statements: list[str] = []
-
-    def record(_connection, _cursor, statement, _parameters, _context, _executemany):
-        statements.append(statement)
-
-    event.listen(engine, "before_cursor_execute", record)
-    try:
-        yield statements
-    finally:
-        event.remove(engine, "before_cursor_execute", record)
 
 
 def _read_statements(statements: list[str]) -> list[str]:
