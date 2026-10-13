@@ -184,7 +184,6 @@ The local selector is available only when all of these are true:
 ENV=development
 AUTH_MODE=disabled
 NEXT_PUBLIC_AUTH_MODE=disabled
-NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED=true
 ```
 
 At [http://localhost:3100](http://localhost:3100), open the user menu:
