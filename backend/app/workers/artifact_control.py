@@ -56,6 +56,8 @@ from app.services.initiating_authority import (
 from app.workers.attempt_updates import (
     bound_control_session,
     clear_attempt_backend,
+    close_attempt,
+    lock_unreleased_attempt,
     register_attempt_backend,
     update_unfinished_attempt,
 )
@@ -518,30 +520,19 @@ def finalize_attempt(
         .where(ArtifactMaterializationRequest.id == request_id)
         .with_for_update()
     ).scalar_one()
-    attempt = db.execute(
-        select(ArtifactMaterializationAttempt)
-        .where(
-            ArtifactMaterializationAttempt.id == attempt_id,
-            ArtifactMaterializationAttempt.request_id == request_id,
-            ArtifactMaterializationAttempt.token == token,
-            ArtifactMaterializationAttempt.released_at.is_(None),
-        )
-        .with_for_update()
-    ).scalar_one_or_none()
+    attempt = lock_unreleased_attempt(
+        db,
+        ArtifactMaterializationAttempt,
+        attempt_id,
+        token,
+        ArtifactMaterializationAttempt.request_id == request_id,
+    )
     if attempt is None:
         return None
-    if attempt.finished_at is None:
-        attempt.finished_at = moment
-        attempt.terminal_reason = code
-    else:
-        code = attempt.terminal_reason
-    if exit_confirmed and attempt.exit_confirmed_at is None:
-        attempt.exit_confirmed_at = moment
-    released = exit_confirmed and backend_confirmed
+    code, released = close_attempt(
+        attempt, code, moment, exit_confirmed=exit_confirmed, backend_confirmed=backend_confirmed
+    )
     if released:
-        attempt.backend_pid = attempt.backend_start = None
-        attempt.backend_application_name = None
-        attempt.released_at = moment
         finish_admission(db, attempt.admission_id)
     db.flush()
     # A published attempt finished its request inside the publication transaction, so

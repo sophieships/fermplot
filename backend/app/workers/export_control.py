@@ -45,7 +45,7 @@ from app.services.initiating_authority import (
 )
 from app.services.report_exports import MEDIA_TYPES, download_filename
 from app.services.report_publications import load_publication_manifest
-from app.workers.attempt_updates import bound_control_session
+from app.workers.attempt_updates import bound_control_session, lock_unreleased_attempt
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused
 
@@ -502,16 +502,9 @@ def finalize_attempt(
     """
     moment = utc_now()
     bound_control_session(db)
-    attempt = db.execute(
-        select(ReportExportAttempt)
-        .where(
-            ReportExportAttempt.id == attempt_id,
-            ReportExportAttempt.request_id == request_id,
-            ReportExportAttempt.token == token,
-            ReportExportAttempt.released_at.is_(None),
-        )
-        .with_for_update()
-    ).scalar_one_or_none()
+    attempt = lock_unreleased_attempt(
+        db, ReportExportAttempt, attempt_id, token, ReportExportAttempt.request_id == request_id
+    )
     if attempt is None:
         return None
     if attempt.finished_at is None:

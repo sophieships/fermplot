@@ -46,6 +46,8 @@ from app.services.scientific_admission import (
 from app.workers.attempt_updates import (
     bound_control_session,
     clear_attempt_backend,
+    close_attempt,
+    lock_unreleased_attempt,
     register_attempt_backend,
     update_unfinished_attempt,
 )
@@ -411,29 +413,14 @@ def finalize_attempt(
     job = db.execute(
         select(ResponseJob).where(ResponseJob.id == job_id).with_for_update()
     ).scalar_one()
-    attempt = db.execute(
-        select(ResponseJobAttempt)
-        .where(
-            ResponseJobAttempt.id == attempt_id,
-            ResponseJobAttempt.job_id == job_id,
-            ResponseJobAttempt.token == token,
-            ResponseJobAttempt.released_at.is_(None),
-        )
-        .with_for_update()
-    ).scalar_one_or_none()
+    attempt = lock_unreleased_attempt(
+        db, ResponseJobAttempt, attempt_id, token, ResponseJobAttempt.job_id == job_id
+    )
     if attempt is None:
         return None
-    if attempt.finished_at is None:
-        attempt.finished_at = moment
-        attempt.terminal_reason = code
-    else:
-        code = attempt.terminal_reason
-    if exit_confirmed and attempt.exit_confirmed_at is None:
-        attempt.exit_confirmed_at = moment
-    released = exit_confirmed and backend_confirmed
-    if released:
-        attempt.backend_pid = attempt.backend_start = attempt.backend_application_name = None
-        attempt.released_at = moment
+    code, released = close_attempt(
+        attempt, code, moment, exit_confirmed=exit_confirmed, backend_confirmed=backend_confirmed
+    )
     db.flush()
     if code == PUBLISHED or job.state != "running" or attempt.attempt_number != job.attempt_count:
         return job.state
