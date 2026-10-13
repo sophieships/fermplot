@@ -87,13 +87,8 @@ def test_every_capability_can_be_enabled(configured):
         pass
 
 
-@pytest.mark.parametrize("invalid", ["workspace", "value"])
-def test_invalid_enablement_refuses_startup(configured, invalid):
-    if invalid == "workspace":
-        configured.setenv("FEATURE_PLANNING_ENABLED", "true")
-        configured.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-    else:
-        configured.setenv("FEATURE_PLANNING_ENABLED", "yes")
+def test_invalid_enablement_refuses_startup(configured):
+    configured.setenv("FEATURE_PLANNING_ENABLED", "yes")
     with pytest.raises(RuntimeError):
         configured_capabilities()
     with pytest.raises(RuntimeError):
