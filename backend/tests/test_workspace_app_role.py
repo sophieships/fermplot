@@ -7,17 +7,9 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 import pytest
-from sqlalchemy.engine import make_url
 
 from app.db.app_role import ensure_app_role
-
-
-def _psycopg_url(database_url: str, **changes: str) -> str:
-    return (
-        make_url(database_url)
-        .set(drivername="postgresql", **changes)
-        .render_as_string(hide_password=False)
-    )
+from tests.migration_fixtures import _psycopg_url
 
 
 @pytest.mark.integration

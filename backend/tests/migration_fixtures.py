@@ -1,4 +1,4 @@
-"""Shared migration commands and artifact graph constraint fixtures."""
+"""Shared migration commands, database URLs and artifact graph constraint fixtures."""
 
 import subprocess
 import sys
@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
 from app.db.test_database import reset_test_database
@@ -23,6 +24,15 @@ def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
+    )
+
+
+def _psycopg_url(database_url: str, **changes: str) -> str:
+    """Render a SQLAlchemy URL as a libpq URL, with `changes` applied to its parts."""
+    return (
+        make_url(database_url)
+        .set(drivername="postgresql", **changes)
+        .render_as_string(hide_password=False)
     )
 
 

@@ -12,7 +12,6 @@ import pytest
 import psycopg
 from psycopg import sql
 from sqlalchemy import Engine, create_engine, select, text
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,16 +24,9 @@ from app.models.domain import (
 )
 
 from app.services.ingestion_pipeline import IngestionPipeline
+from tests.migration_fixtures import _psycopg_url
 
 pytestmark = pytest.mark.core
-
-def _psycopg_url(database_url: str, **changes: str) -> str:
-    return (
-        make_url(database_url)
-        .set(drivername="postgresql", **changes)
-        .render_as_string(hide_password=False)
-    )
-
 
 def _insert(connection, statement: str, **parameters) -> None:
     connection.execute(text(statement), parameters)
