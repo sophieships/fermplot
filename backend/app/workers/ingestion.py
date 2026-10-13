@@ -423,6 +423,23 @@ def enqueue_reverse_remap_job(
     return _finish_enqueue(db, job)
 
 
+def processed_row_count(step_details: Mapping[str, object] | None) -> int | None:
+    """Return the rows a generation processed, or None before its last scientific step."""
+    details = step_details or {}
+    assay, parse, curate = (
+        step if isinstance(step := details.get(name), dict) else None
+        for name in ("assay_ingest", "parse", "curate")
+    )
+    if assay is None and curate is None:
+        return None
+    return int(
+        (assay or {}).get("rows_parsed")
+        or (parse or {}).get("total_rows")
+        or (curate or {}).get("rows_curated")
+        or 0
+    )
+
+
 def listener_dsn(bind: object) -> str | None:
     """Return the libpq DSN of a bind's database, or None for a non-PostgreSQL bind."""
     url = getattr(bind, "url", None)
@@ -1171,7 +1188,6 @@ class IngestionWorker:
             if isinstance(details.get("normalize"), dict)
             else {}
         )
-        curate = details.get("curate") if isinstance(details.get("curate"), dict) else {}
         assay = (
             details.get("assay_ingest")
             if isinstance(details.get("assay_ingest"), dict)
@@ -1234,12 +1250,7 @@ class IngestionWorker:
             warnings.append(
                 "curation_orphaned: " + ",".join(str(value) for value in orphaned_action_ids)
             )
-        rows_processed = int(
-            assay.get("rows_parsed")
-            or parse.get("total_rows")
-            or curate.get("rows_curated")
-            or 0
-        )
+        rows_processed = processed_row_count(details) or 0
         filename = uploaded_file.filename if uploaded_file is not None else data_source.source_name
         result = {
             "file_id": str(uploaded_file.id) if uploaded_file is not None else None,
