@@ -916,6 +916,9 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
     analysis_run.results.append(result)
 
     class FakeAnalysisService:
+        def metrics_by_role(self, db):
+            return {}
+
         def run_run_analysis(self, *args, **kwargs):
             return SimpleNamespace(analysis_run=analysis_run)
 
@@ -977,6 +980,9 @@ def test_recompute_collision_preserves_staged_analysis_transaction(monkeypatch):
     analysis_run.results.append(result)
 
     class StagingAnalysisService:
+        def metrics_by_role(self, db):
+            return {}
+
         def run_run_analysis(self, db, **kwargs):
             db.add(analysis_run)
             db.add(result)
@@ -1809,7 +1815,8 @@ def test_lineage_hash_reads_numpy_tuple_and_mapping_measurement_json_as_plain_js
     )
 
     canonical = (
-        '[{"id":"00000000-0000-0000-0000-0000000000a1",'
+        '[{"roles":{"biomass":[],"peak":[],"product":[],"substrate":[]}},'
+        '{"id":"00000000-0000-0000-0000-0000000000a1",'
         '"measurement_type_id":"00000000-0000-0000-0000-0000000000b2",'
         '"measurement_type_version":1,"quality":"good","time_hours":1.0,'
         '"value_json":{"reading":2.5,"replicates":[1,2]},'

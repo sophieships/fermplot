@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.core.calculations import BioprocessCalculator
 from app.core.measurement_identity import measurement_metric_identity, metric_filter
@@ -123,7 +123,7 @@ class AnalysisService:
             quality_filter,
             default=DEFAULT_QUALITY_FILTER,
         )
-        role_metrics = self._metrics_by_role(db)
+        role_metrics = self.metrics_by_role(db)
         rows = self._measurement_rows(
             db,
             file_id=str(file_record.id) if file_record is not None else None,
@@ -211,6 +211,18 @@ class AnalysisService:
         ).subquery()
         return (
             db.query(Measurement, MeasurementType, domain.c.ineligibility_reason)
+            .options(
+                load_only(
+                    Measurement.id,
+                    Measurement.run_id,
+                    Measurement.acquisition_id,
+                    Measurement.quality,
+                    Measurement.time_hours,
+                    Measurement.value_numeric,
+                    Measurement.measurement_metadata,
+                    raiseload=True,
+                )
+            )
             .select_from(Measurement)
             .join(domain, domain.c.measurement_id == Measurement.id)
             .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
@@ -218,7 +230,8 @@ class AnalysisService:
             .all()
         )
 
-    def _metrics_by_role(self, db: Session) -> dict[str, list[MeasurementType]]:
+    def metrics_by_role(self, db: Session) -> dict[str, list[MeasurementType]]:
+        """Return the active catalogue metrics that can fill each analysis role."""
         metrics = (
             db.query(MeasurementType)
             .filter(

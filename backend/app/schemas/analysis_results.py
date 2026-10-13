@@ -42,8 +42,8 @@ class AnalysisResultRead(BaseModel):
     created_at: datetime
 
 
-class AnalysisRunListItem(BaseModel):
-    """Persisted analysis execution with nested results, without its input id list."""
+class AnalysisRunRead(BaseModel):
+    """Persisted analysis execution with nested results."""
 
     id: UUID
     uploaded_file_id: Optional[UUID] = None
@@ -61,16 +61,10 @@ class AnalysisRunListItem(BaseModel):
     results: list[AnalysisResultRead]
 
 
-class AnalysisRunRead(AnalysisRunListItem):
-    """Persisted analysis execution with nested results and every input measurement id."""
-
-    input_measurement_ids: Optional[list[str]] = None
-
-
 class AnalysisRunListResponse(BaseModel):
     """Paginated list of analysis runs."""
 
-    analysis_runs: list[AnalysisRunListItem]
+    analysis_runs: list[AnalysisRunRead]
     total: int = Field(..., ge=0)
     limit: int = Field(..., ge=1)
     offset: int = Field(..., ge=0)
@@ -108,7 +102,6 @@ class DerivedMetricRead(BaseModel):
     value_json: Optional[dict[str, Any]] = None
     quality_filter: Optional[list[str]] = None
     computed_quality_filter: Optional[list[str]] = None
-    input_measurement_ids: Optional[list[str]] = None
     created_at: datetime
     created_by: Optional[str] = None
 
