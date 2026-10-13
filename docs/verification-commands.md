@@ -109,9 +109,10 @@ Every push to main and every manual dispatch runs every lane. The
 [agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
 `make publish-images` requires a green CI run on main for the exact commit.
 
-Every job runs on the self-hosted runners on the runner host: `fermplot-fast` takes the
-PR gate and control jobs, `fermplot-full` the full lanes. While they are down, jobs queue
-instead of moving to GitHub-hosted runners. Only Sophie sets the `CI_HOSTED` repository
+Every job runs on the self-hosted runners on the runner host. The full lanes run only on
+`fermplot-full`; the PR gate and the control jobs take any idle runner, so `fermplot-fast`
+is always free of full-lane work. While the runners are down, jobs queue instead of moving
+to GitHub-hosted runners. Only Sophie sets the `CI_HOSTED` repository
 variable to `true`, which moves every job to GitHub-hosted runners until she deletes it.
 
 ## Concurrent test runs
