@@ -528,3 +528,27 @@ def test_reconciler_abandons_an_upload_whose_abandon_failed(planning, monkeypatc
 
     assert _reconcile(engine, tmp_path) == ["abandoned"]
     assert _reservation_ledger(engine) == ([("abandoned", 0)], 0)
+
+
+def test_reconciler_keeps_the_charge_of_an_upload_that_died_after_publishing_its_file(
+    planning, monkeypatch, tmp_path
+):
+    client, engine, _, _, _ = _destination_fixture(planning, monkeypatch, tmp_path)
+    _upload_capacity(engine, tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(upload, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload")))
+        patch.setattr(upload, "_cleanup_upload_file", Mock())
+        patch.setattr(upload, "abandon_retained_upload", Mock())
+        response = _plain_upload(client)
+    assert response.status_code == 500, response.text
+    assert [path.name for path in tmp_path.rglob("*.csv")] == ["plain.csv"]
+
+    with Session(engine) as db:
+        request_id = db.query(ScientificStorageReservation).one().request_id
+    assert [
+        (result.request_id, result.outcome, result.reason)
+        for result in reconcile_upload_reservations(
+            engine, storage_root=tmp_path, older_than=timedelta(0), apply=True
+        )
+    ] == [(request_id, "needs_operator", "writer_files_present")]
+    assert _reservation_ledger(engine) == ([("active", len(PLAIN_CSV))], len(PLAIN_CSV))

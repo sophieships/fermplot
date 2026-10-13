@@ -114,7 +114,8 @@ Each reservation is traced through the id it reserved with:
   and every file it names is on the volume. The release runs the writer's own finish,
   which re-checks durability, device and the byte ceiling.
 - `abandoned`: no such row exists, and nothing the writer could have left remains: no
-  `<id>_*` staging file at the root, no `<id>` source directory, no
+  `<id>_*` staging file at the root, no `<id>` source directory (an upload names its data
+  source, and so its durable directory, with the same id), no
   `screening-imports/<id>` directory and no file named by a `cleanup_failed` upload
   audit event for `<id>`. The release runs the writer's own abandon, which re-checks
   those paths under the file exclusion.

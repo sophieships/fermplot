@@ -368,6 +368,7 @@ def _create_run_and_datasource(
     db.flush()
 
     db_data_source = DataSource(
+        id=uploaded_file.id,
         workspace_id=workspace_id,
         run_id=db_run.id,
         uploaded_file_id=uploaded_file.id,
@@ -399,6 +400,7 @@ def _attach_to_existing_run(
 ) -> DataSource:
     """Create a new data source attached to an existing run."""
     db_data_source = DataSource(
+        id=uploaded_file.id,
         workspace_id=workspace_id,
         run_id=run.id,
         uploaded_file_id=uploaded_file.id,
