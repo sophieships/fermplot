@@ -22,8 +22,6 @@ const CREATE_MESSAGES: Record<string, string> = {
     'This workspace already holds the maximum of 20 active credentials for you. Revoke one first.',
   human_session_required: 'Only a signed-in person can mint, list or revoke a credential.',
   workspace_permission_denied: MANAGEMENT_ROLE_REQUIRED,
-  delegated_access_unavailable:
-    'Agent credentials are not available on this server.',
 };
 
 export function credentialError(error: unknown, fallback: string): string {
