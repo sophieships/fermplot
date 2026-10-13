@@ -92,8 +92,6 @@ export function MetricPicker({ metrics, selected, onApply, searchLabel }: Metric
                 const checked = draft.includes(metric.code);
                 const unit = formatUnitSymbol(metric.unit);
                 return (
-                  // eslint-disable-next-line jsx-a11y/label-has-associated-control -- the
-                  // control is the Checkbox rendered inside it.
                   <label
                     key={metric.code}
                     className="flex h-7 cursor-pointer items-center gap-2 px-3 text-sm transition-colors hover:bg-accent"
