@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn() }));
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { create: mocks.create, list: mocks.list },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 it('refetches a mounted metrics catalog after a metric is created', async () => {
   mocks.list.mockResolvedValue({ metrics: [], total: 0, limit: 200, offset: 0 });

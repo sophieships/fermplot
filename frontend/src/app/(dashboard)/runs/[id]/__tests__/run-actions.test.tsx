@@ -10,6 +10,7 @@ import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { toast } from '@/__tests__/toast-mock';
 
 const runId = 'run-a';
 
@@ -21,8 +22,6 @@ const state = vi.hoisted(() => ({
   listAnalysisRuns: vi.fn(),
   derivedMetrics: vi.fn(),
   role: 'admin' as string | undefined,
-  toastSuccess: vi.fn(),
-  toastError: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
@@ -53,9 +52,7 @@ vi.mock('@/providers/auth-provider', () => ({
     principal: { active_workspace: { role: state.role } },
   }),
 }));
-vi.mock('sonner', () => ({
-  toast: { success: state.toastSuccess, error: state.toastError },
-}));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
   return {
@@ -114,8 +111,6 @@ beforeEach(() => {
   navigation.params = { id: runId };
   state.update.mockReset();
   state.archive.mockReset();
-  state.toastSuccess.mockReset();
-  state.toastError.mockReset();
   state.get.mockResolvedValue(run());
   state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
   state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
@@ -194,8 +189,8 @@ describe('rename from run detail', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(state.toastError).toHaveBeenCalled());
-    expect(state.toastError).not.toHaveBeenCalledWith(
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.error).not.toHaveBeenCalledWith(
       'Renaming a run needs the scientist role in this workspace.'
     );
   });
@@ -209,7 +204,7 @@ describe('rename from run detail', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
-      expect(state.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         'Renaming a run needs the scientist role in this workspace.'
       )
     );
@@ -251,7 +246,7 @@ describe('archive from run detail', () => {
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
-    await waitFor(() => expect(state.toastError).toHaveBeenCalled());
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(false);
   });
 
@@ -301,7 +296,7 @@ describe('archive from run detail', () => {
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
     await waitFor(() =>
-      expect(state.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         'Archiving a run needs the admin role in this workspace.'
       )
     );
@@ -327,12 +322,12 @@ describe('restore banner', () => {
     await user.click(screen.getByRole('button', { name: 'Restore as completed' }));
 
     await waitFor(() =>
-      expect(state.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         'Restoring a run needs the scientist role in this workspace.'
       )
     );
     expect(screen.getByTestId('run-archived-banner')).toBeInTheDocument();
-    expect(state.toastSuccess).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('disables restore for a viewer and says why', async () => {

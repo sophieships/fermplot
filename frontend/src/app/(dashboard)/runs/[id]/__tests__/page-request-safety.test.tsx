@@ -3,7 +3,6 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { toast } from 'sonner';
 import { RunStatus } from '@/features/runs/types';
 import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
@@ -37,7 +36,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 vi.mock('@/lib/api/endpoints/analysis', () => ({
   analysisAPI: { list: state.listAnalysisRuns },
@@ -80,7 +79,6 @@ function run(id: string, name: string): RunDetail {
 
 describe('RunDetailPage request ownership', () => {
   beforeEach(() => {
-    vi.mocked(toast.error).mockClear();
     openRun('run-a');
     state.get.mockReset();
     state.getEvents.mockReset();

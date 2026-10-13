@@ -21,9 +21,7 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
 }));
 
-vi.mock('sonner', () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 const pending: AccessRequest = {
   id: '11111111-1111-1111-1111-111111111111',

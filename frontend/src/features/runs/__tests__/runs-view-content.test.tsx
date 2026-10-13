@@ -9,11 +9,7 @@ import { RunStatus } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
-
-const toastMocks = vi.hoisted(() => ({
-  success: vi.fn(),
-  error: vi.fn(),
-}));
+import { toast } from '@/__tests__/toast-mock';
 
 const authMocks = vi.hoisted(() => ({
   role: 'admin' as string | undefined,
@@ -32,7 +28,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
   metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
-vi.mock('sonner', () => ({ toast: { success: toastMocks.success, error: toastMocks.error } }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
@@ -332,7 +328,7 @@ describe('RunsViewContent filtered export', () => {
     await user.click(await screen.findByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith('Could not export runs: second page failed')
+      expect(toast.error).toHaveBeenCalledWith('Could not export runs: second page failed')
     );
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
@@ -368,7 +364,7 @@ describe('RunsViewContent filtered export', () => {
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith('Could not export runs: download blocked')
+      expect(toast.error).toHaveBeenCalledWith('Could not export runs: download blocked')
     );
   });
 });
@@ -452,7 +448,7 @@ describe('RunsViewContent bulk archive', () => {
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
     expect(vi.mocked(runsAPI.facets).mock.calls.length).toBeGreaterThan(facetCallsBefore);
-    expect(toastMocks.success).toHaveBeenCalledWith('Archived 2 runs.');
+    expect(toast.success).toHaveBeenCalledWith('Archived 2 runs.');
   });
 
   it('summarises a partial failure rather than reporting nothing', async () => {
@@ -466,9 +462,9 @@ describe('RunsViewContent bulk archive', () => {
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith('Archived 2 of 3 runs. boom (Run Two)')
+      expect(toast.error).toHaveBeenCalledWith('Archived 2 of 3 runs. boom (Run Two)')
     );
-    expect(toastMocks.success).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
@@ -484,7 +480,7 @@ describe('RunsViewContent bulk archive', () => {
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         'Archived 0 of 2 runs. Archiving a run needs the admin role in this workspace. (Run One) The server could not complete that. Try again shortly. (Run Two)'
       )
     );

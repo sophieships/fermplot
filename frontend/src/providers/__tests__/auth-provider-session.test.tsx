@@ -10,6 +10,7 @@ import type { Principal } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { toast } from '@/__tests__/toast-mock';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: {
@@ -18,8 +19,7 @@ vi.mock('@/lib/api/endpoints/auth', () => ({
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
 
-const toastMocks = vi.hoisted(() => ({ error: vi.fn() }));
-vi.mock('sonner', () => ({ toast: toastMocks }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -194,7 +194,7 @@ describe('AuthProvider sessions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith(expect.stringMatching(/couldn't sign out/i))
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/couldn't sign out/i))
     );
     expect(screen.getByText('signed in as Ada')).toBeInTheDocument();
     expect(queryClient.getQueryData(['runs'])).toEqual([{ id: 'cached' }]);

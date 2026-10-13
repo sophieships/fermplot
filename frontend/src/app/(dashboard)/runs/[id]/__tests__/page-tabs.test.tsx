@@ -51,7 +51,7 @@ vi.mock('@/providers/auth-provider', () => ({
     principal: { active_workspace: { role: 'scientist' } },
   }),
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(): RunDetail {
   return {
