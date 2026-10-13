@@ -7,8 +7,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
-from app.db.test_database import reset_test_database
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, prepared_target
 
 PREVIOUS_REVISION = "source_interp_20260830_01"
 RATIO_REVISION = "unit_ratios_20260903_01"
@@ -31,12 +30,9 @@ def _ratios(connection) -> dict[str, tuple]:
 
 @pytest.mark.integration
 def test_legacy_decimals_become_exact_ratios_and_round_trip_on_downgrade(guarded_database):
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_ratios")
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "ratios", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
-        previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
-        assert previous.returncode == 0, previous.stderr
         with engine.begin() as connection:
             celsius_id = connection.execute(
                 text("SELECT id FROM units WHERE symbol = 'C'")
@@ -122,14 +118,9 @@ def test_legacy_decimals_become_exact_ratios_and_round_trip_on_downgrade(guarded
 def test_upgrade_refuses_a_nan_factor_and_leaves_the_schema_at_the_previous_revision(
     guarded_database,
 ):
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_ratios_nan"
-    )
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "ratios_nan", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
-        previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
-        assert previous.returncode == 0, previous.stderr
         with engine.begin() as connection:
             connection.execute(
                 text(

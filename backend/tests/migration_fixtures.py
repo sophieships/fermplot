@@ -36,7 +36,7 @@ def _psycopg_url(database_url: str, **changes: str) -> str:
     )
 
 
-def _prepared_target(guarded_database, suffix: str, revision: str):
+def prepared_target(guarded_database, suffix: str, revision: str):
     """Reset a sibling database named by `suffix` and upgrade it to `revision`."""
     target = guarded_database.for_sibling_database(
         f"{guarded_database.target.database}_{suffix}"

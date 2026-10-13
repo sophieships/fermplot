@@ -18,7 +18,7 @@ from app.core.source_interpretation import SourceInterpretation
 from app.db.test_database import reset_test_database
 from app.db.workspace_readiness import REQUIRED_REVISION, assert_workspace_schema_ready
 from app.models.domain import Unit
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, prepared_target
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 BASELINE_ROOT = BACKEND_ROOT / "alembic" / "baseline"
@@ -109,12 +109,9 @@ def _structural_rows(connection) -> dict[str, set]:
 
 @pytest.mark.integration
 def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_database):
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_forward")
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "forward", FROZEN_BASELINE_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
-        baseline = _alembic(target, "upgrade", FROZEN_BASELINE_REVISION)
-        assert baseline.returncode == 0, baseline.stderr
         with engine.begin() as connection:
             baseline_rows = _structural_rows(connection)
             workspace_id = connection.execute(
@@ -263,13 +260,9 @@ def test_infinite_measurements_are_deleted_then_forbidden(guarded_database):
     ``docs/contracts/fixtures/run-data-bounded-selection.json`` locks NaN as a stored
     "no reading" marker the selectors drop before counting.
     """
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_finite")
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "finite", FROZEN_BASELINE_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
-        baseline = _alembic(target, "upgrade", FROZEN_BASELINE_REVISION)
-        assert baseline.returncode == 0, baseline.stderr
-
         with engine.begin() as connection:
             workspace_id = connection.execute(
                 text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
@@ -392,13 +385,9 @@ def _insert_source(connection, workspace_id, run_id, *, name, file_kind):
 @pytest.mark.integration
 def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_database):
     """Existing sources must keep the kind they were ingested as (#644)."""
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_kind")
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "kind", FROZEN_BASELINE_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
-        baseline = _alembic(target, "upgrade", FROZEN_BASELINE_REVISION)
-        assert baseline.returncode == 0, baseline.stderr
-
         with engine.begin() as connection:
             workspace_id = connection.execute(
                 text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
@@ -483,15 +472,9 @@ def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_
 @pytest.mark.integration
 def test_source_interpretation_backfill_identity_and_immutability(guarded_database):
     """Legacy and strict interpretations of identical bytes remain distinct (#645)."""
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_interpretation"
-    )
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "interpretation", "source_kind_20260830_01")
     engine = create_engine(target.migration_database_url)
     try:
-        before = _alembic(target, "upgrade", "source_kind_20260830_01")
-        assert before.returncode == 0, before.stderr
-
         with engine.begin() as connection:
             workspace_id = connection.execute(
                 text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")

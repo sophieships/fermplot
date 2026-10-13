@@ -8,8 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.db.test_database import reset_test_database
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, prepared_target
 
 PREVIOUS_REVISION = "unit_ratios_20260903_01"
 IDENTITY_REVISION = "curation_ident_20260903_01"
@@ -19,17 +18,12 @@ IDENTITY_REVISION = "curation_ident_20260903_01"
 def test_existing_actions_backfill_measurement_and_remap_identities(
     guarded_database,
 ):
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_curation_ident"
-    )
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "curation_ident", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     live_primary_id = uuid4()
     live_secondary_id = uuid4()
     deleted_unresolved_id = uuid4()
     try:
-        previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
-        assert previous.returncode == 0, previous.stderr
         with engine.begin() as connection:
             workspace_id = connection.execute(
                 text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")

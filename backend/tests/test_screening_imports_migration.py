@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
-from tests.migration_fixtures import _alembic, _prepared_target, migrated_engine as migrated_engine
+from tests.migration_fixtures import _alembic, prepared_target, migrated_engine as migrated_engine
 
 PREVIOUS_REVISION = "delegated_tokens_20260906_01"
 SCREENING_REVISION = "screening_imports_20260906_01"
@@ -58,7 +58,7 @@ def _seed(connection) -> dict[str, str]:
 def test_a_populated_upgrade_preserves_rows_and_declares_nothing_it_cannot_know(
     guarded_database,
 ):
-    target = _prepared_target(guarded_database, "screening_upgrade", PREVIOUS_REVISION)
+    target = prepared_target(guarded_database, "screening_upgrade", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
         with engine.begin() as connection:
@@ -196,7 +196,7 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(migrated_e
 
 @pytest.mark.integration
 def test_screening_downgrade_preserves_admission_audit(guarded_database):
-    target = _prepared_target(guarded_database, "screening_down", PREVIOUS_REVISION)
+    target = prepared_target(guarded_database, "screening_down", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
         up = _alembic(target, "upgrade", SCREENING_REVISION)

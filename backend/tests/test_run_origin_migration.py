@@ -9,8 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.db.test_database import reset_test_database
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, prepared_target
 
 PREVIOUS_REVISION = "curation_ident_20260903_01"
 ORIGIN_REVISION = "run_origin_20260903_01"
@@ -127,12 +126,9 @@ def _layer_times(connection, run_id) -> tuple[float, float, float]:
 
 @pytest.mark.integration
 def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_database):
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_run_origin")
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "run_origin", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
-        previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
-        assert previous.returncode == 0, previous.stderr
         with engine.begin() as connection:
             workspace_id = connection.execute(
                 text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
@@ -409,14 +405,9 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
 @pytest.mark.integration
 @pytest.mark.scale
 def test_run_origin_migration_keeps_the_repaired_corpus_coherent(guarded_database):
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_run_origin_scale"
-    )
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "run_origin_scale", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
-        previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
-        assert previous.returncode == 0, previous.stderr
         with engine.begin() as connection:
             workspace_id = connection.execute(
                 text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
@@ -521,12 +512,7 @@ def test_run_origin_migration_keeps_the_repaired_corpus_coherent(guarded_databas
 
 @pytest.mark.integration
 def test_sample_hours_migration_only_repairs_missing_known_coordinates(guarded_database):
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_sample_hours"
-    )
-    reset_test_database(target)
-    previous = _alembic(target, "upgrade", "screening_imports_20260906_01")
-    assert previous.returncode == 0, previous.stderr
+    target = prepared_target(guarded_database, "sample_hours", "screening_imports_20260906_01")
     engine = create_engine(target.migration_database_url)
     runs = [uuid4(), uuid4(), uuid4()]
     workspace = "00000000-0000-4000-8000-000000000099"

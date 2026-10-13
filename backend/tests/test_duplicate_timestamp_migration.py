@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
-from tests.migration_fixtures import _alembic, _prepared_target
+from tests.migration_fixtures import _alembic, prepared_target
 
 PREVIOUS_REVISION = "run_origin_20260903_01"
 INDEX_REVISION = "dup_ts_index_20260904_01"
@@ -62,7 +62,7 @@ def _index_exists(connection) -> bool:
 
 @pytest.mark.integration
 def test_upgrade_refuses_an_existing_duplicate_instant_and_changes_nothing(guarded_database):
-    target = _prepared_target(guarded_database, "dup_ts_refusal", PREVIOUS_REVISION)
+    target = prepared_target(guarded_database, "dup_ts_refusal", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
         _seed_lineage(engine)
@@ -100,7 +100,7 @@ def test_upgrade_refuses_an_existing_duplicate_instant_and_changes_nothing(guard
 def test_index_refuses_a_new_duplicate_instant_but_allows_duplicate_relative_times(
     guarded_database,
 ):
-    target = _prepared_target(guarded_database, "dup_ts_index", PREVIOUS_REVISION)
+    target = prepared_target(guarded_database, "dup_ts_index", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
         _seed_lineage(engine)

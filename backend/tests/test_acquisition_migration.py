@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.db.test_database import reset_test_database
+from tests.migration_fixtures import prepared_target
 
 pytestmark = pytest.mark.integration
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -33,15 +33,13 @@ def _snapshot(connection, table):
 
 
 def test_populated_upgrade_preserves_values_and_unresolved_origins(guarded_database):
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_acquisition")
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "acquisition", "study_planning_20260905_01")
     engine = create_engine(target.migration_database_url)
     ids = {name: uuid4() for name in (
         "workspace", "run", "metric", "sample", "source", "assay_a", "assay_b", "unknown",
         "job", "unknown_job", "synthetic_sample", "manual", "projected", "synthetic", "unresolved", "action",
     )}
     try:
-        _alembic(target, "upgrade", "study_planning_20260905_01")
         with engine.begin() as connection:
             connection.execute(text("INSERT INTO workspaces (id,slug,name) VALUES (:workspace,'acquisition','Upgrade')"), ids)
             connection.execute(text("INSERT INTO runs (id,workspace_id,name) VALUES (:run,:workspace,'Run')"), ids)

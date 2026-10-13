@@ -11,7 +11,6 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.test_database import reset_test_database
 from app.models.domain import ActivePilotCataloguePlan, AuditLog, PilotCatalogueRegistration
 from app.services.pilot_catalogue_plans import (
     PlanRegistrationError,
@@ -19,6 +18,7 @@ from app.services.pilot_catalogue_plans import (
     register_pilot_plan,
 )
 
+from tests.migration_fixtures import _alembic, prepared_target
 from tests.response_fixtures import (
     _activate_plan,
     _experiment_with_runs,
@@ -107,26 +107,18 @@ def test_operator_command_registers_and_activates_only_a_valid_plan(responses, g
 
 
 def test_populated_upgrade_installs_only_the_empty_control_row_and_keeps_history(guarded_database):
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_responses")
-    reset_test_database(target)
+    target = prepared_target(guarded_database, "responses", "retained_inputs_20260905_01")
     engine = create_engine(target.migration_database_url)
     ids = {name: uuid4() for name in ("workspace", "experiment", "run", "analysis")}
-
-    def alembic(*arguments):
-        return subprocess.run([sys.executable, "-m", "alembic", *arguments], cwd=BACKEND_ROOT,
-                              env=target.child_environment(), capture_output=True, text=True, check=False)
-
     try:
-        previous = alembic("upgrade", "retained_inputs_20260905_01")
-        assert previous.returncode == 0, previous.stderr
         with engine.begin() as connection:
             connection.execute(text("INSERT INTO workspaces (id,slug,name) VALUES (:workspace,'responses','Upgrade')"), ids)
             connection.execute(text("INSERT INTO experiments (id,workspace_id,name,status,experiment_type) VALUES (:experiment,:workspace,'Historic','active','unknown')"), ids)
             connection.execute(text("INSERT INTO runs (id,workspace_id,experiment_id,name) VALUES (:run,:workspace,:experiment,'Run')"), ids)
             connection.execute(text("INSERT INTO analysis_runs (id,workspace_id,run_id,analysis_type,method_version) VALUES (:analysis,:workspace,:run,'growth_rate','legacy:v1')"), ids)
-        upgrade = alembic("upgrade", "head")
+        upgrade = _alembic(target, "upgrade", "head")
         assert upgrade.returncode == 0, upgrade.stderr
-        check = alembic("check")
+        check = _alembic(target, "check")
         assert check.returncode == 0, check.stdout + check.stderr
         with engine.connect() as connection:
             assert connection.execute(text("SELECT registration_id, control_revision FROM active_pilot_catalogue_plan")).all() == [(None, 0)]
