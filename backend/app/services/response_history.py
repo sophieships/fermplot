@@ -42,17 +42,7 @@ from app.schemas.retained_inputs import (
 from app.services.experiments import visible_experiment
 
 HISTORY_BYTES = 5 * 1024**2
-SCALAR_SCIENCE_FIELDS = frozenset(
-    "method outcome accounting value reason origin_ids tie_count time_hours "
-    "event_time_hours distance_hours evaluator_version fit".split()
-)
 SCALAR_METADATA_FIELDS = frozenset({"run_id", "implementation_digest"})
-HISTORY_SCIENCE_FIELDS = frozenset(
-    "spec scalar input_evidence output_unit units rate metric_id metric_name "
-    "acquisition acquisition_reason "
-    "eligible_acquisition_count output_unit_reason window selected_count resolver_exclusions "
-    "run_origin_ts_utc run_origin_kind".split()
-)
 
 
 def check_history_visibility(
@@ -272,8 +262,8 @@ def compare_response_history(
     """Compare exact science, preserving origins while separating execution/build identities."""
     sciences = [entry.science.model_dump(mode="json") for entry in (before, after)]
     for science in sciences:
-        science["scalar"] = {key: science["scalar"][key] for key in SCALAR_SCIENCE_FIELDS
-                             if key in science["scalar"]}
+        science["scalar"] = {key: value for key, value in science["scalar"].items()
+                             if key not in SCALAR_METADATA_FIELDS}
     scientific_changes = _changes(sciences[0], sciences[1], "/science")
     metadata_changes = (
         _changes(before.dependencies.model_dump(mode="json"),
