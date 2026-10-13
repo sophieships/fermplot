@@ -83,7 +83,7 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';

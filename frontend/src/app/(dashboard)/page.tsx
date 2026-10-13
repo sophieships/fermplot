@@ -20,18 +20,18 @@ import {
 import { IconCheck, IconEdit, IconRotateClockwise, IconX } from '@tabler/icons-react';
 import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { restrictToBounds } from '@/components/dashboard/drag-bounds';
-import { SortableWidget, WidgetDragPreview } from '@/components/dashboard/sortable-widget';
+import { restrictToBounds } from '@/features/dashboard/components/drag-bounds';
+import { SortableWidget, WidgetDragPreview } from '@/features/dashboard/components/sortable-widget';
 import {
   WIDGET_REGISTRY,
   WIDGET_WIDTH_CLASS,
   type WidgetId,
-} from '@/components/dashboard/widget-registry';
+} from '@/features/dashboard/components/widget-registry';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
-import { useDashboardLayout } from '@/hooks/use-dashboard-layout';
+import { useDashboardLayout } from '@/features/dashboard/hooks/use-dashboard-layout';
 
 export default function DashboardPage() {
   const {

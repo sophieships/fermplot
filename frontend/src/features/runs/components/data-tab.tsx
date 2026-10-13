@@ -43,8 +43,8 @@ import {
   DIAGNOSTIC_QUALITY_PARAM,
   type RunDataSelection,
 } from '@/features/runs/lib/run-data-query';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import {
-  assaySeriesForSnapshot,
   buildRunMetricPanels,
   runPanelGroups,
   formatHourRange,

@@ -7,7 +7,7 @@ import {
 import { MeasurementCategorySchema } from './metrics.schema';
 import { SampleReadSchema, AssayResultReadSchema } from './samples.schema';
 import { z } from 'zod';
-import { RunStatus } from '../../features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import {
   DatetimeSchema,
   DataRevisionSchema,

@@ -34,7 +34,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { usePendingAccessRequestCount } from '@/features/access-requests/hooks/use-access-requests';
+import { usePendingAccessRequestCount } from '@/hooks/use-pending-access-request-count';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { activeNavUrl } from '@/lib/nav-active';

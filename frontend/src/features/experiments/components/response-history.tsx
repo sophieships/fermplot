@@ -24,7 +24,7 @@ import type {
 } from '@/lib/validation/response-history.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { humanizeCode } from '@/lib/status';
-import { scalarDisplay } from '../lib/results-display';
+import { scalarDisplay } from '@/lib/results-display';
 import { designSelectClass } from '../lib/design-utils';
 
 export type ResponseHistoryTarget = {

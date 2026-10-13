@@ -1,7 +1,8 @@
 import { type Icon, IconCalendar, IconFlask, IconTag, IconTags } from '@tabler/icons-react';
 import { runStatusMeta } from '@/lib/status';
 import type { RunFacets } from '@/lib/validation/runs.schema';
-import { EMPTY_RUN_FILTERS, RunStatus, type RunsFilterState } from '../types';
+import { RunStatus } from '@/lib/run-status';
+import { EMPTY_RUN_FILTERS, type RunsFilterState } from '../types';
 import { experimentIdLabel } from './run-utils';
 
 export type FilterValueKind = 'status' | 'experiment' | 'date' | 'facet' | 'text';

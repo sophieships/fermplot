@@ -3,18 +3,14 @@
 import { IconColumns, IconFlask, IconWaveSine } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { formatUnitSymbol } from '@/lib/units';
+import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import {
   MAX_SUMMARY_COLUMNS,
   type RunSummaryAggregation,
   RunSummaryAggregationSchema,
 } from '@/lib/validation/runs.schema';
 import { AGGREGATION_LABEL, type MetricColumn, metricColumnKey } from '../lib/metric-columns';
-import {
-  groupMetricsByCategory,
-  metricNameWithoutUnit,
-  type PlottableMetric,
-} from '../lib/plottable-metrics';
+import { groupMetricsByCategory, type PlottableMetric } from '../lib/plottable-metrics';
 import { PickerList, type PickerItem } from './picker-list';
 
 function typeIcon(metric: PlottableMetric) {

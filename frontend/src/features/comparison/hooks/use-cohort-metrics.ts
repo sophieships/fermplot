@@ -1,7 +1,8 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { metricNameWithoutUnit, type PlottableMetric } from '@/features/runs/lib/plottable-metrics';
+import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
+import { metricNameWithoutUnit } from '@/lib/units';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { useCurrentUser } from '@/providers/auth-provider';
 

@@ -2,7 +2,7 @@ import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import type * as React from 'react';
 
-import type { RunStatus } from '@/features/runs/types';
+import type { RunStatus } from '@/lib/run-status';
 import { QUALITY_META, runStatusMeta, type StatusMeta } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import type { Quality } from '@/lib/validation/common.schema';

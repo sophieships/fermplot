@@ -2,7 +2,6 @@
 
 import dynamic from 'next/dynamic';
 import { useId } from 'react';
-import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import type { YAxisScale } from '@/components/charts/metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
@@ -13,17 +12,14 @@ import {
   SEGMENTED_CLASS,
   SEGMENTED_ITEM_CLASS,
 } from '@/features/runs/components/data-tab-controls';
-import {
-  assaySeriesForSnapshot,
-  buildRunMetricPanels,
-  runPanelGroups,
-} from '@/features/runs/lib/run-panel-data';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
+import { buildRunMetricPanels, runPanelGroups } from '@/features/runs/lib/run-panel-data';
 import {
   descriptorIdentity,
   seriesCanUseRunAnnotations,
   seriesCoordinateKey,
 } from '@/lib/series-identity';
-import { formatUnitSymbol } from '@/lib/units';
+import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type {
   RunDataResponse,

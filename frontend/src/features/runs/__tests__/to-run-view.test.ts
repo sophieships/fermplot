@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RunSummarySchema } from '@/lib/validation/runs.schema';
 import { toRunView } from '../runs-view';
-import { RunStatus } from '../types';
+import { RunStatus } from '@/lib/run-status';
 
 const BASE_SUMMARY = {
   id: 'run-1',

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnalyticsSummary } from '@/features/analytics/components/analytics-summary';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 import type {
   RunFacetField,

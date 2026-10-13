@@ -23,7 +23,7 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-vi.mock('@/features/access-requests/hooks/use-access-requests', () => ({
+vi.mock('@/hooks/use-pending-access-request-count', () => ({
   usePendingAccessRequestCount: (options: { enabled: boolean }) => {
     accessRequestMocks.usePendingAccessRequestCount(options);
     return accessRequestMocks.pendingCount;

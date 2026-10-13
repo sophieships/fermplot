@@ -29,7 +29,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { invalidateRunListings } from '../lib/run-listings';
 import { ARCHIVE_DENIED, RENAME_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
-import { RunStatus } from '../types';
+import { RunStatus } from '@/lib/run-status';
 
 interface RunActionsMenuProps {
   run: RunDetail;

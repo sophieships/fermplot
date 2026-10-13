@@ -3,7 +3,6 @@ import type {
   MetricPanelFlaggedPoint,
 } from '@/components/charts/metric-panel-option';
 import type { MetricHoverRow } from '@/features/runs/components/metric-hover-card';
-import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
 import { numericExtent } from '@/lib/numeric-extent';
 import {
@@ -13,7 +12,7 @@ import {
   seriesCoordinateLabel,
 } from '@/lib/series-identity';
 import { nearestTemporalObservation, temporalToleranceHours } from '@/lib/temporal-nearest';
-import { formatUnitSymbol } from '@/lib/units';
+import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
 import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';

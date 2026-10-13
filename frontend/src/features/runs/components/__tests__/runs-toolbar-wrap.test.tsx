@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { EMPTY_RUN_FILTERS, RunStatus, type RunsFilterState } from '../../types';
+import { RunStatus } from '@/lib/run-status';
+import { EMPTY_RUN_FILTERS, type RunsFilterState } from '../../types';
 import { FilterChipBar } from '../filter-chip-bar';
 import { SelectionToolbar } from '../selection-toolbar';
 

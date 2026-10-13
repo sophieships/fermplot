@@ -20,7 +20,8 @@ import {
 } from '../lib/metric-columns';
 import { hasActiveFilters as computeHasActiveFilters } from '../lib/run-filters';
 import type { RunsFilterState } from '../types';
-import { EMPTY_RUN_FILTERS, RunStatus } from '../types';
+import { RunStatus } from '@/lib/run-status';
+import { EMPTY_RUN_FILTERS } from '../types';
 
 export type RunSortState = { field: RunSortField; order: RunSortOrder } | null;
 

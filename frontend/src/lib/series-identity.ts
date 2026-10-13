@@ -89,3 +89,66 @@ export function seriesClockOriginMs(descriptor: SeriesDescriptor): number | null
 export function seriesCanUseRunAnnotations(descriptor: SeriesDescriptor): boolean {
   return descriptor.view.frame !== 'run_relative' || descriptor.view.run_origin_ts_utc !== null;
 }
+
+/**
+ * What tells two acquisitions of one metric apart in a panel title (#819). Recorded labels
+ * (instrument, channel, replicate) come first, but ingestion rarely records any, so the
+ * source kind separates an assay from an online series and unlabelled acquisitions of one
+ * kind are numbered in plot order. The acquisition id stays in the title tooltip only.
+ */
+export function acquisitionTitleSuffixes(
+  acquisitions: readonly SeriesDescriptor['acquisition'][]
+): string[] {
+  const kinds = new Set(acquisitions.map((acquisition) => acquisition.source_kind));
+  const bases = acquisitions.map((acquisition) =>
+    [
+      acquisition.instrument_label,
+      acquisition.channel_label,
+      acquisition.technical_replicate_label,
+      kinds.size > 1 ? (acquisition.source_kind === 'assay' ? 'assay' : 'online') : null,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  );
+  const shared = new Map<string, number>();
+  for (const base of bases) shared.set(base, (shared.get(base) ?? 0) + 1);
+  const ordinals = new Map<string, number>();
+  return bases.map((base) => {
+    if ((shared.get(base) ?? 0) < 2) return base;
+    const ordinal = (ordinals.get(base) ?? 0) + 1;
+    ordinals.set(base, ordinal);
+    return base ? `${base} ${ordinal}` : `acquisition ${ordinal}`;
+  });
+}
+
+/**
+ * The `acquisitionTitleSuffixes` suffix for each entry whose metric has more than one
+ * acquisition among the entries, and an empty string for the rest.
+ */
+export function acquisitionNameSuffixes(
+  entries: readonly { metricCode: string; descriptor: SeriesDescriptor }[]
+): string[] {
+  const byMetric = new Map<string, number[]>();
+  entries.forEach((entry, index) =>
+    byMetric.set(entry.metricCode, [...(byMetric.get(entry.metricCode) ?? []), index])
+  );
+  const suffixes = entries.map(() => '');
+  for (const indexes of byMetric.values()) {
+    const acquisitions = new Map(
+      indexes.map((index) => {
+        const acquisition = entries[index].descriptor.acquisition;
+        return [acquisition.id, acquisition] as const;
+      })
+    );
+    if (acquisitions.size < 2) continue;
+    const titles = acquisitionTitleSuffixes([...acquisitions.values()]);
+    const byId = new Map([...acquisitions.keys()].map((id, position) => [id, titles[position]]));
+    for (const index of indexes)
+      suffixes[index] = byId.get(entries[index].descriptor.acquisition.id) ?? '';
+  }
+  return suffixes;
+}
+
+export function withSuffix(name: string, suffix: string): string {
+  return suffix ? `${name} · ${suffix}` : name;
+}

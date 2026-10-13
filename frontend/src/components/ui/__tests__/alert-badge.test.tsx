@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Alert } from '@/components/ui/alert';
 import { QualityBadge, StatusBadge } from '@/components/ui/badge';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { QUALITY_META, RUN_STATUS_META } from '@/lib/status';
 
 afterEach(() => {

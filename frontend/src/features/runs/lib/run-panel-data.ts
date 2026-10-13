@@ -1,25 +1,25 @@
 import type { MetricPanelSpec } from '../components/metric-panel-grid';
 import { temporalToleranceHours } from '@/lib/temporal-nearest';
+import type { AssayOverlay } from '@/lib/assay-overlay';
 import {
-  descriptorIdentity,
-  seriesClockOriginMs,
+  acquisitionNameSuffixes,
   seriesCoordinateKey,
   seriesCoordinateLabel,
+  withSuffix,
 } from '@/lib/series-identity';
-import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
+import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import type {
-  MetricPanelAssayPoint,
   MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
 } from '@/components/charts/metric-panel-option';
 import { numericExtent } from '@/lib/numeric-extent';
 import { gapAwareSeries, type GapAwareSeries } from '@/lib/chart-rules';
-import { MS_PER_HOUR, sampleElapsedHours } from '@/lib/sample-elapsed-hours';
-import { formatUnitSymbol } from '@/lib/units';
+import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
+import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
 import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
-import { metricNameWithoutUnit, type PlottableMetric } from './plottable-metrics';
+import type { AssayResultRead } from '@/lib/validation/samples.schema';
+import type { PlottableMetric } from './plottable-metrics';
 
 export interface MetricCategoryEntry {
   code: string;
@@ -59,114 +59,6 @@ export function sharedXDomain(data: RunDataResponse): [number, number] | null {
       ? data.unified_time
       : data.variables.flatMap((variable) => variable.times);
   return numericExtent(times);
-}
-
-export interface AssaySeriesPoint extends MetricPanelAssayPoint {
-  observationOrigin: ObservationOrigin;
-  resultId: string;
-}
-
-export interface AssaySeries {
-  key: string;
-  descriptor: SeriesDescriptor;
-  metricCode: string;
-  metricName: string;
-  unit: string | null;
-  points: AssaySeriesPoint[];
-}
-
-export type AssayExclusionReason =
-  | 'unconvertible'
-  | 'identity_unresolved'
-  | 'no_numeric_value'
-  | 'no_sample_time';
-export interface AssayOverlayExclusion {
-  metricCode: string;
-  reason: AssayExclusionReason;
-  count: number;
-  unitSymbols: string[];
-}
-export interface AssayOverlay {
-  series: AssaySeries[];
-  excluded: AssayOverlayExclusion[];
-}
-
-export function assaySeriesForSnapshot(
-  results: readonly AssayResultRead[],
-  samples: readonly SampleRead[]
-): AssayOverlay {
-  const groups = new Map<string, AssaySeries>();
-  const excluded = new Map<string, AssayOverlayExclusion>();
-  const timesByOrigin = new Map<number | null, Map<string, number>>();
-  function exclude(result: AssayResultRead, reason: AssayExclusionReason) {
-    const key = JSON.stringify([result.metric_code, reason]);
-    const entry = excluded.get(key) ?? {
-      metricCode: result.metric_code,
-      reason,
-      count: 0,
-      unitSymbols: [],
-    };
-    entry.count += 1;
-    if (result.unit_symbol && !entry.unitSymbols.includes(result.unit_symbol))
-      entry.unitSymbols.push(result.unit_symbol);
-    excluded.set(key, entry);
-  }
-  for (const result of results) {
-    if (
-      !result.descriptor ||
-      !result.observation_origin ||
-      result.acquisition_id !== result.descriptor.acquisition.id
-    ) {
-      exclude(result, 'identity_unresolved');
-      continue;
-    }
-    if (result.canonical_status === 'unconvertible') {
-      exclude(result, 'unconvertible');
-      continue;
-    }
-    const value =
-      result.canonical_status === 'converted'
-        ? result.canonical_value_numeric
-        : result.value_numeric;
-    if (value == null || !Number.isFinite(value)) {
-      exclude(result, 'no_numeric_value');
-      continue;
-    }
-    const origin = seriesClockOriginMs(result.descriptor);
-    let times = timesByOrigin.get(origin);
-    if (!times) {
-      times = sampleElapsedHours(samples, origin);
-      timesByOrigin.set(origin, times);
-    }
-    const hours = times.get(result.sample_id);
-    if (hours == null) {
-      exclude(result, 'no_sample_time');
-      continue;
-    }
-    const key = descriptorIdentity(result.descriptor);
-    const group = groups.get(key) ?? {
-      key: `assay:${key}`,
-      descriptor: result.descriptor,
-      metricCode: result.metric_code,
-      metricName: metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol),
-      unit: result.descriptor.unit_symbol,
-      points: [],
-    };
-    group.points.push({
-      hours,
-      value,
-      unit: group.unit,
-      quality: result.quality,
-      ...(result.value_numeric == null
-        ? {}
-        : { reported: { value: result.value_numeric, unit: result.unit_symbol ?? null } }),
-      observationOrigin: result.observation_origin,
-      resultId: result.id,
-    });
-    groups.set(key, group);
-  }
-  for (const group of groups.values()) group.points.sort((left, right) => left.hours - right.hours);
-  return { series: [...groups.values()], excluded: [...excluded.values()] };
 }
 
 export function variablePoints(variable: RunDataVariable): [number, number | null][] {
@@ -246,69 +138,6 @@ export function productionBand(
   const to = phaseHours(phase.end_time_hours, phase.end_ts_utc, originMs);
   if (from === null || to === null || to <= from) return null;
   return { from, to };
-}
-
-/**
- * What tells two acquisitions of one metric apart in a panel title (#819). Recorded labels
- * (instrument, channel, replicate) come first, but ingestion rarely records any, so the
- * source kind separates an assay from an online series and unlabelled acquisitions of one
- * kind are numbered in plot order. The acquisition id stays in the title tooltip only.
- */
-export function acquisitionTitleSuffixes(
-  acquisitions: readonly SeriesDescriptor['acquisition'][]
-): string[] {
-  const kinds = new Set(acquisitions.map((acquisition) => acquisition.source_kind));
-  const bases = acquisitions.map((acquisition) =>
-    [
-      acquisition.instrument_label,
-      acquisition.channel_label,
-      acquisition.technical_replicate_label,
-      kinds.size > 1 ? (acquisition.source_kind === 'assay' ? 'assay' : 'online') : null,
-    ]
-      .filter(Boolean)
-      .join(' · ')
-  );
-  const shared = new Map<string, number>();
-  for (const base of bases) shared.set(base, (shared.get(base) ?? 0) + 1);
-  const ordinals = new Map<string, number>();
-  return bases.map((base) => {
-    if ((shared.get(base) ?? 0) < 2) return base;
-    const ordinal = (ordinals.get(base) ?? 0) + 1;
-    ordinals.set(base, ordinal);
-    return base ? `${base} ${ordinal}` : `acquisition ${ordinal}`;
-  });
-}
-
-/**
- * The `acquisitionTitleSuffixes` suffix for each entry whose metric has more than one
- * acquisition among the entries, and an empty string for the rest.
- */
-export function acquisitionNameSuffixes(
-  entries: readonly { metricCode: string; descriptor: SeriesDescriptor }[]
-): string[] {
-  const byMetric = new Map<string, number[]>();
-  entries.forEach((entry, index) =>
-    byMetric.set(entry.metricCode, [...(byMetric.get(entry.metricCode) ?? []), index])
-  );
-  const suffixes = entries.map(() => '');
-  for (const indexes of byMetric.values()) {
-    const acquisitions = new Map(
-      indexes.map((index) => {
-        const acquisition = entries[index].descriptor.acquisition;
-        return [acquisition.id, acquisition] as const;
-      })
-    );
-    if (acquisitions.size < 2) continue;
-    const titles = acquisitionTitleSuffixes([...acquisitions.values()]);
-    const byId = new Map([...acquisitions.keys()].map((id, position) => [id, titles[position]]));
-    for (const index of indexes)
-      suffixes[index] = byId.get(entries[index].descriptor.acquisition.id) ?? '';
-  }
-  return suffixes;
-}
-
-export function withSuffix(name: string, suffix: string): string {
-  return suffix ? `${name} · ${suffix}` : name;
 }
 
 export function buildRunMetricPanels(

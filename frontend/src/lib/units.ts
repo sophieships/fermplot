@@ -65,3 +65,15 @@ export function formatMetricLabel(
 
   return `${isOwnUnit && head ? head : name} (${suffix})`;
 }
+
+// Only an exact trailing unit is dropped, compared after `formatUnitSymbol` so `(C)` and
+// `°C` match; `Optical Density (600nm)` keeps its parenthesis.
+export function metricNameWithoutUnit(name: string, unit: string | null): string {
+  const symbol = formatUnitSymbol(unit);
+  if (!symbol) return name;
+  const trailing = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(name);
+  if (!trailing) return name;
+  if (formatUnitSymbol(trailing[2]) !== symbol) return name;
+  // A name that is only its unit strips to the empty string; the raw name at least identifies the curve.
+  return trailing[1] || name;
+}

@@ -16,7 +16,7 @@ import {
   sourceSummary,
 } from '../lib/preview-display';
 import { buildSpec, sameSpec, rateAuthoringError, type SpecDraft } from '../lib/response-drafts';
-import { REASON_LABELS, scalarDisplay } from '../lib/results-display';
+import { REASON_LABELS, scalarDisplay } from '@/lib/results-display';
 import { useSelectedResponseMetrics } from '../hooks/use-response-metrics';
 import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';

@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';

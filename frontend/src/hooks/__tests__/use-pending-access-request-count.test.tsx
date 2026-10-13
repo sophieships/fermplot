@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
-import { usePendingAccessRequestCount } from '../hooks/use-access-requests';
+import { usePendingAccessRequestCount } from '../use-pending-access-request-count';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/access-requests', () => ({

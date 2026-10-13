@@ -1,4 +1,4 @@
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import type { Quality } from '@/lib/validation/common.schema';
 
 /** `textClass`/`bgClass` name theme tokens, never a raw Tailwind palette colour. */

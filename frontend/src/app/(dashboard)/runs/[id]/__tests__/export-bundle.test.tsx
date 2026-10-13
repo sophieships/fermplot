@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { apiClient } from '@/lib/api/client';
 import { APIError, NetworkError, TimeoutError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';

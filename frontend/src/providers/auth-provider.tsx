@@ -28,6 +28,7 @@ import { logError } from '@/lib/error-utils';
 import { readStored, removeStored, writeStored } from '@/lib/storage';
 import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import type { UserRole } from '@/lib/validation/user.schema';
+import { workspaceSafeHref } from '@/lib/workspace-safe-href';
 
 interface CurrentUser {
   principal: Principal | null;
@@ -59,15 +60,6 @@ interface PendingScopeTransition {
 interface ObservedRoute {
   pathname: string;
   href: string;
-}
-
-function workspaceSafeHref(pathname: string): string | null {
-  if (pathname === '/experiments' || pathname.startsWith('/experiments/')) return '/experiments';
-  if (pathname === '/runs') return '/runs';
-  if (pathname.startsWith('/runs/')) return '/runs';
-  if (pathname === '/analytics/compare') return '/analytics/compare';
-  if (pathname === '/analytics') return '/analytics';
-  return null;
 }
 
 function RouteObserver({

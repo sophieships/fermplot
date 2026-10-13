@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';

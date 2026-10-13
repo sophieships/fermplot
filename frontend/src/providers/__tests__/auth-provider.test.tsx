@@ -285,8 +285,14 @@ describe('AuthProvider workspace resolution', () => {
     expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();
   });
 
-  it('keeps the old scope blocked until a safe route commits', async () => {
-    navigation.pathname = '/runs/old-workspace-run';
+  it.each([
+    ['/runs/old-workspace-run', '/runs'],
+    ['/boards/old-workspace-board', '/boards'],
+    ['/artifacts/old-workspace-artifact', '/artifacts'],
+    ['/reports/old-workspace-publication', '/reports'],
+    ['/experiments/old-workspace-experiment/imports', '/experiments'],
+  ])('keeps the old scope blocked until %s reaches %s', async (pathname, listRoute) => {
+    navigation.pathname = pathname;
     autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
@@ -297,7 +303,7 @@ describe('AuthProvider workspace resolution', () => {
 
     await user.click(screen.getByRole('button', { name: 'Select company' }));
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith(listRoute));
     expect(screen.getByTestId('switching')).toHaveTextContent('switching');
     expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
@@ -306,7 +312,7 @@ describe('AuthProvider workspace resolution', () => {
       companyId
     );
 
-    navigation.pathname = '/runs';
+    navigation.pathname = listRoute;
     rerender();
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();

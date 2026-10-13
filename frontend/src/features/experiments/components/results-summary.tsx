@@ -21,7 +21,7 @@ import {
   EXCLUSION_LABELS,
   exclusionEntries,
   SAMPLE_ROLE_LABELS,
-} from '../lib/results-display';
+} from '@/lib/results-display';
 
 const ResultsSummaryPlot = dynamic(
   () => import('./results-summary-plot').then((module) => module.ResultsSummaryPlot),

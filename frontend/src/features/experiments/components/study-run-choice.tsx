@@ -9,7 +9,7 @@ import { StatusBadge } from '@/components/ui/badge';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
 import type { RunSummary } from '@/lib/validation/runs.schema';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runBindingLabel } from '../lib/binding-drafts';
 import { DesignPageNav, DesignUnavailable } from './design-controls';

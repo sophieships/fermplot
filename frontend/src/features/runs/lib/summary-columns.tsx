@@ -9,7 +9,7 @@ import { AGGREGATION_LABEL, decimalsForColumn, type MetricColumn } from './metri
 import { metricColumnKey } from './metric-columns';
 import { metricColumnWidth } from './metric-column-width';
 import { summaryUnavailableLabel } from './summary-availability';
-import { RunStatus } from '../types';
+import { RunStatus } from '@/lib/run-status';
 import type { GroupedRow } from './grouping';
 import type { runsTableFeatures } from '../components/runs-table';
 

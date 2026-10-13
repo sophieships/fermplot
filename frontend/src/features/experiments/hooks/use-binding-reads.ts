@@ -5,7 +5,7 @@ import { experimentEtag } from '@/lib/api/entity-tag';
 import { experimentDesignAPI, type VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { RunStatus } from '@/features/runs/types';
+import { RunStatus } from '@/lib/run-status';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import { retryUnlessRefused } from '@/lib/query-client';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';

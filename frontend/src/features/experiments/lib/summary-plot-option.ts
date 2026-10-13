@@ -11,7 +11,7 @@ import type {
   SummaryRunContext,
 } from '@/lib/validation/study-summary.schema';
 import { factorUnitLabel, type FactorUnitLabels } from './factor-unit-label';
-import { blockLabel, SAMPLE_ROLE_LABELS } from './results-display';
+import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { countLabel } from '@/lib/count-label';
 
 const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'roundRect', 'pin'] as const;

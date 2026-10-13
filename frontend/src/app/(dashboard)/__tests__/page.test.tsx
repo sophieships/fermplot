@@ -7,7 +7,7 @@ import { toast } from '@/__tests__/toast-mock';
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-vi.mock('@/components/dashboard/widget-registry', () => {
+vi.mock('@/features/dashboard/components/widget-registry', () => {
   const stub = (label: string) => {
     function StubWidget() {
       return <div>{label}</div>;

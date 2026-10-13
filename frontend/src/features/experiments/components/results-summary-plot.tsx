@@ -13,7 +13,7 @@ import type {
   SummaryRunContext,
 } from '@/lib/validation/study-summary.schema';
 import type { FactorUnitLabels } from '../lib/factor-unit-label';
-import { blockLabel } from '../lib/results-display';
+import { blockLabel } from '@/lib/results-display';
 import {
   conditionText,
   conditionIdentity,
