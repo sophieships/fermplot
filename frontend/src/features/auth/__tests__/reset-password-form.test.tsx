@@ -1,13 +1,12 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
-import type { Principal } from '@/lib/validation/auth.schema';
-import { useCurrentUser } from '@/providers/auth-provider';
 import { INVALID_RESET_MESSAGE, ResetPasswordForm } from '../components/reset-password-form';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { mockCurrentUser, signIn, submitPasswords } from '@/__tests__/auth-form';
+import { principalFixture } from '@/__tests__/fixtures/principal';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { passwordResetPreview: vi.fn(), resetPassword: vi.fn() },
@@ -19,37 +18,17 @@ vi.mock('@/providers/auth-provider', () => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-const principal: Principal = {
-  id: '00000000-0000-0000-0000-000000000200',
-  display_name: 'Ada',
-  principal_type: 'user',
-  roles: ['admin'],
-  email: 'ada@example.com',
-  platform_roles: [],
-  workspaces: [],
-  active_workspace: null,
-  catalogue_stale: false,
-  demo: false,
-  example_workspace_id: null,
-  context_required: false,
-};
+const principal = principalFixture();
 
-const signIn = vi.fn();
 const STRONG = 'a-perfectly-long-password';
-
-async function setPasswords(password: string) {
-  await userEvent.type(screen.getByLabelText('Password'), password);
-  await userEvent.type(screen.getByLabelText('Confirm password'), password);
-  await userEvent.click(screen.getByRole('button', { name: 'Set new password and sign in' }));
-}
+const setPasswords = (password: string) =>
+  submitPasswords('Set new password and sign in', password);
 
 describe('ResetPasswordForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     navigation.search = 'token=abc.def';
-    vi.mocked(useCurrentUser).mockReturnValue({ signIn } as unknown as ReturnType<
-      typeof useCurrentUser
-    >);
+    mockCurrentUser();
     vi.mocked(authAPI.passwordResetPreview).mockResolvedValue({
       email: 'ada@example.com',
       display_name: 'Ada',

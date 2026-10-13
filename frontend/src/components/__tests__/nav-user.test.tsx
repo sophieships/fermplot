@@ -6,6 +6,7 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { toast } from '@/__tests__/toast-mock';
+import { principalFixture } from '@/__tests__/fixtures/principal';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
@@ -27,20 +28,12 @@ const companyWorkspace = {
 };
 
 function principal(email: string | null): Principal {
-  return {
-    id: '00000000-0000-0000-0000-000000000200',
+  return principalFixture({
     display_name: 'Developer',
-    principal_type: 'user',
-    roles: [],
     email,
-    platform_roles: [],
     workspaces: [workspace],
     active_workspace: workspace,
-    catalogue_stale: false,
-    demo: false,
-    example_workspace_id: null,
-    context_required: false,
-  };
+  });
 }
 
 function workspaceAdminPrincipal(): Principal {

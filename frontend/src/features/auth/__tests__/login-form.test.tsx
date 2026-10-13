@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError, ValidationError } from '@/lib/api/errors';
-import type { Principal } from '@/lib/validation/auth.schema';
-import { useCurrentUser } from '@/providers/auth-provider';
 import { LoginForm } from '../components/login-form';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
+import { principalFixture } from '@/__tests__/fixtures/principal';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { login: vi.fn(), demoAvailability: vi.fn() },
@@ -19,22 +19,7 @@ vi.mock('@/providers/auth-provider', () => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-const principal: Principal = {
-  id: '00000000-0000-0000-0000-000000000200',
-  display_name: 'Ada',
-  principal_type: 'user',
-  roles: [],
-  email: 'ada@example.com',
-  platform_roles: [],
-  workspaces: [],
-  active_workspace: null,
-  catalogue_stale: false,
-  demo: false,
-  example_workspace_id: null,
-  context_required: false,
-};
-
-const signIn = vi.fn();
+const principal = principalFixture();
 
 async function fillAndSubmit(email = 'ada@example.com', password = 'correct horse') {
   await userEvent.type(screen.getByLabelText('Email'), email);
@@ -46,10 +31,7 @@ describe('LoginForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(authAPI.demoAvailability).mockResolvedValue({ available: false });
-    vi.mocked(useCurrentUser).mockReturnValue({
-      signIn,
-      isAuthenticated: false,
-    } as unknown as ReturnType<typeof useCurrentUser>);
+    mockCurrentUser({ isAuthenticated: false });
   });
 
   afterEach(() => {
@@ -140,10 +122,7 @@ describe('LoginForm', () => {
 
   it('sends an already-signed-in visitor on to next', async () => {
     navigation.search = 'next=%2Fanalytics';
-    vi.mocked(useCurrentUser).mockReturnValue({
-      signIn,
-      isAuthenticated: true,
-    } as unknown as ReturnType<typeof useCurrentUser>);
+    mockCurrentUser({ isAuthenticated: true });
     render(<LoginForm />);
 
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/analytics'));
