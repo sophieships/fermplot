@@ -7,7 +7,6 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
-from starlette.requests import Request
 
 from app.api.endpoints.data import get_file_data, get_normalized_data
 from app.schemas.bioprocess import (
@@ -18,21 +17,6 @@ from app.schemas.bioprocess import (
 )
 
 NON_FINITE = [float("inf"), float("-inf"), float("nan")]
-
-
-def make_request(method: str = "GET", path: str = "/api/data/file-1") -> Request:
-    """Build a minimal Starlette request for rate-limited endpoint tests."""
-    scope = {
-        "type": "http",
-        "method": method,
-        "path": path,
-        "headers": [],
-        "query_string": b"",
-        "client": ("127.0.0.1", 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    return Request(scope)
 
 
 def measurement_rows_query(rows):
@@ -95,7 +79,7 @@ def normalized_db(rows):
     return db
 
 
-def test_get_file_data_filters_by_quality():
+def test_get_file_data_filters_by_quality(http_request):
     file_record = SimpleNamespace(
         id="file-1",
         filename="example.csv",
@@ -125,7 +109,7 @@ def test_get_file_data_filters_by_quality():
     db.query.side_effect = [file_query, measurement_query]
 
     result = get_file_data(
-        request=make_request(path="/api/data/file-1?quality=good"),
+        request=http_request(path="/api/data/file-1?quality=good"),
         file_id="7a1c0d4e-2b3f-4c5d-8e6f-901a2b3c4d5e",
         quality="good",
         actor=MagicMock(),
@@ -149,7 +133,7 @@ def test_get_file_data_filters_by_quality():
     ],
 )
 def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
-    unit_resolution, metadata
+    unit_resolution, metadata, http_request
 ):
     normalized_rows = [
         (
@@ -206,7 +190,7 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
     db = normalized_db(normalized_rows)
 
     result = get_normalized_data(
-        request=make_request(path="/api/data/normalized?run_id=run-1&quality=suspect"),
+        request=http_request(path="/api/data/normalized?run_id=run-1&quality=suspect"),
         run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
         quality="suspect",
         actor=MagicMock(),
@@ -226,12 +210,12 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
     assert flag.params == {"value": 7.5, "max": 5.0}
 
 
-def test_get_normalized_data_rejects_invalid_quality_filter():
+def test_get_normalized_data_rejects_invalid_quality_filter(http_request):
     db = MagicMock()
 
     with pytest.raises(HTTPException) as exc:
         get_normalized_data(
-            request=make_request(path="/api/data/normalized?run_id=run-1&quality=questionable"),
+            request=http_request(path="/api/data/normalized?run_id=run-1&quality=questionable"),
             run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
             quality="questionable",
             actor=MagicMock(),
@@ -241,7 +225,7 @@ def test_get_normalized_data_rejects_invalid_quality_filter():
     assert exc.value.status_code == 422
 
 
-def test_get_file_data_treats_stored_nan_as_no_reading():
+def test_get_file_data_treats_stored_nan_as_no_reading(http_request):
     file_query = MagicMock()
     file_query.filter.return_value.first.return_value = SimpleNamespace(
         filename="example.csv", upload_metadata={}
@@ -256,7 +240,7 @@ def test_get_file_data_treats_stored_nan_as_no_reading():
     db.query.side_effect = [file_query, measurement_rows_query(rows)]
 
     result = get_file_data(
-        request=make_request(),
+        request=http_request(path="/api/data/file-1"),
         file_id="7a1c0d4e-2b3f-4c5d-8e6f-901a2b3c4d5e",
         quality=None,
         actor=MagicMock(),
@@ -269,7 +253,7 @@ def test_get_file_data_treats_stored_nan_as_no_reading():
     ]
 
 
-def test_get_normalized_data_returns_stored_nan_value_as_null():
+def test_get_normalized_data_returns_stored_nan_value_as_null(http_request):
     db = normalized_db(
         [
             normalized_row(0.0, float("nan")),
@@ -279,7 +263,7 @@ def test_get_normalized_data_returns_stored_nan_value_as_null():
     )
 
     result = get_normalized_data(
-        request=make_request(path="/api/data/normalized?run_id=run-1"),
+        request=http_request(path="/api/data/normalized?run_id=run-1"),
         run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
         quality=None,
         actor=MagicMock(),

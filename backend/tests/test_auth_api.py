@@ -11,7 +11,6 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
-from starlette.requests import Request
 
 from app.core.auth import (
     DEV_PRINCIPAL_ID,
@@ -42,26 +41,10 @@ from app.main import app
 from app.models.domain import ServicePrincipal, User, UserRole, UserSession, Workspace, WorkspaceMembership
 
 
-def _make_request(
-    method: str = "GET",
-    path: str = "/api/auth/me",
-    cookies: dict[str, str] | None = None,
-) -> Request:
-    headers = []
-    if cookies:
-        cookie_header = "; ".join(f"{name}={value}" for name, value in cookies.items())
-        headers.append((b"cookie", cookie_header.encode()))
-    scope = {
-        "type": "http",
-        "method": method,
-        "path": path,
-        "headers": headers,
-        "query_string": b"",
-        "client": ("127.0.0.1", 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    return Request(scope)
+def _cookie_header(cookies: dict[str, str] | None) -> list[tuple[bytes, bytes]]:
+    if not cookies:
+        return []
+    return [(b"cookie", "; ".join(f"{name}={value}" for name, value in cookies.items()).encode())]
 
 
 def _make_db(
@@ -106,6 +89,7 @@ def test_require_auth_returns_service_principal(
     monkeypatch: pytest.MonkeyPatch,
     x_api_key: str | None,
     authorization: str | None,
+    http_request,
 ):
     api_key_hash = hashlib.sha256(b"service-key").hexdigest()
     service_principal = ServicePrincipal(
@@ -120,7 +104,7 @@ def test_require_auth_returns_service_principal(
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
     principal = require_auth(
-        request=_make_request(),
+        request=http_request(path="/api/auth/me"),
         x_api_key=x_api_key,
         authorization=authorization,
         db=_make_db(service_principal=service_principal, roles=["admin", "viewer"]),
@@ -137,6 +121,7 @@ def test_require_auth_returns_service_principal(
 
 def test_require_auth_returns_synthetic_principal_without_record(
     monkeypatch: pytest.MonkeyPatch,
+    http_request,
 ):
     api_key = "legacy-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
@@ -146,7 +131,7 @@ def test_require_auth_returns_synthetic_principal_without_record(
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
     principal = require_auth(
-        request=_make_request(),
+        request=http_request(path="/api/auth/me"),
         x_api_key=api_key,
         authorization=None,
         db=_make_db(),
@@ -159,6 +144,7 @@ def test_require_auth_returns_synthetic_principal_without_record(
 
 def test_require_auth_returns_503_on_principal_lookup_db_error(
     monkeypatch: pytest.MonkeyPatch,
+    http_request,
 ):
     api_key = "legacy-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
@@ -173,7 +159,7 @@ def test_require_auth_returns_503_on_principal_lookup_db_error(
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(),
+            request=http_request(path="/api/auth/me"),
             x_api_key=api_key,
             authorization=None,
             db=db,
@@ -218,6 +204,7 @@ def test_require_auth_rejects_an_unusable_api_key(
     monkeypatch: pytest.MonkeyPatch,
     x_api_key: str | None,
     detail: str,
+    http_request,
 ):
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("ENV", "production")
@@ -225,7 +212,7 @@ def test_require_auth_rejects_an_unusable_api_key(
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(),
+            request=http_request(path="/api/auth/me"),
             x_api_key=x_api_key,
             authorization=None,
             db=MagicMock(),
@@ -237,6 +224,7 @@ def test_require_auth_rejects_an_unusable_api_key(
 
 def test_require_auth_rejects_inactive_service_principal(
     monkeypatch: pytest.MonkeyPatch,
+    http_request,
 ):
     api_key = "service-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
@@ -253,7 +241,7 @@ def test_require_auth_rejects_inactive_service_principal(
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(),
+            request=http_request(path="/api/auth/me"),
             x_api_key=api_key,
             authorization=None,
             db=_make_db(service_principal=inactive_principal),
@@ -387,12 +375,14 @@ def _current_refresh_token(session: UserSession, *, ttl: timedelta | None = None
 
 
 @pytest.mark.parametrize("source", ["cookie", "bearer", "both"])
-def test_require_auth_resolves_the_session_credential(jwt_mode, source):
+def test_require_auth_resolves_the_session_credential(jwt_mode, source, http_request):
     user = _make_user()
     session_id = uuid4()
     token = issue_access_token(user.id, session_id=session_id)
     principal = require_auth(
-        request=_make_request(cookies={JWT_ACCESS_COOKIE: token} if source != "bearer" else {}),
+        request=http_request(
+            path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: token} if source != "bearer" else {})
+        ),
         x_api_key=None,
         authorization=None if source == "cookie" else f"Bearer {issue_access_token(uuid4()) if source == 'both' else token}",
         db=_credentials_db(user, roles=["scientist"]),
@@ -424,12 +414,14 @@ def test_require_auth_resolves_the_session_credential(jwt_mode, source):
         ),
     ],
 )
-def test_require_auth_rejects_an_unusable_session_token(jwt_mode, make_token, detail: str):
+def test_require_auth_rejects_an_unusable_session_token(
+    jwt_mode, make_token, detail: str, http_request
+):
     cookies = {JWT_ACCESS_COOKIE: make_token()} if make_token else None
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(cookies=cookies),
+            request=http_request(path="/api/auth/me", headers=_cookie_header(cookies)),
             x_api_key=None,
             authorization=None,
             db=MagicMock(),
@@ -440,10 +432,12 @@ def test_require_auth_rejects_an_unusable_session_token(jwt_mode, make_token, de
     assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
 
 
-def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode):
+def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode, http_request):
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
+            request=http_request(
+                path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())})
+            ),
             x_api_key=None,
             authorization=None,
             db=_credentials_db(None),
@@ -453,12 +447,14 @@ def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode):
     assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL
 
 
-def test_require_auth_rejects_a_deactivated_user(jwt_mode):
+def test_require_auth_rejects_a_deactivated_user(jwt_mode, http_request):
     user = _make_user(is_active=False)
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
+            request=http_request(
+                path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(user.id)})
+            ),
             x_api_key=None,
             authorization=None,
             db=_credentials_db(user),
@@ -469,13 +465,15 @@ def test_require_auth_rejects_a_deactivated_user(jwt_mode):
     assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
 
 
-def test_require_auth_reports_an_unreadable_identity_store(jwt_mode):
+def test_require_auth_reports_an_unreadable_identity_store(jwt_mode, http_request):
     db = MagicMock()
     db.query.side_effect = SQLAlchemyError("connection lost")
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
+            request=http_request(
+                path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())})
+            ),
             x_api_key=None,
             authorization=None,
             db=db,
@@ -484,7 +482,7 @@ def test_require_auth_reports_an_unreadable_identity_store(jwt_mode):
     assert exc_info.value.status_code == 503
 
 
-def test_require_auth_rejects_an_unsigned_token(jwt_mode):
+def test_require_auth_rejects_an_unsigned_token(jwt_mode, http_request):
     user = _make_user()
     unsigned = jwt.encode(
         {
@@ -500,7 +498,9 @@ def test_require_auth_rejects_an_unsigned_token(jwt_mode):
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(cookies={JWT_ACCESS_COOKIE: unsigned}),
+            request=http_request(
+                path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: unsigned})
+            ),
             x_api_key=None,
             authorization=None,
             db=_credentials_db(user),
@@ -1236,7 +1236,7 @@ def test_a_rejected_sign_in_body_does_not_echo_the_password(
     assert SIGN_IN_SECRET not in response.text
 
 
-def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.MonkeyPatch):
+def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.MonkeyPatch, http_request):
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -1250,7 +1250,7 @@ def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
-            request=_make_request(),
+            request=http_request(path="/api/auth/me"),
             x_api_key=None,
             authorization=None,
             db=_credentials_db(deactivated),

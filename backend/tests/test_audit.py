@@ -85,26 +85,20 @@ def audit_db(guarded_database, monkeypatch: pytest.MonkeyPatch):
         engine.dispose()
 
 
-def _make_request(
-    path: str = "/api/audit-logs",
-    *,
-    client_ip: str = "127.0.0.1",
-) -> Request:
-    scope = {
-        "type": "http",
-        "method": "GET",
-        "path": path,
-        "headers": [(b"user-agent", b"pytest-agent")],
-        "query_string": b"",
-        "client": (client_ip, 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    request = Request(scope)
-    request.state.request_id = str(uuid4())
-    request.state.client_ip = client_ip
-    request.state.user_agent = "pytest-agent"
-    return request
+@pytest.fixture
+def audit_request(http_request):
+    """Build GET requests carrying the request id the audit middleware assigns."""
+
+    def build(path: str = "/api/audit-logs", *, client_ip: str = "127.0.0.1") -> Request:
+        return http_request(
+            "GET",
+            path,
+            headers=[(b"user-agent", b"pytest-agent")],
+            client_ip=client_ip,
+            request_id=str(uuid4()),
+        )
+
+    return build
 
 
 def _ctx(actor: str = "svc-audit", request: Request | None = None) -> AuditContext:
@@ -266,9 +260,9 @@ def _temporary_app_role(audit_db: AuditDbHarness):
 
 
 @requires_guarded_postgres
-def test_log_event_creates_audit_log_row(audit_db):
+def test_log_event_creates_audit_log_row(audit_db, audit_request):
     with audit_db() as db:
-        request = _make_request()
+        request = audit_request()
         log_event(
             db,
             ctx=_ctx("svc-audit", request),
@@ -291,13 +285,13 @@ def test_log_event_creates_audit_log_row(audit_db):
 
 
 @requires_guarded_postgres
-def test_log_event_truncates_large_payloads(audit_db):
+def test_log_event_truncates_large_payloads(audit_db, audit_request):
     oversized = {"payload": "x" * (11 * 1024)}
 
     with audit_db() as db:
         log_event(
             db,
-            ctx=_ctx("svc-audit", _make_request()),
+            ctx=_ctx("svc-audit", audit_request()),
             action=AuditAction.UPDATE,
             target_type="metric",
             target_id="metric-1",
@@ -535,11 +529,11 @@ def test_verify_response_rejects_zero_row_ids(field_name: str):
 
 
 @requires_guarded_postgres
-def test_get_audit_logs_requires_admin_role(audit_db):
+def test_get_audit_logs_requires_admin_role(audit_db, audit_request):
     with audit_db() as db:
         with pytest.raises(HTTPException) as exc_info:
             get_audit_logs(
-                request=_make_request(),
+                request=audit_request(),
                 actor_filter=None,
                 action=None,
                 target_type=None,
@@ -557,7 +551,7 @@ def test_get_audit_logs_requires_admin_role(audit_db):
 
 
 @requires_guarded_postgres
-def test_get_audit_logs_returns_paginated_results(audit_db):
+def test_get_audit_logs_returns_paginated_results(audit_db, audit_request):
     base_time = datetime.now(timezone.utc).replace(day=10, hour=8, minute=0, second=0)
 
     with audit_db() as db:
@@ -576,7 +570,7 @@ def test_get_audit_logs_returns_paginated_results(audit_db):
         )
 
         result = get_audit_logs(
-            request=_make_request(),
+            request=audit_request(),
             actor_filter=None,
             action=None,
             target_type=None,
@@ -605,7 +599,7 @@ def test_get_audit_logs_returns_paginated_results(audit_db):
         pytest.param("target_type", "upload", "metric", "target_type", id="target_type"),
     ],
 )
-def test_get_audit_logs_filters_by_column(audit_db, column, matching, other, filter_arg):
+def test_get_audit_logs_filters_by_column(audit_db, column, matching, other, filter_arg, audit_request):
     filters = {
         "actor_filter": None,
         "action": None,
@@ -618,7 +612,7 @@ def test_get_audit_logs_filters_by_column(audit_db, column, matching, other, fil
         _insert_audit_log(db, target_id="2", **{column: other})
 
         result = get_audit_logs(
-            request=_make_request(),
+            request=audit_request(),
             target_id=None,
             from_date=None,
             to_date=None,
@@ -680,7 +674,7 @@ def test_get_audit_logs_rejects_invalid_filter_over_http(query: str):
 
 
 @requires_guarded_postgres
-def test_get_audit_logs_filters_by_date_range(audit_db):
+def test_get_audit_logs_filters_by_date_range(audit_db, audit_request):
     base_time = datetime.now(timezone.utc).replace(day=12, hour=9, minute=0, second=0)
 
     with audit_db() as db:
@@ -688,7 +682,7 @@ def test_get_audit_logs_filters_by_date_range(audit_db):
         _insert_audit_log(db, target_id="2", event_time=base_time + timedelta(hours=2))
 
         result = get_audit_logs(
-            request=_make_request(),
+            request=audit_request(),
             actor_filter=None,
             action=None,
             target_type=None,
@@ -708,7 +702,7 @@ def test_get_audit_logs_filters_by_date_range(audit_db):
 
 @requires_guarded_postgres
 @pytest.mark.asyncio
-async def test_get_audit_logs_csv_export(audit_db):
+async def test_get_audit_logs_csv_export(audit_db, audit_request):
     with audit_db() as db:
         _insert_audit_log(
             db,
@@ -719,7 +713,7 @@ async def test_get_audit_logs_csv_export(audit_db):
         )
 
         response = get_audit_logs(
-            request=_make_request(),
+            request=audit_request(),
             actor_filter=None,
             action=None,
             target_type=None,
@@ -740,13 +734,13 @@ async def test_get_audit_logs_csv_export(audit_db):
 
 
 @requires_guarded_postgres
-def test_verify_returns_valid_for_untampered_chain(audit_db):
+def test_verify_returns_valid_for_untampered_chain(audit_db, audit_request):
     with audit_db() as db:
         first = _insert_audit_log(db, target_id="1")
         second = _insert_audit_log(db, target_id="2")
 
         result = verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.11"),
+            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.11"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -760,10 +754,10 @@ def test_verify_returns_valid_for_untampered_chain(audit_db):
 
 
 @requires_guarded_postgres
-def test_verify_returns_valid_for_empty_table(audit_db):
+def test_verify_returns_valid_for_empty_table(audit_db, audit_request):
     with audit_db() as db:
         result = verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.12"),
+            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.12"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -776,7 +770,7 @@ def test_verify_returns_valid_for_empty_table(audit_db):
     assert result.last_id is None
 
 
-def test_verify_returns_500_when_verification_query_fails():
+def test_verify_returns_500_when_verification_query_fails(audit_request):
 
     class BrokenSession:
         def execute(self, *args, **kwargs):
@@ -786,7 +780,7 @@ def test_verify_returns_500_when_verification_query_fails():
 
     with pytest.raises(HTTPException) as exc_info:
         verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.13"),
+            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.13"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -809,7 +803,7 @@ def test_verification_error_detail_generic_fallback():
 
 @requires_guarded_postgres
 @pytest.mark.acceptance
-def test_verify_detects_tampered_payload(audit_db):
+def test_verify_detects_tampered_payload(audit_db, audit_request):
     with audit_db() as db:
         _insert_audit_log(db, target_id="1", after_json={"status": "a"})
         tampered = _insert_audit_log(db, target_id="2", after_json={"status": "b"})
@@ -828,7 +822,7 @@ def test_verify_detects_tampered_payload(audit_db):
         db.commit()
 
         result = verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.14"),
+            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.14"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -841,7 +835,7 @@ def test_verify_detects_tampered_payload(audit_db):
 
 
 @requires_guarded_postgres
-def test_verify_detects_broken_prev_hash_link(audit_db):
+def test_verify_detects_broken_prev_hash_link(audit_db, audit_request):
     with audit_db() as db:
         first = _insert_audit_log(db, target_id="1")
         _insert_audit_log(db, target_id="2")
@@ -860,7 +854,7 @@ def test_verify_detects_broken_prev_hash_link(audit_db):
         db.commit()
 
         result = verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.15"),
+            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.15"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -873,14 +867,14 @@ def test_verify_detects_broken_prev_hash_link(audit_db):
 
 
 @requires_guarded_postgres
-def test_verify_supports_from_id(audit_db):
+def test_verify_supports_from_id(audit_db, audit_request):
     with audit_db() as db:
         _insert_audit_log(db, target_id="1")
         second = _insert_audit_log(db, target_id="2")
         third = _insert_audit_log(db, target_id="3")
 
         result = verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.16"),
+            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.16"),
             from_id=second.id,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -894,13 +888,13 @@ def test_verify_supports_from_id(audit_db):
 
 
 @requires_guarded_postgres
-def test_verify_requires_admin_role(audit_db):
+def test_verify_requires_admin_role(audit_db, audit_request):
     with audit_db() as db:
         _insert_audit_log(db, target_id="1")
 
         with pytest.raises(HTTPException) as exc_info:
             verify_audit_logs(
-                request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.17"),
+                request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.17"),
                 from_id=None,
                 limit=1000,
                 actor=_make_principal(admin=False),

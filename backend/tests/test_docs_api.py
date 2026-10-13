@@ -9,7 +9,6 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 from sqlalchemy.pool import StaticPool
-from starlette.requests import Request
 
 from app.api.endpoints import docs
 from app.schemas.auth import Principal
@@ -23,21 +22,6 @@ def make_principal(display_name: str = "test-actor") -> Principal:
         principal_type="service",
         roles=["admin"],
     )
-
-
-def make_request(method: str = "POST", path: str = "/api/docs/build") -> Request:
-    """Build a minimal Starlette request for rate-limited endpoint tests."""
-    scope = {
-        "type": "http",
-        "method": method,
-        "path": path,
-        "headers": [],
-        "query_string": b"",
-        "client": ("127.0.0.1", 12345),
-        "server": ("testserver", 80),
-        "scheme": "http",
-    }
-    return Request(scope)
 
 
 def set_docs_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -62,9 +46,10 @@ class TestBuildDocumentation:
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        http_request,
     ) -> None:
         set_docs_paths(monkeypatch, tmp_path)
-        request = make_request()
+        request = http_request("POST", "/api/docs/build")
 
         with patch.object(
             docs.subprocess,
@@ -97,10 +82,11 @@ class TestBuildDocumentation:
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        http_request,
     ) -> None:
         set_docs_paths(monkeypatch, tmp_path)
         monkeypatch.setattr(docs, "DOCS_BUILD_OUTPUT_LIMIT", 80)
-        request = make_request()
+        request = http_request("POST", "/api/docs/build")
 
         leaked_path = docs.SPHINX_SOURCE_DIR / "conf.py"
         leaked_secret = "API_KEY=super-secret-token"
@@ -133,9 +119,10 @@ class TestBuildDocumentation:
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        http_request,
     ) -> None:
         set_docs_paths(monkeypatch, tmp_path)
-        request = make_request()
+        request = http_request("POST", "/api/docs/build")
 
         with patch.object(
             docs.subprocess,
@@ -152,7 +139,7 @@ class TestBuildDocumentation:
         assert exc_info.value.detail == "Documentation build timed out"
 
 
-def test_get_table_summary_quotes_table_identifiers(monkeypatch):
+def test_get_table_summary_quotes_table_identifiers(monkeypatch, http_request):
     table_name = "metrics; DROP TABLE runs--"
     engine = create_engine(
         "sqlite+pysqlite://",
@@ -167,7 +154,7 @@ def test_get_table_summary_quotes_table_identifiers(monkeypatch):
 
     try:
         result = docs.get_table_summary(
-            request=make_request(method="GET", path="/api/docs/schema/tables"),
+            request=http_request("GET", "/api/docs/schema/tables"),
             actor=make_principal("test"),
         )
     finally:
