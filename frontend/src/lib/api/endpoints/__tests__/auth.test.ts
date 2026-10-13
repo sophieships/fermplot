@@ -98,25 +98,6 @@ describe('authAPI', () => {
     expect(lastRequest().url).toBe('http://localhost:3100/api/auth/logout');
   });
 
-  it('parses a refreshed service principal with nullable email and no active workspace', async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({
-        ...principal,
-        principal_type: 'service',
-        email: null,
-        roles: ['custom-platform-role'],
-        platform_roles: ['custom-platform-role'],
-        workspaces: [],
-        active_workspace: null,
-      })
-    );
-
-    const result = await authAPI.refresh();
-
-    expect(lastRequest().url).toBe('http://localhost:3100/api/auth/refresh');
-    expect(result).toMatchObject({ id: principal.id, principal_type: 'service', email: null });
-  });
-
   it('rejects a login response with a malformed active workspace', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({

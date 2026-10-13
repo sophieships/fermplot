@@ -72,15 +72,6 @@ export const metricMappingsAPI = {
       schema: MetricMappingListResponseSchema,
     }),
 
-  listForDataSource: (dataSourceId: string, params?: MetricMappingListParams) =>
-    apiClient.get<MetricMappingListResponse>(
-      `/data-sources/${encodeURIComponent(dataSourceId)}/metric-mappings`,
-      {
-        params: params as Record<string, string | number | boolean>,
-        schema: MetricMappingListResponseSchema,
-      }
-    ),
-
   update: (mappingId: string, body: MetricMappingUpdateBody) =>
     apiClient.patch<MetricMapping>(`/metric-mappings/${encodeURIComponent(mappingId)}`, body, {
       schema: MetricMappingSchema,

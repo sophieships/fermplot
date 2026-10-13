@@ -15,8 +15,6 @@ import {
   TemplateBindingsSchema,
   type TemplatePreviewRead,
   TemplatePreviewReadSchema,
-  type TemplateRead,
-  TemplateReadSchema,
   type TemplatesRead,
   TemplatesReadSchema,
 } from '@/lib/validation/artifact-templates.schema';
@@ -94,13 +92,6 @@ export const templatesAPI = {
       ...config,
       cache: 'no-store',
       schema: TemplatesReadSchema,
-    }),
-
-  get: (key: string, config: RequestConfig = {}) =>
-    apiClient.get<TemplateRead>(`/templates/${encodeURIComponent(key)}`, {
-      ...config,
-      cache: 'no-store',
-      schema: TemplateReadSchema,
     }),
 
   preview: async (key: string, bindings: TemplateBindings, config: RequestConfig = {}) =>

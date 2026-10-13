@@ -68,13 +68,6 @@ describe('analysis API client', () => {
       expected: { analysis_runs: [{ id: analysisRunId }] },
     },
     {
-      reads: 'one analysis run',
-      body: analysisRunResponse,
-      request: () => analysisAPI.get(analysisRunId),
-      url: `http://localhost:3100/api/analysis-runs/${analysisRunId}`,
-      expected: { analysis_type: 'growth_rate' },
-    },
-    {
       reads: 'derived metrics for a run under a quality filter',
       body: {
         run_id: runId,

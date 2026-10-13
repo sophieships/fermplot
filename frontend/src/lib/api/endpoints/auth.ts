@@ -65,12 +65,6 @@ export const authAPI = {
 
   logout: () => apiClient.post<null>('/auth/logout', undefined, noWorkspace),
 
-  refresh: () =>
-    apiClient.post<Principal>('/auth/refresh', undefined, {
-      ...noWorkspace,
-      schema: PrincipalSchema,
-    }),
-
   requestAccess: (data: RequestAccess) =>
     apiClient.post('/auth/request-access', parseRequest(RequestAccessSchema, data), {
       ...noWorkspace,

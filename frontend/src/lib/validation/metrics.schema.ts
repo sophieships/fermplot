@@ -65,20 +65,8 @@ export const MetricListResponseSchema = z.preprocess(
   MetricListResponseBaseSchema
 );
 
-const AmbiguousMetricSchema = z.object({
-  selected: MetricSchema,
-  candidates: z.array(MetricSchema),
-});
-
-export const MetricResolveResponseSchema = z.object({
-  resolved: z.record(z.string(), MetricSchema),
-  unresolved: z.array(z.string()),
-  ambiguous: z.record(z.string(), AmbiguousMetricSchema),
-});
-
 export type MeasurementCategory = z.infer<typeof MeasurementCategorySchema>;
 export type SubMetric = z.infer<typeof SubMetricSchema>;
 export type Metric = z.infer<typeof MetricSchema>;
 export type MetricListItem = z.infer<typeof MetricListItemSchema>;
 export type MetricListResponse = z.infer<typeof MetricListResponseSchema>;
-export type MetricResolveResponse = z.infer<typeof MetricResolveResponseSchema>;
