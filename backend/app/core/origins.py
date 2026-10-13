@@ -7,13 +7,10 @@
 
 from __future__ import annotations
 
-import logging
 import os
 from urllib.parse import urlsplit
 
-from fastapi import HTTPException, Request, status
-
-logger = logging.getLogger(__name__)
+from fastapi import Request
 
 ALLOWED_ORIGINS_ENV = "ALLOWED_ORIGINS"
 DEFAULT_ALLOWED_ORIGINS = "http://localhost:3100"
@@ -104,22 +101,3 @@ def untrusted_origin_reason(request: Request) -> str | None:
     if origin in trusted:
         return None
     return f"cross-origin request from origin {origin}"
-
-
-def require_trusted_origin(request: Request) -> None:
-    """Refuse a cross-origin browser request as an explicit route dependency.
-
-    ``TrustedOriginMiddleware`` already covers every unsafe method; this is for a route
-    that mutates on a safe method, which the middleware cannot know about.
-
-    Raises:
-        HTTPException: 403 ``untrusted_origin``.
-    """
-    reason = untrusted_origin_reason(request)
-    if reason is None:
-        return
-    logger.warning("Refused a request to %s: %s", request.url.path, reason)
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=UNTRUSTED_ORIGIN_DETAIL,
-    )
