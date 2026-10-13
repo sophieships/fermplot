@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import get_args
 from unittest.mock import MagicMock
@@ -12,7 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, select, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
@@ -32,6 +30,7 @@ from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
 from app.services.run_discovery import RunDiscoveryFilters, run_discovery_filters
 from tests.factories.run_discovery import create_run_discovery_fixture
+from tests.database_synchronization import _count_statements
 
 
 def _filters(**overrides) -> RunDiscoveryFilters:
@@ -234,20 +233,6 @@ def test_model_summary_treats_malformed_discovery_values_as_missing():
     assert summary.scale_l is None
     assert summary.seed is None
     assert summary.tags is None
-
-
-@contextmanager
-def _count_statements(engine) -> Iterator[list[str]]:
-    statements: list[str] = []
-
-    def record_statement(_connection, _cursor, statement, _parameters, _context, _executemany):
-        statements.append(statement)
-
-    event.listen(engine, "before_cursor_execute", record_statement)
-    try:
-        yield statements
-    finally:
-        event.remove(engine, "before_cursor_execute", record_statement)
 
 
 @pytest.mark.integration

@@ -1,9 +1,10 @@
-"""Observe PostgreSQL lock contention before releasing a test's blocking transaction."""
+"""Observe PostgreSQL lock contention and the statements a test sends."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from time import monotonic, sleep
 
-from sqlalchemy import TextClause, text
+from sqlalchemy import TextClause, event, text
 from sqlalchemy.orm import Session
 
 
@@ -57,3 +58,18 @@ def _wait_for_waiters(
     while session.scalar(query, params) < minimum_waiters:
         assert monotonic() < deadline, failure
         sleep(0.01)
+
+
+@contextmanager
+def _count_statements(engine) -> Iterator[list[str]]:
+    """Collect the SQL each cursor on `engine` executes while the block runs."""
+    statements: list[str] = []
+
+    def record(_connection, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, "before_cursor_execute", record)

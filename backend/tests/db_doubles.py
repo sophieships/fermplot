@@ -7,6 +7,8 @@ the opposite and use `identity_doubles.FakeQuery`, which evaluates every criteri
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -108,6 +110,60 @@ class _NoopTransaction:
         return False
 
 
+class FakePipeline:
+    """Ingestion pipeline double that records reprocess calls and completes the job."""
+
+    calls = []
+    should_fail = False
+    replay_summary = {"replayed_action_ids": [], "orphaned_action_ids": []}
+
+    @classmethod
+    def reset(cls):
+        """Forget recorded calls and restore the succeeding, empty-replay defaults."""
+        cls.calls = []
+        cls.should_fail = False
+        cls.replay_summary = {"replayed_action_ids": [], "orphaned_action_ids": []}
+
+    def __init__(self, db, workspace_id=None, **kwargs):
+        self.db = db
+        self.workspace_id = workspace_id
+
+    def reprocess(
+        self,
+        data_source_id,
+        actor,
+        ctx=None,
+        job=None,
+        workspace_id=None,
+    ):
+        FakePipeline.calls.append(
+            {
+                "data_source_id": data_source_id,
+                "actor": actor,
+                "ctx": ctx,
+                "job": job,
+                "workspace_id": workspace_id,
+            }
+        )
+        if FakePipeline.should_fail:
+            raise RuntimeError("source file missing")
+        if job is not None:
+            job.status = "completed"
+            job.current_step = "curate"
+            job.error_message = None
+            details = dict(job.step_details or {})
+            details["curation_replay"] = dict(FakePipeline.replay_summary)
+            job.step_details = details
+            return job
+        return SimpleNamespace(
+            id=uuid4(),
+            data_source_id=UUID(str(data_source_id)),
+            status="completed",
+            current_step="curate",
+            error_message=None,
+        )
+
+
 class FakeRemapSession:
     """Session double over the rows a metric remap reads and writes."""
 
@@ -186,3 +242,105 @@ class FakeRemapSession:
 
     def begin_nested(self):
         return _NoopTransaction()
+
+
+class FakeLeaseQuery:
+    """Ingestion job query that hands out pending jobs and updates running ones."""
+
+    def __init__(self, jobs):
+        self.jobs = jobs
+        self.skip_locked = False
+
+    def filter(self, *args, **kwargs):
+        return self
+
+    def order_by(self, *args, **kwargs):
+        return self
+
+    def with_for_update(self, *, skip_locked=False, **kwargs):
+        self.skip_locked = skip_locked
+        return self
+
+    def first(self):
+        return next((job for job in self.jobs if job.status == "pending"), None)
+
+    def all(self):
+        return [job for job in self.jobs if job.status == "running"]
+
+    def update(self, values, *, synchronize_session=False):
+        updated = 0
+        for job in self.jobs:
+            if job.status != "running":
+                continue
+            for key, value in values.items():
+                setattr(job, key, value)
+            updated += 1
+        return updated
+
+
+class FakeLeaseResult:
+    """Statement result reporting how many rows the lease fence matched."""
+
+    def __init__(self, rowcount):
+        self.rowcount = rowcount
+
+
+class FakeLeaseDB:
+    """An in-memory session whose `execute` answers the lease fence.
+
+    `fence_matches` stands in for what PostgreSQL would report; the predicate
+    itself is proven in tests/test_ingestion_worker_lease.py.
+    """
+
+    def __init__(self):
+        self.jobs = []
+        self.query_obj = FakeLeaseQuery(self.jobs)
+        self.flushed = 0
+        self.commits = 0
+        self.rollbacks = 0
+        self.closed = False
+        self.fence_matches = True
+
+    def add(self, obj):
+        if isinstance(obj, IngestionJob):
+            self.jobs.append(obj)
+
+    def flush(self):
+        self.flushed += 1
+        for job in self.jobs:
+            if job.id is None:
+                job.id = uuid4()
+            if job.created_at is None:
+                job.created_at = datetime.now(timezone.utc)
+            if job.updated_at is None:
+                job.updated_at = datetime.now(timezone.utc)
+            if job.available_at is None:
+                job.available_at = datetime.now(timezone.utc)
+            if job.max_attempts is None:
+                job.max_attempts = 5
+            if job.terminal_failure is None:
+                job.terminal_failure = False
+
+    def query(self, model):
+        assert model is IngestionJob
+        return self.query_obj
+
+    def get(self, model, identifier):
+        if model is IngestionJob:
+            return next((job for job in self.jobs if job.id == identifier), None)
+        return None
+
+    def commit(self):
+        self.commits += 1
+
+    def rollback(self):
+        self.rollbacks += 1
+
+    def close(self):
+        self.closed = True
+
+    def expunge(self, obj):
+        pass
+
+    def execute(self, statement, params=None):
+        return FakeLeaseResult(1 if self.fence_matches else 0)

@@ -1,8 +1,6 @@
 """Integration tests for the staged ingestion pipeline on mocked DB sessions."""
 
-import tempfile
 from datetime import datetime, timezone
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -18,17 +16,10 @@ from app.models.domain import (
 from app.services.ingestion_pipeline import IngestionPipeline
 
 
-def _write_csv(df: pd.DataFrame) -> str:
-    tmpdir = tempfile.mkdtemp()
-    p = Path(tmpdir) / "test.csv"
-    df.to_csv(p, index=False)
-    return str(p)
-
-
 class TestFullPipelineFlow:
     """Test the complete pipeline from run() through all 5 steps."""
 
-    def test_run_creates_job_and_completes(self):
+    def test_run_creates_job_and_completes(self, write_csv):
         ds_id = uuid4()
         run_id = uuid4()
 
@@ -64,7 +55,7 @@ class TestFullPipelineFlow:
         db.add.side_effect = track_add
 
         df = pd.DataFrame({"Time (h)": [0.0, 1.0], "OD 600": [0.1, 0.5]})
-        file_path = _write_csv(df)
+        file_path = write_csv(df)
 
         pipeline = IngestionPipeline(db)
 
@@ -186,7 +177,7 @@ class TestFullPipelineFlow:
 class TestParseToRawIntegration:
     """Test parse_to_raw via the pipeline's parse step."""
 
-    def test_parse_produces_expected_raw_fields(self):
+    def test_parse_produces_expected_raw_fields(self, write_csv):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         source = DataSource(id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID, run_id=uuid4(),
@@ -201,7 +192,7 @@ class TestParseToRawIntegration:
                 "Temperature (°C)": [25.0, 26.5, 27.0],
             }
         )
-        file_path = _write_csv(df)
+        file_path = write_csv(df)
 
         batches: list[list] = []
         with patch(
@@ -222,7 +213,7 @@ class TestParseToRawIntegration:
 class TestParseCsvProcessorMethod:
     """Test parse_to_raw on CSVProcessor directly."""
 
-    def test_parse_to_raw_basic(self):
+    def test_parse_to_raw_basic(self, write_csv):
         from app.core.csv_processor import CSVProcessor
 
         df = pd.DataFrame(
@@ -231,7 +222,7 @@ class TestParseCsvProcessorMethod:
                 "pH": [7.0, 6.8],
             }
         )
-        file_path = _write_csv(df)
+        file_path = write_csv(df)
 
         processor = CSVProcessor(db=None, require_db=False)
         result = processor.parse_to_raw(file_path)
@@ -253,7 +244,7 @@ class TestParseCsvProcessorMethod:
         assert "time_hours" in rec
         assert "row_index" in rec
 
-    def test_parse_to_raw_multiple_time_groups(self):
+    def test_parse_to_raw_multiple_time_groups(self, write_csv):
         from app.core.csv_processor import CSVProcessor
 
         df = pd.DataFrame(
@@ -265,7 +256,7 @@ class TestParseCsvProcessorMethod:
             }
         )
         df.columns = ["Time (h)", "OD 600", "Time (h)", "DO (%)"]
-        file_path = _write_csv(df)
+        file_path = write_csv(df)
 
         processor = CSVProcessor(db=None, require_db=False)
         result = processor.parse_to_raw(file_path)
@@ -277,7 +268,7 @@ class TestParseCsvProcessorMethod:
         assert "OD 600" in columns
         assert "DO (%)" in columns
 
-    def test_parse_to_raw_timestamp_columns(self):
+    def test_parse_to_raw_timestamp_columns(self, write_csv):
         from app.core.csv_processor import CSVProcessor
 
         df = pd.DataFrame(
@@ -289,7 +280,7 @@ class TestParseCsvProcessorMethod:
                 "Glucose (g/L)": [10.0, 8.5],
             }
         )
-        file_path = _write_csv(df)
+        file_path = write_csv(df)
 
         processor = CSVProcessor(db=None, require_db=False)
         result = processor.parse_to_raw(file_path)
@@ -300,11 +291,11 @@ class TestParseCsvProcessorMethod:
         hours = sorted(r["time_hours"] for r in result["raw_records"])
         assert hours == [0.0, 2.0]
 
-    def test_parse_to_raw_no_time_columns(self):
+    def test_parse_to_raw_no_time_columns(self, write_csv):
         from app.core.csv_processor import CSVProcessor
 
         df = pd.DataFrame({"A": [1, 2], "B": [3, 4]})
-        file_path = _write_csv(df)
+        file_path = write_csv(df)
 
         processor = CSVProcessor(db=None, require_db=False)
         result = processor.parse_to_raw(file_path)

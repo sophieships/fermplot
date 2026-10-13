@@ -8,24 +8,13 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
-from app.db.test_database import reset_test_database
-from tests.migration_fixtures import _alembic, migrated_engine as migrated_engine
+from tests.migration_fixtures import _alembic, _prepared_target, migrated_engine as migrated_engine
 
 PREVIOUS_REVISION = "delegated_tokens_20260906_01"
 SCREENING_REVISION = "screening_imports_20260906_01"
 
 WORKSPACE = "00000000-0000-4000-8000-000000000099"
 RUN = "68900000-0000-4000-8000-0000000000c1"
-
-
-def _prepared_target(guarded_database, suffix: str):
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_{suffix}"
-    )
-    reset_test_database(target)
-    previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
-    assert previous.returncode == 0, previous.stderr
-    return target
 
 
 def _seed(connection) -> dict[str, str]:
@@ -69,7 +58,7 @@ def _seed(connection) -> dict[str, str]:
 def test_a_populated_upgrade_preserves_rows_and_declares_nothing_it_cannot_know(
     guarded_database,
 ):
-    target = _prepared_target(guarded_database, "screening_upgrade")
+    target = _prepared_target(guarded_database, "screening_upgrade", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
         with engine.begin() as connection:
@@ -207,7 +196,7 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(migrated_e
 
 @pytest.mark.integration
 def test_screening_downgrade_preserves_admission_audit(guarded_database):
-    target = _prepared_target(guarded_database, "screening_down")
+    target = _prepared_target(guarded_database, "screening_down", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
         up = _alembic(target, "upgrade", SCREENING_REVISION)

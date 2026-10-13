@@ -10,13 +10,13 @@ import psycopg
 import pytest
 from sqlalchemy import create_engine
 
-from app.models.domain import IngestionJob
 from app.services.attempt_lease import AttemptLease, LeaseLostError
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
 from app.workers import ingestion as ingestion_module
 from app.workers import retry_policy as retry_policy_module
 from app.workers.retry_policy import RetryPolicy
+from tests.db_doubles import FakeLeaseDB
 from app.workers.ingestion import (
     WORKER_FATAL_EXIT_CODE,
     IngestionQueueWakeup,
@@ -25,104 +25,6 @@ from app.workers.ingestion import (
     enqueue_reprocess_job,
     listener_dsn,
 )
-
-
-class _FakeQuery:
-    def __init__(self, jobs):
-        self.jobs = jobs
-        self.skip_locked = False
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def with_for_update(self, *, skip_locked=False, **kwargs):
-        self.skip_locked = skip_locked
-        return self
-
-    def first(self):
-        return next((job for job in self.jobs if job.status == "pending"), None)
-
-    def all(self):
-        return [job for job in self.jobs if job.status == "running"]
-
-    def update(self, values, *, synchronize_session=False):
-        updated = 0
-        for job in self.jobs:
-            if job.status != "running":
-                continue
-            for key, value in values.items():
-                setattr(job, key, value)
-            updated += 1
-        return updated
-
-
-class _FakeResult:
-    def __init__(self, rowcount):
-        self.rowcount = rowcount
-
-
-class _FakeDB:
-    """An in-memory session whose `execute` answers the lease fence.
-
-    `fence_matches` stands in for what PostgreSQL would report; the predicate
-    itself is proven in tests/test_ingestion_worker_lease.py.
-    """
-
-    def __init__(self):
-        self.jobs = []
-        self.query_obj = _FakeQuery(self.jobs)
-        self.flushed = 0
-        self.commits = 0
-        self.rollbacks = 0
-        self.closed = False
-        self.fence_matches = True
-
-    def add(self, obj):
-        if isinstance(obj, IngestionJob):
-            self.jobs.append(obj)
-
-    def flush(self):
-        self.flushed += 1
-        for job in self.jobs:
-            if job.id is None:
-                job.id = uuid4()
-            if job.created_at is None:
-                job.created_at = datetime.now(timezone.utc)
-            if job.updated_at is None:
-                job.updated_at = datetime.now(timezone.utc)
-            if job.available_at is None:
-                job.available_at = datetime.now(timezone.utc)
-            if job.max_attempts is None:
-                job.max_attempts = 5
-            if job.terminal_failure is None:
-                job.terminal_failure = False
-
-    def query(self, model):
-        assert model is IngestionJob
-        return self.query_obj
-
-    def get(self, model, identifier):
-        if model is IngestionJob:
-            return next((job for job in self.jobs if job.id == identifier), None)
-        return None
-
-    def commit(self):
-        self.commits += 1
-
-    def rollback(self):
-        self.rollbacks += 1
-
-    def close(self):
-        self.closed = True
-
-    def expunge(self, obj):
-        pass
-
-    def execute(self, statement, params=None):
-        return _FakeResult(1 if self.fence_matches else 0)
 
 
 class _RecordingPipeline:
@@ -162,7 +64,7 @@ def _reset_pipeline():
 
 
 def test_worker_claims_and_runs_queued_ingestion_job():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_ingestion_job(
         db,
         file_path="/tmp/source.csv",
@@ -186,7 +88,7 @@ def test_worker_claims_and_runs_queued_ingestion_job():
 
 
 def test_worker_claims_and_runs_queued_reprocess_job():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(
         db,
         data_source_id=str(uuid4()),
@@ -202,7 +104,7 @@ def test_worker_claims_and_runs_queued_reprocess_job():
 
 
 def test_worker_loop_preserves_queued_actor():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(
         db,
         data_source_id=str(uuid4()),
@@ -216,7 +118,7 @@ def test_worker_loop_preserves_queued_actor():
 
 
 def test_run_job_preserves_supplied_audit_context():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     ctx = AuditContext(actor_name="curator", source="api", request_id="request-1")
 
@@ -226,7 +128,7 @@ def test_run_job_preserves_supplied_audit_context():
 
 
 def test_worker_records_structured_failure_detail():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_ingestion_job(
         db,
         file_path="/tmp/source.csv",
@@ -269,7 +171,7 @@ class _BuggyPipeline(_RecordingPipeline):
 
 
 def test_a_bug_is_retried_to_the_ceiling_then_exhausted():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_ingestion_job(
         db,
         file_path="/tmp/source.csv",
@@ -296,7 +198,7 @@ def test_a_bug_is_retried_to_the_ceiling_then_exhausted():
 
 
 def test_a_tighter_policy_ceiling_dead_letters_before_the_job_ceiling(monkeypatch):
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_ingestion_job(
         db,
         file_path="/tmp/source.csv",
@@ -331,7 +233,7 @@ def test_a_tighter_policy_ceiling_dead_letters_before_the_job_ceiling(monkeypatc
 
 
 def test_worker_records_payload_parse_failure_detail():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.step_details = {"worker": {"kind": "nonsense"}}
 
@@ -359,7 +261,7 @@ def test_worker_records_payload_parse_failure_detail():
 
 
 def test_a_previous_attempts_code_does_not_decide_this_attempt():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.step_details = {"worker": {"kind": "not_a_kind"}}
     # A transient predecessor. The claim clears it, so this attempt cannot fail
@@ -380,7 +282,7 @@ def test_a_previous_attempts_code_does_not_decide_this_attempt():
 
 
 def test_direct_job_execution_records_attempt():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
 
     result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(
@@ -396,7 +298,7 @@ def test_direct_job_execution_records_attempt():
 
 
 def test_failed_job_retry_records_new_attempt():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.status = "failed"
     job.job_attempt = 1
@@ -412,7 +314,7 @@ def test_failed_job_retry_records_new_attempt():
 
 
 def test_completed_job_retry_is_idempotent():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.status = "completed"
 
@@ -423,7 +325,7 @@ def test_completed_job_retry_is_idempotent():
 
 
 def test_a_lost_fence_stops_the_attempt_before_it_commits():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     db.fence_matches = False
     worker = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-a")
@@ -447,7 +349,7 @@ def test_a_lost_fence_stops_the_attempt_before_it_commits():
 
 
 def test_second_worker_cannot_claim_an_active_lease():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     first = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-a")
     second = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-b")
@@ -461,7 +363,7 @@ def test_second_worker_cannot_claim_an_active_lease():
 
 
 def test_live_worker_heartbeats_through_an_independent_session():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
     worker = IngestionWorker(
@@ -483,7 +385,7 @@ def test_live_worker_heartbeats_through_an_independent_session():
 
 
 def test_expired_lease_is_requeued_with_backoff():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
     job.status = "running"
@@ -502,7 +404,7 @@ def test_expired_lease_is_requeued_with_backoff():
 
 
 def test_exhausted_lease_is_dead_lettered():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
     job.status = "running"
@@ -517,7 +419,7 @@ def test_exhausted_lease_is_dead_lettered():
 
 
 def test_operator_retry_resets_the_same_generation():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.status = "dead_letter"
     job.job_attempt = 5
@@ -684,7 +586,7 @@ def test_worker_loop_closes_its_listener_after_a_failed_attempt(monkeypatch):
 
     monkeypatch.setattr(ingestion_module, "IngestionQueueWakeup", _RecordingWakeup)
     monkeypatch.setattr(ingestion_module.time, "sleep", lambda seconds: None)
-    db = _FakeDB()
+    db = FakeLeaseDB()
     worker = IngestionWorker(db)
     monkeypatch.setattr(
         worker,
@@ -700,7 +602,7 @@ def test_worker_loop_closes_its_listener_after_a_failed_attempt(monkeypatch):
 
 
 def test_empty_claim_ends_the_control_transaction():
-    db = _FakeDB()
+    db = FakeLeaseDB()
 
     assert IngestionWorker(db).claim_next() is None
     assert db.rollbacks == 1
@@ -712,11 +614,12 @@ def test_worker_rollback_failure_stops_process():
     child = subprocess.run([sys.executable, "-c", """
 from unittest.mock import Mock
 from sqlalchemy.exc import SQLAlchemyError
-from tests.test_worker import _FakeDB, _reset_pipeline
+from tests.db_doubles import FakeLeaseDB
+from tests.test_worker import _reset_pipeline
 from app.workers.ingestion import IngestionWorker
 
 _reset_pipeline.__wrapped__()
-db = _FakeDB()
+db = FakeLeaseDB()
 db.rollback = Mock(side_effect=SQLAlchemyError("rollback boom"))
 worker = IngestionWorker(db)
 def fail():

@@ -16,64 +16,12 @@ from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService, RemapMetricError
 from app.services.run_data_revisions import RunDataRevision
 from app.workers.ingestion import IngestionWorker
-from tests.db_doubles import FakeRemapSession
-
-
-class FakePipeline:
-    """Fake ingestion pipeline that records reprocess calls."""
-
-    calls = []
-    should_fail = False
-    replay_summary = {"replayed_action_ids": [], "orphaned_action_ids": []}
-
-    def __init__(self, db, workspace_id=None, **kwargs):
-        self.db = db
-        self.workspace_id = workspace_id
-
-    def reprocess(
-        self,
-        data_source_id,
-        actor,
-        ctx=None,
-        job=None,
-        workspace_id=None,
-    ):
-        FakePipeline.calls.append(
-            {
-                "data_source_id": data_source_id,
-                "actor": actor,
-                "ctx": ctx,
-                "job": job,
-                "workspace_id": workspace_id,
-            }
-        )
-        if FakePipeline.should_fail:
-            raise RuntimeError("source file missing")
-        if job is not None:
-            job.status = "completed"
-            job.current_step = "curate"
-            job.error_message = None
-            details = dict(job.step_details or {})
-            details["curation_replay"] = dict(FakePipeline.replay_summary)
-            job.step_details = details
-            return job
-        return SimpleNamespace(
-            id=uuid4(),
-            data_source_id=UUID(str(data_source_id)),
-            status="completed",
-            current_step="curate",
-            error_message=None,
-        )
+from tests.db_doubles import FakePipeline, FakeRemapSession
 
 
 @pytest.fixture(autouse=True)
 def _patch_audit_and_pipeline(monkeypatch):
-    FakePipeline.calls = []
-    FakePipeline.should_fail = False
-    FakePipeline.replay_summary = {
-        "replayed_action_ids": [],
-        "orphaned_action_ids": [],
-    }
+    FakePipeline.reset()
     monkeypatch.setattr(
         "app.services.correction_service.log_event",
         lambda *args, **kwargs: True,

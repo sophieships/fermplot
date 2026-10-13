@@ -130,6 +130,20 @@ def disable_rate_limiting(monkeypatch):
     monkeypatch.setattr(limiter, "enabled", False)
 
 
+@pytest.fixture
+def jwt_session_mode(monkeypatch):
+    """Run the app as a production JWT deployment with workspace enforcement and console mail."""
+    monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda *_: False)
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("JWT_SECRET", "jwt-session-suite-secret-of-enough-length")
+    monkeypatch.setenv("EMAIL_BACKEND", "console")
+    monkeypatch.setenv("PUBLIC_APP_URL", "https://beta.example")
+    monkeypatch.setenv("ACCESS_REQUEST_NOTIFY_TO", "admin@example.com")
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://app.example")
+
+
 @pytest.fixture(autouse=True)
 def reject_postgres_from_non_integration_tests(request, monkeypatch):
     """Fail any PostgreSQL connection that is not explicitly integration-marked."""
@@ -246,6 +260,21 @@ def http_request():
         return request
 
     return build
+
+
+@pytest.fixture
+def write_csv(tmp_path):
+    """Write CSV text or a DataFrame to a new file under `tmp_path` and return its path."""
+
+    def write(content) -> str:
+        path = tmp_path / f"{uuid4().hex}.csv"
+        if isinstance(content, str):
+            path.write_text(content, encoding="utf-8")
+        else:
+            content.to_csv(path, index=False)
+        return str(path)
+
+    return write
 
 
 def _returning(value):
