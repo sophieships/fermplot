@@ -16,11 +16,12 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { IconGripVertical, IconPlus, IconX } from '@tabler/icons-react';
-import { type KeyboardEvent, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { SubMetric } from '@/lib/validation/metrics.schema';
+import { useChipListEditor } from '../hooks/use-chip-list-editor';
 
 interface SubMetricsEditorProps {
   value: SubMetric[];
@@ -80,30 +81,22 @@ export function SubMetricsEditor({ value, onChange }: SubMetricsEditorProps) {
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
 
-  const handleAdd = () => {
-    const trimmedCode = code.trim();
-    const trimmedDisplayName = displayName.trim();
-    if (!trimmedCode || !trimmedDisplayName) return;
-    if (value.some((sm) => sm.code === trimmedCode)) return;
-
-    onChange([
-      ...value,
-      { code: trimmedCode, display_name: trimmedDisplayName, priority: value.length },
-    ]);
-    setCode('');
-    setDisplayName('');
-  };
-
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleAdd();
-    }
-  };
-
-  const handleRemove = (codeToRemove: string) => {
-    onChange(reindexPriorities(value.filter((sm) => sm.code !== codeToRemove)));
-  };
+  const { add, handleKeyDown, remove } = useChipListEditor({
+    value,
+    onChange,
+    keyOf: (sm) => sm.code,
+    draft: () => {
+      const trimmedCode = code.trim();
+      const trimmedDisplayName = displayName.trim();
+      if (!trimmedCode || !trimmedDisplayName) return null;
+      return { code: trimmedCode, display_name: trimmedDisplayName, priority: value.length };
+    },
+    clearDraft: () => {
+      setCode('');
+      setDisplayName('');
+    },
+    afterRemove: reindexPriorities,
+  });
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -137,7 +130,7 @@ export function SubMetricsEditor({ value, onChange }: SubMetricsEditorProps) {
           type="button"
           variant="outline"
           size="icon"
-          onClick={handleAdd}
+          onClick={add}
           disabled={!code.trim() || !displayName.trim()}
         >
           <IconPlus className="h-4 w-4" />
@@ -155,7 +148,7 @@ export function SubMetricsEditor({ value, onChange }: SubMetricsEditorProps) {
                 <SortableItem
                   key={subMetric.code}
                   subMetric={subMetric}
-                  onRemove={() => handleRemove(subMetric.code)}
+                  onRemove={() => remove(subMetric.code)}
                 />
               ))}
             </div>
