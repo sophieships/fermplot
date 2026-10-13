@@ -696,3 +696,8 @@ commits the change, with no `workspace_id`. A unit edit is recorded under target
 `unit` with the unit's symbol, base unit and exact factor and offset before and after;
 a setting edit under `system_setting` with its value before and after. A request the
 handler rejects writes neither the change nor an audit row.
+
+## Documentation endpoints write nothing (2026-10-13)
+
+`app/api/endpoints/docs.py` serves only the platform-admin schema reads and writes nothing,
+so its row in the HTTP writers table no longer applies.

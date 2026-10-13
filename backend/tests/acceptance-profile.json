@@ -59,7 +59,6 @@
         "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[put-/api/settings/default_timezone-payload0]",
         "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[put-/api/units/00000000-0000-4000-8000-000000000099-payload1]",
         "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[post-/api/metrics-payload2]",
-        "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[post-/api/docs/build-None]",
         "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[get-/api/docs/schema/tables-None]",
         "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[get-/api/audit-logs-None]",
         "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[get-/api/docs/schema-None]"

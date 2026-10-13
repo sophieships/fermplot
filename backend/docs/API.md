@@ -118,7 +118,7 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | --- | --- | --- |
 | `RATE_LIMIT_UPLOAD` | `5/minute` | `POST /api/upload` |
 | `RATE_LIMIT_DATA` | `100/minute` | Ordinary authenticated reads across access requests, activity, analysis, assays, audit, curation, data, docs, experiments, ingestions, mappings, metrics, runs, samples, settings, units, upload limits and users; also `POST /api/runs/compare` and the typed scientific queries |
-| `RATE_LIMIT_WRITE` | `30/minute` | Access-request decisions; curation; ingestion retry/reprocess; mapping, metric, unit and settings writes; run, event and phase writes; sample and assay writes; user, invite and membership writes; `POST /api/docs/build` |
+| `RATE_LIMIT_WRITE` | `30/minute` | Access-request decisions; curation; ingestion retry/reprocess; mapping, metric, unit and settings writes; run, event and phase writes; sample and assay writes; user, invite and membership writes |
 | `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, `/demo`, invite and password-reset token previews; `POST /api/auth/logout`, `/refresh` |
 | `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/demo`, `/accept-invite`, `/password-reset` |
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
@@ -311,7 +311,7 @@ excluded.
 `GET /api/settings`, `GET`/`PUT /api/settings/{key}`, `GET /api/settings/timezone/default`.
 `GET /api/audit-logs` and `GET /api/audit-logs/verify` (platform admin; hash-chain check),
 `GET /api/workspace-audit-logs` (workspace-scoped). `GET /api/docs/schema`,
-`/api/docs/schema/tables`, `POST /api/docs/build`.
+`/api/docs/schema/tables`.
 
 ### Users and access requests
 

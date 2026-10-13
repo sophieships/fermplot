@@ -167,7 +167,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/data/{file_id}",
         "GET /api/docs/schema",
         "GET /api/docs/schema/tables",
-        "POST /api/docs/build",
         "GET /api/experiments/facets",
         "GET /api/experiments/owners",
         "POST /api/experiments",
