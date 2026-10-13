@@ -1,5 +1,6 @@
 import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
-import { OBJECT_URL_GRACE_MS, sanitizeCsvCell } from '@/features/runs/lib/export';
+import { sanitizeCsvCell } from '@/features/runs/lib/export';
+import { OBJECT_URL_GRACE_MS } from '@/lib/object-url';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortSample, CohortRunSeries } from './compare-cohort';
