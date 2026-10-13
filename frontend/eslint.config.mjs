@@ -35,7 +35,7 @@ const eslintConfig = [
     },
   },
   {
-    files: ['src/lib/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}'],
+    files: ['src/lib/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}', 'src/hooks/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
     rules: {
       'no-restricted-imports': [
@@ -44,7 +44,7 @@ const eslintConfig = [
           patterns: [
             {
               group: ['@/features/*', '**/features/*'],
-              message: 'Shared lib and components code must not import a feature module (#884).',
+              message: 'Shared lib, components and hooks code must not import a feature module (#884).',
             },
           ],
         },
