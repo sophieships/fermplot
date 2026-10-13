@@ -23,6 +23,7 @@ import {
   baseValueAxis,
   CHART_ANIMATION,
   type ChartGapSpan,
+  EVENT_BAND_ALPHA,
   GAP_SPAN_ALPHA,
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
@@ -53,7 +54,6 @@ const OVERLAY_RIGHT_PX = 8;
 const LABEL_SIZE_PX = 12;
 const AXIS_LABEL_MARGIN_PX = 8;
 const OVERLAY_Y_TICKS = 4;
-const EVENT_BAND_ALPHA = 0.06;
 
 export const OVERLAY_CHART_HEIGHT_PX =
   OVERLAY_TOP_PX + OVERLAY_PLOT_HEIGHT_PX + OVERLAY_X_AXIS_BAND_PX;

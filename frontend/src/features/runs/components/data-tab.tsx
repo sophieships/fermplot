@@ -51,7 +51,7 @@ import {
   plottableMetrics,
   productionBand,
 } from '@/features/runs/lib/run-panel-data';
-import { useChartTheme } from '@/lib/chart-theme';
+import { useSlotColor } from '@/lib/chart-theme';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { pluralize } from '@/lib/count-label';
@@ -72,7 +72,6 @@ export function DataTab({
   catalogFingerprint,
   onDataRevisionObserved,
 }: DataTabProps) {
-  const theme = useChartTheme();
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
   const [showInvalidated, setShowInvalidated] = useState(false);
   const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
@@ -180,10 +179,7 @@ export function DataTab({
     [overlay.results, overlay.samples]
   );
 
-  const slotColor = useCallback(
-    (slot: number) => theme.series[slot % theme.series.length],
-    [theme]
-  );
+  const slotColor = useSlotColor();
 
   const markers = useMemo(() => (data ? runEventMarkers(data, events) : []), [data, events]);
 

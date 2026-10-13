@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { DatetimeSchema, QualitySchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
+import {
+  CountSchema,
+  DatetimeSchema,
+  QualitySchema,
+  RunDataRevisionSchema,
+  UuidSchema,
+} from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 import { DigestSchema, PreparedStudySchema } from './prepared-study.schema';
 import {
@@ -34,6 +40,7 @@ export const SUPPORTED_PAYLOAD_BUILDS: readonly string[] = [PAYLOAD_SCHEMA_BUILD
 const NARRATIVE_BYTES = 16 * 1024;
 export const ARTIFACT_PAGE_DEFAULT = 25;
 export const TITLE_MAX = 200;
+export const CAPTION_MAX = 500;
 
 export const ArtifactKindNameSchema = z.enum([
   'timeseries:v1',
@@ -222,7 +229,6 @@ export const ArtifactSpecSchema = z
     }
   });
 
-const Count = z.number().int().nonnegative();
 
 const SeriesEvidenceSchema = z
   .object({
@@ -241,9 +247,9 @@ const SeriesEvidenceSchema = z
     qualities: z.array(QualitySchema),
     gap_after: z.array(z.boolean()),
     median_interval_hours: z.number().finite().nullable(),
-    original_point_count: Count,
-    retained_point_count: Count,
-    excluded_point_count: Count,
+    original_point_count: CountSchema,
+    retained_point_count: CountSchema,
+    excluded_point_count: CountSchema,
     frame: SeriesFrameSchema,
     anchor_event_type: z.string().nullable(),
   })
@@ -311,10 +317,10 @@ export const SeriesPayloadSchema = z
     reduction_algorithm: z.literal('minmax'),
     reduction_version: z.number().int().positive(),
     point_budget: z.number().int().positive(),
-    discovered_series: Count,
-    original_point_count: Count,
-    retained_point_count: Count,
-    excluded_point_count: Count,
+    discovered_series: CountSchema,
+    original_point_count: CountSchema,
+    retained_point_count: CountSchema,
+    excluded_point_count: CountSchema,
     series: z.array(SeriesEvidenceSchema),
     missing_series: z.array(RunComparisonMissingSeriesSchema),
     quality_filter: z.array(QualitySchema),
@@ -353,9 +359,9 @@ export const KpiPayloadSchema = z
     sample_role: z.enum(['treatment', 'control', 'blank', 'unclassified']).nullable(),
     value: z.number().finite().nullable(),
     unit_symbol: z.string().nullable(),
-    candidate_count: Count,
-    eligible_count: Count,
-    exclusions: z.record(Count),
+    candidate_count: CountSchema,
+    eligible_count: CountSchema,
+    exclusions: z.record(CountSchema),
     contributors: z.array(KpiContributorSchema),
   })
   .strict();
@@ -533,7 +539,7 @@ export const ArtifactReadSchema = z
     title: z.string(),
     state: ArtifactStateSchema,
     record_revision: z.number().int().positive(),
-    version_count: Count,
+    version_count: CountSchema,
     head_version_id: UuidSchema.nullable(),
     head_materialization_id: UuidSchema.nullable(),
     creator: ArtifactAttributionSchema,

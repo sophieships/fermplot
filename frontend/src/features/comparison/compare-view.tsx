@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
-import { useChartTheme } from '@/lib/chart-theme';
+import { useSlotColor } from '@/lib/chart-theme';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
 import { compareEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
@@ -69,7 +69,6 @@ export default function CompareView() {
     columns,
   } = params;
 
-  const theme = useChartTheme();
   const [addRunsOpen, setAddRunsOpen] = useState(false);
   const [cohortSheetOpen, setCohortSheetOpen] = useState(false);
   const [tableCode, setTableCode] = useState<string | null>(null);
@@ -79,10 +78,7 @@ export default function CompareView() {
   const { event_anchor: eventAnchor } = alignmentRequestFields(alignment);
 
   const runSlots = useRunColorSlots(selectedRunIds);
-  const slotColor = useCallback(
-    (slot: number) => theme.series[slot % theme.series.length],
-    [theme]
-  );
+  const slotColor = useSlotColor();
 
   const cohortData = useCohortPanels({
     runIds: selectedRunIds,

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { refusalMessage as artifactRefusalMessage } from '@/features/artifacts/lib/artifact-refusals';
-import type { StatusMeta } from '@/lib/status';
+import { CAUTION, NEUTRAL, type StatusMeta } from '@/lib/status';
 import type { ArtifactAttribution } from '@/lib/validation/artifacts.schema';
 import type {
   Authorship,
@@ -64,19 +64,6 @@ export const SLOT_LABELS: Record<TemplateSlotType, string> = {
   response_id: 'Response',
   title: 'Board title',
   text: 'Narrative',
-};
-
-const NEUTRAL: StatusMeta = {
-  label: '',
-  textClass: 'text-status-neutral',
-  bgClass: 'bg-status-neutral-bg',
-  border: 'solid',
-};
-const CAUTION: StatusMeta = {
-  label: '',
-  textClass: 'text-warning',
-  bgClass: 'bg-warning-bg',
-  border: 'solid',
 };
 
 export function citationStateMeta(state: CitationState): StatusMeta {

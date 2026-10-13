@@ -15,6 +15,10 @@ export const DEFAULT_METRIC_PRESET: MetricPresetId = 'growth';
 
 export const MAX_PLOTTED_METRICS = 12;
 
+export const METRICS_PARAM = 'metrics';
+export const PRESET_PARAM = 'preset';
+export const SHOW_ALL_PARAM = 'all';
+
 export interface MetricPreset {
   id: MetricPresetId;
   label: string;

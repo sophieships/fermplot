@@ -1,5 +1,5 @@
 import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
-import { sanitizeCsvCell } from '@/features/runs/lib/export';
+import { OBJECT_URL_GRACE_MS, sanitizeCsvCell } from '@/features/runs/lib/export';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortSample, CohortRunSeries } from './compare-cohort';
@@ -203,9 +203,6 @@ function slug(name: string): string {
 function csvFilename(name: string): string {
   return `cohort-${slug(name)}-${new Date().toISOString().slice(0, 10)}.csv`;
 }
-
-/** Grace period before an object URL is released, matching `export-run-chart.ts`. */
-const OBJECT_URL_GRACE_MS = 1000;
 
 function withProvenance(content: string, provenance?: ScientificProvenance): string {
   return provenance

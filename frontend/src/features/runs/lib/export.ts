@@ -44,6 +44,9 @@ function runsToJSON(runs: RunView[]): string {
 
 const OBJECT_URL_TTL_MS = 60_000;
 
+// Revoking the object URL in the same task as `click()` aborts the download on some browsers.
+export const OBJECT_URL_GRACE_MS = 1000;
+
 // The anchor is appended before click(): a detached one does not fire in every browser.
 // The object URL is revoked on a timer: revoking synchronously after click() cancels the
 // download in WebKit, most readily on large blobs.

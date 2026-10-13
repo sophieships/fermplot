@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
+import { PageSchema, UuidSchema } from './common.schema';
 
 const FactorKindSchema = z.enum(['numeric', 'categorical']);
 export const SampleRoleSchema = z.enum(['treatment', 'control', 'blank']);
@@ -8,11 +8,6 @@ export const ReplicateKindSchema = z.enum(['biological', 'technical', 'unspecifi
 export const ConditionKindSchema = z.enum(['planned', 'recorded']);
 const PositionSchema = z.number().int().min(1).max(2147483647);
 const ShortTextSchema = z.string().trim().max(120).nullable();
-const PageSchema = z.object({
-  total: z.number().int().nonnegative(),
-  limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
-});
 
 function isConditionDecimal(value: string): boolean {
   const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(value);

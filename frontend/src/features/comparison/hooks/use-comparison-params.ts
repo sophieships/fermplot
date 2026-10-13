@@ -15,8 +15,11 @@ import {
 } from '@/features/comparison/lib/compare-summary';
 import {
   DEFAULT_METRIC_PRESET,
+  METRICS_PARAM,
   type MetricPresetId,
   parseMetricPreset,
+  PRESET_PARAM,
+  SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { type QueryChanges, useQueryWriter } from '@/hooks/use-query-writer';
 
@@ -38,9 +41,6 @@ export interface ComparisonParams {
 }
 
 const RUNS_PARAM = 'runs';
-const METRICS_PARAM = 'metrics';
-const PRESET_PARAM = 'preset';
-const SHOW_ALL_PARAM = 'all';
 const INVALIDATED_PARAM = 'invalidated';
 const ALIGN_PARAM = 'align';
 const VIEW_PARAM = 'view';

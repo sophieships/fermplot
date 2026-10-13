@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
+import { PageSchema, UuidSchema } from './common.schema';
 import { PreparedStudySchema } from './prepared-study.schema';
 import {
   ExperimentReceiptSchema,
@@ -48,11 +48,7 @@ export const ReferenceRunAddSchema = z
     position: z.number().int().min(1).max(2147483647),
   })
   .strict();
-const PageSchema = z.object({
-  total: z.number().int().nonnegative(),
-  limit: z.number().int().min(1).max(200),
-  offset: z.number().int().nonnegative(),
-});
+const ActionPageSchema = PageSchema.extend({ limit: z.number().int().min(1).max(200) });
 const ReferenceRunSchema = z
   .object({
     id: UuidSchema,
@@ -68,7 +64,7 @@ const ReferenceRunSchema = z
     historical: z.boolean(),
   })
   .strict();
-export const ReferenceRunPageSchema = PageSchema.extend({
+export const ReferenceRunPageSchema = ActionPageSchema.extend({
   references: z.array(ReferenceRunSchema),
 });
 const CompletionSnapshotSchema = z.object({
@@ -85,7 +81,7 @@ const CompletionSnapshotSchema = z.object({
   digest: z.string(),
   created_at: z.string(),
 });
-export const CompletionSnapshotPageSchema = PageSchema.extend({
+export const CompletionSnapshotPageSchema = ActionPageSchema.extend({
   snapshots: z.array(CompletionSnapshotSchema),
 });
 const EvidenceRowSchema = z.record(z.string(), z.unknown());
@@ -182,7 +178,7 @@ const CompletionScalarPinSchema = z
   })
   .strict();
 export const COMPLETION_PIN_PAGE_SIZE = 50;
-const CompletionScalarPinPageSchema = PageSchema.extend({
+const CompletionScalarPinPageSchema = ActionPageSchema.extend({
   pins: z.array(CompletionScalarPinSchema),
 }).strict();
 export const CompletionSnapshotDetailSchema = CompletionSnapshotSchema.extend({

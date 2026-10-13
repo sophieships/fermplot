@@ -13,6 +13,7 @@
  */
 export const CHART_ANIMATION = false;
 export const GAP_SPAN_ALPHA = 0.08;
+export const EVENT_BAND_ALPHA = 0.06;
 
 export interface ChartGapSpan {
   from: number;

@@ -13,6 +13,7 @@ import {
   baseValueAxis,
   CHART_ANIMATION,
   type ChartGapSpan,
+  EVENT_BAND_ALPHA,
   GAP_SPAN_ALPHA,
   isLogDrawable,
   logSafeSeries,
@@ -58,7 +59,6 @@ const AXIS_LABEL_MARGIN_PX = 8;
 export const PANEL_CHART_HEIGHT_PX = PANEL_TOP_PX + PANEL_PLOT_HEIGHT_PX + PANEL_X_AXIS_BAND_PX;
 
 const PHASE_BAND_ALPHA = 0.04;
-const EVENT_BAND_ALPHA = 0.06;
 
 const ASSAY_GOOD_RADIUS_PX = 2.6;
 

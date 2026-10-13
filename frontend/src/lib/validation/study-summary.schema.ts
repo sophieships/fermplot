@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
+import { CountSchema, UuidSchema } from './common.schema';
 import {
   ConditionDecimalSchema,
   ConditionKindSchema,
@@ -35,7 +35,6 @@ const ExclusionReasonSchema = z.enum([
   'ambiguous',
 ]);
 
-const Count = z.number().int().nonnegative();
 const FiniteOrNull = z.number().finite().nullable();
 
 const SummaryOptionsSchema = z
@@ -48,7 +47,7 @@ const SummaryOptionsSchema = z
 
 const RunStatisticsSchema = z
   .object({
-    run_count: Count,
+    run_count: CountSchema,
     minimum: FiniteOrNull,
     median: FiniteOrNull,
     maximum: FiniteOrNull,
@@ -63,13 +62,15 @@ const RoleStatisticsSchema = z
   })
   .strict();
 
-const RangeCountsSchema = z.object({ below: Count, within: Count, above: Count }).strict();
+const RangeCountsSchema = z
+  .object({ below: CountSchema, within: CountSchema, above: CountSchema })
+  .strict();
 
 const BlockSummarySchema = z
   .object({
     block_label: z.string().nullable(),
-    candidate_count: Count,
-    exclusions: z.record(ExclusionReasonSchema, Count),
+    candidate_count: CountSchema,
+    exclusions: z.record(ExclusionReasonSchema, CountSchema),
     statistics: RunStatisticsSchema,
     roles: z.array(RoleStatisticsSchema),
     range_counts: RangeCountsSchema.nullable(),
@@ -94,7 +95,7 @@ const FactorSummarySchema = z
   .object({
     factor_id: UuidSchema,
     condition_kind: ConditionKindSchema,
-    missing_condition_count: Count,
+    missing_condition_count: CountSchema,
     groups: z.array(FactorValueSummarySchema),
   })
   .strict();
@@ -140,9 +141,9 @@ const ResponseSummarySchema = z
   .object({
     response: PreparedResponseSchema,
     output_unit: RetainedUnitSchema.nullable(),
-    candidate_count: Count,
-    eligible_count: Count,
-    exclusions: z.record(ExclusionReasonSchema, Count),
+    candidate_count: CountSchema,
+    eligible_count: CountSchema,
+    exclusions: z.record(ExclusionReasonSchema, CountSchema),
     blocks: z.array(BlockSummarySchema),
     factor: FactorSummarySchema.nullable(),
     members: z.array(SummaryMemberSchema),

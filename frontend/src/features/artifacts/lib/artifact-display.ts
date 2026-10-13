@@ -1,4 +1,4 @@
-import type { StatusMeta } from '@/lib/status';
+import { CAUTION, NEUTRAL, type StatusMeta } from '@/lib/status';
 import { countLabel } from '@/lib/count-label';
 import type {
   ArtifactFreshness,
@@ -45,18 +45,6 @@ export const REQUEST_STATE_LABELS: Record<ArtifactRequestState, string> = {
   cancelled: 'Cancelled',
 };
 
-const NEUTRAL: StatusMeta = {
-  label: '',
-  textClass: 'text-status-neutral',
-  bgClass: 'bg-status-neutral-bg',
-  border: 'solid',
-};
-const CAUTION: StatusMeta = {
-  label: '',
-  textClass: 'text-warning',
-  bgClass: 'bg-warning-bg',
-  border: 'solid',
-};
 const BLOCKED: StatusMeta = {
   label: '',
   textClass: 'text-error',

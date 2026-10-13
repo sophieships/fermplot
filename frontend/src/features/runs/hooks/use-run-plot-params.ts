@@ -5,8 +5,11 @@ import { useMemo } from 'react';
 import type { RunTimeAxisMode, YAxisScale } from '@/components/charts/metric-panel-option';
 import {
   DEFAULT_METRIC_PRESET,
+  METRICS_PARAM,
   type MetricPresetId,
   parseMetricPreset,
+  PRESET_PARAM,
+  SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { useQueryWriter } from '@/hooks/use-query-writer';
 
@@ -28,11 +31,8 @@ export interface RunPlotParams {
   setMetricScale: (codes: readonly string[], scale: YAxisScale) => void;
 }
 
-const METRICS_PARAM = 'metrics';
-const PRESET_PARAM = 'preset';
 const X_PARAM = 'x';
 const LAYOUT_PARAM = 'layout';
-const SHOW_ALL_PARAM = 'all';
 const LOG_PARAM = 'log';
 
 function parseXMode(value: string | null): RunTimeAxisMode {

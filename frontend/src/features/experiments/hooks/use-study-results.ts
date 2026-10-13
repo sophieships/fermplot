@@ -16,7 +16,8 @@ import type {
   MatrixValueFilter,
 } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { isJobActive, useActivePollInterval } from './use-response-jobs';
+import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
+import { isJobActive } from './use-response-jobs';
 
 export type MatrixSelection = {
   responseIds: readonly string[];
