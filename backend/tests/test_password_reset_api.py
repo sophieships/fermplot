@@ -9,7 +9,6 @@ import pytest
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
 from app.core.passwords import hash_password, verify_password
-from app.core.rate_limit import limiter
 from app.core.tokens import (
     TokenType,
     decode_token,
@@ -52,14 +51,6 @@ def _session_mode(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("JWT_SECRET", "password-reset-suite-secret-of-enough-length")
     monkeypatch.setenv("EMAIL_BACKEND", "console")
     monkeypatch.setenv("PUBLIC_APP_URL", "https://beta.example")
-
-
-@pytest.fixture(autouse=True)
-def _rate_limiter_disabled():
-    previous = limiter.enabled
-    limiter.enabled = False
-    yield
-    limiter.enabled = previous
 
 
 def test_issue_password_reset_binds_the_current_credential_for_an_hour():

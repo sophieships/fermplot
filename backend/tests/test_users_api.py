@@ -14,7 +14,6 @@ from app.core.auth import require_auth
 from app.db.bootstrap_admin import bootstrap_admin
 from app.services.users import DuplicateEmailError, create_user
 from app.core.passwords import verify_password
-from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import (
@@ -62,14 +61,6 @@ def _enforcement_on(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("JWT_SECRET", "user-admin-suite-secret-of-enough-length")
-
-
-@pytest.fixture(autouse=True)
-def _rate_limiter_disabled():
-    previous = limiter.enabled
-    limiter.enabled = False
-    yield
-    limiter.enabled = previous
 
 
 @pytest.fixture

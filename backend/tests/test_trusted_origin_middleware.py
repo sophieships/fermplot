@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.rate_limit import limiter
 from app.main import cors_origins
 
 # A mutating route on a router that never declared the origin dependency.
@@ -19,14 +18,6 @@ def _session_mode(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("JWT_SECRET", "trusted-origin-suite-secret-of-enough-length")
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://app.example")
-
-
-@pytest.fixture(autouse=True)
-def _rate_limiter_disabled():
-    previous = limiter.enabled
-    limiter.enabled = False
-    yield
-    limiter.enabled = previous
 
 
 @pytest.fixture

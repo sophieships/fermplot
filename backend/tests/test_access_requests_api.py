@@ -10,7 +10,6 @@ from sqlalchemy.exc import IntegrityError
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
 from app.core.passwords import verify_password
-from app.core.rate_limit import limiter
 from app.core.tokens import (
     TokenType,
     decode_token,
@@ -84,14 +83,6 @@ def _session_mode(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("EMAIL_BACKEND", "console")
     monkeypatch.setenv("PUBLIC_APP_URL", "https://beta.example")
     monkeypatch.setenv("ACCESS_REQUEST_NOTIFY_TO", "admin@example.com")
-
-
-@pytest.fixture(autouse=True)
-def _rate_limiter_disabled():
-    previous = limiter.enabled
-    limiter.enabled = False
-    yield
-    limiter.enabled = previous
 
 
 def test_request_access_records_a_row_and_notifies_the_administrator(api_client):

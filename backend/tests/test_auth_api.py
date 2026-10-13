@@ -513,15 +513,6 @@ def test_require_auth_rejects_an_unsigned_token(jwt_mode, http_request):
 LOGIN_PASSWORD = "correct-horse-battery-staple"
 
 
-@pytest.fixture(autouse=True)
-def _rate_limiter_disabled():
-    """Keep this module's sign-in calls off the shared per-IP login budget."""
-    previous = limiter.enabled
-    limiter.enabled = False
-    yield
-    limiter.enabled = previous
-
-
 def _credentials_db(user, roles=None, workspaces=None, sessions=None):
     role_rows = [UserRole(user_id=user.id, role_id=ROLE_IDS[role]) for role in roles or []]
     access = list(workspaces or [])
