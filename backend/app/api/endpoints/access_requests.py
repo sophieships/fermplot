@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.endpoints.users import _serialize as serialize_user
 from app.api.invites import invite_response, queue_invite_email
-from app.core.authorization import require_platform_admin_strict
+from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AccessRequest
@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 # Platform-admin only regardless of the rollout flag, as in users.py: these routes
 # create accounts and can grant platform admin.
-router = APIRouter(dependencies=[Depends(require_platform_admin_strict)])
+router = APIRouter(dependencies=[Depends(require_platform_admin)])
 
 
 def serialize_request(request: AccessRequest) -> AccessRequestRead:
@@ -99,7 +99,7 @@ def approve_request(
     background_tasks: BackgroundTasks,
     payload: AccessRequestApprove | None = None,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(require_platform_admin_strict),
+    principal: Principal = Depends(require_platform_admin),
 ) -> AccessRequestApproved:
     """Create the account, its workspace and any default storage allowance, then email an invite.
 
@@ -198,7 +198,7 @@ def decline_request(
     request: Request,
     request_id: UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(require_platform_admin_strict),
+    principal: Principal = Depends(require_platform_admin),
 ) -> AccessRequestDecided:
     """Decline a pending request. The requester is not told.
 

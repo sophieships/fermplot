@@ -95,27 +95,6 @@ def require_platform_admin(
     return principal
 
 
-def require_platform_admin_strict(
-    principal: Principal = Depends(require_platform_admin),
-) -> Principal:
-    """Require the platform-admin role whatever the rollout flag says.
-
-    ``require_platform_admin`` returns any principal untouched while
-    ``WORKSPACE_ENFORCEMENT_ENABLED`` is false; a user-management surface cannot wait
-    for the flag. It layers on the staged dependency so the route contract test still
-    finds ``require_platform_admin`` in the dependency tree.
-
-    Raises:
-        HTTPException: 403 ``platform_admin_required``.
-    """
-    if not principal.registered or "admin" not in principal.platform_roles:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "platform_admin_required"},
-        )
-    return principal
-
-
 def active_workspace(principal: Principal) -> WorkspaceAccess:
     """Return the already-authorized active workspace."""
     return _active_workspace(principal)
