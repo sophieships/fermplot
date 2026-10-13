@@ -30,9 +30,10 @@ needs fixing.
   When main fails because of a pull request that passed its gate, add the narrowest
   missing `core` test, never a `SENSITIVE` prefix.
 - Main's state never blocks a pull request; a failing `CI success` means the pull
-  request itself is broken. When a main run fails, whoever sees it first reruns its
-  failed jobs once (`gh run rerun <id> --failed`). If they fail again, a fix-forward
-  pull request is the top priority; independent pull requests keep merging.
+  request itself is broken. A run that failed only because no runner acquired a job
+  reruns its failed jobs once by itself. When a main run fails, whoever sees it first
+  reruns its failed jobs once (`gh run rerun <id> --failed`). If they fail again, a
+  fix-forward pull request is the top priority; independent pull requests keep merging.
 - Keep a PR draft while iterating with `make test-changed`, then push and mark it ready.
   Hosted `CI success` is the pre-merge gate. Run `make ci-pr` locally when diagnosing
   a gate failure or checking a risky change before pushing.
