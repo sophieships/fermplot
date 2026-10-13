@@ -1,6 +1,4 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { QueryClientProvider } from '@tanstack/react-query';
-import { type RenderResult, render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/features/runs/types';
@@ -10,6 +8,7 @@ import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { openRun, renderPage } from '@/__tests__/run-detail-page';
 
 const runId = 'run-a';
 
@@ -23,8 +22,7 @@ const state = vi.hoisted(() => ({
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 beforeEach(() => {
-  navigation.pathname = `/runs/${runId}`;
-  navigation.params = { id: runId };
+  openRun(runId);
 });
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
@@ -80,15 +78,6 @@ function analysisRun() {
     created_at: '2026-08-16T09:00:00Z',
     created_by: 'scientist',
   };
-}
-
-function renderPage(): RenderResult {
-  const client = createTestQueryClient();
-  return render(<RunDetailPage />, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
 }
 
 describe('run detail tab addressing', () => {

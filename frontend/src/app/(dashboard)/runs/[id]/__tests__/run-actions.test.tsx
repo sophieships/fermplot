@@ -1,15 +1,15 @@
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { type RenderResult, render, screen, waitFor } from '@testing-library/react';
+import type { QueryClient } from '@tanstack/react-query';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/features/runs/types';
 import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
 import type { RunDetail } from '@/lib/validation/runs.schema';
-import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { openRun, renderPage } from '@/__tests__/run-detail-page';
 import { toast } from '@/__tests__/toast-mock';
 
 const runId = 'run-a';
@@ -71,14 +71,6 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
   };
 }
 
-function renderPage(client: QueryClient = createTestQueryClient()): RenderResult {
-  return render(<RunDetailPage />, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
-}
-
 const experimentRunsKey = ['experiment', 'principal:workspace', 'E1', 'runs', {}];
 const otherWorkspaceRunsKey = ['experiment', 'principal:other', 'E1', 'runs', {}];
 
@@ -107,8 +99,7 @@ async function openArchiveForm(
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
   state.role = 'admin';
-  navigation.pathname = `/runs/${runId}`;
-  navigation.params = { id: runId };
+  openRun(runId);
   state.update.mockReset();
   state.archive.mockReset();
   state.get.mockResolvedValue(run());
