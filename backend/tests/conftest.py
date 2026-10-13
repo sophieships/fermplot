@@ -262,6 +262,21 @@ def http_request():
     return build
 
 
+@pytest.fixture
+def write_csv(tmp_path):
+    """Write CSV text or a DataFrame to a new file under `tmp_path` and return its path."""
+
+    def write(content) -> str:
+        path = tmp_path / f"{uuid4().hex}.csv"
+        if isinstance(content, str):
+            path.write_text(content, encoding="utf-8")
+        else:
+            content.to_csv(path, index=False)
+        return str(path)
+
+    return write
+
+
 def _returning(value):
     # A default argument would become a FastAPI parameter and be deep-copied per request.
     def dependency():

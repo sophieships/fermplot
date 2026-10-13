@@ -3,7 +3,6 @@
 import builtins
 import hashlib
 import io
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,13 +22,6 @@ from app.services.ingestion_pipeline import (
 from app.services.unit_resolution import UnitResolver
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
 from tests.db_doubles import FakeLeaseDB
-
-
-def _write_csv(content: str) -> str:
-    tmpdir = tempfile.mkdtemp()
-    path = Path(tmpdir) / "assay.csv"
-    path.write_text(content, encoding="utf-8")
-    return str(path)
 
 
 class _RecordingAssayPipeline:
@@ -114,8 +106,8 @@ def _fake_creators(monkeypatch):
     return created_samples, created_results
 
 
-def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
-    path = _write_csv(
+def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch, write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,method,preparation,"
         "dilution_factor,deviation_note\n"
         "S-1,8,glucose,4.2,g/L,HPLC,filtered,5,late draw\n"
@@ -158,8 +150,8 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
     }
 
 
-def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch):
-    path = _write_csv(
+def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch, write_csv):
+    path = write_csv(
         "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
         "analyte,value,unit\n"
         "S-1,,8,,,glucose,4.2,g/L\n"
@@ -204,8 +196,8 @@ def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch):
     assert kwargs["phase_label"] == "Production"
 
 
-def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch):
-    path = _write_csv(
+def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch, write_csv):
+    path = write_csv(
         "sample_code,sample_timestamp,analyte,value,unit\n"
         "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
     )
@@ -236,8 +228,8 @@ def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch):
     assert kwargs["source_type"] == "csv_upload"
 
 
-def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch):
-    path = _write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n")
+def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch, write_csv):
+    path = write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n")
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
     glucose = SimpleNamespace(
         id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
@@ -261,8 +253,8 @@ def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch):
     assert kwargs["timezone"] is None
 
 
-def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch):
-    path = _write_csv(
+def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch, write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,mystery,4.2,g/L\n"
     )
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
@@ -281,8 +273,8 @@ def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch):
     assert job.error_detail["analyte"] == "mystery"
 
 
-def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch):
-    path = _write_csv(
+def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch, write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,furlongs\n"
     )
     glucose = SimpleNamespace(
@@ -305,8 +297,8 @@ def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch):
     assert job.error_detail["unit"] == "furlongs"
 
 
-def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch):
-    path = _write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
+def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch, write_csv):
+    path = write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
     pipeline = IngestionPipeline(MagicMock())
     pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     _fake_creators(monkeypatch)
@@ -320,10 +312,10 @@ def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch):
     assert job.error_detail["code"] == "assay_csv_invalid"
 
 
-def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch):
+def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch, write_csv):
     """Summary metadata is derived from the first parse, not a second read (#665)."""
     content = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
-    path = _write_csv(content)
+    path = write_csv(content)
     expected_checksum = hashlib.sha256(content.encode()).hexdigest()
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
     glucose = SimpleNamespace(
@@ -372,10 +364,10 @@ def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch):
     ]
 
 
-def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch):
+def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch, write_csv):
     """A replacement between intake and parse is coded before row validation (#665)."""
     original = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
-    path = _write_csv(original)
+    path = write_csv(original)
     expected_checksum = hashlib.sha256(original.encode()).hexdigest()
     Path(path).write_text(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,9.9,g/L\n",

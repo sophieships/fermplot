@@ -214,15 +214,8 @@ def test_require_db_raises_runtime_error():
 NON_FINITE_CELLS = ["inf", "-inf", "Infinity", "-Infinity", "1e999", "1e309"]
 
 
-def _write_csv(tmp_path, body: str) -> str:
-    path = tmp_path / "series.csv"
-    path.write_text(body, encoding="utf-8")
-    return str(path)
-
-
-def test_parse_to_raw_preserves_source_value_text(tmp_path):
-    path = _write_csv(
-        tmp_path,
+def test_parse_to_raw_preserves_source_value_text(write_csv):
+    path = write_csv(
         "Time (h),OD 600\n0,0.10\n1,1e-3\n2,+5\n3,1E3\n",
     )
 
@@ -243,9 +236,8 @@ def test_parse_to_raw_preserves_source_value_text(tmp_path):
     ]
 
 
-def test_parse_to_raw_preserves_source_time_text(tmp_path):
-    path = _write_csv(
-        tmp_path,
+def test_parse_to_raw_preserves_source_time_text(write_csv):
+    path = write_csv(
         "Time (h),OD 600\n0,1\n0.50,2\n1e0,3\n+2,4\n",
     )
 
@@ -261,9 +253,8 @@ def test_parse_to_raw_preserves_source_time_text(tmp_path):
     assert [record["time_hours"] for record in result["raw_records"]] == [0.0, 0.5, 1.0, 2.0]
 
 
-def test_parse_to_raw_preserves_source_timestamp_text(tmp_path):
-    path = _write_csv(
-        tmp_path,
+def test_parse_to_raw_preserves_source_timestamp_text(write_csv):
+    path = write_csv(
         "Timestamp,OD 600\n2025-01-01T00:00:00Z,1\n2025-01-01 01:00:00+00:00,2\n",
     )
 
@@ -278,8 +269,8 @@ def test_parse_to_raw_preserves_source_timestamp_text(tmp_path):
 
 
 @pytest.mark.parametrize("bad_value", NON_FINITE_CELLS)
-def test_parse_to_raw_rejects_non_finite_value(tmp_path, bad_value):
-    path = _write_csv(tmp_path, f"Time (h),OD 600\n0.0,0.1\n1.0,{bad_value}\n")
+def test_parse_to_raw_rejects_non_finite_value(write_csv, bad_value):
+    path = write_csv(f"Time (h),OD 600\n0.0,0.1\n1.0,{bad_value}\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
@@ -296,8 +287,8 @@ def test_parse_to_raw_rejects_non_finite_value(tmp_path, bad_value):
 
 
 @pytest.mark.parametrize("bad_time", NON_FINITE_CELLS)
-def test_parse_to_raw_rejects_non_finite_time(tmp_path, bad_time):
-    path = _write_csv(tmp_path, f"Time (h),OD 600\n0.0,0.1\n{bad_time},0.5\n")
+def test_parse_to_raw_rejects_non_finite_time(write_csv, bad_time):
+    path = write_csv(f"Time (h),OD 600\n0.0,0.1\n{bad_time},0.5\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
@@ -308,9 +299,9 @@ def test_parse_to_raw_rejects_non_finite_time(tmp_path, bad_time):
     assert result["error_context"]["row"] == 2
 
 
-def test_parse_to_raw_treats_nan_text_as_a_missing_cell(tmp_path):
+def test_parse_to_raw_treats_nan_text_as_a_missing_cell(write_csv):
     """pandas reads `nan` as NA before numeric parsing, so it is dropped, not a file failure."""
-    path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,nan\n2.0,0.3\n")
+    path = write_csv("Time (h),OD 600\n0.0,0.1\n1.0,nan\n2.0,0.3\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
@@ -318,8 +309,8 @@ def test_parse_to_raw_treats_nan_text_as_a_missing_cell(tmp_path):
     assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
 
 
-def test_parse_to_raw_still_skips_unparseable_text(tmp_path):
-    path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,sensor fault\n2.0,0.3\n")
+def test_parse_to_raw_still_skips_unparseable_text(write_csv):
+    path = write_csv("Time (h),OD 600\n0.0,0.1\n1.0,sensor fault\n2.0,0.3\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
@@ -337,9 +328,9 @@ def test_parse_to_raw_still_skips_unparseable_text(tmp_path):
     assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
 
 
-def test_parse_to_raw_reports_at_most_twenty_skipped_values(tmp_path):
+def test_parse_to_raw_reports_at_most_twenty_skipped_values(write_csv):
     rows = "".join(f"{index}.0,fault-{index}\n" for index in range(25))
-    path = _write_csv(tmp_path, f"Time (h),OD 600\n{rows}")
+    path = write_csv(f"Time (h),OD 600\n{rows}")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
@@ -401,8 +392,8 @@ MIXED_SPARSE_CSV = (
 )
 
 
-def test_parse_to_raw_keeps_source_positions_across_gaps_and_duplicate_headers(tmp_path):
-    path = _write_csv(tmp_path, MIXED_SPARSE_CSV.format(late_od="3.5"))
+def test_parse_to_raw_keeps_source_positions_across_gaps_and_duplicate_headers(write_csv):
+    path = write_csv(MIXED_SPARSE_CSV.format(late_od="3.5"))
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
@@ -438,8 +429,8 @@ def test_parse_to_raw_keeps_source_positions_across_gaps_and_duplicate_headers(t
     ]
 
 
-def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(tmp_path):
-    path = _write_csv(tmp_path, MIXED_SPARSE_CSV.format(late_od="inf"))
+def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(write_csv):
+    path = write_csv(MIXED_SPARSE_CSV.format(late_od="inf"))
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
@@ -459,8 +450,8 @@ def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(tmp_p
         "Time (h),OD\n0,1,5\n0.5,2,6\n1.5,3,7\n",
     ],
 )
-def test_parse_to_raw_rejects_rows_longer_than_the_header(tmp_path, body):
-    path = _write_csv(tmp_path, body)
+def test_parse_to_raw_rejects_rows_longer_than_the_header(write_csv, body):
+    path = write_csv(body)
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
@@ -469,8 +460,8 @@ def test_parse_to_raw_rejects_rows_longer_than_the_header(tmp_path, body):
     assert result["raw_records"] == []
 
 
-def test_parse_to_raw_reports_a_numeric_timestamp_as_the_float_pandas_read(tmp_path):
-    path = _write_csv(tmp_path, "Timestamp,OD\n2025,1.5\n")
+def test_parse_to_raw_reports_a_numeric_timestamp_as_the_float_pandas_read(write_csv):
+    path = write_csv("Timestamp,OD\n2025,1.5\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 

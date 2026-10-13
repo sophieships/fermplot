@@ -1,7 +1,6 @@
 """Unit tests for the staged ingestion pipeline steps."""
 
 import json
-import tempfile
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
@@ -30,14 +29,6 @@ from app.models.domain import (
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.unit_resolution import UnitResolver
 from app.services.audit_context import AuditContext
-
-
-def _write_csv(df: pd.DataFrame) -> str:
-    """Write DataFrame to a temp CSV and return the path."""
-    tmpdir = tempfile.mkdtemp()
-    p = Path(tmpdir) / "test.csv"
-    df.to_csv(p, index=False)
-    return str(p)
 
 
 def _make_data_source(run_id=None, checksum="abc123"):
@@ -86,14 +77,14 @@ def _load_fixture_normalized_rows(
 
 
 class TestStepIntake:
-    def test_intake_records_file_path(self):
+    def test_intake_records_file_path(self, write_csv):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
         ds = _make_data_source()
 
         df = pd.DataFrame({"Time (h)": [0.0], "A": [1.0]})
-        file_path = _write_csv(df)
+        file_path = write_csv(df)
 
         pipeline._step_intake(job, file_path, ds)
 
@@ -139,10 +130,10 @@ class TestResetGeneration:
             "intake": {"file_path": "/uploads/a.csv", "elapsed_seconds": 0.25},
         }
 
-    def test_file_path_falls_back_to_intake_recorded_before_reset(self):
+    def test_file_path_falls_back_to_intake_recorded_before_reset(self, write_csv):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        file_path = _write_csv(pd.DataFrame({"Time (h)": [0.0], "A": [1.0]}))
+        file_path = write_csv(pd.DataFrame({"Time (h)": [0.0], "A": [1.0]}))
         data_source = _make_data_source()
         data_source.uploaded_file_id = uuid4()
         db.get.return_value = UploadedFile(
@@ -176,7 +167,7 @@ def _capture_bulk_inserts():
 
 
 class TestStepParse:
-    def test_parse_creates_raw_records(self):
+    def test_parse_creates_raw_records(self, write_csv):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -191,7 +182,7 @@ class TestStepParse:
         db.scalar.return_value = None
 
         df = pd.DataFrame({"Time (h)": [0.0, 1.0], "OD 600": [0.1, 0.5]})
-        file_path = _write_csv(df)
+        file_path = write_csv(df)
 
         batches, patcher = _capture_bulk_inserts()
         with patcher:
@@ -205,16 +196,12 @@ class TestStepParse:
         assert "parse" in job.step_details
         assert job.step_details["parse"]["rows_parsed"] == 2
 
-    def test_parse_fails_on_bad_csv(self):
+    def test_parse_fails_on_bad_csv(self, write_csv):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
-        tmpdir = tempfile.mkdtemp()
-        p = Path(tmpdir) / "bad.csv"
-        p.write_text("A,B\n1,2\n")
-
-        pipeline._step_parse(job, str(p), str(uuid4()))
+        pipeline._step_parse(job, write_csv("A,B\n1,2\n"), str(uuid4()))
         assert job.step_details["parse"]["rows_parsed"] == 0
 
 

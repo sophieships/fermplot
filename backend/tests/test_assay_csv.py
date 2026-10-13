@@ -1,7 +1,5 @@
 """Unit tests for assay CSV parsing and validation."""
 
-import tempfile
-from pathlib import Path
 
 import pytest
 
@@ -10,15 +8,8 @@ from app.services import assay_csv
 from app.services.assay_csv import AssayCSVError, parse_assay_csv, summarize_assay_csv
 
 
-def _write_csv(content: str) -> str:
-    tmpdir = tempfile.mkdtemp()
-    path = Path(tmpdir) / "assay.csv"
-    path.write_text(content, encoding="utf-8")
-    return str(path)
-
-
-def test_parse_assay_csv_localizes_naive_timestamp_in_declared_zone():
-    path = _write_csv(
+def test_parse_assay_csv_localizes_naive_timestamp_in_declared_zone(write_csv):
+    path = write_csv(
         "sample_code,sample_timestamp,analyte,value,unit\n"
         "S-1,2025-07-15T08:00:00,glucose,4.2,g/L\n"
     )
@@ -32,8 +23,8 @@ def test_parse_assay_csv_localizes_naive_timestamp_in_declared_zone():
     assert rows[0].timestamp_timezone == "America/Los_Angeles"
 
 
-def test_parse_assay_csv_reads_rows_and_metadata():
-    path = _write_csv(
+def test_parse_assay_csv_reads_rows_and_metadata(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,method,preparation,"
         "dilution_factor,deviation_note\n"
         "S-1,8,glucose,4.2,g/L,HPLC,filtered,5,late draw\n"
@@ -62,8 +53,8 @@ def test_parse_assay_csv_reads_rows_and_metadata():
     assert rows[2].method is None
 
 
-def test_parse_assay_csv_supports_timestamp_anchor():
-    path = _write_csv(
+def test_parse_assay_csv_supports_timestamp_anchor(write_csv):
+    path = write_csv(
         "sample_code,sample_timestamp,analyte,value,unit\n"
         "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
     )
@@ -92,9 +83,10 @@ def test_parse_assay_csv_supports_timestamp_anchor():
     ],
 )
 def test_parse_assay_csv_rejects_conflicting_sample_metadata(
-    field, first_metadata, second_metadata, first_value, second_value
+    field, first_metadata, second_metadata, first_value, second_value,
+    write_csv,
 ):
-    path = _write_csv(
+    path = write_csv(
         "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
         "analyte,value,unit\n"
         f"S-1,{first_metadata},glucose,4.2,g/L\n"
@@ -114,8 +106,8 @@ def test_parse_assay_csv_rejects_conflicting_sample_metadata(
     assert "row 4" in message
 
 
-def test_parse_assay_csv_accepts_compatible_repeated_sample_metadata():
-    path = _write_csv(
+def test_parse_assay_csv_accepts_compatible_repeated_sample_metadata(write_csv):
+    path = write_csv(
         "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
         "analyte,value,unit\n"
         "S-1, Alpha ,8,2025-01-01T08:00:00Z, Seed ,glucose,4.2,g/L\n"
@@ -139,29 +131,29 @@ def test_parse_assay_csv_accepts_compatible_repeated_sample_metadata():
     assert rows[4].sample_ts_utc is not None
 
 
-def test_parse_assay_csv_missing_required_column():
-    path = _write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
+def test_parse_assay_csv_missing_required_column(write_csv):
+    path = write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
 
     with pytest.raises(AssayCSVError, match="missing required columns"):
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_missing_time_anchor_column():
-    path = _write_csv("sample_code,analyte,value,unit\nS-1,glucose,4.2,g/L\n")
+def test_parse_assay_csv_missing_time_anchor_column(write_csv):
+    path = write_csv("sample_code,analyte,value,unit\nS-1,glucose,4.2,g/L\n")
 
     with pytest.raises(AssayCSVError, match="sample_time_hours or sample_timestamp"):
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_empty_data_rows():
-    path = _write_csv("sample_code,sample_time_hours,analyte,value,unit\n")
+def test_parse_assay_csv_empty_data_rows(write_csv):
+    path = write_csv("sample_code,sample_time_hours,analyte,value,unit\n")
 
     with pytest.raises(AssayCSVError, match="no data rows"):
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_row_missing_sample_code():
-    path = _write_csv(
+def test_parse_assay_csv_row_missing_sample_code(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\n,8,glucose,4.2,g/L\n"
     )
 
@@ -169,8 +161,8 @@ def test_parse_assay_csv_row_missing_sample_code():
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_non_numeric_value():
-    path = _write_csv(
+def test_parse_assay_csv_non_numeric_value(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,high,g/L\n"
     )
 
@@ -178,8 +170,8 @@ def test_parse_assay_csv_non_numeric_value():
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_row_missing_time_anchor_value():
-    path = _write_csv(
+def test_parse_assay_csv_row_missing_time_anchor_value(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit\n"
         "S-1,,,glucose,4.2,g/L\n"
     )
@@ -188,8 +180,8 @@ def test_parse_assay_csv_row_missing_time_anchor_value():
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_non_positive_dilution():
-    path = _write_csv(
+def test_parse_assay_csv_non_positive_dilution(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,dilution_factor\n"
         "S-1,8,glucose,4.2,g/L,0\n"
     )
@@ -198,8 +190,8 @@ def test_parse_assay_csv_non_positive_dilution():
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_invalid_quality():
-    path = _write_csv(
+def test_parse_assay_csv_invalid_quality(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,quality\n"
         "S-1,8,glucose,4.2,g/L,questionable\n"
     )
@@ -208,8 +200,8 @@ def test_parse_assay_csv_invalid_quality():
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_accepts_valid_quality():
-    path = _write_csv(
+def test_parse_assay_csv_accepts_valid_quality(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,quality\n"
         "S-1,8,glucose,4.2,g/L,suspect\n"
     )
@@ -219,8 +211,8 @@ def test_parse_assay_csv_accepts_valid_quality():
     assert rows[0].quality == "suspect"
 
 
-def test_parse_assay_csv_rejects_ragged_row():
-    path = _write_csv(
+def test_parse_assay_csv_rejects_ragged_row(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S-1,8,glucose,4.2,g/L,EXTRA,MORE\n"
     )
@@ -241,9 +233,10 @@ def test_parse_assay_csv_rejects_ragged_row():
 def test_duplicate_assay_headers_are_coded_before_values_can_collapse(
     normalized_name,
     first_position,
+    write_csv,
 ):
     """Identity-bearing duplicate fields report both one-based positions (#648)."""
-    path = _write_csv(
+    path = write_csv(
         "sample_code,sample_timestamp,analyte,value,unit,"
         f"{normalized_name}\n"
     )
@@ -261,8 +254,8 @@ def test_duplicate_assay_headers_are_coded_before_values_can_collapse(
 
 
 @pytest.mark.parametrize("variant", [" VALUE ", "Value", "\ufeffvalue"])
-def test_duplicate_headers_normalize_whitespace_case_and_bom(variant):
-    path = _write_csv(
+def test_duplicate_headers_normalize_whitespace_case_and_bom(variant, write_csv):
+    path = write_csv(
         "sample_code,sample_timestamp,analyte,value,unit," f"{variant}\n"
     )
 
@@ -277,8 +270,8 @@ def test_duplicate_headers_normalize_whitespace_case_and_bom(variant):
     }
 
 
-def test_duplicate_header_rejects_before_row_validation(monkeypatch):
-    path = _write_csv(
+def test_duplicate_header_rejects_before_row_validation(monkeypatch, write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,value\n"
         "S-1,8,glucose,4.2,g/L,not-a-number\n"
     )
@@ -294,8 +287,8 @@ def test_duplicate_header_rejects_before_row_validation(monkeypatch):
     assert caught.value.code == "assay_header_duplicate"
 
 
-def test_empty_normalized_header_is_coded():
-    path = _write_csv("sample_code,sample_time_hours,analyte,value,unit,   \n")
+def test_empty_normalized_header_is_coded(write_csv):
+    path = write_csv("sample_code,sample_time_hours,analyte,value,unit,   \n")
 
     with pytest.raises(AssayCSVError) as caught:
         parse_assay_csv(path)
@@ -304,8 +297,8 @@ def test_empty_normalized_header_is_coded():
     assert caught.value.context == {"position": 6}
 
 
-def test_assay_headers_match_case_insensitively_and_retain_original_case():
-    path = _write_csv(
+def test_assay_headers_match_case_insensitively_and_retain_original_case(write_csv):
+    path = write_csv(
         " Sample_Code , SAMPLE_TIME_HOURS,Analyte,Value,Unit \n"
         "S-1,8,glucose,4.2,g/L\n"
     )
@@ -323,8 +316,8 @@ def test_assay_headers_match_case_insensitively_and_retain_original_case():
 
 
 @pytest.mark.parametrize("bad_value", ["nan", "inf", "-inf", "1e999", "NaN", "Infinity"])
-def test_parse_assay_csv_rejects_non_finite_value(bad_value):
-    path = _write_csv(
+def test_parse_assay_csv_rejects_non_finite_value(bad_value, write_csv):
+    path = write_csv(
         f"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,{bad_value},g/L\n"
     )
 
@@ -332,8 +325,8 @@ def test_parse_assay_csv_rejects_non_finite_value(bad_value):
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_rejects_non_finite_dilution():
-    path = _write_csv(
+def test_parse_assay_csv_rejects_non_finite_dilution(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,dilution_factor\n"
         "S-1,8,glucose,4.2,g/L,inf\n"
     )
@@ -342,8 +335,8 @@ def test_parse_assay_csv_rejects_non_finite_dilution():
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_skips_blank_lines():
-    path = _write_csv(
+def test_parse_assay_csv_skips_blank_lines(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S-1,8,glucose,4.2,g/L\n"
         "\n"
@@ -356,22 +349,22 @@ def test_parse_assay_csv_skips_blank_lines():
     assert rows[1].row_number == 4
 
 
-def test_parse_assay_csv_empty_file_raises_clean_error():
-    path = _write_csv("")
+def test_parse_assay_csv_empty_file_raises_clean_error(write_csv):
+    path = write_csv("")
 
     with pytest.raises(AssayCSVError):
         parse_assay_csv(path)
 
 
-def test_summarize_assay_csv_empty_file_raises_clean_error():
-    path = _write_csv("")
+def test_summarize_assay_csv_empty_file_raises_clean_error(write_csv):
+    path = write_csv("")
 
     with pytest.raises(AssayCSVError):
         summarize_assay_csv(parse_assay_csv(path))
 
 
-def test_summarize_assay_csv_counts_samples_and_results():
-    path = _write_csv(
+def test_summarize_assay_csv_counts_samples_and_results(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S-1,8,glucose,4.2,g/L\n"
         "S-1,8,lactate,1.1,g/L\n"
@@ -392,8 +385,8 @@ def test_summarize_assay_csv_counts_samples_and_results():
     ]
 
 
-def test_summarize_assay_csv_rejects_conflicting_sample_metadata():
-    path = _write_csv(
+def test_summarize_assay_csv_rejects_conflicting_sample_metadata(write_csv):
+    path = write_csv(
         "sample_code,sample_name,sample_time_hours,analyte,value,unit\n"
         "S-1,Alpha,8,glucose,4.2,g/L\n"
         "S-1,Beta,8,lactate,1.1,g/L\n"
@@ -404,8 +397,8 @@ def test_summarize_assay_csv_rejects_conflicting_sample_metadata():
 
 
 @pytest.mark.parametrize("method", ["HPLC", "different method"])
-def test_duplicate_sample_analyte_is_rejected_with_both_rows(method):
-    path = _write_csv(
+def test_duplicate_sample_analyte_is_rejected_with_both_rows(method, write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,method\n"
         "S-1,8,glucose,4,g/L,HPLC\n"
         f"S-1,8,glucose,4,g/L,{method}\n"
@@ -418,8 +411,8 @@ def test_duplicate_sample_analyte_is_rejected_with_both_rows(method):
     assert "one result per sample/analyte" in str(error.value)
 
 
-def test_assay_csv_rejects_an_overwide_blank_record():
-    path = _write_csv(
+def test_assay_csv_rejects_an_overwide_blank_record(write_csv):
+    path = write_csv(
         "sample_code,sample_time_hours,analyte,value\n"
         "S-1,8,glucose,4.2\n"
         ",,,,\n"
