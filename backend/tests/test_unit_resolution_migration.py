@@ -7,7 +7,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import create_engine, text
 
-from tests.migration_fixtures import _alembic, _prepared_target
+from tests.migration_fixtures import _alembic, prepared_target
 
 PREVIOUS_REVISION = "dup_ts_index_20260904_01"
 STATE_REVISION = "unit_resolution_20260904_01"
@@ -117,7 +117,7 @@ VALUES
 
 @pytest.mark.integration
 def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_database):
-    target = _prepared_target(guarded_database, "unit_resolution", PREVIOUS_REVISION)
+    target = prepared_target(guarded_database, "unit_resolution", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
         with engine.begin() as connection:
@@ -246,7 +246,7 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
 
 @pytest.mark.integration
 def test_downgrade_removes_everything_the_revision_added(guarded_database):
-    target = _prepared_target(guarded_database, "unit_resolution_down", PREVIOUS_REVISION)
+    target = prepared_target(guarded_database, "unit_resolution_down", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
         with engine.begin() as connection:
