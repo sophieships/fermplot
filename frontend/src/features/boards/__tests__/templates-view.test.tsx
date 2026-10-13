@@ -17,6 +17,7 @@ import {
   templatePreview,
 } from './board-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({
   boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
@@ -37,8 +38,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -341,7 +341,7 @@ describe('binding, preview and instantiation', () => {
 
     await waitFor(() => expect(templatesAPI.instantiate).toHaveBeenCalled());
     expect(vi.mocked(templatesAPI.instantiate).mock.calls[0][2]).toMatch(/^ui-/);
-    expect(push).toHaveBeenCalledWith(`/boards/${boardIds.board}`);
+    expect(navigation.push).toHaveBeenCalledWith(`/boards/${boardIds.board}`);
   });
 
   it('repairs a refused binding, previews it, then instantiates the board it drew', async () => {
@@ -369,7 +369,7 @@ describe('binding, preview and instantiation', () => {
     expect(screen.queryByText(/at least 2 are needed/)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(`/boards/${boardIds.board}`));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/boards/${boardIds.board}`));
     expect(templatesAPI.instantiate).toHaveBeenCalledTimes(1);
   });
 
@@ -386,6 +386,6 @@ describe('binding, preview and instantiation', () => {
     expect(
       await screen.findByText('This template does not declare response_id. Nothing was prepared.')
     ).toBeInTheDocument();
-    expect(push).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
   });
 });

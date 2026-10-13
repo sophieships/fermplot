@@ -5,14 +5,13 @@ import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { toast } from '@/__tests__/toast-mock';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
 }));
 
-const toastMocks = vi.hoisted(() => ({ error: vi.fn() }));
-
-vi.mock('sonner', () => ({ toast: { error: toastMocks.error } }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 const workspace = {
   id: '00000000-0000-0000-0000-000000000100',
@@ -87,7 +86,6 @@ function renderNav(): void {
 describe('NavUser', () => {
   beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
-    toastMocks.error.mockClear();
   });
 
   afterEach(() => {
@@ -188,7 +186,7 @@ describe('NavUser', () => {
     );
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith('Could not switch workspace. Try again.')
+      expect(toast.error).toHaveBeenCalledWith('Could not switch workspace. Try again.')
     );
   });
 

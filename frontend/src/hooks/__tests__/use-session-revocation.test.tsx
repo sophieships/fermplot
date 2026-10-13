@@ -1,17 +1,15 @@
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { useQuery } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
 import { SessionBoundary } from '@/components/session-boundary';
 import { QueryProvider } from '@/components/query-provider';
 import { getQueryClient } from '@/lib/query-client';
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/query-client', () => ({ getQueryClient: vi.fn() }));
-const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
-
-beforeEach(() => { navigation.replace.mockReset(); });
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 function PrivateView() {
   const query = useQuery({ queryKey: ['private'], queryFn: async () => 'Private run name', staleTime: Infinity });

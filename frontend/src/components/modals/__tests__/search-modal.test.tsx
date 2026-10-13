@@ -13,15 +13,13 @@ import type {
 } from '@/lib/validation/runs.schema';
 import { SearchModal } from '../search-modal';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const mocks = vi.hoisted(() => ({
   closeModal: vi.fn(),
-  push: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
@@ -147,7 +145,7 @@ describe('SearchModal command palette', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    expect(mocks.push).toHaveBeenCalledWith('/runs/run-2');
+    expect(navigation.push).toHaveBeenCalledWith('/runs/run-2');
     expect(mocks.closeModal).toHaveBeenCalledWith('search');
   });
 
@@ -163,7 +161,7 @@ describe('SearchModal command palette', () => {
     const option = await screen.findByRole('option', { name: /Filter runs by program: Upstream/ });
 
     fireEvent.click(option);
-    expect(mocks.push).toHaveBeenCalledWith('/runs?program=Upstream');
+    expect(navigation.push).toHaveBeenCalledWith('/runs?program=Upstream');
   });
 
   it('navigates to a page from the Pages section', async () => {
@@ -172,7 +170,7 @@ describe('SearchModal command palette', () => {
     type(input, 'comp');
     fireEvent.click(await screen.findByRole('option', { name: 'Compare' }));
 
-    expect(mocks.push).toHaveBeenCalledWith('/analytics/compare');
+    expect(navigation.push).toHaveBeenCalledWith('/analytics/compare');
   });
 
   it('wraps the highlight with the arrow keys and ignores Enter on an empty list', async () => {
@@ -184,14 +182,14 @@ describe('SearchModal command palette', () => {
 
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(mocks.push).toHaveBeenCalledWith('/runs/run-2');
+    expect(navigation.push).toHaveBeenCalledWith('/runs/run-2');
 
-    mocks.push.mockClear();
+    navigation.push.mockClear();
     listRuns.mockResolvedValue(runList([]));
     type(input, 'zzz');
     await screen.findByText(/No matches/);
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
   });
 
   it('focuses the input when the palette opens', () => {
@@ -295,7 +293,7 @@ describe('SearchModal command palette', () => {
     expect(screen.queryByRole('option', { name: /Fermentation 12/ })).not.toBeInTheDocument();
 
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(mocks.push).not.toHaveBeenCalledWith('/runs/run-1');
+    expect(navigation.push).not.toHaveBeenCalledWith('/runs/run-1');
   });
 
   it('requests facets once per open and matches facet buckets as the user types', async () => {
@@ -308,7 +306,7 @@ describe('SearchModal command palette', () => {
     type(input, 'a&');
     fireEvent.click(await screen.findByRole('option', { name: /Filter runs by product: A&B\/2/ }));
 
-    expect(mocks.push).toHaveBeenCalledWith('/runs?product=A%26B%2F2');
+    expect(navigation.push).toHaveBeenCalledWith('/runs?product=A%26B%2F2');
     expect(getFacets).toHaveBeenCalledTimes(1);
   });
 
@@ -321,7 +319,7 @@ describe('SearchModal command palette', () => {
     const recent = await screen.findByRole('option', { name: 'Fermentation 12' });
     fireEvent.click(recent);
 
-    expect(mocks.push).toHaveBeenCalledWith('/runs/run-1');
+    expect(navigation.push).toHaveBeenCalledWith('/runs/run-1');
     expect(window.localStorage.setItem).toHaveBeenCalledWith(
       'fermplot.palette.recent',
       JSON.stringify([{ label: 'Fermentation 12', href: '/runs/run-1' }])

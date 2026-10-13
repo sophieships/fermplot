@@ -9,6 +9,7 @@ import { APIError } from '@/lib/api/errors';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: {
@@ -21,23 +22,9 @@ vi.mock('@/lib/dev-auth', async (importOriginal) => ({
   devPersonaSelectionEnabled: true,
 }));
 
-const navigationMocks = vi.hoisted(() => ({
-  pathname: '/analytics/compare',
-  search: '',
-  autoComplete: true,
-  replace: vi.fn((href: string) => {
-    if (!navigationMocks.autoComplete) return;
-    const url = new URL(href, 'http://localhost:3100');
-    navigationMocks.pathname = url.pathname;
-    navigationMocks.search = url.search.slice(1);
-  }),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('next/navigation', () => ({
-  usePathname: () => navigationMocks.pathname,
-  useRouter: () => ({ replace: navigationMocks.replace }),
-  useSearchParams: () => new URLSearchParams(navigationMocks.search),
-}));
+let autoCompleteNavigation = true;
 
 const principalId = '00000000-0000-0000-0000-000000000202';
 const sandboxId = '00000000-0000-0000-0000-000000000100';
@@ -182,9 +169,14 @@ function renderProvider() {
 describe('AuthProvider workspace resolution', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    navigationMocks.pathname = '/analytics/compare';
-    navigationMocks.search = '';
-    navigationMocks.autoComplete = true;
+    navigation.pathname = '/analytics/compare';
+    autoCompleteNavigation = true;
+    navigation.replace.mockImplementation((href: string) => {
+      if (!autoCompleteNavigation) return;
+      const url = new URL(href, 'http://localhost:3100');
+      navigation.pathname = url.pathname;
+      navigation.search = url.search.slice(1);
+    });
     overlappingTransitions = null;
     unmountTransition = null;
     personaUnmountTransition = null;
@@ -257,7 +249,7 @@ describe('AuthProvider workspace resolution', () => {
       .mockResolvedValueOnce(adminPrincipal(null))
       .mockResolvedValueOnce(adminPrincipal(companyId));
     const user = userEvent.setup();
-    navigationMocks.search = 'runs=old-run';
+    navigation.search = 'runs=old-run';
     const { queryClient } = renderProvider();
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('choose');
@@ -272,7 +264,7 @@ describe('AuthProvider workspace resolution', () => {
     });
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();
-    expect(navigationMocks.replace).toHaveBeenCalledWith('/analytics/compare');
+    expect(navigation.replace).toHaveBeenCalledWith('/analytics/compare');
   });
 
   it('re-resolves and isolates state after selecting a development persona', async () => {
@@ -294,8 +286,8 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('keeps the old scope blocked until a safe route commits', async () => {
-    navigationMocks.pathname = '/runs/old-workspace-run';
-    navigationMocks.autoComplete = false;
+    navigation.pathname = '/runs/old-workspace-run';
+    autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(adminPrincipal(companyId));
@@ -305,7 +297,7 @@ describe('AuthProvider workspace resolution', () => {
 
     await user.click(screen.getByRole('button', { name: 'Select company' }));
 
-    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
     expect(screen.getByTestId('switching')).toHaveTextContent('switching');
     expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
@@ -314,7 +306,7 @@ describe('AuthProvider workspace resolution', () => {
       companyId
     );
 
-    navigationMocks.pathname = '/runs';
+    navigation.pathname = '/runs';
     rerender();
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
@@ -323,10 +315,10 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('clears run discovery filters before switching workspaces', async () => {
-    navigationMocks.pathname = '/runs';
-    navigationMocks.search =
+    navigation.pathname = '/runs';
+    navigation.search =
       'program=Legacy+Program&site=Old+Site&model_key=old-model&tag=company-only';
-    navigationMocks.autoComplete = false;
+    autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(adminPrincipal(companyId));
@@ -336,16 +328,16 @@ describe('AuthProvider workspace resolution', () => {
 
     await user.click(screen.getByRole('button', { name: 'Select company' }));
 
-    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
   });
 
   it.each([
     ['/experiments/old-workspace-experiment', ''],
     ['/experiments', 'search=private-study&status=archived&page=2'],
   ])('clears experiment context when switching from %s', async (pathname, search) => {
-    navigationMocks.pathname = pathname;
-    navigationMocks.search = search;
-    navigationMocks.autoComplete = false;
+    navigation.pathname = pathname;
+    navigation.search = search;
+    autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(adminPrincipal(companyId));
@@ -354,18 +346,18 @@ describe('AuthProvider workspace resolution', () => {
     await screen.findByText('Development Sandbox');
 
     await user.click(screen.getByRole('button', { name: 'Select company' }));
-    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/experiments'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/experiments'));
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
-    navigationMocks.pathname = '/experiments';
-    navigationMocks.search = '';
+    navigation.pathname = '/experiments';
+    navigation.search = '';
     rerender();
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 
   it('rolls back a persona when safe navigation times out', async () => {
-    navigationMocks.pathname = '/runs/old-workspace-run';
-    navigationMocks.autoComplete = false;
+    navigation.pathname = '/runs/old-workspace-run';
+    autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(companyScientistPrincipal())
@@ -376,7 +368,7 @@ describe('AuthProvider workspace resolution', () => {
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Select scientist' }));
-      await vi.waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/runs'));
+      await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
     });
 
     await act(async () => {
@@ -399,9 +391,9 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('clears a pending persona when navigation throws synchronously', async () => {
-    navigationMocks.pathname = '/runs/old-workspace-run';
-    navigationMocks.autoComplete = false;
-    navigationMocks.replace.mockImplementationOnce(() => {
+    navigation.pathname = '/runs/old-workspace-run';
+    autoCompleteNavigation = false;
+    navigation.replace.mockImplementationOnce(() => {
       throw new Error('navigation unavailable');
     });
     vi.mocked(authAPI.me)
@@ -418,7 +410,7 @@ describe('AuthProvider workspace resolution', () => {
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
     expect(document.cookie).toContain('fermplot_dev_persona=workspace-administrator');
 
-    navigationMocks.pathname = '/runs';
+    navigation.pathname = '/runs';
     rerender();
     expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
@@ -461,7 +453,7 @@ describe('AuthProvider workspace resolution', () => {
     const workspaceSelection = new Promise<Principal>((resolve) => {
       resolveWorkspaceSelection = resolve;
     });
-    navigationMocks.pathname = '/runs';
+    navigation.pathname = '/runs';
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockReturnValueOnce(workspaceSelection);
@@ -471,19 +463,19 @@ describe('AuthProvider workspace resolution', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select company' }));
     await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
 
-    navigationMocks.pathname = '/analytics/compare';
-    navigationMocks.search = 'runs=old-workspace-run';
-    navigationMocks.autoComplete = false;
+    navigation.pathname = '/analytics/compare';
+    navigation.search = 'runs=old-workspace-run';
+    autoCompleteNavigation = false;
     rerender();
     await act(async () => {
       resolveWorkspaceSelection(adminPrincipal(companyId));
     });
 
-    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/analytics/compare'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/analytics/compare'));
     expect(screen.getByTestId('switching')).toHaveTextContent('switching');
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
 
-    navigationMocks.search = '';
+    navigation.search = '';
     rerender();
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
@@ -491,8 +483,8 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('rejects a pending transition when the provider unmounts', async () => {
-    navigationMocks.pathname = '/runs/old-workspace-run';
-    navigationMocks.autoComplete = false;
+    navigation.pathname = '/runs/old-workspace-run';
+    autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(adminPrincipal(companyId));
@@ -500,7 +492,7 @@ describe('AuthProvider workspace resolution', () => {
     await screen.findByText('Development Sandbox');
 
     fireEvent.click(screen.getByRole('button', { name: 'Start unmount transition' }));
-    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
     expect(unmountTransition).not.toBeNull();
 
     unmount();
@@ -534,7 +526,7 @@ describe('AuthProvider workspace resolution', () => {
     await expect(unmountTransition).rejects.toMatchObject({ name: 'AbortError' });
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toEqual(['old workspace data']);
-    expect(navigationMocks.replace).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
     expect(localStorage.setItem).not.toHaveBeenCalledWith(
       `fermplot.workspace.${principalId}`,
       companyId
@@ -568,7 +560,7 @@ describe('AuthProvider workspace resolution', () => {
     expect(document.cookie).toContain('fermplot_dev_persona=workspace-administrator');
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toEqual(['old workspace data']);
-    expect(navigationMocks.replace).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
     expect(localStorage.setItem).not.toHaveBeenCalledWith(
       `fermplot.workspace.${principalId}`,
       companyId

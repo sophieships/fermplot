@@ -17,6 +17,7 @@ import {
   versionedDetail,
 } from './artifact-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: {
@@ -40,8 +41,8 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/artifacts/a' }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('../components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string; series: { name: string }[] } }) => (
     <div data-testid="chart">
@@ -55,6 +56,7 @@ const read = vi.mocked(artifactsAPI.get);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  navigation.pathname = '/artifacts/a';
   read.mockResolvedValue(versionedDetail());
   vi.mocked(artifactsAPI.versions).mockResolvedValue({
     schema_version: 1,

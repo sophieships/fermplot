@@ -3,12 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DashboardPage from '../page';
+import { toast } from '@/__tests__/toast-mock';
 
-const state = vi.hoisted(() => ({
-  toast: vi.fn(),
-}));
-
-vi.mock('sonner', () => ({ toast: state.toast }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 vi.mock('@/components/dashboard/widget-registry', () => {
   const stub = (label: string) => {
@@ -97,7 +94,7 @@ describe('DashboardPage edit mode', () => {
       JSON.stringify(DEFAULT_ORDER)
     );
 
-    const [message, options] = state.toast.mock.calls[0] as [
+    const [message, options] = toast.mock.calls[0] as [
       string,
       { action: { onClick: () => void } },
     ];

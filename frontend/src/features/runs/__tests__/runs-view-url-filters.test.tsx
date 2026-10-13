@@ -7,12 +7,7 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import RunsView from '../runs-view';
 import { renderWithProviders } from './test-utils';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-
-const mocks = vi.hoisted(() => ({
-  searchParams: new URLSearchParams(),
-  replace: vi.fn(),
-  push: vi.fn(),
-}));
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn(), facets: vi.fn(), summary: vi.fn() },
@@ -33,11 +28,7 @@ vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn(async () => []) },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
-  usePathname: () => '/runs',
-  useSearchParams: () => mocks.searchParams,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -110,6 +101,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  navigation.pathname = '/runs';
   vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
   vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   // One run, not none: an empty workspace is the onboarding state, which has no filter bar.
@@ -136,7 +128,7 @@ beforeEach(() => {
 
 describe('RunsView with a sort in the URL', () => {
   it('forwards the sort field and order to the runs request', async () => {
-    mocks.searchParams = new URLSearchParams('sort=start_time&order=asc');
+    navigation.search = 'sort=start_time&order=asc';
 
     renderWithProviders(<RunsView />);
 
@@ -149,7 +141,7 @@ describe('RunsView with a sort in the URL', () => {
   });
 
   it('sends the list default when the URL names no order', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
 
     renderWithProviders(<RunsView />);
 
@@ -158,12 +150,12 @@ describe('RunsView with a sort in the URL', () => {
       sort: 'start_time',
       order: 'desc',
     });
-    expect(mocks.push).not.toHaveBeenCalled();
-    expect(mocks.replace).not.toHaveBeenCalledWith(expect.stringContaining('sort='));
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalledWith(expect.stringContaining('sort='));
   });
 
   it('drops a sort field the server would reject', async () => {
-    mocks.searchParams = new URLSearchParams('sort=workspace_id&order=asc');
+    navigation.search = 'sort=workspace_id&order=asc';
 
     renderWithProviders(<RunsView />);
 
@@ -184,7 +176,7 @@ describe('RunsView with a sort in the URL', () => {
   ] as const)(
     'clicking %s from "%s" sorts the server by %s %s alone and keeps the returned row order',
     async (label, query, field, order, previous) => {
-      mocks.searchParams = new URLSearchParams(query);
+      navigation.search = query;
       const user = userEvent.setup();
       vi.mocked(runsAPI.list).mockResolvedValue({
         runs: [
@@ -223,18 +215,18 @@ describe('RunsView with a sort in the URL', () => {
   );
 
   it('clears the URL when a click returns to the default sort', async () => {
-    mocks.searchParams = new URLSearchParams('sort=start_time&order=asc');
+    navigation.search = 'sort=start_time&order=asc';
     const user = userEvent.setup();
     renderWithProviders(<RunsView />);
     await screen.findByRole('link', { name: 'Filterable Run' });
 
     await user.click(screen.getByRole('button', { name: 'Started' }));
 
-    await waitFor(() => expect(mocks.push).toHaveBeenLastCalledWith('/runs'));
+    await waitFor(() => expect(navigation.push).toHaveBeenLastCalledWith('/runs'));
   });
 
   it('never sends the order to the facets route', async () => {
-    mocks.searchParams = new URLSearchParams('sort=name&order=desc');
+    navigation.search = 'sort=name&order=desc';
 
     renderWithProviders(<RunsView />);
 
@@ -247,7 +239,7 @@ describe('RunsView with a sort in the URL', () => {
 
 describe('RunsView with palette filter params in the URL', () => {
   it('forwards organism, product, and campaign to the runs request', async () => {
-    mocks.searchParams = new URLSearchParams('organism=E.+coli&product=mAb-1&campaign=C-7');
+    navigation.search = 'organism=E.+coli&product=mAb-1&campaign=C-7';
 
     renderWithProviders(<RunsView />);
 
@@ -273,7 +265,7 @@ describe('RunsView with a page in the URL', () => {
   };
 
   it('opens on the page the URL names', async () => {
-    mocks.searchParams = new URLSearchParams('page=3');
+    navigation.search = 'page=3';
 
     renderWithProviders(<RunsView />);
 
@@ -295,15 +287,15 @@ describe('RunsView with a page in the URL', () => {
   }
 
   it('pushes the page it moves to onto the URL', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
     listOnePageOf(120);
 
     renderWithProviders(<RunsView />);
 
     await userEvent.click(await screen.findByRole('button', { name: /next/i }));
 
-    expect(mocks.push).toHaveBeenLastCalledWith('/runs?page=2');
-    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(navigation.push).toHaveBeenLastCalledWith('/runs?page=2');
+    expect(navigation.replace).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ offset: 50 }),
@@ -313,30 +305,30 @@ describe('RunsView with a page in the URL', () => {
   });
 
   it('keeps the filters in the URL when it pages', async () => {
-    mocks.searchParams = new URLSearchParams('program=Upstream');
+    navigation.search = 'program=Upstream';
     listOnePageOf(120);
 
     renderWithProviders(<RunsView />);
 
     await userEvent.click(await screen.findByRole('button', { name: /next/i }));
 
-    expect(mocks.push).toHaveBeenLastCalledWith('/runs?program=Upstream&page=2');
+    expect(navigation.push).toHaveBeenLastCalledWith('/runs?program=Upstream&page=2');
   });
 
   it('replaces, without a history entry, when it corrects a page past the end', async () => {
-    mocks.searchParams = new URLSearchParams('page=99');
+    navigation.search = 'page=99';
     listOnePageOf(120);
 
     renderWithProviders(<RunsView />);
 
-    await waitFor(() => expect(mocks.replace).toHaveBeenLastCalledWith('/runs?page=3'));
-    expect(mocks.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(navigation.replace).toHaveBeenLastCalledWith('/runs?page=3'));
+    expect(navigation.push).not.toHaveBeenCalled();
   });
 });
 
 describe('RunsView scale filter', () => {
   it('forwards a URL scale as equal min and max bounds', async () => {
-    mocks.searchParams = new URLSearchParams('scale_l=250');
+    navigation.search = 'scale_l=250';
 
     renderWithProviders(<RunsView />);
 
@@ -349,7 +341,7 @@ describe('RunsView scale filter', () => {
   });
 
   it('offers the populated scale buckets in the filter builder', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
     vi.mocked(runsAPI.facets).mockResolvedValue({
       ...EMPTY_FACETS_RESPONSE,
       facets: {
@@ -384,7 +376,7 @@ describe('RunsView scale filter', () => {
   });
 
   it('drops a non-numeric scale instead of turning the list into an error', async () => {
-    mocks.searchParams = new URLSearchParams('scale_l=big');
+    navigation.search = 'scale_l=big';
 
     renderWithProviders(<RunsView />);
 
@@ -399,7 +391,7 @@ describe('RunsView scale filter', () => {
 
 describe('RunsView with an experiment_id in the URL', () => {
   it('forwards experiment_id to the runs request', async () => {
-    mocks.searchParams = new URLSearchParams(`experiment_id=${EXPERIMENT_ID}`);
+    navigation.search = `experiment_id=${EXPERIMENT_ID}`;
 
     renderWithProviders(<RunsView />);
 
@@ -412,7 +404,7 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('shows a removable chip naming the filtered experiment', async () => {
-    mocks.searchParams = new URLSearchParams(`experiment_id=${EXPERIMENT_ID}`);
+    navigation.search = `experiment_id=${EXPERIMENT_ID}`;
 
     renderWithProviders(<RunsView />);
 
@@ -426,7 +418,7 @@ describe('RunsView with an experiment_id in the URL', () => {
       })
     );
 
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ experiment_id: EXPERIMENT_ID }),
@@ -436,7 +428,7 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('falls back to a prefix of the id when the name is not in the page it read', async () => {
-    mocks.searchParams = new URLSearchParams(`experiment_id=${EXPERIMENT_ID}`);
+    navigation.search = `experiment_id=${EXPERIMENT_ID}`;
     vi.mocked(experimentsAPI.list).mockResolvedValue({
       experiments: [],
       total: 0,
@@ -450,7 +442,7 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('drops a malformed experiment_id instead of turning the list into an error', async () => {
-    mocks.searchParams = new URLSearchParams('experiment_id=not-a-uuid');
+    navigation.search = 'experiment_id=not-a-uuid';
 
     renderWithProviders(<RunsView />);
 
@@ -464,7 +456,7 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('keeps the chip and the list when the names read fails', async () => {
-    mocks.searchParams = new URLSearchParams(`experiment_id=${EXPERIMENT_ID}`);
+    navigation.search = `experiment_id=${EXPERIMENT_ID}`;
     vi.mocked(experimentsAPI.list).mockRejectedValue(new Error('names unavailable'));
 
     renderWithProviders(<RunsView />);
@@ -474,7 +466,7 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('drops the experiment filter with Clear all', async () => {
-    mocks.searchParams = new URLSearchParams(`experiment_id=${EXPERIMENT_ID}&status=completed`);
+    navigation.search = `experiment_id=${EXPERIMENT_ID}&status=completed`;
 
     renderWithProviders(<RunsView />);
     await screen.findByTestId('filter-chip-experiment');
@@ -491,7 +483,7 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('reads no experiment names for an unfiltered list', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
 
     renderWithProviders(<RunsView />);
 
@@ -502,9 +494,7 @@ describe('RunsView with an experiment_id in the URL', () => {
 
 describe('RunsView filter chips and the URL', () => {
   it('turns three URL filters into three chips', async () => {
-    mocks.searchParams = new URLSearchParams(
-      'status=completed&status=failed&site=Basel+pilot&started_after=2024-07-01'
-    );
+    navigation.search = 'status=completed&status=failed&site=Basel+pilot&started_after=2024-07-01';
 
     renderWithProviders(<RunsView />);
 
@@ -516,9 +506,7 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('forwards repeated statuses and the started window to the request', async () => {
-    mocks.searchParams = new URLSearchParams(
-      'status=completed&status=failed&started_after=2024-07-01&started_before=2025-07-01'
-    );
+    navigation.search = 'status=completed&status=failed&started_after=2024-07-01&started_before=2025-07-01';
 
     renderWithProviders(<RunsView />);
 
@@ -535,7 +523,7 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('drops a malformed started bound instead of turning the list into an error', async () => {
-    mocks.searchParams = new URLSearchParams('started_after=last-tuesday');
+    navigation.search = 'started_after=last-tuesday';
 
     renderWithProviders(<RunsView />);
 
@@ -548,7 +536,7 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('writes a chip removal back to the URL', async () => {
-    mocks.searchParams = new URLSearchParams('status=completed&site=Basel+pilot');
+    navigation.search = 'status=completed&site=Basel+pilot';
 
     renderWithProviders(<RunsView />);
 
@@ -558,11 +546,11 @@ describe('RunsView filter chips and the URL', () => {
       })
     );
 
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?site=Basel+pilot'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs?site=Basel+pilot'));
   });
 
   it('adds a status filter from the builder and puts it in the URL', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
 
     renderWithProviders(<RunsView />);
 
@@ -571,12 +559,12 @@ describe('RunsView filter chips and the URL', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Status is…' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Aborted' }));
 
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?status=aborted'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs?status=aborted'));
     expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Aborted');
   });
 
   it('picks an experiment by name and puts its id in the URL', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
 
     renderWithProviders(<RunsView />);
 
@@ -587,7 +575,7 @@ describe('RunsView filter chips and the URL', () => {
     await userEvent.click(await screen.findByRole('option', { name: /Glucose feed screen/ }));
 
     await waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith(`/runs?experiment_id=${EXPERIMENT_ID}`)
+      expect(navigation.replace).toHaveBeenCalledWith(`/runs?experiment_id=${EXPERIMENT_ID}`)
     );
     expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent(
       'Glucose feed screen'
@@ -595,7 +583,7 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('still finds an experiment by a pasted id', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
 
     renderWithProviders(<RunsView />);
 
@@ -610,7 +598,7 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('says the experiments are still being read rather than that there are none', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
     vi.mocked(experimentsAPI.list).mockReturnValue(new Promise(() => {}));
 
     renderWithProviders(<RunsView />);
@@ -659,7 +647,7 @@ describe('RunsView in a workspace with more experiments than one names page', ()
   });
 
   it('names the filter chip for an experiment past the first page', async () => {
-    mocks.searchParams = new URLSearchParams(`experiment_id=${OLDER_ID}`);
+    navigation.search = `experiment_id=${OLDER_ID}`;
 
     renderWithProviders(<RunsView />);
 
@@ -670,7 +658,7 @@ describe('RunsView in a workspace with more experiments than one names page', ()
   });
 
   it('names the group of an experiment past the first page', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
 
     renderWithProviders(<RunsView />);
 
@@ -683,7 +671,7 @@ describe('RunsView in a workspace with more experiments than one names page', ()
   });
 
   it('names the filter chip after one failed read of that experiment', async () => {
-    mocks.searchParams = new URLSearchParams(`experiment_id=${OLDER_ID}`);
+    navigation.search = `experiment_id=${OLDER_ID}`;
     vi.mocked(experimentsAPI.get).mockRejectedValueOnce(new Error('rate limited'));
 
     renderWithProviders(<RunsView />);
@@ -697,7 +685,7 @@ describe('RunsView in a workspace with more experiments than one names page', ()
   });
 
   it('keeps the id prefix when that experiment cannot be read', async () => {
-    mocks.searchParams = new URLSearchParams(`experiment_id=${OLDER_ID}`);
+    navigation.search = `experiment_id=${OLDER_ID}`;
     vi.mocked(experimentsAPI.get).mockRejectedValue(new Error('not found'));
 
     renderWithProviders(<RunsView />);
@@ -710,7 +698,7 @@ describe('RunsView in a workspace with more experiments than one names page', ()
 
 describe('RunsView metric columns and the URL', () => {
   it('asks the summary route for the columns the URL names', async () => {
-    mocks.searchParams = new URLSearchParams('column=titer:last&column=vcd:max');
+    navigation.search = 'column=titer:last&column=vcd:max';
 
     renderWithProviders(<RunsView />);
 
@@ -726,7 +714,7 @@ describe('RunsView metric columns and the URL', () => {
   });
 
   it('drops a malformed column instead of turning the list into an error', async () => {
-    mocks.searchParams = new URLSearchParams('column=titer:median&column=vcd:max');
+    navigation.search = 'column=titer:median&column=vcd:max';
 
     renderWithProviders(<RunsView />);
 
@@ -739,7 +727,7 @@ describe('RunsView metric columns and the URL', () => {
   });
 
   it('asks for every run on the page in a single call', async () => {
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: Array.from({ length: 12 }, (_, index) => ({
         id: `run-${index}`,
@@ -771,7 +759,7 @@ describe('RunsView metric columns across an external navigation', () => {
       removeItem: (key: string) => store.delete(key),
       clear: () => store.clear(),
     });
-    mocks.searchParams = new URLSearchParams();
+    navigation.search = '';
 
     const { rerender } = renderWithProviders(<RunsView />);
     await waitFor(() =>
@@ -781,7 +769,7 @@ describe('RunsView metric columns across an external navigation', () => {
       )
     );
 
-    mocks.searchParams = new URLSearchParams('program=Upstream');
+    navigation.search = 'program=Upstream';
     rerender(<RunsView />);
 
     await waitFor(() =>
@@ -818,7 +806,7 @@ describe('RunsView taking a metric column away', () => {
   }
 
   function lastUrl(): string {
-    const calls = [...mocks.replace.mock.calls, ...mocks.push.mock.calls];
+    const calls = [...navigation.replace.mock.calls, ...navigation.push.mock.calls];
     return String(calls.at(-1)?.[0] ?? '');
   }
 
@@ -833,7 +821,7 @@ describe('RunsView taking a metric column away', () => {
 
   it('unticks a column in the picker and drops it from the URL', async () => {
     stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
-    mocks.searchParams = new URLSearchParams('column=titer:last');
+    navigation.search = 'column=titer:last';
 
     renderWithProviders(<RunsView />);
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
@@ -852,7 +840,7 @@ describe('RunsView taking a metric column away', () => {
 
   it('removes a column from its header in one click', async () => {
     stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
-    mocks.searchParams = new URLSearchParams('column=titer:last');
+    navigation.search = 'column=titer:last';
 
     renderWithProviders(<RunsView />);
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
@@ -865,7 +853,7 @@ describe('RunsView taking a metric column away', () => {
 
   it('clears the stored set when the last column goes', async () => {
     const store = stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
-    mocks.searchParams = new URLSearchParams('column=titer:last');
+    navigation.search = 'column=titer:last';
 
     renderWithProviders(<RunsView />);
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());

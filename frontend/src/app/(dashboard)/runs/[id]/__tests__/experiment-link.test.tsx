@@ -9,6 +9,7 @@ import type { Experiment } from '@/lib/validation/experiments.schema';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const runId = 'run-a';
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
@@ -20,12 +21,7 @@ const state = vi.hoisted(() => ({
   listAnalysisRuns: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({
-  useParams: () => ({ id: runId }),
-  usePathname: () => `/runs/${runId}`,
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(''),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
@@ -117,6 +113,8 @@ async function expectExperimentLinks(label: string): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  navigation.pathname = `/runs/${runId}`;
+  navigation.params = { id: runId };
   state.get.mockResolvedValue(run());
   state.getEvents.mockResolvedValue({ events: [], total: 0 });
   state.listAnalysisRuns.mockResolvedValue({

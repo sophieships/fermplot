@@ -28,7 +28,7 @@ vi.mock('@/providers/auth-provider', () => ({
     },
   }),
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 const { analysisAPI } = await import('@/lib/api/endpoints/analysis');
 const { toast } = await import('sonner');

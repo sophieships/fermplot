@@ -6,6 +6,7 @@ import type { Principal } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { DemoEntry } from '../components/demo-entry';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { startDemo: vi.fn() },
@@ -15,11 +16,7 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
 }));
 
-const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: navigation.replace }),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 const principal: Principal = {
   id: '00000000-0000-0000-0000-000000000300',

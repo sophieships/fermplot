@@ -2,41 +2,31 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useRunsFilters } from '../use-runs-filters';
+import { navigation } from '@/__tests__/navigation-mock';
 
-const mocks = vi.hoisted(() => ({
-  replace: vi.fn(),
-  push: vi.fn(),
-  searchParams: new URLSearchParams(),
-}));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
-  usePathname: () => '/runs',
-  useSearchParams: () => mocks.searchParams,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 function lastReplacedParams(): URLSearchParams {
-  const url = mocks.replace.mock.lastCall?.[0] as string;
+  const url = navigation.replace.mock.lastCall?.[0] as string;
   return new URLSearchParams(url.split('?')[1] ?? '');
 }
 
 function lastPushedParams(): URLSearchParams {
-  const url = mocks.push.mock.lastCall?.[0] as string;
+  const url = navigation.push.mock.lastCall?.[0] as string;
   return new URLSearchParams(url.split('?')[1] ?? '');
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.searchParams = new URLSearchParams();
+  navigation.pathname = '/runs';
 });
 
 afterEach(() => vi.useRealTimers());
 
 describe('useRunsFilters facet passthrough', () => {
   it('reads the palette facet params from the URL', () => {
-    mocks.searchParams = new URLSearchParams(
-      'program=Upstream&site=Basel&organism=E.+coli&product=mAb-1&campaign=C-7&status=completed'
-    );
+    navigation.search =
+      'program=Upstream&site=Basel&organism=E.+coli&product=mAb-1&campaign=C-7&status=completed';
 
     const { result } = renderHook(() => useRunsFilters());
 
@@ -55,7 +45,7 @@ describe('useRunsFilters facet passthrough', () => {
     'product',
     'campaign',
   ])('counts a lone %s param as an active filter', (param) => {
-    mocks.searchParams = new URLSearchParams(`${param}=Something`);
+    navigation.search = `${param}=Something`;
 
     const { result } = renderHook(() => useRunsFilters());
 
@@ -64,7 +54,7 @@ describe('useRunsFilters facet passthrough', () => {
 
   it('writes the facet params back to the URL and clears them', async () => {
     vi.useFakeTimers();
-    mocks.searchParams = new URLSearchParams('organism=E.+coli');
+    navigation.search = 'organism=E.+coli';
 
     const { result } = renderHook(() => useRunsFilters());
 
@@ -80,13 +70,13 @@ describe('useRunsFilters facet passthrough', () => {
 
     act(() => result.current.clearFilters());
     expect(result.current.filters).toMatchObject({ organism: '', product: '', campaign: '' });
-    expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
+    expect(navigation.replace).toHaveBeenLastCalledWith('/runs');
   });
 
   it('round-trips experiment_id between the URL and the filter state', async () => {
     vi.useFakeTimers();
     const experimentId = 'ffffffff-1111-4222-8333-444444444444';
-    mocks.searchParams = new URLSearchParams(`experiment_id=${experimentId}`);
+    navigation.search = `experiment_id=${experimentId}`;
 
     const { result } = renderHook(() => useRunsFilters());
     expect(result.current.filters.experimentId).toBe(experimentId);
@@ -103,7 +93,7 @@ describe('useRunsFilters facet passthrough', () => {
 
     act(() => result.current.clearFilters());
     expect(result.current.filters.experimentId).toBe('');
-    expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
+    expect(navigation.replace).toHaveBeenLastCalledWith('/runs');
   });
 
   it.each([
@@ -111,7 +101,7 @@ describe('useRunsFilters facet passthrough', () => {
     'ffffffff-1111-4222-8333',
     '',
   ])('ignores the malformed experiment_id %o', (value) => {
-    mocks.searchParams = new URLSearchParams(`experiment_id=${value}`);
+    navigation.search = `experiment_id=${value}`;
 
     const { result } = renderHook(() => useRunsFilters());
 
@@ -123,7 +113,7 @@ describe('useRunsFilters facet passthrough', () => {
     const { result, rerender } = renderHook(() => useRunsFilters());
     expect(result.current.filters.program).toBe('');
 
-    mocks.searchParams = new URLSearchParams('program=Upstream');
+    navigation.search = 'program=Upstream';
     rerender();
 
     expect(result.current.filters.program).toBe('Upstream');
@@ -135,19 +125,19 @@ describe('useRunsFilters facet passthrough', () => {
     const { result, rerender } = renderHook(() => useRunsFilters());
 
     act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
-    mocks.searchParams = new URLSearchParams('program=Upstream');
+    navigation.search = 'program=Upstream';
     rerender();
 
     expect(result.current.filters).toMatchObject({ program: 'Upstream', searchQuery: '' });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(400);
     });
-    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 
   it('round-trips the scale filter between the URL and the filter state', async () => {
     vi.useFakeTimers();
-    mocks.searchParams = new URLSearchParams('scale_l=250');
+    navigation.search = 'scale_l=250';
 
     const { result } = renderHook(() => useRunsFilters());
     expect(result.current.filters.scaleL).toBe('250');
@@ -157,7 +147,7 @@ describe('useRunsFilters facet passthrough', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(299);
     });
-    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
@@ -165,7 +155,7 @@ describe('useRunsFilters facet passthrough', () => {
   });
 
   it.each(['big', '0', '-5', ''])('ignores the non-numeric scale %o', (value) => {
-    mocks.searchParams = new URLSearchParams(`scale_l=${value}`);
+    navigation.search = `scale_l=${value}`;
 
     const { result } = renderHook(() => useRunsFilters());
 
@@ -175,7 +165,7 @@ describe('useRunsFilters facet passthrough', () => {
 
   describe('page', () => {
     it('reads the page from the URL', () => {
-      mocks.searchParams = new URLSearchParams('page=3&program=Upstream');
+      navigation.search = 'page=3&program=Upstream';
 
       const { result } = renderHook(() => useRunsFilters());
 
@@ -183,7 +173,7 @@ describe('useRunsFilters facet passthrough', () => {
     });
 
     it.each(['abc', '0', '-2', '1.5'])('falls back to the first page for %o', (value) => {
-      mocks.searchParams = new URLSearchParams(`page=${value}`);
+      navigation.search = `page=${value}`;
 
       const { result } = renderHook(() => useRunsFilters());
 
@@ -191,7 +181,7 @@ describe('useRunsFilters facet passthrough', () => {
     });
 
     it('pushes the page onto the URL beside the filters, and leaves page 1 unsaid', () => {
-      mocks.searchParams = new URLSearchParams('program=Upstream');
+      navigation.search = 'program=Upstream';
       const { result } = renderHook(() => useRunsFilters());
 
       act(() => result.current.setPage(2));
@@ -201,15 +191,15 @@ describe('useRunsFilters facet passthrough', () => {
         program: 'Upstream',
         page: '2',
       });
-      expect(mocks.replace).not.toHaveBeenCalled();
+      expect(navigation.replace).not.toHaveBeenCalled();
 
       act(() => result.current.setPage(1));
 
-      expect(mocks.push).toHaveBeenLastCalledWith('/runs?program=Upstream');
+      expect(navigation.push).toHaveBeenLastCalledWith('/runs?program=Upstream');
     });
 
     it('replaces rather than pushes when the list corrects a page past the end', () => {
-      mocks.searchParams = new URLSearchParams('page=99&program=Upstream');
+      navigation.search = 'page=99&program=Upstream';
       const { result } = renderHook(() => useRunsFilters());
 
       act(() => result.current.correctPage(2));
@@ -219,12 +209,12 @@ describe('useRunsFilters facet passthrough', () => {
         program: 'Upstream',
         page: '2',
       });
-      expect(mocks.push).not.toHaveBeenCalled();
+      expect(navigation.push).not.toHaveBeenCalled();
     });
 
     it('starts the result set over when a filter changes, without a history entry', async () => {
       vi.useFakeTimers();
-      mocks.searchParams = new URLSearchParams('page=4');
+      navigation.search = 'page=4';
       const { result } = renderHook(() => useRunsFilters());
       expect(result.current.page).toBe(4);
 
@@ -235,24 +225,24 @@ describe('useRunsFilters facet passthrough', () => {
         await vi.advanceTimersByTimeAsync(300);
       });
       expect(Object.fromEntries(lastReplacedParams())).toEqual({ program: 'Upstream' });
-      expect(mocks.push).not.toHaveBeenCalled();
+      expect(navigation.push).not.toHaveBeenCalled();
     });
 
     it('clears the filters without a history entry', () => {
-      mocks.searchParams = new URLSearchParams('program=Upstream&page=3');
+      navigation.search = 'program=Upstream&page=3';
       const { result } = renderHook(() => useRunsFilters());
 
       act(() => result.current.clearFilters());
 
-      expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
-      expect(mocks.push).not.toHaveBeenCalled();
+      expect(navigation.replace).toHaveBeenLastCalledWith('/runs');
+      expect(navigation.push).not.toHaveBeenCalled();
     });
 
     it('follows the page the back button restores', () => {
       const { result, rerender } = renderHook(() => useRunsFilters());
       expect(result.current.page).toBe(1);
 
-      mocks.searchParams = new URLSearchParams('page=2');
+      navigation.search = 'page=2';
       rerender();
 
       expect(result.current.page).toBe(2);
@@ -265,12 +255,12 @@ describe('useRunsFilters facet passthrough', () => {
       act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
       act(() => result.current.setPage(3));
 
-      expect(mocks.push).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
+      expect(navigation.push).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
       await act(async () => {
         await vi.advanceTimersByTimeAsync(400);
       });
-      expect(mocks.push).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
-      expect(mocks.replace).not.toHaveBeenCalled();
+      expect(navigation.push).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
+      expect(navigation.replace).not.toHaveBeenCalled();
     });
 
     it('keeps both page callbacks stable across renders', () => {
@@ -292,9 +282,9 @@ describe('useRunsFilters facet passthrough', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
-    expect(mocks.replace).toHaveBeenCalledWith('/runs?search=ferm');
+    expect(navigation.replace).toHaveBeenCalledWith('/runs?search=ferm');
 
-    mocks.searchParams = new URLSearchParams('search=ferm');
+    navigation.search = 'search=ferm';
     act(() => result.current.updateFilters({ searchQuery: 'fermentation' }));
 
     expect(result.current.filters.searchQuery).toBe('fermentation');

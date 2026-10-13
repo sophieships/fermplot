@@ -5,18 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { toast } from '@/__tests__/toast-mock';
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
-  toastError: vi.fn(),
-  toastSuccess: vi.fn(),
 }));
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { create: mocks.create },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
-vi.mock('sonner', () => ({
-  toast: { error: mocks.toastError, success: mocks.toastSuccess },
-}));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function setup() {
   const client = new QueryClient({
@@ -30,8 +27,6 @@ function setup() {
 
 beforeEach(() => {
   mocks.create.mockReset();
-  mocks.toastError.mockReset();
-  mocks.toastSuccess.mockReset();
 });
 
 describe('useMetricMutations', () => {
@@ -51,8 +46,8 @@ describe('useMetricMutations', () => {
 
     act(() => result.current.create.mutate({ display_name: 'Titer', molar_mass: 0 }));
 
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(1));
-    expect(mocks.toastError).toHaveBeenCalledWith('Value error, molar_mass must be positive');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith('Value error, molar_mass must be positive');
   });
 
   it('tells a non-admin that only a platform administrator can change metrics', async () => {
@@ -62,7 +57,7 @@ describe('useMetricMutations', () => {
     act(() => result.current.create.mutate({ display_name: 'Titer' }));
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         'Only a platform administrator can change metrics.'
       )
     );

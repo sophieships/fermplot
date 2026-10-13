@@ -9,6 +9,8 @@ import { APIError } from '@/lib/api/errors';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
+import { toast } from '@/__tests__/toast-mock';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: {
@@ -17,20 +19,9 @@ vi.mock('@/lib/api/endpoints/auth', () => ({
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
 
-const toastMocks = vi.hoisted(() => ({ error: vi.fn() }));
-vi.mock('sonner', () => ({ toast: toastMocks }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-const navigationMocks = vi.hoisted(() => ({
-  pathname: '/runs',
-  search: '',
-  replace: vi.fn(),
-}));
-
-vi.mock('next/navigation', () => ({
-  usePathname: () => navigationMocks.pathname,
-  useRouter: () => ({ replace: navigationMocks.replace }),
-  useSearchParams: () => new URLSearchParams(navigationMocks.search),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 const workspace = {
   id: '00000000-0000-0000-0000-000000000100',
@@ -97,8 +88,7 @@ describe('AuthProvider sessions', () => {
     vi.clearAllMocks();
     signInPrincipal = principal();
     vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
-    navigationMocks.pathname = '/runs';
-    navigationMocks.search = '';
+    navigation.pathname = '/runs';
     apiClient.setActiveWorkspace(null);
   });
 
@@ -109,7 +99,7 @@ describe('AuthProvider sessions', () => {
 
   it('seeds the principal from signIn without another /auth/me call', async () => {
     vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
-    navigationMocks.pathname = '/login';
+    navigation.pathname = '/login';
     renderProvider();
     expect(await screen.findByText('anonymous')).toBeInTheDocument();
     vi.mocked(authAPI.me).mockClear();
@@ -191,7 +181,7 @@ describe('AuthProvider sessions', () => {
     expect(queryClient.getQueryData(['runs'])).toBeUndefined();
     expect(apiClient.getActiveWorkspace()).toBeNull();
     expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${principal().id}`);
-    expect(navigationMocks.replace).toHaveBeenCalledWith('/login');
+    expect(navigation.replace).toHaveBeenCalledWith('/login');
   });
 
   it('keeps the session and says so when logout fails', async () => {
@@ -204,12 +194,12 @@ describe('AuthProvider sessions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith(expect.stringMatching(/couldn't sign out/i))
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/couldn't sign out/i))
     );
     expect(screen.getByText('signed in as Ada')).toBeInTheDocument();
     expect(queryClient.getQueryData(['runs'])).toEqual([{ id: 'cached' }]);
     expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
-    expect(navigationMocks.replace).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 
   it('drops a late identity-load rejection that lands after signIn', async () => {
@@ -221,7 +211,7 @@ describe('AuthProvider sessions', () => {
           config?.signal?.addEventListener('abort', () => reject(config.signal?.reason));
         })
     );
-    navigationMocks.pathname = '/login';
+    navigation.pathname = '/login';
     renderProvider();
     expect(await screen.findByText('loading')).toBeInTheDocument();
 
@@ -232,18 +222,18 @@ describe('AuthProvider sessions', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(screen.getByText('signed in as Ada')).toBeInTheDocument();
-    expect(navigationMocks.replace).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 
   it('routes a 401 on a workspace route to /login under jwt mode', async () => {
     vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
-    navigationMocks.pathname = '/runs';
-    navigationMocks.search = 'tab=data';
+    navigation.pathname = '/runs';
+    navigation.search = 'tab=data';
 
     renderProvider();
 
     await waitFor(() =>
-      expect(navigationMocks.replace).toHaveBeenCalledWith('/login?next=%2Fruns%3Ftab%3Ddata')
+      expect(navigation.replace).toHaveBeenCalledWith('/login?next=%2Fruns%3Ftab%3Ddata')
     );
   });
 
@@ -254,6 +244,6 @@ describe('AuthProvider sessions', () => {
     renderProvider();
 
     expect(await screen.findByText('anonymous')).toBeInTheDocument();
-    expect(navigationMocks.replace).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 });

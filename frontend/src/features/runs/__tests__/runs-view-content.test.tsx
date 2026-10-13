@@ -8,16 +8,8 @@ import RunsView from '../runs-view';
 import { RunStatus } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-
-const navigationMocks = vi.hoisted(() => ({
-  push: vi.fn(),
-  searchParams: new URLSearchParams(),
-}));
-
-const toastMocks = vi.hoisted(() => ({
-  success: vi.fn(),
-  error: vi.fn(),
-}));
+import { navigation } from '@/__tests__/navigation-mock';
+import { toast } from '@/__tests__/toast-mock';
 
 const authMocks = vi.hoisted(() => ({
   role: 'admin' as string | undefined,
@@ -36,7 +28,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
   metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
-vi.mock('sonner', () => ({ toast: { success: toastMocks.success, error: toastMocks.error } }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
@@ -46,11 +38,11 @@ vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn(async () => []) },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: navigationMocks.push, replace: vi.fn() }),
-  usePathname: () => '/runs',
-  useSearchParams: () => navigationMocks.searchParams,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+
+beforeEach(() => {
+  navigation.pathname = '/runs';
+});
 
 // The archive gate is dormant here (NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED unset) and
 // the admin role permits it either way.
@@ -226,7 +218,7 @@ describe('RunsViewContent', () => {
     );
 
     await user.click(screen.getByTestId('compare-runs-button'));
-    expect(navigationMocks.push).toHaveBeenCalledWith(
+    expect(navigation.push).toHaveBeenCalledWith(
       '/analytics/compare?runs=page-one%2Cpage-two'
     );
   });
@@ -269,7 +261,7 @@ describe('RunsViewContent filtered export', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    navigationMocks.searchParams = new URLSearchParams('status=completed');
+    navigation.search = 'status=completed';
     authMocks.role = 'admin';
     authMocks.workspaces = [];
     authMocks.exampleWorkspaceId = null;
@@ -278,7 +270,7 @@ describe('RunsViewContent filtered export', () => {
   });
 
   afterEach(() => {
-    navigationMocks.searchParams = new URLSearchParams();
+    navigation.search = '';
   });
 
   it('writes every row of a three-page filter to one CSV', async () => {
@@ -336,7 +328,7 @@ describe('RunsViewContent filtered export', () => {
     await user.click(await screen.findByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith('Could not export runs: second page failed')
+      expect(toast.error).toHaveBeenCalledWith('Could not export runs: second page failed')
     );
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
@@ -372,7 +364,7 @@ describe('RunsViewContent filtered export', () => {
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith('Could not export runs: download blocked')
+      expect(toast.error).toHaveBeenCalledWith('Could not export runs: download blocked')
     );
   });
 });
@@ -456,7 +448,7 @@ describe('RunsViewContent bulk archive', () => {
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
     expect(vi.mocked(runsAPI.facets).mock.calls.length).toBeGreaterThan(facetCallsBefore);
-    expect(toastMocks.success).toHaveBeenCalledWith('Archived 2 runs.');
+    expect(toast.success).toHaveBeenCalledWith('Archived 2 runs.');
   });
 
   it('summarises a partial failure rather than reporting nothing', async () => {
@@ -470,9 +462,9 @@ describe('RunsViewContent bulk archive', () => {
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith('Archived 2 of 3 runs. boom (Run Two)')
+      expect(toast.error).toHaveBeenCalledWith('Archived 2 of 3 runs. boom (Run Two)')
     );
-    expect(toastMocks.success).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
@@ -488,7 +480,7 @@ describe('RunsViewContent bulk archive', () => {
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         'Archived 0 of 2 runs. Archiving a run needs the admin role in this workspace. (Run One) The server could not complete that. Try again shortly. (Run Two)'
       )
     );
@@ -610,7 +602,7 @@ describe('RunsView empty and failed states', () => {
       removeItem: (key: string) => store.delete(key),
       clear: () => store.clear(),
     });
-    navigationMocks.searchParams = new URLSearchParams();
+    navigation.search = '';
     authMocks.role = 'admin';
     authMocks.workspaces = [];
     authMocks.exampleWorkspaceId = null;
@@ -673,7 +665,7 @@ describe('RunsView empty and failed states', () => {
   });
 
   it('keeps the filters and the table header when the filters match nothing', async () => {
-    navigationMocks.searchParams = new URLSearchParams('status=aborted');
+    navigation.search = 'status=aborted';
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
     renderWithProviders(<RunsView />);

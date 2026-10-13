@@ -7,15 +7,12 @@ import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestConfig } from '@/lib/api/types';
 
-const mockPush = vi.fn();
-const mockReplace = vi.fn();
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mockPush, replace: mockReplace }),
-  usePathname: () => '/runs',
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({ id: 'run-42' }),
-}));
+beforeEach(() => {
+  navigation.pathname = '/runs';
+  navigation.params = { id: 'run-42' };
+});
 
 // Hoisted so the `vi.mock` factory below, which runs before this module's body, can see it.
 const mockRunsGet = vi.hoisted(() => vi.fn());
@@ -90,6 +87,7 @@ import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   const client = createTestQueryClient();
@@ -183,8 +181,8 @@ describe('RunsView — Compare navigation', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Select Run B' }));
     await user.click(screen.getByTestId('compare-runs-button'));
 
-    expect(mockPush).toHaveBeenCalledOnce();
-    const destination = new URL(mockPush.mock.lastCall?.[0] as string, 'https://fermplot.test');
+    expect(navigation.push).toHaveBeenCalledOnce();
+    const destination = new URL(navigation.push.mock.lastCall?.[0] as string, 'https://fermplot.test');
     expect(destination.pathname).toBe('/analytics/compare');
     expect(destination.searchParams.get('runs')).toBe('run-1,run-2');
   });
@@ -273,6 +271,6 @@ describe('Run detail Compare button', () => {
     await waitFor(() => screen.getByTestId('compare-run-button'));
     await userEvent.click(screen.getByTestId('compare-run-button'));
 
-    expect(mockPush).toHaveBeenCalledWith('/analytics/compare?runs=run-42');
+    expect(navigation.push).toHaveBeenCalledWith('/analytics/compare?runs=run-42');
   });
 });

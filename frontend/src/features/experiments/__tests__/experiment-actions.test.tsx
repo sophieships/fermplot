@@ -30,10 +30,10 @@ import { bindingDraft } from '../lib/binding-drafts';
 import { prepareMoves, type MoveDraft } from '../lib/move-drafts';
 import { readStudyUnitSelection } from '../hooks/use-study-unit-selection';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace', unavailable: false }));
-const navigation = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: auth.scopeKey,

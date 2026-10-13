@@ -13,6 +13,7 @@ import {
   runComparisonTemplate,
 } from './board-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({
   boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
@@ -25,8 +26,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 const list = vi.mocked(boardsAPI.list);
 
@@ -201,7 +201,7 @@ describe('boards list', () => {
         expect.stringMatching(/^ui-/)
       )
     );
-    expect(push).toHaveBeenCalledWith(`/boards/${boardIds.board}`);
+    expect(navigation.push).toHaveBeenCalledWith(`/boards/${boardIds.board}`);
   });
 
   it('refuses to create a board with no title without sending a request', async () => {

@@ -8,22 +8,13 @@ import { APIError } from '@/lib/api/errors';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import ExperimentsView from '../experiments-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-
-const navigation = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-  searchParams: new URLSearchParams(),
-}));
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn(), get: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: navigation.push, replace: navigation.replace }),
-  usePathname: () => '/experiments',
-  useSearchParams: () => navigation.searchParams,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -108,7 +99,7 @@ function RefreshQueries() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  navigation.searchParams = new URLSearchParams();
+  navigation.pathname = '/experiments';
 });
 
 describe('Experiment library', () => {
@@ -144,7 +135,7 @@ describe('Experiment library', () => {
 
   it('searches on the server after a pause and starts again from the first page', async () => {
     const user = userEvent.setup();
-    navigation.searchParams = new URLSearchParams('page=2');
+    navigation.search = 'page=2';
     serveExperiments(Array.from({ length: 120 }, (_, index) => experiment(index + 1)));
 
     renderWithProviders(<ExperimentsView />);
@@ -217,7 +208,7 @@ describe('Experiment library', () => {
   });
 
   it('moves a page past the end back to the last one without a history entry', async () => {
-    navigation.searchParams = new URLSearchParams('page=9');
+    navigation.search = 'page=9';
     serveExperiments(Array.from({ length: 120 }, (_, index) => experiment(index + 1)));
 
     renderWithProviders(<ExperimentsView />);
@@ -261,7 +252,7 @@ describe('Experiment library', () => {
 
   it('offers to clear the filters when nothing matches them', async () => {
     const user = userEvent.setup();
-    navigation.searchParams = new URLSearchParams('search=zzz&status=archived');
+    navigation.search = 'search=zzz&status=archived';
     serveExperiments([experiment(1)]);
 
     renderWithProviders(<ExperimentsView />);
@@ -340,7 +331,7 @@ it('follows external URL changes while a search write is pending', async () => {
   const { rerender } = renderWithProviders(<ExperimentsView />);
   await screen.findByRole('link', { name: 'Experiment 1' });
   await user.type(screen.getByRole('searchbox'), 'abandoned');
-  navigation.searchParams = new URLSearchParams('search=Experiment&page=2');
+  navigation.search = 'search=Experiment&page=2';
   rerender(<ExperimentsView />);
   await screen.findByRole('link', { name: 'Experiment 51' });
   expect(screen.getByRole('searchbox')).toHaveValue('Experiment');

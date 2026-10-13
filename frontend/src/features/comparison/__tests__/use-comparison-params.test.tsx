@@ -1,25 +1,19 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mockReplace = vi.fn();
-let mockSearchParams = new URLSearchParams();
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace, push: vi.fn() }),
-  usePathname: () => '/analytics/compare',
-  useSearchParams: () => mockSearchParams,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 import { useComparisonParams } from '../hooks/use-comparison-params';
+import { navigation } from '@/__tests__/navigation-mock';
 
 function params(query = '') {
-  mockSearchParams = new URLSearchParams(query);
+  navigation.search = query;
   return renderHook(() => useComparisonParams()).result;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockSearchParams = new URLSearchParams();
+  navigation.pathname = '/analytics/compare';
 });
 
 describe('reading the URL', () => {
@@ -52,35 +46,35 @@ describe('writing the URL', () => {
   it('writes a non-default view and removes it again on the way back', () => {
     const overlay = params('runs=a,b');
     act(() => overlay.current.setViewMode('overlay'));
-    expect(mockReplace).toHaveBeenCalledWith('/analytics/compare?runs=a%2Cb&view=overlay');
+    expect(navigation.replace).toHaveBeenCalledWith('/analytics/compare?runs=a%2Cb&view=overlay');
 
     const grid = params('runs=a,b&view=overlay');
     act(() => grid.current.setViewMode('grid'));
-    expect(mockReplace).toHaveBeenLastCalledWith('/analytics/compare?runs=a%2Cb');
+    expect(navigation.replace).toHaveBeenLastCalledWith('/analytics/compare?runs=a%2Cb');
   });
 
   it('writes warn units and omits strict', () => {
     const warn = params('runs=a,b');
     act(() => warn.current.setUnits('warn'));
-    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('units=warn'));
+    expect(navigation.replace).toHaveBeenCalledWith(expect.stringContaining('units=warn'));
 
     const strict = params('runs=a,b&units=warn');
     act(() => strict.current.setUnits('strict'));
-    expect(mockReplace).toHaveBeenLastCalledWith(expect.not.stringContaining('units='));
+    expect(navigation.replace).toHaveBeenLastCalledWith(expect.not.stringContaining('units='));
   });
 
   it('leaves the bare path behind when the last run is removed', () => {
     const one = params('runs=a');
     act(() => one.current.removeRun('a'));
 
-    expect(mockReplace).toHaveBeenCalledWith('/analytics/compare');
+    expect(navigation.replace).toHaveBeenCalledWith('/analytics/compare');
   });
 
   it('pins the metrics a reader picked, and stands "show all" down', () => {
     const result = params('runs=a,b&all=1');
     act(() => result.current.setMetrics(['ph', 'ph', 'od_600']));
 
-    const written = mockReplace.mock.calls[0][0] as string;
+    const written = navigation.replace.mock.calls[0][0] as string;
     expect(written).toContain('metrics=ph%2Cod_600');
     expect(written).not.toContain('all=');
   });
@@ -89,7 +83,7 @@ describe('writing the URL', () => {
     const result = params('runs=a,b&metrics=ph&all=1');
     act(() => result.current.setPreset('metabolites'));
 
-    const written = mockReplace.mock.calls[0][0] as string;
+    const written = navigation.replace.mock.calls[0][0] as string;
     expect(written).toContain('preset=metabolites');
     expect(written).not.toContain('metrics=');
     expect(written).not.toContain('all=');
@@ -106,5 +100,5 @@ it('restores diagnostic selection and clears its pinned snapshot when quality ch
   const result = params(`invalidated=1&snapshot=${encodeURIComponent(snapshot)}`);
   expect(result.current.showInvalidated).toBe(true);
   act(() => result.current.setShowInvalidated(false));
-  expect(mockReplace).toHaveBeenLastCalledWith('/analytics/compare');
+  expect(navigation.replace).toHaveBeenLastCalledWith('/analytics/compare');
 });

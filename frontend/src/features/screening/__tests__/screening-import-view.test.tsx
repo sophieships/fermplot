@@ -12,16 +12,11 @@ import { EMPTY_MAPPING_DRAFT } from '../lib/mapping-draft';
 import ScreeningImportView from '../screening-import-view';
 import { batch, ids, preview, result } from './fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
-const mockReplace = vi.hoisted(() => vi.fn());
-const searchParams = vi.hoisted(() => ({ current: new URLSearchParams() }));
 const permitted = vi.hoisted(() => ({ current: new Set<string>() }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace, push: vi.fn() }),
-  usePathname: () => `/experiments/${'11111111-1111-4111-8111-111111111111'}/imports`,
-  useSearchParams: () => searchParams.current,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/lib/api/endpoints/screening-imports', () => ({
   screeningImportsAPI: { preview: vi.fn(), commit: vi.fn(), batch: vi.fn(), result: vi.fn() },
@@ -100,7 +95,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-09-07T09:00:00Z'));
   vi.clearAllMocks();
-  searchParams.current = new URLSearchParams();
+  navigation.pathname = `/experiments/${ids.experiment}/imports`;
   permitted.current = new Set([
     'screening.imports.read',
     'screening.imports.preview',
@@ -240,7 +235,7 @@ describe('screening import — commit', () => {
       expected_context_revision: '3',
     });
     expect(key).toMatch(/^ui-/);
-    expect(mockReplace).toHaveBeenCalledWith(
+    expect(navigation.replace).toHaveBeenCalledWith(
       `/experiments/${ids.experiment}/imports?batch=${ids.batch}`
     );
   });
@@ -318,7 +313,7 @@ describe('screening import — assay lineage', () => {
 
 describe('screening import — recovery', () => {
   it('reads the batch a reloaded URL names, without any preview in hand', async () => {
-    searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+    navigation.search = `batch=${ids.batch}`;
     vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state: 'running' }));
     view();
     expect(await screen.findByTestId('batch-state-text')).toHaveTextContent(
@@ -329,14 +324,14 @@ describe('screening import — recovery', () => {
   });
 
   it('ignores a batch id that is not a batch id', async () => {
-    searchParams.current = new URLSearchParams('batch=not-a-uuid');
+    navigation.search = 'batch=not-a-uuid';
     view();
     expect(screen.getByTestId('screening-preview-submit')).toBeInTheDocument();
     expect(screeningImportsAPI.batch).not.toHaveBeenCalled();
   });
 
   it('says what a failed publication did not write', async () => {
-    searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+    navigation.search = `batch=${ids.batch}`;
     vi.mocked(screeningImportsAPI.batch).mockResolvedValue(
       batch({ state: 'failed', failure_code: 'targets_changed' })
     );
@@ -348,7 +343,7 @@ describe('screening import — recovery', () => {
   });
 
   it('reports the permanent manifest of a published culture import', async () => {
-    searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+    navigation.search = `batch=${ids.batch}`;
     vi.mocked(screeningImportsAPI.batch).mockResolvedValue(
       batch({ state: 'published', published_at: '2026-09-06T10:02:00Z', result_digest: 'd'.repeat(64) })
     );
@@ -366,7 +361,7 @@ describe('screening import — recovery', () => {
   });
 
   it('never counts an assay import as runs it did not create', async () => {
-    searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+    navigation.search = `batch=${ids.batch}`;
     vi.mocked(screeningImportsAPI.batch).mockResolvedValue(
       batch({ mode: 'sample_assay:v1', state: 'published', published_at: '2026-09-06T10:02:00Z' })
     );
@@ -391,7 +386,6 @@ describe('screening import — recovery', () => {
     expect(within(section).getByText('Acquisitions').nextElementSibling).toHaveTextContent('4');
   });
 });
-
 
 it('submits file B with B lineage when equal-sized file A finishes reading last', async () => {
   vi.mocked(screeningImportsAPI.preview).mockResolvedValue(
@@ -421,7 +415,6 @@ it('submits file B with B lineage when equal-sized file A finishes reading last'
   );
 });
 
-
 it('discloses 50 of 51 metrics and finds the omitted metric by narrower search', async () => {
   const { metricsAPI } = await import('@/lib/api/endpoints/metrics');
   const metric = (await metricsAPI.list()).metrics[0];
@@ -445,7 +438,6 @@ it('discloses 50 of 51 metrics and finds the omitted metric by narrower search',
     expect.objectContaining({ search: 'Titre', offset: 0, limit: 50 }), expect.anything()
   );
 });
-
 
 it('keeps each column selection visible through disjoint metric searches', async () => {
   const { metricsAPI } = await import('@/lib/api/endpoints/metrics');
@@ -478,7 +470,6 @@ it('keeps each column selection visible through disjoint metric searches', async
   ]);
 });
 
-
 it.each(['queued', 'running', 'published', 'failed'] as const)(
   'recovers a repeat preview of a %s batch through its durable URL', async (state) => {
     vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview({ state }));
@@ -488,12 +479,11 @@ it.each(['queued', 'running', 'published', 'failed'] as const)(
     const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
     await user.click(screen.getByTestId('screening-preview-submit'));
     await screen.findByTestId('batch-state-text');
-    expect(mockReplace).toHaveBeenCalledWith(`/experiments/${ids.experiment}/imports?batch=${ids.batch}`);
+    expect(navigation.replace).toHaveBeenCalledWith(`/experiments/${ids.experiment}/imports?batch=${ids.batch}`);
     expect(screen.queryByTestId('screening-commit')).toBeNull();
     if (state === 'published') expect(await screen.findByText('What this import wrote')).toBeVisible();
   }
 );
-
 
 it.each([
   ['transport', new NetworkError('offline'), 'The preview could not be verified.'],
@@ -512,7 +502,6 @@ it.each([
   expect(failure).toHaveTextContent(/retry the preview/i);
   expect(screen.queryByText(/may or may not have been admitted/)).toBeNull();
 });
-
 
 it.each(['mutation', 'URL'] as const)('invalidates published science observed through %s', async (source) => {
   const client = createTestQueryClient();
@@ -536,7 +525,7 @@ it.each(['mutation', 'URL'] as const)('invalidates published science observed th
   vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state: 'published' }));
   vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
   vi.mocked(screeningImportsAPI.commit).mockResolvedValue(batch({ state: 'published' }));
-  if (source === 'URL') searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+  if (source === 'URL') navigation.search = `batch=${ids.batch}`;
   renderWithProviders(<QueryClientProvider client={client}>
     <ScreeningImportView experimentId={ids.experiment} />
   </QueryClientProvider>);
@@ -550,7 +539,6 @@ it.each(['mutation', 'URL'] as const)('invalidates published science observed th
   await waitFor(() => expect(affected.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(affected.map(() => true)));
   expect(untouched.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(untouched.map(() => false));
 });
-
 
 it('blocks dispatch and explains losing only commit permission after preview', async () => {
   vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
@@ -568,7 +556,6 @@ it('blocks dispatch and explains losing only commit permission after preview', a
   expect(screen.getByTestId('screening-preview')).toBeVisible();
 });
 
-
 it.each([
   ['timeout', new TimeoutError('timed out', 1000), false],
   ['server', new APIError(500, 'Server Error'), false],
@@ -576,7 +563,7 @@ it.each([
   ['access', new APIError(403, 'Forbidden'), true],
   ['not found', new APIError(404, 'Not Found'), true],
 ] as const)('distinguishes a %s recovery failure and retries current state', async (_kind, error, unavailable) => {
-  searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+  navigation.search = `batch=${ids.batch}`;
   vi.mocked(screeningImportsAPI.batch).mockRejectedValue(error);
   const client = createTestQueryClient();
   client.setQueryData(['screening-import', 'person:workspace', ids.batch], batch({ state: 'running' }));
@@ -589,7 +576,6 @@ it.each([
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByTestId('batch-state-text')).toHaveTextContent('Waiting for a worker.');
 });
-
 
 it('disables an idle mounted preview exactly when its deadline passes', async () => {
   vi.useRealTimers();
@@ -615,9 +601,8 @@ it('rechecks expiry at dispatch before the scheduled render runs', async () => {
   expect(screeningImportsAPI.commit).not.toHaveBeenCalled();
 });
 
-
 it('links a mismatched recovery batch to its actual study', async () => {
-  searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+  navigation.search = `batch=${ids.batch}`;
   vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ experiment_id: ids.unit, state: 'running' }));
   view();
   expect(await screen.findByRole('link', { name: 'Open this import in its experiment' })).toHaveAttribute(

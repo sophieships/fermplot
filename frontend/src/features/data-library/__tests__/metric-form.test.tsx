@@ -7,7 +7,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mocks = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { create: mocks.create } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 describe('MetricForm', () => {
   it('rejects a molar mass of 0 without sending the metric', async () => {

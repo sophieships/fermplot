@@ -11,14 +11,7 @@ import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mockReplace = vi.fn();
-let mockSearchParams = new URLSearchParams();
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace, push: vi.fn() }),
-  usePathname: () => '/analytics/compare',
-  useSearchParams: () => mockSearchParams,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { get: vi.fn(), list: vi.fn(), compare: vi.fn(), facets: vi.fn(), getEvents: vi.fn() },
@@ -41,6 +34,7 @@ import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import CompareView from '../compare-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -147,7 +141,8 @@ beforeEach(() => {
       ({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) }) as never
   );
   window.localStorage.clear();
-  mockSearchParams = new URLSearchParams(`runs=${RUN_A},${RUN_B}`);
+  navigation.pathname = '/analytics/compare';
+  navigation.search = `runs=${RUN_A},${RUN_B}`;
   vi.mocked(runsAPI.list).mockImplementation(async (params) => {
     const ids = params?.ids ?? [RUN_A, RUN_B];
     return {
@@ -204,10 +199,8 @@ describe('CompareView', () => {
       screen.getByText(/product_concentration.*\(g\/L\).*12 bad rows excluded/)
     ).toBeInTheDocument();
     await user.click(screen.getByLabelText('Include invalidated data'));
-    mockSearchParams = new URLSearchParams(
-      (mockReplace.mock.lastCall?.[0] as string).split('?')[1]
-    );
-    expect(mockSearchParams.get('invalidated')).toBe('1');
+    navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
+    expect(new URLSearchParams(navigation.search).get('invalidated')).toBe('1');
     view.rerender(<CompareView />);
     await waitFor(() =>
       expect(runsAPI.compare).toHaveBeenCalledWith(
@@ -300,7 +293,7 @@ describe('CompareView', () => {
 
     await user.click(screen.getByRole('button', { name: 'Remove run_a from the cohort' }));
 
-    expect(mockReplace).toHaveBeenCalledWith(`/analytics/compare?runs=${RUN_B}`);
+    expect(navigation.replace).toHaveBeenCalledWith(`/analytics/compare?runs=${RUN_B}`);
   });
 
   it('sends one plotted request for two chip removals made while the chart settles', async () => {
@@ -308,9 +301,9 @@ describe('CompareView', () => {
     try {
       const RUN_D = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      mockSearchParams = new URLSearchParams(`runs=${RUN_A},${RUN_B},${RUN_C},${RUN_D}`);
-      mockReplace.mockImplementation((href: string) => {
-        mockSearchParams = new URLSearchParams(href.split('?')[1]);
+      navigation.search = `runs=${RUN_A},${RUN_B},${RUN_C},${RUN_D}`;
+      navigation.replace.mockImplementation((href: string) => {
+        navigation.search = href.split('?')[1] ?? '';
       });
       vi.mocked(runsAPI.compare).mockImplementation((async (body: { run_ids: string[] }) =>
         comparison(body.run_ids.map((id) => series(id)), body.run_ids)) as never);
@@ -365,10 +358,8 @@ describe('CompareView', () => {
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(await screen.findByRole('option', { name: /Align to induction/ }));
 
-    mockSearchParams = new URLSearchParams(
-      (mockReplace.mock.lastCall?.[0] as string).split('?')[1]
-    );
-    expect(mockSearchParams.get('align')).toBe('induction');
+    navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
+    expect(new URLSearchParams(navigation.search).get('align')).toBe('induction');
     view.rerender(<CompareView />);
     await waitFor(() =>
       expect(runsAPI.compare).toHaveBeenCalledWith(
@@ -381,10 +372,8 @@ describe('CompareView', () => {
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(await screen.findByRole('option', { name: /Align to inoculation/ }));
 
-    mockSearchParams = new URLSearchParams(
-      (mockReplace.mock.lastCall?.[0] as string).split('?')[1]
-    );
-    expect(mockSearchParams.has('align')).toBe(false);
+    navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
+    expect(new URLSearchParams(navigation.search).has('align')).toBe(false);
     view.rerender(<CompareView />);
     await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h'));
   });
@@ -534,7 +523,7 @@ describe('CompareView', () => {
     { failed: [RUN_B, RUN_C] },
   ])('reports failed runs $failed in the banner, legend and summary', async ({ failed }) => {
     const runIds = [RUN_A, ...failed];
-    mockSearchParams = new URLSearchParams(`runs=${runIds.join(',')}`);
+    navigation.search = `runs=${runIds.join(',')}`;
     vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)], runIds) as never);
     renderView(<CompareView />);
 
@@ -607,7 +596,7 @@ describe('CompareView', () => {
       { length: 13 },
       (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
     );
-    mockSearchParams = new URLSearchParams(`runs=${ids.join(',')}`);
+    navigation.search = `runs=${ids.join(',')}`;
     renderView(<CompareView />);
 
     await waitFor(() => expect(runsAPI.compare).toHaveBeenCalled());
@@ -615,7 +604,7 @@ describe('CompareView', () => {
   });
 
   it('offers one action and one sentence when nothing is picked', async () => {
-    mockSearchParams = new URLSearchParams();
+    navigation.search = '';
     renderView(<CompareView />);
 
     const empty = await screen.findByTestId('compare-empty-state');
@@ -627,7 +616,7 @@ describe('CompareView', () => {
 
   it('applies a cohort from the sheet in one write, not one per checkbox', async () => {
     const user = userEvent.setup();
-    mockSearchParams = new URLSearchParams(`runs=${RUN_A}`);
+    navigation.search = `runs=${RUN_A}`;
     renderView(<CompareView />);
     await screen.findByTestId('cohort-strip');
 
@@ -644,9 +633,9 @@ describe('CompareView', () => {
     await user.click(rows[1]);
     await user.click(within(sheet).getByTestId('apply-cohort'));
 
-    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(navigation.replace).toHaveBeenCalledTimes(1);
     expect(
-      new URLSearchParams((mockReplace.mock.lastCall?.[0] as string).split('?')[1]).get('runs')
+      new URLSearchParams((navigation.replace.mock.lastCall?.[0] as string).split('?')[1]).get('runs')
     ).toBe(`${RUN_A},${RUN_B}`);
   });
 
@@ -676,9 +665,7 @@ describe('CompareView', () => {
     await screen.findByTestId('metric-panel');
 
     await user.click(screen.getByRole('radio', { name: 'Split panels' }));
-    mockSearchParams = new URLSearchParams(
-      (mockReplace.mock.lastCall?.[0] as string).split('?')[1]
-    );
+    navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
     view.rerender(<CompareView />);
 
     await waitFor(() => expect(screen.getAllByTestId('metric-panel')).toHaveLength(2));
@@ -710,9 +697,7 @@ describe('CompareView', () => {
         .map((radio) => radio.textContent);
     expect(presetNames()).toEqual(['Growth', 'Metabolites', 'Process', 'Gases']);
 
-    mockSearchParams = new URLSearchParams(
-      `runs=${RUN_A},${RUN_B}&metrics=product_concentration,glucose`
-    );
+    navigation.search = `runs=${RUN_A},${RUN_B}&metrics=product_concentration,glucose`;
     view.rerender(<CompareView />);
 
     await waitFor(() => expect(presetNames()).toContain('Custom'));
@@ -746,7 +731,7 @@ describe('CompareView', () => {
   });
 
   it('keeps the runs in the order they were picked', async () => {
-    mockSearchParams = new URLSearchParams(`runs=${RUN_B},${RUN_A}`);
+    navigation.search = `runs=${RUN_B},${RUN_A}`;
     renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
 
@@ -768,7 +753,7 @@ describe('CompareView', () => {
       { length: count },
       (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
     );
-    mockSearchParams = new URLSearchParams(`runs=${ids.join(',')}`);
+    navigation.search = `runs=${ids.join(',')}`;
     renderView(<CompareView />);
 
     const strip = await screen.findByTestId('cohort-strip');

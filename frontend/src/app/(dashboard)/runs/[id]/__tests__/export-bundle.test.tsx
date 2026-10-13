@@ -11,12 +11,12 @@ import type { RequestConfig } from '@/lib/api/types';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
+import { toast } from '@/__tests__/toast-mock';
 
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
   get: vi.fn(),
   getEvents: vi.fn(),
   getBlob: vi.fn(),
@@ -24,15 +24,9 @@ const state = vi.hoisted(() => ({
   derivedMetrics: vi.fn(),
   downloadBlob: vi.fn(),
   role: 'admin' as string | undefined,
-  toastError: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({
-  useParams: () => ({ id: runId }),
-  usePathname: () => `/runs/${runId}`,
-  useRouter: () => ({ push: state.push, replace: state.replace }),
-  useSearchParams: () => new URLSearchParams(''),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
@@ -60,7 +54,7 @@ vi.mock('@/providers/auth-provider', () => ({
     principal: { active_workspace: { role: state.role } },
   }),
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: state.toastError } }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 vi.mock('@/features/runs/lib/export', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/runs/lib/export')>()),
   downloadBlob: state.downloadBlob,
@@ -98,11 +92,12 @@ async function openDialog() {
 }
 
 beforeEach(() => {
+  navigation.pathname = `/runs/${runId}`;
+  navigation.params = { id: runId };
   state.role = 'admin';
   state.getBlob.mockReset();
   vi.spyOn(apiClient, 'getBlob').mockImplementation(state.getBlob);
   state.downloadBlob.mockReset();
-  state.toastError.mockReset();
   state.get.mockResolvedValue(run());
   state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
   state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
@@ -222,7 +217,7 @@ describe('export bundle dialog', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
-    await waitFor(() => expect(state.toastError).toHaveBeenCalled());
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(state.downloadBlob).not.toHaveBeenCalled();
   });
 
@@ -233,7 +228,7 @@ describe('export bundle dialog', () => {
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
     await waitFor(() =>
-      expect(state.toastError).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         'Exporting this run needs access to its workspace.'
       )
     );
@@ -279,7 +274,7 @@ describe('export bundle dialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(signal?.aborted).toBe(true);
     expect(state.downloadBlob).not.toHaveBeenCalled();
-    expect(state.toastError).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -301,7 +296,7 @@ describe('export bundle dialog', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
-    await waitFor(() => expect(state.toastError).toHaveBeenCalledWith(expected));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expected));
   });
 
   it('says the bundle is building while it streams', async () => {

@@ -14,9 +14,9 @@ import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import ExperimentDetailView from '../experiment-detail-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const realCapabilities = vi.hoisted(() => ({ current: false }));
-const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const auth = vi.hoisted(() => ({
   principal: null as { active_workspace: { role: string; id?: string } } | null,
 }));
@@ -33,11 +33,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: navigation.push, replace: navigation.replace }),
-  usePathname: () => '/experiments/ffffffff-1111-4222-8333-444444444444',
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { list: vi.fn(), save: vi.fn() },
@@ -129,6 +125,7 @@ function RefreshQueries() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  navigation.pathname = '/experiments/ffffffff-1111-4222-8333-444444444444';
   realCapabilities.current = false;
   auth.principal = null;
   getExperiment.mockResolvedValue(experiment());
@@ -403,7 +400,6 @@ it('returns to the last valid run page when the cohort shrinks', async () => {
   expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–3 of 3 runs');
   expect(screen.queryByText('No runs are linked to this experiment.')).toBeNull();
 });
-
 
 it.each([
   ['network', new NetworkError('offline')],

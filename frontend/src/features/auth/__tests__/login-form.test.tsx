@@ -7,6 +7,7 @@ import type { Principal } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { LoginForm } from '../components/login-form';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { login: vi.fn(), demoAvailability: vi.fn() },
@@ -16,15 +17,7 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
 }));
 
-const navigation = vi.hoisted(() => ({
-  search: '',
-  replace: vi.fn(),
-}));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: navigation.replace }),
-  useSearchParams: () => new URLSearchParams(navigation.search),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 const principal: Principal = {
   id: '00000000-0000-0000-0000-000000000200',
@@ -52,7 +45,6 @@ async function fillAndSubmit(email = 'ada@example.com', password = 'correct hors
 describe('LoginForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    navigation.search = '';
     vi.mocked(authAPI.demoAvailability).mockResolvedValue({ available: false });
     vi.mocked(useCurrentUser).mockReturnValue({
       signIn,
