@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy.exc import OperationalError
 
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
@@ -79,8 +79,6 @@ def get_database_schema(
 
     except OperationalError:
         raise HTTPException(status_code=503, detail="Database temporarily unavailable")
-    except SQLAlchemyError as e:
-        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
 
 @router.get(
@@ -117,5 +115,3 @@ def get_table_summary(
 
     except OperationalError:
         raise HTTPException(status_code=503, detail="Database temporarily unavailable")
-    except SQLAlchemyError as e:
-        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
