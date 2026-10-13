@@ -17,6 +17,7 @@ from app.services.experiment_context import (
 )
 from app.services.experiments import (
     assert_experiment_revision,
+    experiment_command_result,
     record_experiment_change,
     visible_experiment,
 )
@@ -135,11 +136,4 @@ def transition_experiment(
     record_experiment_change(
         db, context, experiment, before, after, change_id=change_id, reason=body.get("reason")
     )
-    return CommandResult(
-        200,
-        "experiment",
-        experiment.id,
-        experiment.record_revision,
-        experiment.context_revision,
-        experiment.id,
-    )
+    return experiment_command_result(experiment)

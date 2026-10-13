@@ -169,6 +169,41 @@ def record_experiment_change(
     db.flush()
 
 
+def experiment_command_result(experiment: Experiment) -> CommandResult:
+    """Return the successful command result carrying the experiment's current revisions."""
+    return CommandResult(
+        200,
+        "experiment",
+        experiment.id,
+        experiment.record_revision,
+        experiment.context_revision,
+        experiment.id,
+    )
+
+
+def publish_experiment_change(
+    db: Session,
+    context: CommandContext,
+    experiment: Experiment,
+    before: dict,
+    after: dict,
+    *,
+    change_id: UUID | None = None,
+    reason: str | None = None,
+    context_changed: bool = True,
+) -> CommandResult:
+    """Bump the revisions and record a non-empty change, then return the command result."""
+    if after:
+        experiment.record_revision += 1
+        if context_changed:
+            experiment.context_revision += 1
+        db.flush()
+        record_experiment_change(
+            db, context, experiment, before, after, change_id=change_id, reason=reason
+        )
+    return experiment_command_result(experiment)
+
+
 def create_experiment(db: Session, context: CommandContext) -> CommandResult:
     """Stage a planned experiment and its initial authored evidence."""
     fields = dict(context.request.body)
@@ -237,17 +272,7 @@ def update_experiment(db: Session, context: CommandContext, experiment_id: UUID)
                 raise HTTPException(status_code=409, detail={"code": "predecessor_cycle"})
         for field, value in after.items():
             setattr(experiment, field, value)
-        experiment.record_revision += 1
-        db.flush()
-        record_experiment_change(db, context, experiment, before, after)
-    return CommandResult(
-        200,
-        "experiment",
-        experiment.id,
-        experiment.record_revision,
-        experiment.context_revision,
-        experiment.id,
-    )
+    return publish_experiment_change(db, context, experiment, before, after, context_changed=False)
 
 
 def assert_experiment_revision(experiment: Experiment, precondition: str | None) -> None:

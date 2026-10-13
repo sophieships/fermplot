@@ -2,10 +2,13 @@
 
 from datetime import datetime, timezone
 from contextlib import contextmanager
+import hashlib
+import json
 import logging
-from types import SimpleNamespace
-from uuid import uuid4
+from types import MappingProxyType, SimpleNamespace
+from uuid import UUID, uuid4
 
+import numpy as np
 import pytest
 from sqlalchemy.exc import IntegrityError
 
@@ -1717,3 +1720,87 @@ def test_list_analysis_runs_narrows_by_file_and_run_together(http_request, princ
     # The filters narrow together; a second `elif` branch would ignore one.
     assert [item.id for item in both.analysis_runs] == [matching.id]
     assert mismatched.analysis_runs == []
+
+
+def test_analysis_run_stores_numpy_tuple_and_mapping_parameters_as_plain_json():
+    product = _metric("product", "Product", "product", basis="mass")
+    substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
+    run_id = uuid4()
+    rows = [
+        (_measurement(product, 0.0, 0.0), product),
+        (_measurement(product, 2.0, 2.0), product),
+        (_measurement(substrate, 0.0, 10.0), substrate),
+        (_measurement(substrate, 2.0, 4.0), substrate),
+    ]
+    for measurement, _ in rows:
+        measurement.run_id = run_id
+    db = FakeAnalysisDB(
+        query_sequence=[
+            FakeQuery(items=[product, substrate]),
+            FakeQuery(items=_eligible(rows)),
+        ]
+    )
+
+    execution = AnalysisService().run_run_analysis(
+        db,
+        run_record=SimpleNamespace(id=run_id, workspace_id=uuid4()),
+        quality_filter=None,
+        parameters={
+            "window": np.float64(1.5),
+            "bounds": (np.int64(2), 3),
+            "options": MappingProxyType({"smooth": np.bool_(True), "lags": (np.int32(1),)}),
+        },
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+
+    assert json.dumps(execution.analysis_run.parameters, sort_keys=True) == (
+        '{"bounds": [2, 3], "options": {"lags": [1], "smooth": true}, "window": 1.5}'
+    )
+
+
+def test_derived_metric_stores_numpy_tuple_and_mapping_outputs_as_plain_json():
+    analysis_run = _single_result_analysis_run(uuid4())
+    analysis_run.results[0].scalar_outputs = {
+        "growth_rate": np.float64(0.25),
+        "fit": MappingProxyType({"points": np.int64(4), "range": (np.float32(0.5), 2)}),
+    }
+    analysis_run.results[0].warnings = (MappingProxyType({"code": "sparse_data"}),)
+
+    metrics = DerivedMetricService().materialize_analysis_run(
+        FakeAnalysisDB(),
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    assert metrics[0].value_numeric == 0.25
+    assert json.dumps(metrics[0].value_json, sort_keys=True) == (
+        '{"scalar_outputs": {"fit": {"points": 4, "range": [0.5, 2]}, "growth_rate": 0.25}, '
+        '"series_outputs": {}, "warnings": [{"code": "sparse_data"}], "window_outputs": {}}'
+    )
+
+
+def test_lineage_hash_reads_numpy_tuple_and_mapping_measurement_json_as_plain_json():
+    run_id = uuid4()
+    measurement = _lineage_measurement(
+        run_id,
+        UUID("00000000-0000-0000-0000-0000000000b2"),
+        1.0,
+    )
+    measurement.id = UUID("00000000-0000-0000-0000-0000000000a1")
+    measurement.value_json = MappingProxyType(
+        {"reading": np.float64(2.5), "replicates": (np.int64(1), 2)}
+    )
+
+    lineage_hash = DerivedMetricService().current_lineage_hash(
+        FakeAnalysisDB(measurements=[measurement]),
+        run_id=run_id,
+    )
+
+    canonical = (
+        '[{"id":"00000000-0000-0000-0000-0000000000a1",'
+        '"measurement_type_id":"00000000-0000-0000-0000-0000000000b2",'
+        '"measurement_type_version":1,"quality":"good","time_hours":1.0,'
+        '"value_json":{"reading":2.5,"replicates":[1,2]},'
+        '"value_numeric":1.0,"value_text":null}]'
+    )
+    assert lineage_hash == hashlib.sha256(canonical.encode()).hexdigest()

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from contextlib import nullcontext
 from typing import cast
 from uuid import UUID
 
@@ -20,12 +19,13 @@ from app.models.domain import (
     MeasurementRaw,
     MetricMapping,
 )
-from app.services.audit import log_event
+from app.services.audit import log_event, savepoint
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
     JsonValue,
     MeasurementListState,
     MeasurementSnapshot,
+    coerce_uuid,
     measurement_snapshot,
 )
 from app.services.curation.actions import record_curation_action
@@ -129,7 +129,7 @@ class CorrectionService:
     ) -> CurationAction:
         """Record a note without mutating curated measurement values."""
         measurements = self._load_measurements(measurement_ids)
-        with self._transaction():
+        with savepoint(self._db):
             snapshots = [measurement_snapshot(measurement) for measurement in measurements]
             state: MeasurementListState = {"measurements": snapshots}
             return record_curation_action(
@@ -176,7 +176,7 @@ class CorrectionService:
             [measurement_id],
             lock_data_sources=True,
         )[0]
-        with self._transaction():
+        with savepoint(self._db):
             before = [measurement_snapshot(measurement)]
             target_field = non_null_updates[0]
             for field in ("value_numeric", "value_text", "value_json"):
@@ -292,12 +292,12 @@ class CorrectionService:
     ) -> CurationAction:
         """Reverse a prior correction by restoring its recorded before-state."""
         action = (
-            self._db.get(CurationAction, self._coerce_uuid(action_id))
+            self._db.get(CurationAction, coerce_uuid(action_id))
             if not workspace_enforcement_enabled()
             else (
                 self._db.query(CurationAction)
                 .filter(
-                    CurationAction.id == self._coerce_uuid(action_id),
+                    CurationAction.id == coerce_uuid(action_id),
                     CurationAction.workspace_id == self._workspace_id,
                 )
                 .first()
@@ -346,7 +346,7 @@ class CorrectionService:
         else:
             snapshots = []
             measurements = []
-        with self._transaction():
+        with savepoint(self._db):
             before = [measurement_snapshot(measurement) for measurement in measurements]
 
             for measurement, snapshot in zip(measurements, snapshots, strict=True):
@@ -399,7 +399,7 @@ class CorrectionService:
             measurement_ids,
             lock_data_sources=True,
         )
-        with self._transaction():
+        with savepoint(self._db):
             before = [measurement_snapshot(measurement) for measurement in measurements]
             for measurement in measurements:
                 measurement.quality = quality
@@ -433,7 +433,7 @@ class CorrectionService:
 
     def _load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
         mapping = self._load_scoped_mapping(
-            MetricMapping.id == self._coerce_uuid(mapping_id)
+            MetricMapping.id == coerce_uuid(mapping_id)
         )
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
@@ -465,7 +465,7 @@ class CorrectionService:
         column_name: str,
     ) -> MetricMapping:
         mapping = self._load_scoped_mapping(
-            MetricMapping.data_source_id == self._coerce_uuid(data_source_id),
+            MetricMapping.data_source_id == coerce_uuid(data_source_id),
             MetricMapping.column_name == column_name,
         )
         if mapping is None:
@@ -482,7 +482,7 @@ class CorrectionService:
         lock_data_sources: bool = False,
     ) -> list[Measurement]:
         ids = list(
-            dict.fromkeys(self._coerce_uuid(measurement_id) for measurement_id in measurement_ids)
+            dict.fromkeys(coerce_uuid(measurement_id) for measurement_id in measurement_ids)
         )
         if not ids:
             raise CurationValidationError("at least one measurement_id is required")
@@ -582,11 +582,6 @@ class CorrectionService:
                 "Curation targets must belong to one workspace"
             )
 
-    def _transaction(self):
-        if hasattr(self._db, "begin_nested"):
-            return self._db.begin_nested()
-        return nullcontext()
-
     def _restore_measurement_snapshot(
         self,
         measurement: Measurement,
@@ -608,6 +603,3 @@ class CorrectionService:
                 measurement.value_json = null()
             return
         setattr(measurement, field, None)
-
-    def _coerce_uuid(self, value: str | UUID) -> UUID:
-        return value if isinstance(value, UUID) else UUID(str(value))

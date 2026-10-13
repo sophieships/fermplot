@@ -11,7 +11,7 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_membership import _visible_runs
 from app.services.experiments import (
     assert_experiment_editable,
-    record_experiment_change,
+    publish_experiment_change,
     visible_experiment,
 )
 
@@ -84,15 +84,4 @@ def edit_reference(
                 "label": reference.label,
                 "position": reference.position,
             }
-    if after:
-        experiment.record_revision += 1
-        experiment.context_revision += 1
-        record_experiment_change(db, context, experiment, before, after, change_id=change_id)
-    return CommandResult(
-        200,
-        "experiment",
-        experiment.id,
-        experiment.record_revision,
-        experiment.context_revision,
-        experiment.id,
-    )
+    return publish_experiment_change(db, context, experiment, before, after, change_id=change_id)
