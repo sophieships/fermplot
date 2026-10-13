@@ -9,12 +9,11 @@ import type { RequestConfig } from '@/lib/api/types';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
   get: vi.fn(),
   getEvents: vi.fn(),
   update: vi.fn(),
@@ -26,12 +25,7 @@ const state = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({
-  useParams: () => ({ id: runId }),
-  usePathname: () => `/runs/${runId}`,
-  useRouter: () => ({ push: state.push, replace: state.replace }),
-  useSearchParams: () => new URLSearchParams(''),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
@@ -116,7 +110,8 @@ async function openArchiveForm(
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
   state.role = 'admin';
-  state.push.mockReset();
+  navigation.pathname = `/runs/${runId}`;
+  navigation.params = { id: runId };
   state.update.mockReset();
   state.archive.mockReset();
   state.toastSuccess.mockReset();
@@ -233,7 +228,7 @@ describe('archive from run detail', () => {
     await waitFor(() =>
       expect(state.archive).toHaveBeenCalledWith(runId, 'Superseded by the _1004 re-run')
     );
-    expect(state.push).toHaveBeenCalledWith('/runs');
+    expect(navigation.push).toHaveBeenCalledWith('/runs');
   });
 
   it('marks cached run listings stale after archiving', async () => {
@@ -244,7 +239,7 @@ describe('archive from run detail', () => {
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
-    await waitFor(() => expect(state.push).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/runs'));
     expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true);
   });
 
@@ -310,7 +305,7 @@ describe('archive from run detail', () => {
         'Archiving a run needs the admin role in this workspace.'
       )
     );
-    expect(state.push).not.toHaveBeenCalledWith('/runs');
+    expect(navigation.push).not.toHaveBeenCalledWith('/runs');
   });
 });
 

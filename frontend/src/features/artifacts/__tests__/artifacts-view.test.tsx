@@ -26,7 +26,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 const list = vi.mocked(artifactsAPI.list);
 

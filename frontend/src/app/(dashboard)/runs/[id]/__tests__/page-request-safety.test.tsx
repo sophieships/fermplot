@@ -10,24 +10,20 @@ import type { RequestConfig } from '@/lib/api/types';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const state = vi.hoisted(() => ({
-  runId: 'run-a',
-  search: '',
-  push: vi.fn(),
-  replace: vi.fn(),
   get: vi.fn(),
   getEvents: vi.fn(),
   listAnalysisRuns: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({
-  useParams: () => ({ id: state.runId }),
-  usePathname: () => `/runs/${state.runId}`,
-  useRouter: () => ({ push: state.push, replace: state.replace }),
-  // router.replace is mocked, so a test opens a tab by setting `state.search`, not by clicking.
-  useSearchParams: () => new URLSearchParams(state.search),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+
+function openRun(id: string) {
+  navigation.pathname = `/runs/${id}`;
+  navigation.params = { id };
+}
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
@@ -85,17 +81,14 @@ function run(id: string, name: string): RunDetail {
 describe('RunDetailPage request ownership', () => {
   beforeEach(() => {
     vi.mocked(toast.error).mockClear();
-    state.runId = 'run-a';
-    state.search = '';
+    openRun('run-a');
     state.get.mockReset();
     state.getEvents.mockReset();
     state.getEvents.mockResolvedValue({
-      run_id: state.runId,
+      run_id: 'run-a',
       events: [],
       total: 0,
     });
-    state.push.mockReset();
-    state.replace.mockReset();
     state.listAnalysisRuns.mockReset();
     state.listAnalysisRuns.mockResolvedValue({
       analysis_runs: [],
@@ -136,7 +129,7 @@ describe('RunDetailPage request ownership', () => {
     const view = renderPage();
     await waitFor(() => expect(state.get).toHaveBeenCalledWith('run-a', expect.anything()));
 
-    state.runId = 'run-b';
+    openRun('run-b');
     view.rerender(<RunDetailPage />);
     await waitFor(() => expect(state.get).toHaveBeenCalledWith('run-b', expect.anything()));
     expect(firstSignal?.aborted).toBe(true);
@@ -149,7 +142,7 @@ describe('RunDetailPage request ownership', () => {
   });
 
   it('aborts and ignores prior event responses after navigation', async () => {
-    state.search = 'tab=events';
+    navigation.search = 'tab=events';
     const first = deferred<RunEventsResponse>();
     const second = deferred<RunEventsResponse>();
     let firstSignal: AbortSignal | undefined;
@@ -168,7 +161,7 @@ describe('RunDetailPage request ownership', () => {
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
     await waitFor(() => expect(state.getEvents).toHaveBeenCalledWith('run-a', expect.anything()));
 
-    state.runId = 'run-b';
+    openRun('run-b');
     view.rerender(<RunDetailPage />);
     await waitFor(() => expect(firstSignal?.aborted).toBe(true));
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run B');
@@ -211,7 +204,7 @@ describe('RunDetailPage request ownership', () => {
   });
 
   it('hides prior detail and event state in the route-change render', async () => {
-    state.search = 'tab=events';
+    navigation.search = 'tab=events';
     const secondRun = deferred<RunDetail>();
     state.get.mockImplementation((runId: string) =>
       runId === 'run-a' ? Promise.resolve(run('run-a', 'Run A')) : secondRun.promise
@@ -236,7 +229,7 @@ describe('RunDetailPage request ownership', () => {
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
     expect(await screen.findByText('Run A event')).toBeInTheDocument();
 
-    state.runId = 'run-b';
+    openRun('run-b');
     view.rerender(<RunDetailPage />);
 
     expect(screen.queryByTestId('run-detail-title')).not.toBeInTheDocument();
@@ -255,7 +248,7 @@ describe('RunDetailPage request ownership', () => {
     const view = renderPage();
     expect(await screen.findByText(shown)).toBeInTheDocument();
 
-    state.runId = 'run-b';
+    openRun('run-b');
     view.rerender(<RunDetailPage />);
 
     expect(screen.queryByText(shown)).not.toBeInTheDocument();

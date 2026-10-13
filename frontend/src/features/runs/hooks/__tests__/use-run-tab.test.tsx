@@ -2,27 +2,18 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useRunTab } from '../use-run-tab';
+import { navigation } from '@/__tests__/navigation-mock';
 
-const mocks = vi.hoisted(() => ({
-  replace: vi.fn(),
-  push: vi.fn(),
-  searchParams: new URLSearchParams(),
-}));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
-  usePathname: () => '/runs/run-1',
-  useSearchParams: () => mocks.searchParams,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 function tabHook(query = '') {
-  mocks.searchParams = new URLSearchParams(query);
+  navigation.search = query;
   return renderHook(() => useRunTab('run-1')).result;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.searchParams = new URLSearchParams();
+  navigation.pathname = '/runs/run-1';
 });
 
 describe('useRunTab', () => {
@@ -37,8 +28,8 @@ describe('useRunTab', () => {
 
     act(() => result.current.selectTab('quality'));
 
-    expect(mocks.replace).toHaveBeenCalledWith('/runs/run-1?preset=process&tab=quality');
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigation.replace).toHaveBeenCalledWith('/runs/run-1?preset=process&tab=quality');
+    expect(navigation.push).not.toHaveBeenCalled();
   });
 
   it('leaves the default tab unsaid, and the path bare when nothing else is in the query', () => {
@@ -46,6 +37,6 @@ describe('useRunTab', () => {
 
     act(() => result.current.selectTab('overview'));
 
-    expect(mocks.replace).toHaveBeenCalledWith('/runs/run-1');
+    expect(navigation.replace).toHaveBeenCalledWith('/runs/run-1');
   });
 });

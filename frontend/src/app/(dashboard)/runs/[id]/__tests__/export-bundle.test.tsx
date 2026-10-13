@@ -11,12 +11,11 @@ import type { RequestConfig } from '@/lib/api/types';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
   get: vi.fn(),
   getEvents: vi.fn(),
   getBlob: vi.fn(),
@@ -27,12 +26,7 @@ const state = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({
-  useParams: () => ({ id: runId }),
-  usePathname: () => `/runs/${runId}`,
-  useRouter: () => ({ push: state.push, replace: state.replace }),
-  useSearchParams: () => new URLSearchParams(''),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
@@ -98,6 +92,8 @@ async function openDialog() {
 }
 
 beforeEach(() => {
+  navigation.pathname = `/runs/${runId}`;
+  navigation.params = { id: runId };
   state.role = 'admin';
   state.getBlob.mockReset();
   vi.spyOn(apiClient, 'getBlob').mockImplementation(state.getBlob);

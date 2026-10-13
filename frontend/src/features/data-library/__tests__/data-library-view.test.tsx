@@ -6,22 +6,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import DataLibraryView from '../data-library-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-
-const mocks = vi.hoisted(() => ({
-  searchParams: new URLSearchParams(),
-  replace: vi.fn(),
-  push: vi.fn(),
-}));
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
-  usePathname: () => '/data-library',
-  useSearchParams: () => mocks.searchParams,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 const { ingestionsAPI } = await import('@/lib/api/endpoints/ingestions');
 const listIngestions = vi.mocked(ingestionsAPI.list);
@@ -75,7 +66,7 @@ function renderView() {
 describe('DataLibraryView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.searchParams = new URLSearchParams();
+    navigation.pathname = '/data-library';
   });
 
   it('names the page and reaches the metric library, instead of promising a feature', async () => {
@@ -164,7 +155,7 @@ describe('DataLibraryView', () => {
     });
 
     it('asks the server for the page the URL names', async () => {
-      mocks.searchParams = new URLSearchParams('page=3');
+      navigation.search = 'page=3';
       listIngestions.mockResolvedValue(listing(pageOfJobs(51), { total: 619, offset: 50 }));
       renderView();
 
@@ -180,23 +171,23 @@ describe('DataLibraryView', () => {
       await screen.findByText('file-1.csv');
       await userEvent.click(screen.getByRole('button', { name: /Next/ }));
 
-      expect(mocks.push).toHaveBeenCalledWith('/data-library?page=2');
-      expect(mocks.replace).not.toHaveBeenCalled();
+      expect(navigation.push).toHaveBeenCalledWith('/data-library?page=2');
+      expect(navigation.replace).not.toHaveBeenCalled();
     });
 
     it('drops the parameter rather than writing page=1, and keeps the rest of the query', async () => {
-      mocks.searchParams = new URLSearchParams('page=2&tab=sources');
+      navigation.search = 'page=2&tab=sources';
       listIngestions.mockResolvedValue(listing(pageOfJobs(26), { total: 619, offset: 25 }));
       renderView();
 
       await screen.findByText('file-26.csv');
       await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
 
-      expect(mocks.push).toHaveBeenCalledWith('/data-library?tab=sources');
+      expect(navigation.push).toHaveBeenCalledWith('/data-library?tab=sources');
     });
 
     it('offers a way back when the URL asks for a page past the end', async () => {
-      mocks.searchParams = new URLSearchParams('page=99');
+      navigation.search = 'page=99';
       listIngestions.mockResolvedValue(listing([], { total: 619, offset: 2450 }));
       renderView();
 
@@ -204,12 +195,12 @@ describe('DataLibraryView', () => {
       expect(screen.queryByText(/Nothing ingested yet/)).not.toBeInTheDocument();
 
       await userEvent.click(screen.getByRole('button', { name: 'Back to the first page' }));
-      expect(mocks.replace).toHaveBeenCalledWith('/data-library');
-      expect(mocks.push).not.toHaveBeenCalled();
+      expect(navigation.replace).toHaveBeenCalledWith('/data-library');
+      expect(navigation.push).not.toHaveBeenCalled();
     });
 
     it('treats a page number that is not one as page 1', async () => {
-      mocks.searchParams = new URLSearchParams('page=-4');
+      navigation.search = 'page=-4';
       listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
       renderView();
 

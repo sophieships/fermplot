@@ -12,6 +12,7 @@ import {
   versionedDetail,
 } from './artifact-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: {
@@ -31,13 +32,14 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/artifacts/a' }));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('../components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  navigation.pathname = '/artifacts/a';
   vi.mocked(artifactsAPI.get).mockResolvedValue(
     versionedDetail({
       artifact: artifactRead({

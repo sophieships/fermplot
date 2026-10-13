@@ -4,11 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PageContainer } from '@/components/page-container';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { WorkspaceAppShell } from '../workspace-app-shell';
+import { navigation } from '@/__tests__/navigation-mock';
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/runs',
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
@@ -83,6 +81,7 @@ function StatefulWorkspace(): React.ReactElement {
 
 describe('WorkspaceAppShell', () => {
   beforeEach(() => {
+    navigation.pathname = '/runs';
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.mocked(useCurrentUser).mockReturnValue(currentUser('principal:workspace-a') as never);
   });

@@ -10,12 +10,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ search: '', replace: vi.fn() }));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: state.replace, push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(state.search),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 // ECharts mounts on a canvas happy-dom cannot paint; the stub reports the data it was given.
 vi.mock('@/components/charts/metric-panel', () => ({
@@ -97,6 +92,7 @@ import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const RUN_ID = 'run-1';
 
@@ -353,7 +349,6 @@ function panelMetrics(): string[] {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.search = '';
   vi.mocked(runsAPI.getData).mockResolvedValue(runData() as never);
   vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
   vi.mocked(metricsAPI.list).mockResolvedValue({
@@ -381,7 +376,7 @@ describe('DataTab default view', () => {
   });
 
   it('links the preset panels with shared bounds, ordered colors and removable chips', async () => {
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
@@ -410,7 +405,7 @@ describe('DataTab panel footnotes', () => {
         variables: [{ ...variables[0], original_point_count: 50_000, downsampled: true }],
       }) as never
     );
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
@@ -418,7 +413,7 @@ describe('DataTab panel footnotes', () => {
   });
 
   it('claims nothing about decimation when the server did none', async () => {
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     renderTab();
 
     const panels = await screen.findAllByTestId('metric-panel');
@@ -520,7 +515,7 @@ describe('DataTab diagnostic quality', () => {
   }
 
   it('asks for invalidated points, labels the view, and flags them on the panel', async () => {
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
         Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
@@ -567,7 +562,7 @@ describe('DataTab diagnostic quality', () => {
   // The label follows the response, not the checkbox, so a server that ignores or
   // clamps the request cannot leave the view claiming to show invalidated points.
   it('leaves the label off when the server answers with the default set', async () => {
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockResolvedValue(runData() as never);
     renderTab();
     await screen.findAllByTestId('metric-panel');
@@ -587,7 +582,7 @@ describe('DataTab diagnostic quality', () => {
 
   // The overlay marks flagged points, so no layout may hold the toggle off.
   it('asks for the diagnostic read in the overlay layout as well', async () => {
-    state.search = 'preset=process&layout=overlay';
+    navigation.search = 'preset=process&layout=overlay';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
         Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
@@ -636,7 +631,7 @@ describe('DataTab diagnostic quality', () => {
 
 describe('DataTab controls', () => {
   it('a metric added by a new revision appears while a filtered and zoomed read is active', async () => {
-    state.search = 'all=1';
+    navigation.search = 'all=1';
     let resolveFiltered: (() => void) | undefined;
     let resolveManifest: (() => void) | undefined;
     let zoomed = false;
@@ -683,7 +678,7 @@ describe('DataTab controls', () => {
   });
 
   it('a metric removed by a new revision stops being offered and requested', async () => {
-    state.search = 'metrics=ph,do';
+    navigation.search = 'metrics=ph,do';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
         Promise.resolve(
@@ -722,7 +717,7 @@ describe('DataTab controls', () => {
   });
 
   it('debounces a bounded selected-metric read and keeps the last chart visible', async () => {
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation((_runId, params) => {
       if (params?.start_hours !== undefined) return new Promise(() => undefined) as never;
       return Promise.resolve(runData()) as never;
@@ -752,7 +747,7 @@ describe('DataTab controls', () => {
   });
 
   it('aborts an obsolete bounded read when the reader resets the window', async () => {
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     let boundedSignal: AbortSignal | undefined;
     vi.mocked(runsAPI.getData).mockImplementation((_runId, params, config) => {
       if (params?.start_hours !== undefined) {
@@ -780,12 +775,12 @@ describe('DataTab controls', () => {
     await user.click(screen.getByRole('radio', { name: 'Process' }));
 
     await waitFor(() =>
-      expect(state.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?preset=process`)
+      expect(navigation.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?preset=process`)
     );
   });
 
   it('writes the plotted metrics when a chip is removed', async () => {
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     renderTab();
     await screen.findAllByTestId('metric-panel');
     const user = userEvent.setup();
@@ -793,14 +788,14 @@ describe('DataTab controls', () => {
     await user.click(screen.getByRole('button', { name: 'Remove Acidity (pH)' }));
 
     await waitFor(() =>
-      expect(state.replace).toHaveBeenCalledWith(
+      expect(navigation.replace).toHaveBeenCalledWith(
         `/runs/${RUN_ID}?preset=process&metrics=do%2Ctemperature%2Cagitation%2Cvessel_weight`
       )
     );
   });
 
   it('reads as Custom once the chips no longer match a preset', async () => {
-    state.search = 'preset=process&metrics=ph,do';
+    navigation.search = 'preset=process&metrics=ph,do';
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
@@ -817,7 +812,7 @@ describe('DataTab controls', () => {
   });
 
   it('plots everything the run carries once "show all" is asked for', async () => {
-    state.search = 'all=1';
+    navigation.search = 'all=1';
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
@@ -836,7 +831,7 @@ describe('DataTab controls', () => {
 
   it('plots the cap, and names the metrics it left out', async () => {
     useWideRun();
-    state.search = 'all=1';
+    navigation.search = 'all=1';
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
@@ -848,7 +843,7 @@ describe('DataTab controls', () => {
 
   it('caps a hand-written ?metrics= list too, and says so', async () => {
     const codes = useWideRun();
-    state.search = `metrics=${codes.join(',')}`;
+    navigation.search = `metrics=${codes.join(',')}`;
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
@@ -870,17 +865,17 @@ describe('DataTab controls', () => {
   });
 
   it('shows Custom selected, and inert, once the chips are hand-picked', async () => {
-    state.search = 'metrics=ph,do';
+    navigation.search = 'metrics=ph,do';
     renderTab();
     await screen.findAllByTestId('metric-panel');
     const custom = screen.getByRole('radio', { name: 'Custom' });
     expect(custom).toHaveAttribute('aria-checked', 'true');
     expect(custom).not.toBeDisabled();
 
-    state.replace.mockClear();
+    navigation.replace.mockClear();
     await userEvent.setup().click(custom);
 
-    expect(state.replace).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
     expect(panelMetrics()).toEqual(['Acidity (pH)', 'Dissolved Oxygen']);
   });
 
@@ -892,7 +887,7 @@ describe('DataTab controls', () => {
   });
 
   it('hands the panels the x mode named in the URL', async () => {
-    state.search = 'x=clock';
+    navigation.search = 'x=clock';
     vi.mocked(runsAPI.getData).mockResolvedValue(
       runData({ origin_ts_utc: '2026-08-17T02:00:00Z', origin_kind: 'declared' }) as never
     );
@@ -905,7 +900,7 @@ describe('DataTab controls', () => {
 
 describe('DataTab overlay', () => {
   it('replaces the grid with one chart when the URL asks for it', async () => {
-    state.search = 'layout=overlay&preset=process';
+    navigation.search = 'layout=overlay&preset=process';
     renderTab();
 
     expect(await screen.findByTestId('run-overlay-chart')).toHaveTextContent(
@@ -987,7 +982,7 @@ describe('DataTab empty states', () => {
   });
 
   it('uses the page’s empty state when every chip has been removed', async () => {
-    state.search = 'metrics=';
+    navigation.search = 'metrics=';
     renderTab();
 
     const empty = await screen.findByTestId('no-metrics-empty-state');
@@ -1051,7 +1046,7 @@ describe('DataTab phase bands', () => {
     vi.mocked(runsAPI.getData).mockResolvedValue(
       runData({ origin_ts_utc: '2026-01-01T00:00:00Z', origin_kind: 'declared' }) as never
     );
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     renderTab();
 
     const panels = await screen.findAllByTestId('metric-panel');
@@ -1075,7 +1070,7 @@ describe('DataTab phase bands', () => {
         ],
       }) as never
     );
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     renderTab();
 
     const panels = await screen.findAllByTestId('metric-panel');
@@ -1096,7 +1091,7 @@ describe('DataTab loading state', () => {
 
 describe('DataTab y axis scale (#803)', () => {
   it('carries `log` from the URL to the panel it names, and to no other', async () => {
-    state.search = 'preset=process&log=ph';
+    navigation.search = 'preset=process&log=ph';
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
@@ -1111,14 +1106,14 @@ describe('DataTab y axis scale (#803)', () => {
   });
 
   it('writes the choice to the URL, keyed by metric code', async () => {
-    state.search = 'preset=process';
+    navigation.search = 'preset=process';
     renderTab();
     await screen.findAllByTestId('metric-panel');
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Log Acidity (pH)' }));
 
     await waitFor(() =>
-      expect(state.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?preset=process&log=ph`)
+      expect(navigation.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?preset=process&log=ph`)
     );
   });
 });

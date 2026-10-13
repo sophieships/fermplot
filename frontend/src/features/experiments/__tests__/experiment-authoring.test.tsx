@@ -8,6 +8,7 @@ import { APIError, NetworkError } from '@/lib/api/errors';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { ExperimentAuthoring } from '../components/experiment-authoring';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const auth = vi.hoisted(() => ({
   role: 'scientist',
@@ -15,7 +16,6 @@ const auth = vi.hoisted(() => ({
   unavailable: false,
   scopeKey: 'person:workspace',
 }));
-const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: () => auth.capability && !auth.unavailable,
@@ -30,7 +30,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: {
     create: vi.fn(),

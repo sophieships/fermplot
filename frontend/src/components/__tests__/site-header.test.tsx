@@ -2,12 +2,12 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SiteHeader } from '../site-header';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const mocks = vi.hoisted(() => ({ openModal: vi.fn() }));
-const routeMock = vi.hoisted(() => ({ pathname: '/runs' }));
 const breadcrumbMock = vi.hoisted(() => ({ override: null as string | null }));
 
-vi.mock('next/navigation', () => ({ usePathname: () => routeMock.pathname }));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/components/breadcrumb-title-provider', () => ({
   useBreadcrumbTitleOverride: () => breadcrumbMock.override,
@@ -27,7 +27,7 @@ function trail(): HTMLElement {
 
 describe('SiteHeader breadcrumbs', () => {
   beforeEach(() => {
-    routeMock.pathname = '/runs';
+    navigation.pathname = '/runs';
     breadcrumbMock.override = null;
   });
 
@@ -39,7 +39,7 @@ describe('SiteHeader breadcrumbs', () => {
   });
 
   it('links the parent of a nested route', () => {
-    routeMock.pathname = '/data-library/metrics';
+    navigation.pathname = '/data-library/metrics';
     render(<SiteHeader />);
 
     expect(within(trail()).getByRole('link', { name: 'Data library' })).toHaveAttribute(
@@ -50,7 +50,7 @@ describe('SiteHeader breadcrumbs', () => {
   });
 
   it('names Compare alone, as the sidebar lists it', () => {
-    routeMock.pathname = '/analytics/compare';
+    navigation.pathname = '/analytics/compare';
     render(<SiteHeader />);
 
     expect(within(trail()).getByText('Compare')).toHaveAttribute('aria-current', 'page');
@@ -58,7 +58,7 @@ describe('SiteHeader breadcrumbs', () => {
   });
 
   it('shows the run name once the run page publishes it', () => {
-    routeMock.pathname = '/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    navigation.pathname = '/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     breadcrumbMock.override = 'Fed-batch 12';
     render(<SiteHeader />);
 
@@ -67,7 +67,7 @@ describe('SiteHeader breadcrumbs', () => {
   });
 
   it('marks exactly one crumb as the current page', () => {
-    routeMock.pathname = '/data-library/metrics';
+    navigation.pathname = '/data-library/metrics';
     render(<SiteHeader />);
 
     expect(trail().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
@@ -76,7 +76,7 @@ describe('SiteHeader breadcrumbs', () => {
 
 describe('SiteHeader search', () => {
   beforeEach(() => {
-    routeMock.pathname = '/runs';
+    navigation.pathname = '/runs';
     breadcrumbMock.override = null;
   });
 

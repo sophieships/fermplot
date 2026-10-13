@@ -9,25 +9,23 @@ import type { RequestConfig } from '@/lib/api/types';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  search: '',
-  replace: vi.fn(),
-  push: vi.fn(),
   get: vi.fn(),
   getEvents: vi.fn(),
   listAnalysisRuns: vi.fn(),
   derivedMetrics: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({
-  useParams: () => ({ id: 'run-a' }),
-  usePathname: () => '/runs/run-a',
-  useRouter: () => ({ push: state.push, replace: state.replace }),
-  useSearchParams: () => new URLSearchParams(state.search),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+
+beforeEach(() => {
+  navigation.pathname = `/runs/${runId}`;
+  navigation.params = { id: runId };
+});
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
@@ -96,7 +94,6 @@ function renderPage(): RenderResult {
 describe('run detail tab addressing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    state.search = '';
     state.get.mockResolvedValue(run());
     state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
     state.listAnalysisRuns.mockResolvedValue({
@@ -115,7 +112,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('opens the tab named in the URL', async () => {
-    state.search = 'tab=analysis';
+    navigation.search = 'tab=analysis';
     renderPage();
 
     expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
@@ -125,7 +122,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('falls back to the overview for a tab name it does not know', async () => {
-    state.search = 'tab=not-a-tab';
+    navigation.search = 'tab=not-a-tab';
     renderPage();
 
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
@@ -138,27 +135,27 @@ describe('run detail tab addressing', () => {
 
     await userEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
 
-    expect(state.replace).toHaveBeenCalledWith(`/runs/${runId}?tab=analysis`);
+    expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}?tab=analysis`);
   });
 
   it('drops the tab parameter when the default tab is selected', async () => {
-    state.search = 'tab=analysis';
+    navigation.search = 'tab=analysis';
     renderPage();
     await screen.findByTestId('run-detail-title');
 
     await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
 
-    expect(state.replace).toHaveBeenCalledWith(`/runs/${runId}`);
+    expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}`);
   });
 
   it('keeps query parameters it does not own', async () => {
-    state.search = 'foo=bar';
+    navigation.search = 'foo=bar';
     renderPage();
     await screen.findByTestId('run-detail-title');
 
     await userEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
 
-    expect(state.replace).toHaveBeenCalledWith(`/runs/${runId}?foo=bar&tab=analysis`);
+    expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}?foo=bar&tab=analysis`);
   });
 
   it('switches the rendered panel when the URL changes', async () => {
@@ -166,14 +163,14 @@ describe('run detail tab addressing', () => {
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
-    state.search = 'tab=analysis';
+    navigation.search = 'tab=analysis';
     view.rerender(<RunDetailPage />);
 
     expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
     expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
-    state.search = '';
+    navigation.search = '';
     view.rerender(<RunDetailPage />);
 
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
@@ -181,7 +178,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('reads the events once for the tab count and the Events tab', async () => {
-    state.search = 'tab=events';
+    navigation.search = 'tab=events';
     state.getEvents.mockResolvedValue({
       run_id: runId,
       total: 1,
@@ -275,7 +272,6 @@ describe('run detail overview corpus details', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    state.search = '';
     state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
     state.listAnalysisRuns.mockResolvedValue({
       analysis_runs: [],

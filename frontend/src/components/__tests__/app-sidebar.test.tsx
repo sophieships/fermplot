@@ -3,17 +3,17 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '../app-sidebar';
+import { navigation } from '@/__tests__/navigation-mock';
 
 const shortcutMocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const authMocks = vi.hoisted(() => ({ platformRoles: [] as string[] }));
 const capabilityMocks = vi.hoisted(() => ({ artifacts: false, reports: false, loading: false, error: null as Error | null }));
-const routeMock = vi.hoisted(() => ({ pathname: '/' }));
 const accessRequestMocks = vi.hoisted(() => ({
   pendingCount: null as number | null,
   usePendingAccessRequestCount: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({ usePathname: () => routeMock.pathname }));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/components/keyboard-shortcuts-provider', () => ({
   useKeyboardShortcuts: () => ({ openModal: shortcutMocks.openModal }),
@@ -59,7 +59,6 @@ describe('AppSidebar information architecture', () => {
     capabilityMocks.reports = false;
     capabilityMocks.loading = false;
     capabilityMocks.error = null;
-    routeMock.pathname = '/';
   });
 
   it('lists the saved-evidence surfaces only while the artifacts capability is on', () => {
@@ -178,20 +177,19 @@ describe('AppSidebar active item', () => {
     ['/upload', 'Upload'],
     ['/admin/access-requests', 'Access requests'],
   ])('marks exactly one item active on %s', (pathname, expected) => {
-    routeMock.pathname = pathname;
+    navigation.pathname = pathname;
     renderSidebar();
 
     expect(activeLinkNames()).toEqual([expected]);
   });
 
   it('marks nothing active on a route no nav item owns', () => {
-    routeMock.pathname = '/settings/profile';
+    navigation.pathname = '/settings/profile';
     renderSidebar();
 
     expect(activeLinkNames()).toEqual([]);
   });
 });
-
 
 it('shows Reports only after successful enabled discovery', () => {
   capabilityMocks.reports = true;

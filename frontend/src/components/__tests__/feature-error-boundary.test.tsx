@@ -2,17 +2,14 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FeatureErrorBoundary } from '../feature-error-boundary';
+import { navigation } from '@/__tests__/navigation-mock';
 
-const push = vi.fn();
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push }),
-  usePathname: () => '/runs',
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 const originalError = console.error;
 beforeEach(() => {
   console.error = vi.fn();
-  push.mockClear();
+  navigation.pathname = '/runs';
 });
 afterEach(() => {
   console.error = originalError;
@@ -42,7 +39,7 @@ describe('FeatureErrorBoundary', () => {
     expect(screen.getByText('Render failed')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
-    expect(push).toHaveBeenCalledWith('/');
+    expect(navigation.push).toHaveBeenCalledWith('/');
   });
 
   it('offers a reload instead of a retry when a lazy chunk failed', async () => {

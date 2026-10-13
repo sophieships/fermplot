@@ -8,11 +8,7 @@ import RunsView from '../runs-view';
 import { RunStatus } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-
-const navigationMocks = vi.hoisted(() => ({
-  push: vi.fn(),
-  searchParams: new URLSearchParams(),
-}));
+import { navigation } from '@/__tests__/navigation-mock';
 
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
@@ -46,11 +42,11 @@ vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn(async () => []) },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: navigationMocks.push, replace: vi.fn() }),
-  usePathname: () => '/runs',
-  useSearchParams: () => navigationMocks.searchParams,
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+
+beforeEach(() => {
+  navigation.pathname = '/runs';
+});
 
 // The archive gate is dormant here (NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED unset) and
 // the admin role permits it either way.
@@ -226,7 +222,7 @@ describe('RunsViewContent', () => {
     );
 
     await user.click(screen.getByTestId('compare-runs-button'));
-    expect(navigationMocks.push).toHaveBeenCalledWith(
+    expect(navigation.push).toHaveBeenCalledWith(
       '/analytics/compare?runs=page-one%2Cpage-two'
     );
   });
@@ -269,7 +265,7 @@ describe('RunsViewContent filtered export', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    navigationMocks.searchParams = new URLSearchParams('status=completed');
+    navigation.search = 'status=completed';
     authMocks.role = 'admin';
     authMocks.workspaces = [];
     authMocks.exampleWorkspaceId = null;
@@ -278,7 +274,7 @@ describe('RunsViewContent filtered export', () => {
   });
 
   afterEach(() => {
-    navigationMocks.searchParams = new URLSearchParams();
+    navigation.search = '';
   });
 
   it('writes every row of a three-page filter to one CSV', async () => {
@@ -610,7 +606,7 @@ describe('RunsView empty and failed states', () => {
       removeItem: (key: string) => store.delete(key),
       clear: () => store.clear(),
     });
-    navigationMocks.searchParams = new URLSearchParams();
+    navigation.search = '';
     authMocks.role = 'admin';
     authMocks.workspaces = [];
     authMocks.exampleWorkspaceId = null;
@@ -673,7 +669,7 @@ describe('RunsView empty and failed states', () => {
   });
 
   it('keeps the filters and the table header when the filters match nothing', async () => {
-    navigationMocks.searchParams = new URLSearchParams('status=aborted');
+    navigation.search = 'status=aborted';
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
     renderWithProviders(<RunsView />);

@@ -40,7 +40,7 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 vi.mock('@/hooks/use-session-capabilities', () => ({ useSessionCapabilities: () => ({ enabled: () => true, can: () => true, isLoading: false, error: null }) }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
@@ -580,7 +580,6 @@ describe('agent drafts', () => {
     expect(screen.getByRole('button', { name: 'Save board' })).toBeEnabled();
   });
 });
-
 
 it('offers Publish for a saved document and disables it while the board has unsaved edits', async () => {
   await open();

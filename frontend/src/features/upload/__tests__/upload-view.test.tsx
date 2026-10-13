@@ -7,9 +7,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const state = vi.hoisted(() => ({ role: 'viewer' }));
 
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/lib/api', () => ({
   apiClient: { get: vi.fn().mockResolvedValue({ timezone: 'UTC' }), post: vi.fn(), upload: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api')>);
