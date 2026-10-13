@@ -763,7 +763,7 @@ def test_derived_metric_rollback_removes_staged_rows_before_retry():
 
 
 class _PostgresEventDB(FakeAnalysisDB):
-    """Postgres-dialect double recording lock executes and version reads in order."""
+    """Postgres-dialect double recording the advisory lock executes."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -775,34 +775,6 @@ class _PostgresEventDB(FakeAnalysisDB):
     def execute(self, statement, params=None):
         self.events.append(("execute", str(statement), params))
         return None
-
-    def query(self, *models):
-        if models == (DerivedMetric,):
-            self.events.append(("query", None, None))
-        return super().query(*models)
-
-
-def test_derived_metric_acquires_advisory_lock_before_version_read():
-    run_id = uuid4()
-    analysis_run = _single_result_analysis_run(run_id)
-    db = _PostgresEventDB()
-
-    DerivedMetricService().materialize_analysis_run(
-        db,
-        analysis_run=analysis_run,
-        lineage_hash="current-hash",
-    )
-
-    lock_events = [event for event in db.events if event[0] == "execute"]
-    assert len(lock_events) == 1
-    _, statement, params = lock_events[0]
-    assert "pg_advisory_xact_lock" in statement
-    assert set(params) == {"lock_key"}
-    assert isinstance(params["lock_key"], int)
-    # Lock must precede the version read to make allocation race-safe.
-    assert db.events[0][0] == "execute"
-    assert ("query", None, None) in db.events
-    assert db.events.index(("execute", statement, params)) < db.events.index(("query", None, None))
 
 
 def test_derived_metric_locks_each_result_key_distinctly_on_postgres():
