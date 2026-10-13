@@ -539,26 +539,3 @@ class CSVProcessor:
                     f"Data integrity issue: metric {new_code} not found after IntegrityError"
                 )
                 return (new_code, "fallback", None)
-
-    def _is_time_column(self, name: str) -> bool:
-        """Return True if the column name matches a supported time header."""
-        s = str(name)
-        return bool(self.time_hours_pattern.search(s) or self.timestamp_pattern.search(s))
-
-    def validate_csv(self, df: pd.DataFrame) -> list[str]:
-        """Return list of validation errors, empty if CSV structure is valid."""
-        errors = []
-
-        time_cols = [col for col in df.columns if self._is_time_column(col)]
-        if not time_cols:
-            errors.append("No time column found (expected 'Time (h)' or similar)")
-
-        non_time_cols = [col for col in df.columns if not self._is_time_column(col)]
-        if not non_time_cols:
-            errors.append("No measurement columns found")
-
-        for col in non_time_cols:
-            if df[col].notna().sum() == 0:
-                errors.append(f"Column '{col}' has no data")
-
-        return errors

@@ -140,30 +140,6 @@ def test_integrity_error_recovery_on_concurrent_create():
     processor.db.begin_nested.assert_called_once()
 
 
-def test_validate_csv_detects_missing_time():
-    df = pd.DataFrame(
-        {
-            "A": [1, 2],
-            "B": [3, 4],
-        }
-    )
-    proc = CSVProcessor()
-    errors = proc.validate_csv(df)
-    assert any("No time column found" in e for e in errors)
-
-
-def test_validate_csv_ok_with_time_and_data():
-    df = pd.DataFrame(
-        {
-            "Time (h)": [0.0, 1.0],
-            "OD 600": [0.1, 0.5],
-        }
-    )
-    proc = CSVProcessor()
-    errors = proc.validate_csv(df)
-    assert errors == []
-
-
 def test_identify_time_groups_kinds():
     df = pd.DataFrame(
         {
