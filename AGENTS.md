@@ -23,6 +23,9 @@ needs fixing.
   runs the full lanes. Main keeps one active run and the newest pending snapshot;
   every main run runs every lane. `make publish-images` requires a green CI run on
   main for the exact commit.
+  When `make test-changed` says core only or static checks only, run the test files
+  that cover your change with `make test-integration`, `make test-unit` or
+  `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.
   An invariant every pull request must keep is a test module marked `pytest.mark.core`.
   When main fails because of a pull request that passed its gate, add the narrowest
   missing `core` test, never a `SENSITIVE` prefix.

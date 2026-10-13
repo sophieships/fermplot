@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Run only the tests a diff can affect; fail open to the owning lane otherwise.
+"""Run the bounded gate: static checks, the ``core`` set and the tests a diff selects.
 
 Backend tests are selected through a static import graph over ``app.*``/``scripts.*``;
-frontend tests through relative and ``@/`` imports under ``frontend/src``. Anything the
-graphs cannot classify runs the whole owning lane. Uncommitted changes count.
+frontend tests through relative and ``@/`` imports under ``frontend/src``. A selection
+over its cap, or one the graphs cannot classify, runs static checks and ``core`` only.
+Uncommitted changes count. ``--gate`` runs a sensitive diff's full lanes instead.
 """
 
 from __future__ import annotations
@@ -20,7 +21,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_changed import (  # noqa: E402
-    BACKEND_SCRIPTS,
     DEPENDENCY_FILES,
     classify_paths,
     github_paths,
@@ -241,10 +241,6 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
     return sorted(selected), False
 
 
-def has_integration_marker(paths: list[str]) -> bool:
-    return any("pytest.mark.integration" in (REPO_ROOT / path).read_text() for path in paths)
-
-
 _IMPORT_RE = re.compile(
     r"""(?:^|\n)\s*(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|"""
     r"""(?:import|vi\.mock|vi\.doMock|require)\(\s*['"]([^'"]+)['"]|"""
@@ -390,9 +386,10 @@ def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> 
     return subprocess.run(command, cwd=cwd, env=env).returncode
 
 
-def gate(paths: list[str], dry_run: bool) -> int:
-    """Run the pull-request gate: full lanes for a sensitive diff, else the bounded gate."""
-    reasons = sensitive_reasons(paths)
+def gate(paths: list[str], dry_run: bool, *, sensitive_runs_full_lanes: bool = True) -> int:
+    """Run the bounded gate, or the full lanes for a sensitive diff when asked to."""
+    label = "ci-pr" if sensitive_runs_full_lanes else "test-changed"
+    reasons = sensitive_reasons(paths) if sensitive_runs_full_lanes else []
     if reasons:
         targets = classify_paths(paths)[0].make_targets().split()
         print("ci-pr: full lanes, " + "; ".join(reasons) + ": " + " ".join(targets), file=sys.stderr)
@@ -403,7 +400,7 @@ def gate(paths: list[str], dry_run: bool) -> int:
 
     core = core_backend_tests()
     if not core:
-        print("ci-pr: no test carries the core marker; refusing an empty core set.", file=sys.stderr)
+        print(f"{label}: no test carries the core marker; refusing an empty core set.", file=sys.stderr)
         return 1
     backend = backend_graph() if any(p.startswith("backend/") for p in paths) else {}
     frontend = frontend_graph() if any(p.startswith("frontend/") for p in paths) else {}
@@ -415,12 +412,14 @@ def gate(paths: list[str], dry_run: bool) -> int:
             shlex.quote(t.removeprefix("frontend/")) for t in frontend_tests
         )
     for note in notes:
-        print(f"ci-pr: {note}; main validates the rest", file=sys.stderr)
+        print(f"{label}: {note}; main validates the rest", file=sys.stderr)
     print(
-        f"ci-pr: bounded gate, {len(core)} core + {len(selected)} selected backend files, "
+        f"{label}: bounded gate, {len(core)} core + {len(selected)} selected backend files, "
         f"{len(frontend_tests)} frontend files: " + " ".join(lanes),
         file=sys.stderr,
     )
+    for test in [*selected, *frontend_tests]:
+        print(f"{label}: selected {test}", file=sys.stderr)
     if dry_run:
         return 0
     return run([sys.executable, "scripts/ci_gate.py", *lanes], cwd=REPO_ROOT, env=env)
@@ -433,7 +432,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="print the plan only")
     parser.add_argument("--paths-from-stdin", action="store_true")
     parser.add_argument("--github", action="store_true", help="diff from the Actions event")
-    parser.add_argument("--gate", action="store_true", help="run the pull-request gate")
+    parser.add_argument("--gate", action="store_true", help="run a sensitive diff's full lanes")
     parser.add_argument("--mode", action="store_true", help="print mode=fast or mode=full")
     args = parser.parse_args(argv)
 
@@ -456,68 +455,7 @@ def main(argv: list[str] | None = None) -> int:
     if paths is None:
         print("test-changed: diff unresolvable; running the full gate.", file=sys.stderr)
         return run([sys.executable, "scripts/ci_gate.py", "ci"], cwd=REPO_ROOT)
-    if args.gate:
-        return gate(paths, args.dry_run)
-    if not paths:
-        print("test-changed: nothing changed.", file=sys.stderr)
-        return 0
-
-    backend_paths = [p for p in paths if p.startswith("backend/")]
-    frontend_paths = [p for p in paths if p.startswith("frontend/")]
-    other_paths = [p for p in paths if not p.startswith(("backend/", "frontend/"))]
-    # A root script's own tests stand in for the lane that runs them on main.
-    tested_scripts = [p for p in other_paths if p.startswith(BACKEND_SCRIPTS)]
-    other_paths = [p for p in other_paths if p not in tested_scripts]
-
-    plan: list[tuple[str, list[str], Path]] = []
-    if tested_scripts:
-        tests = [t.removeprefix("backend/") for t in script_tests(tested_scripts)]
-        plan.append((f"script tests ({len(tests)} files)", ["make", "test-unit", f"TEST_PATHS={' '.join(tests)}"], REPO_ROOT))
-
-    if backend_paths:
-        graph = backend_graph()
-        tests, fail_open = select_backend_tests(backend_paths, graph)
-        if fail_open:
-            plan.append(("backend lane (unclassifiable backend change)", ["make", "ci-backend-unit", "ci-integration"], REPO_ROOT))
-        elif tests:
-            relative = [t.removeprefix("backend/") for t in tests]
-            plan.append((f"backend unit ({len(tests)} files)", ["make", "test-unit", f"TEST_PATHS={' '.join(relative)}"], REPO_ROOT))
-            if has_integration_marker(tests):
-                plan.append((f"backend integration ({len(tests)} files)", ["make", "test-integration", f"TEST_PATHS={' '.join(relative)}"], REPO_ROOT))
-
-    if frontend_paths:
-        tests, fail_open = select_frontend_tests(frontend_paths, frontend_graph())
-        if fail_open:
-            plan.append(("frontend lane (unclassifiable frontend change)", ["make", "ci-frontend-test"], REPO_ROOT))
-        elif tests:
-            relative = [t.removeprefix("frontend/") for t in tests]
-            paths_arg = " ".join(shlex.quote(path) for path in relative)
-            plan.append((f"frontend ({len(tests)} files)", ["make", "test-frontend", f"FRONTEND_TEST_PATHS={paths_arg}"], REPO_ROOT))
-
-    if other_paths:
-        classify = subprocess.run(
-            [sys.executable, "scripts/ci_changed.py", "--paths-from-stdin", "--format", "targets"],
-            cwd=REPO_ROOT,
-            input="\n".join(other_paths) + "\n",
-            capture_output=True,
-            text=True,
-        )
-        targets = classify.stdout.split()
-        if targets:
-            plan.append((f"owning lanes for {len(other_paths)} other path(s)", [sys.executable, "scripts/ci_gate.py", "--quiet", *targets], REPO_ROOT))
-
-    if not plan:
-        print("test-changed: no lane owns this diff (documentation-only).", file=sys.stderr)
-        return 0
-    for label, command, cwd in plan:
-        print(f"test-changed: {label}: {' '.join(command)}", file=sys.stderr)
-    if args.dry_run:
-        return 0
-    for _, command, cwd in plan:
-        code = run(command, cwd=cwd)
-        if code != 0:
-            return code
-    return 0
+    return gate(paths, args.dry_run, sensitive_runs_full_lanes=args.gate)
 
 
 if __name__ == "__main__":
