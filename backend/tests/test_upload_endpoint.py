@@ -132,7 +132,7 @@ def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
     }
     monkeypatch.setattr(
         upload_endpoint.CSVProcessor,
-        "_resolve_variable",
+        "resolve_variable",
         lambda self, column: resolutions[column],
     )
     status = upload_endpoint._resolve_resolution_status(

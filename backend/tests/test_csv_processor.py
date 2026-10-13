@@ -16,7 +16,7 @@ def test_auto_create_adds_alternative_names():
         candidates=[],
     )
 
-    code, status, _ = processor._resolve_variable("Temperature (°C)")
+    code, status, _ = processor.resolve_variable("Temperature (°C)")
 
     assert status == "auto_created"
     assert code == "temperature"
@@ -46,7 +46,7 @@ def test_workspace_resolution_keeps_unknown_metric_private():
         candidates=[],
     )
 
-    code, status, candidates = processor._resolve_variable("Private Signal (AU)")
+    code, status, candidates = processor.resolve_variable("Private Signal (AU)")
 
     assert (code, status, candidates) == ("private_signal", "unresolved", None)
     processor.db.add.assert_not_called()
@@ -66,7 +66,7 @@ def test_workspace_resolution_keeps_punctuation_header_for_review():
         candidates=[],
     )
 
-    code, status, candidates = processor._resolve_variable("!!!")
+    code, status, candidates = processor.resolve_variable("!!!")
 
     assert code.startswith("unknown_")
     assert (status, candidates) == ("unresolved", None)
@@ -87,7 +87,7 @@ def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate():
         candidates=[(candidate_a, 100.0), (candidate_b, 100.0)],
     )
 
-    code, status, candidates = processor._resolve_variable("Glucose")
+    code, status, candidates = processor.resolve_variable("Glucose")
 
     assert status == "ambiguous"
     assert code == "glucose"
@@ -103,7 +103,7 @@ def test_empty_standardized_name_returns_fallback():
         candidates=[],
     )
 
-    code, status, _ = processor._resolve_variable("(kg)")
+    code, status, _ = processor.resolve_variable("(kg)")
 
     assert status == "fallback"
     assert code.startswith("unknown_")
@@ -133,7 +133,7 @@ def test_integrity_error_recovery_on_concurrent_create():
     existing_metric.code = "temperature"
     processor.db.query.return_value.filter.return_value.first.return_value = existing_metric
 
-    code, status, _ = processor._resolve_variable("Temperature (C)")
+    code, status, _ = processor.resolve_variable("Temperature (C)")
 
     assert status == "resolved"
     assert code == "temperature"
@@ -199,7 +199,7 @@ def test_non_unique_integrity_error_is_reraised():
     )
 
     with pytest.raises(IntegrityError):
-        processor._resolve_variable("Temperature (C)")
+        processor.resolve_variable("Temperature (C)")
 
     processor.db.begin_nested.assert_called_once()
 
@@ -208,7 +208,7 @@ def test_require_db_raises_runtime_error():
     processor = CSVProcessor(db=None, require_db=True)
 
     with pytest.raises(RuntimeError, match="Database session required"):
-        processor._resolve_variable("Any Column")
+        processor.resolve_variable("Any Column")
 
 
 NON_FINITE_CELLS = ["inf", "-inf", "Infinity", "-Infinity", "1e999", "1e309"]

@@ -330,7 +330,7 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
         "unresolved": [],
     }
     for column_name in columns:
-        resolved_name, resolution, candidates = processor._resolve_variable(column_name)
+        resolved_name, resolution, candidates = processor.resolve_variable(column_name)
         if resolution in {"resolved", "auto_created", "fallback", "unresolved"}:
             values = resolved_status[resolution]
             if isinstance(values, list):

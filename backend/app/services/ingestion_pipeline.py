@@ -1063,7 +1063,7 @@ class IngestionPipeline:
                 mapping_cache[col_name] = existing
                 continue
 
-            var_name, status, candidates = processor._resolve_variable(col_name)
+            var_name, status, candidates = processor.resolve_variable(col_name)
 
             method_map = {
                 "resolved": "exact",
@@ -1091,7 +1091,7 @@ class IngestionPipeline:
                     )
                     continue
 
-            unit_raw = processor._extract_unit(col_name)
+            unit_raw = processor.extract_unit(col_name)
             resolution = unit_resolver.resolve(unit_raw)
             unit_state = resolution.state
             unit_id = resolution.unit.id if resolution.unit is not None else None

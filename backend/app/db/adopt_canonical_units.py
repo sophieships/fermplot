@@ -115,7 +115,7 @@ def adopt_canonical_units(
             if (unit is None and numeric and result.data_source_id is not None
                 and result.method == "synthetic_csv" and metadata.get("synthetic") is True
                 and isinstance(header, str)):
-                unit = resolver.resolve(header_parser._extract_unit(header)).unit
+                unit = resolver.resolve(header_parser.extract_unit(header)).unit
                 recovered = unit is not None
                 if recovered:
                     recovered_units[unit.symbol] += 1

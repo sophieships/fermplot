@@ -195,7 +195,7 @@ class CSVProcessor:
                 time_texts = source_text_df.iloc[:, time_col_idx].to_numpy(dtype=object)
                 for var_col_idx in variable_cols:
                     var_col_name = df.columns[var_col_idx]
-                    unit = self._extract_unit(var_col_name)
+                    unit = self.extract_unit(var_col_name)
                     summary = variable_summaries.setdefault(
                         var_col_name,
                         {
@@ -430,7 +430,7 @@ class CSVProcessor:
         kinds = {group["kind"] for group in time_groups.values()}
         return "relative_frame" if kinds == {"hours"} else None
 
-    def _extract_unit(self, column_name: str) -> Optional[str]:
+    def extract_unit(self, column_name: str) -> Optional[str]:
         """Extract the unit symbol from the first parenthetical in a column header.
 
         The text is clamped to 50 characters, the width of both columns that store it
@@ -466,7 +466,7 @@ class CSVProcessor:
 
         return aliases
 
-    def _resolve_variable(self, column_name: str | object) -> tuple[str, str, list[str] | None]:
+    def resolve_variable(self, column_name: str | object) -> tuple[str, str, list[str] | None]:
         """Resolve column to canonical metric.
 
         Returns:
