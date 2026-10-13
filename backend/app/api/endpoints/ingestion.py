@@ -189,14 +189,14 @@ def list_run_ingestions(
     db: Session = Depends(get_db),
 ):
     """List ingestion jobs for a run (via DataSource join)."""
-    run_uuid = parse_id_or_not_found(run_id, "Run not found")
+    run_uuid = parse_id_or_not_found(run_id)
     run = (
         scope_workspace_query(db.query(Run), Run.workspace_id, principal)
         .filter(Run.id == run_uuid)
         .first()
     )
     if run is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     data_sources = (
         scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
         .filter(DataSource.run_id == run_uuid)
@@ -324,7 +324,7 @@ def get_ingestion_job(
     db: Session = Depends(get_db),
 ):
     """Get detailed status of a single ingestion job."""
-    job_uuid = parse_id_or_not_found(job_id, f"Ingestion job {job_id} not found")
+    job_uuid = parse_id_or_not_found(job_id)
     row = (
         scope_workspace_query(
             db.query(IngestionJob, DataSource, Run, UploadedFile)
@@ -338,7 +338,7 @@ def get_ingestion_job(
         .first()
     )
     if row is None:
-        raise workspace_not_found(f"Ingestion job {job_id} not found")
+        raise workspace_not_found()
     job, data_source, run, uploaded_file = row
     return _job_detail(job, data_source, run, uploaded_file, principal)
 
@@ -357,7 +357,7 @@ def retry_ingestion_job(
     db: Session = Depends(get_db),
 ):
     """Retry one authorized terminal generation without replacing its workspace."""
-    job_uuid = parse_id_or_not_found(job_id, f"Ingestion job {job_id} not found")
+    job_uuid = parse_id_or_not_found(job_id)
     row = (
         scope_workspace_query(
             db.query(IngestionJob, DataSource)
@@ -369,7 +369,7 @@ def retry_ingestion_job(
         .first()
     )
     if row is None:
-        raise workspace_not_found(f"Ingestion job {job_id} not found")
+        raise workspace_not_found()
     job, data_source = row
     if not _retry_allowed(job, principal):
         raise HTTPException(
@@ -426,7 +426,7 @@ def reprocess_data_source(
     db: Session = Depends(get_db),
 ):
     """Trigger reprocessing of a data source through the full pipeline."""
-    source_uuid = parse_id_or_not_found(data_source_id, f"DataSource {data_source_id} not found")
+    source_uuid = parse_id_or_not_found(data_source_id)
     data_source = (
         scope_workspace_query(
             db.query(DataSource),
@@ -437,11 +437,11 @@ def reprocess_data_source(
         .first()
     )
     if data_source is None:
-        raise workspace_not_found(f"DataSource {data_source_id} not found")
+        raise workspace_not_found()
     workspace_id = data_source.workspace_id
     run = db.get(Run, data_source.run_id)
     if run is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
 
     active_job = _active_ingestion_job(db, data_source.id)
     if active_job is not None:

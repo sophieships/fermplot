@@ -29,7 +29,7 @@ def _visible_runs(db: Session, workspace_id: UUID, run_ids: set[str], *, lock=Fa
         query = query.order_by(Run.id).with_for_update()
     rows = query.populate_existing().all()
     if len(rows) != len(run_ids):
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     return {str(row.id): row for row in rows}
 
 
@@ -50,7 +50,7 @@ def check_binding_visibility(
         .scalar()
     )
     if visible_count != len(unit_ids):
-        raise workspace_not_found("Design unit not found")
+        raise workspace_not_found()
 
 
 def _binding_conflict(pointer: str, code: str) -> None:
@@ -103,7 +103,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
     )
     units_by_id = {str(row.id): row for row in units}
     if any(identifier not in units_by_id for identifier in unit_ids):
-        raise workspace_not_found("Design unit not found")
+        raise workspace_not_found()
     bound_runs = {str(row.current_run_id): row for row in units if row.current_run_id is not None}
     next_position = (
         db.query(func.max(ExperimentDesignUnit.position))

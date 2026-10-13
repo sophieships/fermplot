@@ -189,7 +189,7 @@ def get_completion_snapshot(
         .first()
     )
     if row is None:
-        raise workspace_not_found("Completion snapshot not found")
+        raise workspace_not_found()
     pins = db.query(ExperimentCompletionScalarPin).filter_by(
         snapshot_id=snapshot_id, experiment_id=experiment_id, workspace_id=workspace_id
     )

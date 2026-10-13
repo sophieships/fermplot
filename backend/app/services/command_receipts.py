@@ -183,7 +183,7 @@ def receipt_experiment_references(
         .all()
     )
     if {row.experiment_id for row in references} != set(receipt.result_experiment_ids):
-        raise workspace_not_found("Experiment not found")
+        raise workspace_not_found()
     return references
 
 

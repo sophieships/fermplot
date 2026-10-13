@@ -110,12 +110,12 @@ def scope_workspace_query(
     return restrict_delegated_resources(scoped, workspace_column, principal)
 
 
-def workspace_not_found(legacy_detail: Any) -> HTTPException:
+def workspace_not_found() -> HTTPException:
     """Hide scoped object existence."""
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "not_found"})
 
 
-def parse_id_or_not_found(object_id: str | UUID, legacy_detail: Any) -> UUID:
+def parse_id_or_not_found(object_id: str | UUID) -> UUID:
     """Parse a requested object id, answering a malformed one as a hidden object."""
     if isinstance(object_id, UUID):
         return object_id
@@ -123,7 +123,7 @@ def parse_id_or_not_found(object_id: str | UUID, legacy_detail: Any) -> UUID:
         return UUID(object_id)
     except ValueError as exc:
         # Unparsed, a malformed id reaches Postgres as an invalid uuid literal and 500s.
-        raise workspace_not_found(legacy_detail) from exc
+        raise workspace_not_found() from exc
 
 
 def get_scoped_object_or_404(
@@ -176,7 +176,7 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
         .first()
     )
     if workspace is None or workspace.status != "active":
-        raise workspace_not_found("Workspace not found")
+        raise workspace_not_found()
     identity_model = User if principal.principal_type == "user" else ServicePrincipal
     identity = (
         db.query(identity_model)
@@ -247,7 +247,7 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
         .first()
     )
     if membership is None or not membership.is_active:
-        raise workspace_not_found("Workspace not found")
+        raise workspace_not_found()
     live_level = WORKSPACE_ROLE_LEVEL.get(membership.name, -1)
     if principal.delegated is not None:
         # The dependency clamps the request role to min(live, ceiling); this final check

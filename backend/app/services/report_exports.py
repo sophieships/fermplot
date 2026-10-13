@@ -69,7 +69,7 @@ def visible_publication_manifest(
     """
     manifest = load_publication_manifest(db, workspace_id, publication_id)
     if manifest is None or manifest.workspace_id != workspace_id:
-        raise workspace_not_found("Publication not found")
+        raise workspace_not_found()
     return manifest
 
 
@@ -155,7 +155,7 @@ def visible_export(db: Session, workspace_id: UUID, export_id: UUID) -> ReportEx
         )
     )
     if row is None:
-        raise workspace_not_found("Report export not found")
+        raise workspace_not_found()
     return row
 
 

@@ -64,12 +64,12 @@ def _visible_run(db: Session, workspace_id: UUID, experiment_id: UUID, run_id: U
         )
     )
     if found is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
 
 
 def _visible_instance(db: Session, model, identity: UUID, run_id: UUID) -> None:
     if db.scalar(select(model.id).where(model.id == identity, model.run_id == run_id)) is None:
-        raise workspace_not_found("Binding not found")
+        raise workspace_not_found()
 
 
 def check_preview_visibility(
@@ -233,7 +233,7 @@ def release_preview_payload(
     require_capability_enabled("responses")
     assert_live_workspace_authority(db, actor, "scientist")
     if active_workspace(actor).id != preview.workspace_id or actor.id != preview.principal_id:
-        raise workspace_not_found("Preview not found")
+        raise workspace_not_found()
     plan = active_plan(db)
     if plan is None or plan.registration.id != preview.plan_registration_id:
         return None, "preview_plan_changed"

@@ -138,7 +138,7 @@ def visible_batch(
         statement = statement.with_for_update()
     batch = db.execute(statement.execution_options(populate_existing=True)).scalar_one_or_none()
     if batch is None:
-        raise workspace_not_found("Screening import not found")
+        raise workspace_not_found()
     return batch
 
 

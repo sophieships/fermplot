@@ -114,14 +114,14 @@ def _get_file_data_impl(
     allowed_qualities: tuple[str, ...] | None = None,
 ) -> BioprocessDataResponse:
     """Fetch raw file data for a single upload, shared by the public endpoints."""
-    file_uuid = parse_id_or_not_found(file_id, "File not found")
+    file_uuid = parse_id_or_not_found(file_id)
     file_record = (
         scope_workspace_query(db.query(UploadedFile), UploadedFile.workspace_id, actor)
         .filter(UploadedFile.id == file_uuid)
         .first()
     )
     if not file_record:
-        raise workspace_not_found("File not found")
+        raise workspace_not_found()
 
     filters = [Measurement.file_id == file_uuid]
     if allowed_qualities is not None:
@@ -164,14 +164,14 @@ def get_normalized_data(
     db: Session = Depends(get_db),
 ):
     """Return normalized rows for quality review and rule diagnostics."""
-    run_uuid = parse_id_or_not_found(run_id, "Run not found")
+    run_uuid = parse_id_or_not_found(run_id)
     run = (
         scope_workspace_query(db.query(Run), Run.workspace_id, actor)
         .filter(Run.id == run_uuid)
         .first()
     )
     if not run:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
 
     allowed_qualities = _parse_requested_qualities(quality)
     filters = [DataSource.run_id == run_uuid]

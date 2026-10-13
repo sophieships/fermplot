@@ -124,7 +124,7 @@ def visible_artifact(
         statement = statement.with_for_update().execution_options(populate_existing=True)
     artifact = db.scalar(statement)
     if artifact is None:
-        raise workspace_not_found("Artifact not found")
+        raise workspace_not_found()
     return artifact
 
 
@@ -698,7 +698,7 @@ def read_materialization(
         )
     )
     if row is None:
-        raise workspace_not_found("Materialization not found")
+        raise workspace_not_found()
     artifact = visible_artifact(db, workspace_id, row.artifact_id)
     return _materialization_read(db, workspace_id, artifact, row)
 

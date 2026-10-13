@@ -279,11 +279,11 @@ def _find_duplicate_datasource(
 
 def _get_run_or_404(db: Session, run_id: str) -> Run:
     """Fetch a run by ID or raise 404."""
-    run_uuid = parse_id_or_not_found(run_id, f"Run {run_id} not found")
+    run_uuid = parse_id_or_not_found(run_id)
 
     run = db.query(Run).filter(Run.id == run_uuid).first()
     if run is None:
-        raise workspace_not_found(f"Run {run_id} not found")
+        raise workspace_not_found()
     return run
 
 
@@ -893,7 +893,7 @@ def upload_file(
     reservation_id = None
     existing_run = _get_run_or_404(db, run_id) if run_id else None
     if existing_run is not None and existing_run.workspace_id != workspace_id:
-        raise workspace_not_found(f"Run {run_id} not found")
+        raise workspace_not_found()
 
     with _upload_file_exclusion():
         try:
@@ -1086,7 +1086,7 @@ def upload_file(
 
                     db_run = _get_run_or_404(db, existing_run_id)
                     if db_run.workspace_id != workspace_id:
-                        raise workspace_not_found(f"Run {existing_run_id} not found")
+                        raise workspace_not_found()
                     existing_duplicate = _find_duplicate_datasource(
                         db,
                         existing_run_id,

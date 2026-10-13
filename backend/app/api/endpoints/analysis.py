@@ -74,7 +74,7 @@ def _get_file_or_raise(
         .first()
     )
     if not file_record:
-        raise workspace_not_found(f"File {file_id} not found")
+        raise workspace_not_found()
     return file_record
 
 
@@ -85,7 +85,7 @@ def _get_run_or_raise(db: Session, run_id: UUID, actor: Principal) -> Run:
         .first()
     )
     if run_record is None:
-        raise workspace_not_found(f"Run {run_id} not found")
+        raise workspace_not_found()
     return run_record
 
 
@@ -259,7 +259,7 @@ def get_analysis_run(
         .first()
     )
     if analysis_run is None:
-        raise workspace_not_found(f"Analysis run {analysis_run_id} not found")
+        raise workspace_not_found()
     return _analysis_run_read(analysis_run)
 
 
@@ -284,7 +284,7 @@ def list_run_derived_metrics(
             .first()
         )
         if run_record is None:
-            raise workspace_not_found(f"Run {run_id} not found")
+            raise workspace_not_found()
         quality_filter = _parse_quality(quality)
         requested_quality_filter = normalize_quality_filter(
             quality_filter,

@@ -193,7 +193,7 @@ def visible_request(
         )
     )
     if row is None:
-        raise workspace_not_found("Materialization request not found")
+        raise workspace_not_found()
     return row
 
 
@@ -264,7 +264,7 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
         .with_for_update()
     )
     if row is None:
-        raise workspace_not_found("Materialization request not found")
+        raise workspace_not_found()
     if row.finished_at is not None:
         raise HTTPException(
             409, detail={"code": "artifact_request_terminal"}, headers=NO_STORE

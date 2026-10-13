@@ -450,7 +450,7 @@ def list_run_curation_actions(
         .first()
     )
     if run is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
 
     query = scope_workspace_query(
         db.query(CurationAction),

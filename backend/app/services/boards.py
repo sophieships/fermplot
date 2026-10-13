@@ -102,7 +102,7 @@ def visible_board(
         statement = statement.with_for_update().execution_options(populate_existing=True)
     board = db.scalar(statement)
     if board is None:
-        raise workspace_not_found("Board not found")
+        raise workspace_not_found()
     return board
 
 
@@ -279,7 +279,7 @@ def _visible_materialization(
         )
     )
     if row is None:
-        raise workspace_not_found("Materialization not found")
+        raise workspace_not_found()
     return row
 
 
@@ -295,7 +295,7 @@ def _shown_materialization(
     if item.binding == "pinned":
         row = _visible_materialization(db, workspace_id, item.pinned_materialization_id)
         if row.artifact_id != artifact.id:
-            raise workspace_not_found("Materialization not found")
+            raise workspace_not_found()
         return row
     if artifact.head_materialization_id is None:
         raise BoardRefused("board_item_evidence_missing")
@@ -384,7 +384,7 @@ def resolve_document(
             )
         )
         if artifact is None:
-            raise workspace_not_found("Artifact not found")
+            raise workspace_not_found()
         artifacts[item.item_key] = artifact
         shown[item.item_key] = _shown_materialization(db, workspace_id, item, artifact)
     kinds = {key: artifact.kind for key, artifact in artifacts.items()}

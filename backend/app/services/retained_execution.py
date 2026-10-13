@@ -350,7 +350,7 @@ def _verified_sources(db, base, workspace_id, run_id, *, storage_root, checkpoin
             DataSource.run_id == run_id,
         )
         if source is None:
-            raise workspace_not_found("Source not found")
+            raise workspace_not_found()
         uploaded_id = UUID(source["uploaded_file_id"]) if source["uploaded_file_id"] else None
         uploaded = (
             _bounded_facts(db, UploadedFile, uploaded_id, UploadedFile.workspace_id == workspace_id)
@@ -550,7 +550,7 @@ def _stream_scalar_snapshot(
         )
     ).one_or_none()
     if run is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     epoch = read_catalog_epoch(db)
     metric, approval, units, report, fingerprint = catalogue(
         db, catalogue_plan, spec.input.metric_id
@@ -836,7 +836,7 @@ def begin_retained_publication(
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     if prepared.context.workspace_id != workspace_id:
-        raise workspace_not_found("Execution not found")
+        raise workspace_not_found()
     if prepared.root_sha256 != _root_digest(prepared.context, prepared.chunks, prepared.sources):
         raise RetainedStorageError("retained_manifest_digest_mismatch")
     assert_live_workspace_authority(db, actor, "scientist")
@@ -914,7 +914,7 @@ def publish_retained_scalar(
         ).all()
     )
     if len(sources) != len(source_ids) or len(uploads) != len(upload_ids):
-        raise workspace_not_found("Retained source not found")
+        raise workspace_not_found()
     for reference in prepared.sources:
         if reference.role == "original_upload" and (
             sources[reference.data_source_id] != reference.sha256
@@ -927,7 +927,7 @@ def publish_retained_scalar(
         .with_for_update()
     )
     if revision is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     attempt_guard.fence_publication(db)
     fence_catalog_epoch(db, context.catalogue_epoch)
     for proof in prepared.file_proofs:

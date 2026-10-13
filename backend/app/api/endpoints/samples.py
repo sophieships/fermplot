@@ -65,7 +65,7 @@ def _get_scoped_run_or_404(
         .first()
     )
     if run is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     return run
 
 
@@ -84,7 +84,7 @@ def _get_scoped_sample_or_404(
         .first()
     )
     if sample is None:
-        raise workspace_not_found("Sample not found")
+        raise workspace_not_found()
     return sample
 
 

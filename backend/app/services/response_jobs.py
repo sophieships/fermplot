@@ -73,7 +73,7 @@ def _spec_versions(db: Session, workspace_id: UUID, experiment_id: UUID, ids: li
         .order_by(ExperimentResponseSpecVersion.id)
     ).scalars().all()
     if len(rows) != len(ids):
-        raise workspace_not_found("Response version not found")
+        raise workspace_not_found()
     return {str(row.id): row for row in rows}
 
 
@@ -87,7 +87,7 @@ def check_recompute_visibility(
         select(Run.id).where(Run.workspace_id == workspace_id, Run.id.in_(run_ids))
     ).scalars().all()
     if len(visible) != len(run_ids):
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     _spec_versions(db, workspace_id, experiment_id, body["spec_version_ids"])
 
 
@@ -150,7 +150,7 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
         ).scalars()
     }
     if len(runs) != len(run_ids):
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     references = set(
         db.execute(
             select(ExperimentReferenceRun.run_id).where(
@@ -343,7 +343,7 @@ def visible_job(
         statement = statement.with_for_update()
     job = db.execute(statement.execution_options(populate_existing=True)).scalar_one_or_none()
     if job is None:
-        raise workspace_not_found("Response job not found")
+        raise workspace_not_found()
     return job
 
 

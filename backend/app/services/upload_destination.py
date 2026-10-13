@@ -69,7 +69,7 @@ def check_destination_visibility(
         .first()
         is None
     ):
-        raise workspace_not_found("Design unit not found")
+        raise workspace_not_found()
 
 
 def lock_destination(
@@ -97,7 +97,7 @@ def lock_destination(
             .one_or_none()
         )
         if source is None or source.uploaded_file_id is None:
-            raise workspace_not_found("Upload source not found")
+            raise workspace_not_found()
         uploaded_file = (
             db.query(UploadedFile.id)
             .filter(
@@ -108,7 +108,7 @@ def lock_destination(
             .one_or_none()
         )
         if uploaded_file is None:
-            raise workspace_not_found("Uploaded file not found")
+            raise workspace_not_found()
         run = (
             db.query(Run)
             .filter(Run.id == run_id, Run.workspace_id == workspace_id)
@@ -117,7 +117,7 @@ def lock_destination(
             .one_or_none()
         )
         if run is None:
-            raise workspace_not_found("Run not found")
+            raise workspace_not_found()
         if run.experiment_id is not None or run.status == "archived":
             raise HTTPException(409, detail={"code": "run_home_conflict"})
     unit = (
@@ -132,7 +132,7 @@ def lock_destination(
         .one_or_none()
     )
     if unit is None:
-        raise workspace_not_found("Design unit not found")
+        raise workspace_not_found()
     if unit.retired_at is not None:
         raise HTTPException(409, detail={"code": "unit_retired"})
     if unit.current_run_id is not None:

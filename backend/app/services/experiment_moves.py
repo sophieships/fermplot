@@ -43,7 +43,7 @@ def check_move_visibility(db: Session, workspace_id: UUID, body: dict) -> None:
         Experiment.workspace_id == workspace_id, Experiment.id.in_(parent_ids)
     ).scalar()
     if visible != len(parent_ids):
-        raise workspace_not_found("Experiment not found")
+        raise workspace_not_found()
     _visible_runs(db, workspace_id, {item["run_id"] for item in body["moves"]})
     destinations = {
         (item["unit_id"], item["experiment_id"])
@@ -54,7 +54,7 @@ def check_move_visibility(db: Session, workspace_id: UUID, body: dict) -> None:
         tuple_(ExperimentDesignUnit.id, ExperimentDesignUnit.experiment_id).in_(destinations),
     ).scalar()
     if count != len(destinations):
-        raise workspace_not_found("Experiment not found")
+        raise workspace_not_found()
 
 
 def _lock_parents(db: Session, context: CommandContext) -> dict[str, Experiment]:
@@ -69,7 +69,7 @@ def _lock_parents(db: Session, context: CommandContext) -> dict[str, Experiment]
         Experiment.workspace_id == context.workspace_id, Experiment.id.in_(parent_ids)
     ).order_by(Experiment.id).populate_existing().with_for_update().all()
     if len(parents) != len(parent_ids):
-        raise workspace_not_found("Experiment not found")
+        raise workspace_not_found()
     stale = [
         {
             "id": str(row.id), "current_record_revision": str(row.record_revision),
@@ -118,7 +118,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     by_id = {str(row.id): row for row in units}
     bound = {str(row.current_run_id): row for row in units if row.current_run_id is not None}
     if any(identifier not in by_id for identifier in unit_ids):
-        raise workspace_not_found("Experiment not found")
+        raise workspace_not_found()
     intervals = db.query(ExperimentUnitBinding).filter(
         ExperimentUnitBinding.workspace_id == context.workspace_id,
         ExperimentUnitBinding.run_id.in_(run_ids), ExperimentUnitBinding.unbound_at.is_(None),
@@ -156,7 +156,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
             continue
         if unit is not None:
             if str(unit.experiment_id) != destination:
-                raise workspace_not_found("Experiment not found")
+                raise workspace_not_found()
             if unit.retired_at is not None:
                 _binding_conflict(f"/moves/{index}/unit_id", "unit_retired")
         else:

@@ -44,7 +44,7 @@ def visible_experiment(
         query = query.with_for_update()
     experiment = query.first()
     if experiment is None:
-        raise workspace_not_found("Experiment not found")
+        raise workspace_not_found()
     return experiment
 
 
@@ -65,7 +65,7 @@ def check_references(
         )
         membership = query.first()
         if membership is None:
-            raise workspace_not_found("Owner not found")
+            raise workspace_not_found()
         if assigning:
             user = None
             if membership.user_id is not None:
@@ -78,7 +78,7 @@ def check_references(
                 )
             membership = query.with_for_update(read=True).first()
             if membership is None:
-                raise workspace_not_found("Owner not found")
+                raise workspace_not_found()
             if (
                 not membership.is_active
                 or membership.user_id is None

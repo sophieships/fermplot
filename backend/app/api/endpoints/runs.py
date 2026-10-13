@@ -387,7 +387,7 @@ def _get_scoped_run_or_404(
     attributes, so a concurrent write would make the audit row's ``after`` describe a
     state the run was never in.
     """
-    scoped_id = parse_id_or_not_found(run_id, "Run not found")
+    scoped_id = parse_id_or_not_found(run_id)
     query = scope_workspace_query(db.query(Run), Run.workspace_id, actor).filter(
         Run.id == scoped_id
     )
@@ -395,7 +395,7 @@ def _get_scoped_run_or_404(
         query = query.with_for_update()
     run = query.first()
     if run is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     return run
 
 

@@ -43,7 +43,7 @@ def check_duplicate_visibility(db, workspace_id, experiment_id, body):
             .scalar()
         )
         if count != len(identifiers):
-            raise workspace_not_found("Design unit not found")
+            raise workspace_not_found()
 
 
 def _bounded_rows(query, maximum):
