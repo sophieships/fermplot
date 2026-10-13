@@ -429,6 +429,19 @@ def test_queue_failure_removes_uncommitted_durable_file(monkeypatch, tmp_path, c
     assert caught.value.detail["correlation_id"] in caplog.text
 
 
+def test_queue_failure_removes_the_upload_owner_directory(monkeypatch, tmp_path, principal_factory):
+    _prepare(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        upload_endpoint,
+        "enqueue_ingestion_job",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("queue unavailable")),
+    )
+    with pytest.raises(HTTPException) as caught:
+        _call_upload(principal_factory("technician"), _upload(b"Time (h),OD 600\n0,0.1\n"), _FakeDB())
+    assert caught.value.status_code == 500
+    assert [path for path in tmp_path.iterdir() if path.is_dir()] == []
+
+
 def test_upload_stream_ceiling_applies_without_size_hint(monkeypatch):
     monkeypatch.setattr(upload_endpoint, "MAX_FILE_SIZE", 4)
     destination = io.BytesIO()

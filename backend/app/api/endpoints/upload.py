@@ -160,7 +160,7 @@ def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
 
 
 def _cleanup_upload_file(path: Path | None, workspace_id: uuid.UUID, file_id: str) -> None:
-    """Unlink temporary or failed upload files and record cleanup failures."""
+    """Unlink a temporary or failed upload file and its empty owner directory."""
     if path is None:
         return
 
@@ -187,6 +187,17 @@ def _cleanup_upload_file(path: Path | None, workspace_id: uuid.UUID, file_id: st
             audit_db.commit()
         finally:
             audit_db.close()
+        return
+
+    owner = path.parent
+    if owner.parent.resolve() != UPLOAD_STORAGE_DIR.resolve():
+        return
+    try:
+        owner.rmdir()
+    except OSError:
+        # The reconciler treats a leftover owner directory as cleaned up, and raising here
+        # would replace the failed upload's own error.
+        return
 
 
 def _build_durable_upload_path(data_source_id: str, filename: str) -> Path:

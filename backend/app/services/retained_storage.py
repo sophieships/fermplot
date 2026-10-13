@@ -554,7 +554,7 @@ def _plan_upload_reconciliation(
         )
     ).all()
     owner = storage_root / request
-    # A failed upload's cleanup unlinks its file and leaves the empty owner directory.
+    # A writer killed after creating its owner directory can leave it empty.
     owned = tuple(owner.iterdir()) if owner.is_dir() and not owner.is_symlink() else (owner,)
     writer_paths = (
         *owned,
