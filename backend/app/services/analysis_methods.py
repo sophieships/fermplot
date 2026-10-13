@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-
 from app.core.calculations import BioprocessCalculator
 from app.services.audit_snapshots import (
     AnalysisResultSpec,

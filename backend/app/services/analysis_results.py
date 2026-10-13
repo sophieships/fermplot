@@ -426,4 +426,3 @@ def _required_workspace_id(record: object, label: str) -> UUID:
     if workspace_id is None:
         raise AnalysisValidationError(f"Analysis {label} has no workspace owner")
     return UUID(str(workspace_id))
-

@@ -24,8 +24,8 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db.seeds.runner import seed_metrics
 from app.db.routing_guard import without_libpq_routing_environment
+from app.db.seeds.runner import seed_metrics
 from app.db.test_database import (
     validate_test_database_environment,
 )

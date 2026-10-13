@@ -563,4 +563,3 @@ def _result_payload(result: AnalysisResult) -> dict[str, JsonValue]:
         "window_outputs": json_safe(result.window_outputs or {}),
         "warnings": json_safe(result.warnings or []),
     }
-
