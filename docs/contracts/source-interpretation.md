@@ -284,3 +284,20 @@ same after every reprocess of the file. `relative.csv` in the value-fidelity
 oracle carries a same-time pair with different values and `expected.json` pins
 their order. The `duplicate_timestamp` validation flag stores only `row_count`;
 the row's own `time_hours` is the time it refers to.
+
+## Projected instant amendment (2026-10-11)
+
+A declared origin projects `origin + time_hours` onto the rows of a `Time (h)`
+source and records them with `time_source = 'projected'`. A projected instant is
+derived from the origin, not reported by the source, so the duplicate rule for
+relative sources governs it: two readings at one `time_hours` stay two
+observations, both flagged `duplicate_timestamp`, whether the origin was declared
+before the upload, after it, or redeclared later, and through every reprocess.
+
+The curated partial unique index
+`uq_measurements_generation_acquisition_metric_instant` therefore covers
+`(ingestion_job_id, acquisition_id, measurement_type_id, ts_utc)` where
+`ts_utc IS NOT NULL AND time_source IS DISTINCT FROM 'projected'`. An instant a
+source reported stays database-enforced: it is rejected at parse time as
+`duplicate_timestamp`, and the index refuses any curated write that repeats it
+within one generation, acquisition and metric.
