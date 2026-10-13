@@ -347,7 +347,7 @@ jobs:
         run: uv run python -m tests.scientific_regression.report verify
 
       - name: Upload scientific comparison artifacts
-        if: always()
+        if: failure()
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
@@ -355,7 +355,7 @@ jobs:
           path: .scientific-regression/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
       # A wait step always runs, so a failing test cannot hide a vulnerable dependency.
       - name: Wait for the dependency audit

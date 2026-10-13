@@ -165,8 +165,8 @@ The assertion names the case, affected fields and report path. A digest-only
 baseline cannot provide old-versus-new observation records; inspect the actual
 input artifact and the committed source bytes to trace the change.
 
-The hosted backend job uploads this generated report directory even on failure,
-including hidden files, with 7-day retention. Missing artifacts fail the
+When the hosted backend job fails, it uploads this generated report directory,
+including hidden files, with 1-day retention. Missing artifacts fail the
 upload step. Tracked expectations and candidate files are never accepted as CI
 output automatically.
 
