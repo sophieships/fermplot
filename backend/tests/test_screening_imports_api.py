@@ -753,6 +753,38 @@ def test_a_preview_charges_its_bytes_through_the_upload_reservation(screening, t
     assert _retained_path(engine).read_bytes() == csv_text.encode("utf-8")
 
 
+def test_the_reconciler_publishes_a_preview_whose_reservation_never_settled(
+    screening, tmp_path, monkeypatch
+):
+    from app.api.endpoints import screening_imports as endpoint
+    from app.services.retained_storage import reconcile_upload_reservations
+
+    client, engine, catalogue = screening
+    _capacity(engine, tmp_path)
+    experiment_id = _study(engine, placements=["P1/A01"])
+    csv_text = "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n"
+
+    def fail_accounting(*args, **kwargs):
+        raise RuntimeError("accounting unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(endpoint, "finish_retained_upload", fail_accounting)
+        preview = _preview(client, experiment_id, csv_text, _mapping(catalogue))
+    assert preview.status_code == 200, preview.text
+    reservations, reserved, _, _ = _storage_ledger(engine)
+    assert (reservations, reserved) == (
+        [("upload", "active", len(csv_text), len(csv_text), WORKSPACE)], len(csv_text)
+    )
+
+    results = reconcile_upload_reservations(
+        engine, storage_root=tmp_path, older_than=timedelta(0), apply=True
+    )
+
+    assert [result.outcome for result in results] == ["published"]
+    reservations, reserved, _, _ = _storage_ledger(engine)
+    assert (reservations, reserved) == ([("upload", "published", len(csv_text), 0, WORKSPACE)], 0)
+
+
 def test_a_preview_is_refused_when_the_retained_volume_has_no_headroom(screening, tmp_path):
     client, engine, catalogue = screening
     _capacity(engine, tmp_path, minimum_free_bytes=2**62)

@@ -1022,6 +1022,52 @@ def test_committed_source_releases_exactly_its_admission(requires_postgres, tmp_
 
 
 @pytest.mark.integration
+def test_reconciler_lists_a_committed_source_whose_admission_was_never_released(
+    requires_postgres, tmp_path, monkeypatch
+):
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "capacity-unsettled")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        storage_root = tmp_path / "retained"
+        capacity = _configure_capacity(db, storage_root, minimum_free_bytes=0)
+
+        def fail_accounting(*args, **kwargs):
+            raise RuntimeError("accounting unavailable")
+
+        with monkeypatch.context() as patch:
+            patch.setattr("app.db.corpus.loader.finish_retained_upload", fail_accounting)
+            result = load_corpus(
+                db,
+                manifest_path,
+                workspace=workspace,
+                actor="acceptance-test",
+                storage_root=storage_root,
+            )
+        assert result.created == 1
+        reservation = db.query(ScientificStorageReservation).one()
+
+        results = retained_storage.reconcile_upload_reservations(
+            engine, storage_root=storage_root, older_than=timedelta(0), apply=True
+        )
+
+        assert [(item.reservation_id, item.outcome, item.reason) for item in results] == [
+            (reservation.id, "needs_operator", "writer_files_present")
+        ]
+        db.refresh(reservation)
+        db.refresh(capacity)
+        assert (reservation.state, reservation.remaining_bytes) == (
+            "active",
+            reservation.byte_ceiling,
+        )
+        assert capacity.reserved_bytes == reservation.byte_ceiling
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
 def test_failed_entry_abandons_its_admission_after_removing_its_files(
     requires_postgres, tmp_path
 ):

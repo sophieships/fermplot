@@ -90,7 +90,8 @@ class ScientificStorageReservation(Base):
         id: Server-authored reservation identity.
         workspace_id: Workspace responsible for these bytes.
         request_id: Idempotent admission identity.
-        attempt_id: Immutable attempt identity; uploads use the request identity.
+        attempt_id: Immutable attempt identity; an upload uses its request identity unless
+            one writer admits the same target more than once.
         purpose: Upload or scientific input materialization.
         byte_ceiling: Maximum physical bytes this admission permits.
         remaining_bytes: Unwritten or unconfirmed bytes still reserved.

@@ -1,4 +1,4 @@
-.PHONY: ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
+.PHONY: ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-reconcile retained-backup retained-restore retained-linux ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -61,6 +61,7 @@ help:
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
 	@echo "  make retained-storage      Measure the retained volume or apply one reviewed allowance"
 	@echo "                             STORAGE_ARGS='--workspace UUID --output /private/new-dir'"
+	@echo "  make retained-reconcile    Report stale upload reservations; RECONCILE_ARGS='--apply' releases them"
 	@echo "  make retained-backup       Snapshot-linked DB dump plus every referenced retained file"
 	@echo "                             BACKUP_ARGS='--output /private/new-bundle'"
 	@echo "  make retained-restore      Restore a bundle into the new test database named by the test DSNs"
@@ -505,6 +506,9 @@ scientific-readiness: backend-env
 
 retained-storage: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_storage $(STORAGE_ARGS)
+
+retained-reconcile: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_reconcile $(RECONCILE_ARGS)
 
 retained-backup: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_backup $(BACKUP_ARGS)

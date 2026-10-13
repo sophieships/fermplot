@@ -5,7 +5,7 @@ import os
 import stat
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -16,10 +16,12 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.db import retained_storage as cli
+from app.db import retained_reconcile as reconcile_cli, retained_storage as cli
 from app.models.domain import (
+    AuditAction,
     RetainedStorageCapacity,
     ScientificStorageReservation,
+    TargetType,
     UploadedFile,
     Workspace,
 )
@@ -34,6 +36,8 @@ from app.schemas.retained_storage_configuration import (
     VolumeMeasurement,
 )
 from app.services import retained_storage as storage, retained_storage_operations as operations
+from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_storage_operations import (
     AccountingState,
@@ -704,6 +708,146 @@ def test_cleanup_acquires_file_exclusion_before_accounting(upload_capacity):
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
     storage.abandon_retained_upload(engine, reservation, cleaned_paths=(), storage_root=root)
     assert _upload_state(upload_capacity, reservation) == (0, 0, "abandoned")
+
+
+def test_reconcile_cli_refuses_a_cutoff_that_could_reach_open_writers(monkeypatch, capsys):
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://x")
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", "/private/retained")
+    monkeypatch.setattr(sys, "argv", ["retained_reconcile", "--apply", "--older-than-hours", "0"])
+    monkeypatch.setattr(reconcile_cli, "create_engine", lambda url: pytest.fail("connected"))
+
+    with pytest.raises(SystemExit) as exit_info:
+        reconcile_cli.main()
+
+    assert exit_info.value.code == 2
+    assert "--older-than-hours must be at least 1" in capsys.readouterr().err
+
+
+def _reconcile(fixture, *, apply, older_than=timedelta(0)):
+    engine, _, root = fixture
+    return [
+        (result.outcome, result.reason)
+        for result in storage.reconcile_upload_reservations(
+            engine, storage_root=root, older_than=older_than, apply=apply
+        )
+    ]
+
+
+def _committed_upload(fixture, request_id, *, file_path="source/data.csv", truth=None):
+    engine, workspace_id, _ = fixture
+    with Session(engine) as db:
+        db.add(UploadedFile(
+            id=request_id, workspace_id=workspace_id, filename="data.csv", file_size=1,
+            file_path=file_path, upload_metadata={"synthetic_truth_path": truth},
+        ))
+        db.commit()
+
+
+@pytest.mark.integration
+def test_reconciler_publishes_a_committed_upload_only_when_applied(upload_capacity):
+    _, _, root = upload_capacity
+    request_id = uuid4()
+    reservation = _reserve_upload(upload_capacity, request_id=request_id)
+    (root / "source").mkdir()
+    (root / "source" / "data.csv").write_bytes(b"x" * 120)
+    (root / "source" / "truth.json").write_bytes(b"y" * 30)
+    _committed_upload(upload_capacity, request_id, truth="source/truth.json")
+
+    assert _reconcile(upload_capacity, apply=False) == [("published", None)]
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    assert _reconcile(upload_capacity, apply=True) == [("published", None)]
+    assert _upload_state(upload_capacity, reservation) == (0, 0, "published")
+    assert _reconcile(upload_capacity, apply=True) == []
+
+
+@pytest.mark.integration
+def test_reconciler_abandons_an_upload_that_left_no_row_and_no_file(upload_capacity):
+    reservation = _reserve_upload(upload_capacity)
+
+    assert _reconcile(upload_capacity, apply=True) == [("abandoned", None)]
+    assert _upload_state(upload_capacity, reservation) == (0, 0, "abandoned")
+
+
+@pytest.mark.integration
+def test_reconciler_never_abandons_an_upload_its_writer_published_meanwhile(
+    upload_capacity, monkeypatch
+):
+    engine, _, root = upload_capacity
+    request_id = uuid4()
+    reservation = _reserve_upload(upload_capacity, request_id=request_id)
+    plan = storage._plan_upload_reconciliation
+
+    def writer_finishes_after_planning(db, planned, storage_root):
+        outcome = plan(db, planned, storage_root)
+        (root / "source").mkdir()
+        (root / "source" / "data.csv").write_bytes(b"x" * 120)
+        _committed_upload(upload_capacity, request_id)
+        storage.finish_retained_upload(
+            engine, reservation, retained_paths=(root / "source" / "data.csv",), storage_root=root
+        )
+        return outcome
+
+    monkeypatch.setattr(storage, "_plan_upload_reconciliation", writer_finishes_after_planning)
+
+    assert _reconcile(upload_capacity, apply=True) == [
+        ("needs_operator", "retained_reservation_mismatch")
+    ]
+    assert _upload_state(upload_capacity, reservation) == (0, 0, "published")
+
+
+@pytest.mark.integration
+def test_reconciler_leaves_reservations_younger_than_the_cutoff(upload_capacity):
+    reservation = _reserve_upload(upload_capacity)
+
+    assert _reconcile(upload_capacity, apply=True, older_than=timedelta(hours=1)) == []
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("leftover", "reason"),
+    [
+        pytest.param("staged", "writer_files_present", id="upload-temp-file"),
+        pytest.param("source", "writer_files_present", id="corpus-source-directory"),
+        pytest.param("screening", "writer_files_present", id="screening-directory"),
+        pytest.param("failed_cleanup", "writer_files_present", id="durable-file-cleanup-failed"),
+        pytest.param("missing", "retained_file_missing", id="committed-row-without-file"),
+        pytest.param("oversized", "retained_reservation_exceeded", id="file-over-ceiling"),
+    ],
+)
+def test_reconciler_lists_what_it_cannot_prove_and_keeps_the_charge(
+    upload_capacity, leftover, reason
+):
+    engine, workspace_id, root = upload_capacity
+    request_id = uuid4()
+    reservation = _reserve_upload(upload_capacity, request_id=request_id)
+    if leftover == "staged":
+        (root / f"{request_id}_upload.csv.tmp").write_bytes(b"partial")
+    elif leftover == "source":
+        (root / str(request_id)).mkdir()
+        (root / str(request_id) / "data.csv").write_bytes(b"corpus")
+    elif leftover == "screening":
+        (root / "screening-imports" / str(request_id)).mkdir(parents=True)
+    elif leftover == "failed_cleanup":
+        (root / "other-source").mkdir()
+        (root / "other-source" / "data.csv").write_bytes(b"orphan")
+        with Session(engine) as db:
+            log_event(
+                db, ctx=AuditContext.system(), action=AuditAction.DELETE,
+                target_type=TargetType.UPLOAD, target_id=str(request_id),
+                workspace_id=workspace_id, strict=True,
+                after={"outcome": "cleanup_failed", "path": "other-source/data.csv"},
+            )
+            db.commit()
+    elif leftover == "missing":
+        _committed_upload(upload_capacity, request_id)
+    else:
+        (root / "source").mkdir()
+        (root / "source" / "data.csv").write_bytes(b"x" * 201)
+        _committed_upload(upload_capacity, request_id)
+
+    assert _reconcile(upload_capacity, apply=True) == [("needs_operator", reason)]
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
 
 
 GIB = 1024**3

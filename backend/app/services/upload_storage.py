@@ -7,6 +7,7 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_UPLOAD_STORAGE_DIR = BACKEND_DIR / "storage" / "uploads"
+SCREENING_STORAGE_PREFIX = "screening-imports"
 
 
 def resolve_upload_storage_dir() -> Path:

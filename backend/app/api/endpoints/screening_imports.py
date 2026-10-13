@@ -75,12 +75,15 @@ from app.services.retained_storage import (
     reserve_retained_upload,
     retained_file_exclusion,
 )
-from app.services.upload_storage import build_durable_upload_path, resolve_upload_storage_dir
+from app.services.upload_storage import (
+    SCREENING_STORAGE_PREFIX,
+    build_durable_upload_path,
+    resolve_upload_storage_dir,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-SCREENING_STORAGE_PREFIX = "screening-imports"
 MAX_FILENAME_LENGTH = 255
 _MAPPING = TypeAdapter(ScreeningMappingInput)
 
@@ -179,7 +182,9 @@ class _RetainedSource:
             )
         except Exception:  # noqa: BLE001 - accounting runs after the commit and must not fail it
             logger.warning(
-                "Committed screening reservation %s requires reconciliation", self.reservation_id
+                "Committed screening reservation %s requires reconciliation",
+                self.reservation_id,
+                exc_info=True,
             )
 
     def discard(self, bind) -> None:
@@ -196,6 +201,7 @@ class _RetainedSource:
             logger.warning(
                 "Unpublished screening reservation %s requires reconciliation",
                 self.reservation_id,
+                exc_info=True,
             )
 
 

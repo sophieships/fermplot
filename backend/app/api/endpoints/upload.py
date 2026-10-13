@@ -368,6 +368,7 @@ def _create_run_and_datasource(
     db.flush()
 
     db_data_source = DataSource(
+        id=uploaded_file.id,
         workspace_id=workspace_id,
         run_id=db_run.id,
         uploaded_file_id=uploaded_file.id,
@@ -399,6 +400,7 @@ def _attach_to_existing_run(
 ) -> DataSource:
     """Create a new data source attached to an existing run."""
     db_data_source = DataSource(
+        id=uploaded_file.id,
         workspace_id=workspace_id,
         run_id=run.id,
         uploaded_file_id=uploaded_file.id,
@@ -689,6 +691,7 @@ def _queue_destination_upload(
             precondition=if_match,
         )
         uploaded = UploadedFile(
+            id=uuid.UUID(file_id),
             workspace_id=workspace_id,
             filename=safe_name,
             file_size=temp_file_path.stat().st_size,
@@ -827,7 +830,9 @@ def _finish_upload_accounting(db: Session, reservation_id: uuid.UUID | None, pat
             storage_root=UPLOAD_STORAGE_DIR,
         )
     except Exception:  # noqa: BLE001 - accounting runs after the commit and must not fail it
-        logger.warning("Committed upload reservation %s requires reconciliation", reservation_id)
+        logger.warning(
+            "Committed upload reservation %s requires reconciliation", reservation_id, exc_info=True
+        )
 
 
 @router.post(
@@ -1037,6 +1042,7 @@ def upload_file(
                 )
 
             db_file = UploadedFile(
+                id=uuid.UUID(file_id),
                 workspace_id=workspace_id,
                 filename=safe_name,
                 file_size=temp_file_path.stat().st_size,
@@ -1246,5 +1252,7 @@ def upload_file(
                     )
                 except Exception:  # noqa: BLE001 - accounting runs after the commit and must not fail it
                     logger.warning(
-                        "Unpublished upload reservation %s requires reconciliation", reservation_id
+                        "Unpublished upload reservation %s requires reconciliation",
+                        reservation_id,
+                        exc_info=True,
                     )

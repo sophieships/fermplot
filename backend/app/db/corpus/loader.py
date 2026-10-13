@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -64,6 +65,8 @@ from app.services.upload_storage import (
     resolve_upload_path,
     resolve_upload_storage_dir,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -653,7 +656,8 @@ def _reserve_source_write(
     write.reservation_id = reserve_retained_upload(
         db.get_bind(),
         workspace_id=workspace_id,
-        request_id=uuid4(),
+        request_id=write.source_id,
+        attempt_id=uuid4(),
         max_bytes=write.max_bytes,
         storage_root=storage_root,
     )
@@ -678,6 +682,11 @@ def _settle_source_write(
             storage_root=storage_root,
         )
     except Exception as exc:  # noqa: BLE001 - accounting runs after the commit and must not fail it
+        logger.warning(
+            "Committed corpus reservation %s requires reconciliation",
+            write.reservation_id,
+            exc_info=True,
+        )
         summary.warnings.append(f"{key}: retained byte accounting needs reconciliation: {exc}")
 
 
@@ -698,6 +707,11 @@ def _release_failed_write(
             storage_root=storage_root,
         )
     except Exception as exc:  # noqa: BLE001 - accounting runs after the commit and must not fail it
+        logger.warning(
+            "Unpublished corpus reservation %s requires reconciliation",
+            write.reservation_id,
+            exc_info=True,
+        )
         summary.warnings.append(f"{key}: retained byte reservation kept for reconciliation: {exc}")
 
 

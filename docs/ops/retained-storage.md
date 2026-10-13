@@ -1,6 +1,6 @@
 # Retained storage capacity, backup and restore
 
-Three private operator commands configure and protect the retained scientific volume that
+Four private operator commands configure and protect the retained scientific volume that
 `docs/contracts/retained-scientific-inputs.md` requires before any retained scalar write.
 Each needs explicit database and root configuration, never defaults to the application
 database, seeds nothing on its own and activates no capability. A synthetic fixture
@@ -86,6 +86,48 @@ An operator plan for such a workspace measures and applies like any other; it re
 granted row as the existing budget and can raise or replace the allowance. Alpha sets
 `RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592` (8 GiB): four 2 GiB scalar
 reservations, two of which a response job holds at once.
+
+## Reconcile upload reservations
+
+```sh
+make retained-reconcile
+make retained-reconcile RECONCILE_ARGS='--apply'
+```
+
+An upload, a screening preview and a corpus-loader entry each hold an `upload`
+reservation while they write, and release it after their transaction commits (publish)
+or after their files are removed (abandon). When that release itself fails, the writer
+logs `... reservation <id> requires reconciliation` with the cause, and the reservation
+stays `active`, charging its full ceiling against volume headroom until this command
+settles it.
+
+It needs `MIGRATION_DATABASE_URL` and an absolute `UPLOAD_STORAGE_DIR`, reads the oldest
+1,000 active upload reservations created more than `--older-than-hours` ago (default 24,
+minimum 1, so a writer still open is never touched), and prints one JSON report with a
+count per outcome and every reservation's id, workspace, request id, ceiling, age and
+outcome. The default is a dry run that writes nothing; `--apply` performs the releases.
+Run it again to continue past 1,000.
+
+Each reservation is traced through the id it reserved with:
+
+- `published`: an uploaded-file row with that id exists in the reservation's workspace
+  and every file it names is on the volume. The release runs the writer's own finish,
+  which re-checks durability, device and the byte ceiling.
+- `abandoned`: no such row exists, and nothing the writer could have left remains: no
+  `<id>_*` staging file at the root, no `<id>` source directory (an upload names its data
+  source, and so its durable directory, with the same id), no
+  `screening-imports/<id>` directory and no file named by a `cleanup_failed` upload
+  audit event for `<id>`. The release runs the writer's own abandon, which re-checks
+  those paths under the file exclusion.
+- `needs_operator`, with a `reason`: `writer_files_present` (files remain),
+  `retained_file_missing` (the row exists but a file it names does not), or the refusal
+  code from the finish or abandon. The reservation keeps its charge.
+
+A corpus-loader entry reserves with its source id, so `<id>` is its source directory. A
+committed entry is always `writer_files_present`: the reservation does not record which
+of the directory's files it admitted, so the command cannot prove the publish and lists
+it instead. For any other `writer_files_present`, remove the files no uploaded-file row
+references and run the command again.
 
 ## Backup bundle
 

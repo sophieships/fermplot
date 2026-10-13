@@ -1,0 +1,56 @@
+"""Report, or with --apply release, upload reservations whose finish or abandon failed."""
+
+import argparse
+import json
+import os
+from dataclasses import asdict
+from datetime import timedelta
+from pathlib import Path
+
+from sqlalchemy import create_engine
+
+from app.services.retained_storage import reconcile_upload_reservations
+
+
+def main() -> int:
+    """Reconcile active upload reservations older than the given age; dry run by default."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--apply", action="store_true", help="Publish or abandon (default: report only)"
+    )
+    parser.add_argument("--older-than-hours", type=int, default=24)
+    args = parser.parse_args()
+    if args.older_than_hours < 1:
+        parser.error("--older-than-hours must be at least 1 so open writers are never touched")
+    database_url = os.environ.get("MIGRATION_DATABASE_URL")
+    if not database_url:
+        parser.error("MIGRATION_DATABASE_URL is required")
+    storage_root = os.environ.get("UPLOAD_STORAGE_DIR")
+    if not storage_root or not Path(storage_root).is_absolute():
+        parser.error("UPLOAD_STORAGE_DIR must be set to the absolute retained root")
+
+    engine = create_engine(database_url)
+    try:
+        results = reconcile_upload_reservations(
+            engine,
+            storage_root=Path(storage_root),
+            older_than=timedelta(hours=args.older_than_hours),
+            apply=args.apply,
+        )
+    finally:
+        engine.dispose()
+    counts = {"published": 0, "abandoned": 0, "needs_operator": 0}
+    for result in results:
+        counts[result.outcome] += 1
+    report = {
+        "applied": args.apply,
+        "older_than_hours": args.older_than_hours,
+        "counts": counts,
+        "reservations": [asdict(result) for result in results],
+    }
+    print(json.dumps(report, indent=2, sort_keys=True, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
