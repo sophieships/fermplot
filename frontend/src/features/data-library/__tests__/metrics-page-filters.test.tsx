@@ -4,10 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import { MetricsPage } from '../components/metrics-page';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), isAdmin: false }));
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: mocks.list } }));
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: mocks.list } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'user:workspace-a',

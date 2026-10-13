@@ -4,11 +4,12 @@ import type { ReactNode } from 'react';
 import { expect, it, vi } from 'vitest';
 import { useMetricMutations } from '@/features/data-library/hooks/use-metric-mutations';
 import { useMetricsCatalog } from '../use-metrics-catalog';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn() }));
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { create: mocks.create, list: mocks.list },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 it('refetches a mounted metrics catalog after a metric is created', async () => {

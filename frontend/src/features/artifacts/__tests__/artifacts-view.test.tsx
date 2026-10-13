@@ -6,6 +6,7 @@ import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
 import ArtifactsView from '../artifacts-view';
 import { artifactRead, freshness, ids, page } from './artifact-test-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: {
@@ -17,7 +18,7 @@ vi.mock('@/lib/api/endpoints/artifacts', () => ({
     create: vi.fn(),
     requests: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',

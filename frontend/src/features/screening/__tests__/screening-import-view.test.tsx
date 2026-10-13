@@ -11,6 +11,7 @@ import { ScreeningPreviewReview } from '../components/screening-preview-review';
 import { EMPTY_MAPPING_DRAFT } from '../lib/mapping-draft';
 import ScreeningImportView from '../screening-import-view';
 import { batch, ids, preview, result } from './fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mockReplace = vi.hoisted(() => vi.fn());
 const searchParams = vi.hoisted(() => ({ current: new URLSearchParams() }));
@@ -24,17 +25,17 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/endpoints/screening-imports', () => ({
   screeningImportsAPI: { preview: vi.fn(), commit: vi.fn(), batch: vi.fn(), result: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/screening-imports')>);
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { get: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({

@@ -8,6 +8,7 @@ import type { RunDetail } from '@/lib/validation/runs.schema';
 import { runDataQueryKey } from '../../lib/run-data-query';
 import { RUN_DATA_REVISION_CHANNEL } from '../../lib/run-data-revision-sync';
 import { useRunDetail } from '../use-run-detail';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
@@ -18,7 +19,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
     get: vi.fn(),
     getConditional: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 

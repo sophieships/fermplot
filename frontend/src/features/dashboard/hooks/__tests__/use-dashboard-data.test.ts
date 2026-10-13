@@ -13,10 +13,11 @@ import {
   utcDayKeys,
   windowStart,
 } from '../use-dashboard-data';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/activity', () => ({ activityAPI: { get: vi.fn() } }));
-vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }));
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn(), facets: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/activity', () => ({ activityAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/activity')>);
+vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn(), facets: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));

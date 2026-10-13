@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { compare: vi.fn(), get: vi.fn(), list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
@@ -25,6 +25,7 @@ import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import type { RunsListParams } from '@/lib/api/endpoints/runs';
 import { CLOCK_ALIGNMENT_FALLBACK_NOTICE, useComparisonData } from '../hooks/use-comparison-data';
 import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-options';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';

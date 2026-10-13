@@ -9,6 +9,7 @@ import type {
   DerivedMetricRead,
 } from '@/lib/validation/analysis.schema';
 import { AnalysisTab } from '../analysis-tab';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const state = vi.hoisted(() => ({ workspaceRole: 'scientist' as string | null }));
 
@@ -16,10 +17,9 @@ vi.mock('@/lib/api/endpoints/analysis', () => ({
   analysisAPI: {
     derivedMetrics: vi.fn(),
     list: vi.fn(),
-    create: vi.fn(),
     recompute: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',

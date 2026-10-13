@@ -12,18 +12,19 @@ import { APIError } from '@/lib/api/errors';
 import { ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
 import { ids, kindsRead } from './artifact-test-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: { preview: vi.fn(), create: vi.fn(), kinds: vi.fn(), list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-}));
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
-vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',

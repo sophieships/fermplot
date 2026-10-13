@@ -14,6 +14,7 @@ import type {
 } from '@/lib/validation/response-input-discovery.schema';
 import { ResponseBindingsEditor } from '../components/response-bindings-editor';
 import { ResponseMetricPicker } from '../components/response-metric-picker';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
   responseInputAPI: {
@@ -23,8 +24,8 @@ vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
     phases: vi.fn(),
     metrics: vi.fn(),
   },
-}));
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace' }));
 vi.mock('@/providers/auth-provider', () => ({ useCurrentUser: () => auth }));
 const study = {

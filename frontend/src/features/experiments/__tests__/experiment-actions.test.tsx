@@ -29,6 +29,7 @@ import { transitionAvailable } from '../lib/lifecycle';
 import { bindingDraft } from '../lib/binding-drafts';
 import { prepareMoves, type MoveDraft } from '../lib/move-drafts';
 import { readStudyUnitSelection } from '../hooks/use-study-unit-selection';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace', unavailable: false }));
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
@@ -58,14 +59,14 @@ vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
     export: vi.fn(),
     exportCsv: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { units: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { get: vi.fn(), owners: vi.fn(), list: vi.fn() },
-}));
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/features/runs/lib/export', () => ({ downloadBlob: vi.fn() }));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const otherId = 'eeeeeeee-1111-4222-8333-444444444444';

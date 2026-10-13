@@ -18,25 +18,26 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/api', () => ({
-  apiClient: { get: vi.fn(async () => ({ timezone: 'UTC' })), post: vi.fn(), upload: vi.fn() },
-}));
+  apiClient: { get: vi.fn().mockResolvedValue({ timezone: 'UTC' }), post: vi.fn(), upload: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api')>);
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: { get: mocks.ingestionGet, retry: mocks.ingestionRetry },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 vi.mock('@/lib/api/endpoints/upload', () => ({
   uploadAPI: { limits: vi.fn(), toDestination: mocks.toDestination },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: mocks.experimentList, get: mocks.experimentGet },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
   experimentDesignAPI: { units: mocks.units },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
 }));
 
 import { apiClient } from '@/lib/api';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 const unitId = 'eeeeeeee-1111-4222-8333-444444444444';

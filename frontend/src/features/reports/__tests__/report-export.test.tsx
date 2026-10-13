@@ -6,10 +6,11 @@ import { reportExportsAPI } from '@/lib/api/endpoints/reports';
 import { APIError } from '@/lib/api/errors';
 import { ReportExport } from '../components/report-export';
 import { exportRead, exportReceipt, EXPORT_ID, versionedReport } from './report-test-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/reports', () => ({
   reportExportsAPI: { create: vi.fn(), get: vi.fn(), content: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>);
 const auth = vi.hoisted(() => ({ role: 'technician', principalType: 'user', delegated: false }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({

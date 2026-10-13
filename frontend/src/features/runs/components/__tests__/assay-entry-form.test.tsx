@@ -5,15 +5,16 @@ import { AssayEntryForm } from '../assay-entry-form';
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 
 vi.mock('@/lib/api/endpoints/samples', () => ({
   samplesAPI: { create: vi.fn() },
   assayResultsAPI: { create: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/samples')>);
 
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';

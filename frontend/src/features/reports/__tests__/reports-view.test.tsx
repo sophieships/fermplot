@@ -6,8 +6,9 @@ import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { ReportPublicationPageSchema } from '@/lib/validation/reports.schema';
 import ReportsView from '../reports-view';
 import { reportDetail } from './report-test-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { list: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
 }));

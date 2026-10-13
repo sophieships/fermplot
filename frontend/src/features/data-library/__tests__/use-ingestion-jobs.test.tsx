@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
 import { pollingFailureDelay } from '@/features/upload/ingestion-polling';
 import { useIngestionJobs } from '../hooks/use-ingestion-jobs';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), scopeKey: 'user:workspace-a' }));
-vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: mocks.list } }));
+vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: mocks.list } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: mocks.scopeKey }),
 }));

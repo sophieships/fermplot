@@ -13,6 +13,7 @@ import { APIError, NetworkError, ValidationError } from '@/lib/api/errors';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import ExperimentDetailView from '../experiment-detail-view';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const realCapabilities = vi.hoisted(() => ({ current: false }));
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -22,15 +23,15 @@ const auth = vi.hoisted(() => ({
 
 vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
   experimentActionsAPI: { snapshots: vi.fn(), references: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn(), get: vi.fn(), activity: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: navigation.push, replace: navigation.replace }),
@@ -40,8 +41,8 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { list: vi.fn(), save: vi.fn() },
-}));
-vi.mock('@/lib/api/endpoints/capabilities', () => ({ capabilitiesAPI: { get: vi.fn() } }));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
+vi.mock('@/lib/api/endpoints/capabilities', () => ({ capabilitiesAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/capabilities')>);
 vi.mock('@/hooks/use-session-capabilities', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/hooks/use-session-capabilities')>();
   return { useSessionCapabilities: () => {

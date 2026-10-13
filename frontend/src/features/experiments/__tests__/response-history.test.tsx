@@ -4,10 +4,11 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { ResponseHistory } from '../components/response-history';
 import { historyEntry, ids } from './study-results-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { history: vi.fn(), diff: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
 }));

@@ -17,11 +17,11 @@ vi.mock('@/lib/api', () => ({
     post: vi.fn(),
     upload: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api')>);
 
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: ingestionMocks,
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
@@ -37,6 +37,7 @@ function renderUpload(ui: ReactElement) {
 }
 
 import { apiClient } from '@/lib/api';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const accepted = {
   file_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',

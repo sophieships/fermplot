@@ -6,6 +6,7 @@ import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import RunsView from '../runs-view';
 import { renderWithProviders } from './test-utils';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mocks = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
@@ -16,21 +17,21 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn(), facets: vi.fn(), summary: vi.fn() },
   metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn(), get: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: {
     list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 
 vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn(async () => []) },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mocks.push, replace: mocks.replace }),

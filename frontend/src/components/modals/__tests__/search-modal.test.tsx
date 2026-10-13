@@ -12,6 +12,7 @@ import type {
   RunSummary,
 } from '@/lib/validation/runs.schema';
 import { SearchModal } from '../search-modal';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mocks = vi.hoisted(() => ({
   closeModal: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock('@/components/keyboard-shortcuts-provider', () => ({
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn(), facets: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 const { runsAPI } = await import('@/lib/api/endpoints/runs');
 const listRuns = vi.mocked(runsAPI.list);

@@ -7,6 +7,7 @@ import { groupByExperiment } from '../lib/grouping';
 import RunsView from '../runs-view';
 import { RunStatus } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const navigationMocks = vi.hoisted(() => ({
   push: vi.fn(),
@@ -33,17 +34,17 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
     summary: vi.fn(),
   },
   metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 
 vi.mock('sonner', () => ({ toast: { success: toastMocks.success, error: toastMocks.error } }));
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 
 vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn(async () => []) },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: navigationMocks.push, replace: vi.fn() }),

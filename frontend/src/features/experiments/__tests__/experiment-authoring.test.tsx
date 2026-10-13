@@ -7,6 +7,7 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { ExperimentAuthoring } from '../components/experiment-authoring';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const auth = vi.hoisted(() => ({
   role: 'scientist',
@@ -39,7 +40,7 @@ vi.mock('@/lib/api/endpoints/experiments', () => ({
     facets: vi.fn(),
     list: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const experiment: ExperimentDetail = experimentFixture({
   id,

@@ -10,15 +10,16 @@ vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-moc
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 
 vi.mock('@/lib/api/endpoints/samples', () => ({
   samplesAPI: { listAllRun: vi.fn(), create: vi.fn() },
   assayResultsAPI: { listAllRun: vi.fn(), create: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/samples')>);
 
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 

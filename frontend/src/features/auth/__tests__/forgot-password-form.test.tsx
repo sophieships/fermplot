@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import { ForgotPasswordForm, RECEIVED_MESSAGE } from '../components/forgot-password-form';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { forgotPassword: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
 
 async function submit(email = 'ada@example.com') {
   await userEvent.type(screen.getByLabelText('Email'), email);

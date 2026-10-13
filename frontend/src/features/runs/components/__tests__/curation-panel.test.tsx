@@ -19,9 +19,10 @@ vi.mock('@/lib/api/endpoints/curation', () => ({
     editValue: vi.fn(),
     reverseAction: vi.fn(),
   },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
 
 import { curationAPI } from '@/lib/api/endpoints/curation';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';

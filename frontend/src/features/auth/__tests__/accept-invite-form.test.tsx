@@ -6,10 +6,11 @@ import { APIError } from '@/lib/api/errors';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { AcceptInviteForm } from '../components/accept-invite-form';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { invitePreview: vi.fn(), acceptInvite: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),

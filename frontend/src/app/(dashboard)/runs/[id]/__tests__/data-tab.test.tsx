@@ -83,11 +83,11 @@ vi.mock('@/features/runs/components/run-overlay-chart', () => ({
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { getData: vi.fn() },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: { listForRun: vi.fn() },
-}));
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
@@ -96,6 +96,7 @@ import { DataTab } from '@/features/runs/components/data-tab';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_ID = 'run-1';
 

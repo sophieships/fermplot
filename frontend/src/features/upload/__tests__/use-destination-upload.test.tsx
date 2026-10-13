@@ -2,11 +2,12 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { NetworkError } from '@/lib/api/errors';
 import { useDestinationUpload } from '../hooks/use-destination-upload';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mocks = vi.hoisted(() => ({ toDestination: vi.fn() }));
 vi.mock('@/lib/api/endpoints/upload', () => ({
   uploadAPI: { limits: vi.fn(), toDestination: mocks.toDestination },
-}));
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
 
 const file = new File(['a,b\n1,2'], 'data.csv', { type: 'text/csv' });
 const parts = {

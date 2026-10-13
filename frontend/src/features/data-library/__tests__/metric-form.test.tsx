@@ -3,9 +3,10 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { MetricForm } from '../components/metric-form';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mocks = vi.hoisted(() => ({ create: vi.fn() }));
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { create: mocks.create } }));
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { create: mocks.create } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 describe('MetricForm', () => {
