@@ -174,22 +174,6 @@ def test_an_unmapped_application_change_runs_the_owning_lane():
     assert (tests, fail_open) == ([], True)
 
 
-@pytest.mark.parametrize("integration_exit", [0, 2])
-def test_an_integration_only_selection_returns_the_integration_result(monkeypatch, integration_exit):
-    monkeypatch.setattr(sys, "stdin", io.StringIO("backend/tests/test_scientific_regression.py\n"))
-    commands = []
-
-    def fake_run(command, *, cwd):
-        commands.append(command)
-        return integration_exit if command[1] == "test-integration" else 0
-
-    monkeypatch.setattr(test_changed, "run", fake_run)
-
-    assert test_changed.main(["--paths-from-stdin"]) == integration_exit
-    assert [command[1] for command in commands] == ["test-unit", "test-integration"]
-    assert commands[-1] == ["make", "test-integration", "TEST_PATHS=tests/test_scientific_regression.py"]
-
-
 def test_each_lane_mints_its_own_scientific_regression_invocation(monkeypatch, tmp_path):
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "inherited-from-the-parent-make")
     probe = [sys.executable, "-c", "import os, sys; sys.exit('SCIENTIFIC_REGRESSION_INVOCATION' in os.environ)"]
@@ -240,6 +224,13 @@ def test_a_migration_or_gate_definition_change_runs_its_full_lanes_before_merge(
 )
 def test_every_other_change_takes_the_bounded_gate(path):
     assert _cli("--mode", paths=[path]).stdout.strip() == "mode=fast"
+
+
+def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff():
+    plan = _cli("--dry-run", paths=["Makefile"]).stderr
+
+    assert "bounded gate" in plan
+    assert "full lanes" not in plan
 
 
 def test_a_sensitive_path_no_lane_reads_passes_the_gate_without_running_lanes():
@@ -294,14 +285,16 @@ def test_an_unbounded_backend_selection_runs_static_checks_and_core_only(path):
     assert len(notes) == 1
 
 
-def test_the_gate_log_names_why_it_ran_core_only(monkeypatch):
+@pytest.mark.parametrize("flags", [[], ["--gate"]], ids=["test-changed", "ci-pr"])
+def test_a_selection_over_the_cap_runs_core_only_and_says_why(monkeypatch, flags):
     monkeypatch.setattr(test_changed, "backend_graph", lambda: _wide_graph(test_changed.BACKEND_SELECTION_CAP + 1))
     calls = []
     monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append(kwargs) or 0)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("backend/app/core/units.py\n"))
     stderr = io.StringIO()
     monkeypatch.setattr(sys, "stderr", stderr)
 
-    assert test_changed.gate(["backend/app/core/units.py"], False) == 0
+    assert test_changed.main(["--paths-from-stdin", *flags]) == 0
 
     assert "exceed the cap" in stderr.getvalue()
     selected = {f"backend/{path}" for path in calls[0]["env"]["TEST_PATHS"].split()}
@@ -390,12 +383,13 @@ def test_focused_chart_change_executes_its_side_effect_importer(monkeypatch, rea
     source = f"frontend/src/components/charts/{component}.tsx"
     monkeypatch.setattr(sys, "stdin", io.StringIO(source + "\n"))
     monkeypatch.setattr(test_changed, "frontend_graph", lambda: real_graphs[1])
-    commands = []
-    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: commands.append(command) or 0)
+    calls = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0)
 
     assert test_changed.main(["--paths-from-stdin"]) == 0
-    assert commands[0][:2] == ["make", "test-frontend"]
-    assert f"src/components/charts/__tests__/{guard}.test.tsx" in commands[0][2]
+    command, options = calls[0]
+    assert "test-frontend" in command
+    assert f"src/components/charts/__tests__/{guard}.test.tsx" in options["env"]["FRONTEND_TEST_PATHS"].split()
 
 
 @pytest.mark.parametrize("path, guard", [

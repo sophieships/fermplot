@@ -12,7 +12,7 @@ root prints the same target list with one-line descriptions.
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
 | Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, the backend core set and the tests the diff selects, up to 30 backend and 25 frontend test files; over the cap or unclassifiable runs static checks and core only; migrations and the gate definition expand to full lanes |
 | Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything, a diff no lane reads runs nothing |
-| Inner loop | root | `make test-changed BASE_REF=origin/main` | Tests the diff (including uncommitted work) can affect, selected by import graph (`scripts/test_changed.py`); unclassifiable inputs run the owning lane. Not merge evidence |
+| Inner loop | root | `make test-changed BASE_REF=origin/main` | The pull-request gate's bounded plan for the diff, including uncommitted work: the same selection, caps and core-only fallback (`scripts/test_changed.py`); migrations and the gate definition stay bounded. Not merge evidence |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration and not performance and not synth"` | Tests that need no PostgreSQL |
 | Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run nightly by `.github/workflows/synth-tests.yml` |
