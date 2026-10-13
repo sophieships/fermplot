@@ -84,7 +84,6 @@ export const DerivedMetricRecomputeResponseSchema = z.object({
 export type AnalysisWarning = z.infer<typeof AnalysisWarningSchema>;
 export type AnalysisRunListItem = z.infer<typeof AnalysisRunListItemSchema>;
 export type AnalysisRunListResponse = z.infer<typeof AnalysisRunListResponseSchema>;
-export type AnalysisRunRead = z.infer<typeof AnalysisRunReadSchema>;
 export type DerivedMetricRecomputeRequest = z.infer<typeof DerivedMetricRecomputeRequestSchema>;
 export type DerivedMetricRead = z.infer<typeof DerivedMetricReadSchema>;
 export type DerivedMetricListResponse = z.infer<typeof DerivedMetricListResponseSchema>;

@@ -1,8 +1,6 @@
 import {
   type AnalysisRunListResponse,
   AnalysisRunListResponseSchema,
-  type AnalysisRunRead,
-  AnalysisRunReadSchema,
   type DerivedMetricListResponse,
   DerivedMetricListResponseSchema,
   type DerivedMetricRecomputeRequest,
@@ -38,12 +36,6 @@ export const analysisAPI = {
       ...config,
       params: params ? { ...params } : undefined,
       schema: AnalysisRunListResponseSchema,
-    }),
-
-  get: (analysisRunId: string, config: RequestConfig = {}) =>
-    apiClient.get<AnalysisRunRead>(`/analysis-runs/${encodeURIComponent(analysisRunId)}`, {
-      ...config,
-      schema: AnalysisRunReadSchema,
     }),
 
   derivedMetrics: (runId: string, params?: DerivedMetricsParams, config: RequestConfig = {}) =>

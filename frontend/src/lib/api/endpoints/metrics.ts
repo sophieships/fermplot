@@ -3,8 +3,6 @@ import {
   type Metric,
   type MetricListResponse,
   MetricListResponseSchema,
-  type MetricResolveResponse,
-  MetricResolveResponseSchema,
   MetricSchema,
 } from '@/lib/validation/metrics.schema';
 import { apiClient } from '../client';
@@ -40,10 +38,6 @@ export interface MetricCreateDTO {
 
 export type MetricUpdateDTO = Partial<MetricCreateDTO>;
 
-export interface MetricResolveRequest {
-  column_names: string[];
-}
-
 export const metricsAPI = {
   list: (params?: MetricsListParams, config: RequestConfig = {}) =>
     apiClient.get<MetricListResponse>('/metrics', {
@@ -72,10 +66,5 @@ export const metricsAPI = {
   review: (code: string) =>
     apiClient.post<Metric>(`/metrics/${encodeURIComponent(code)}/review`, null, {
       schema: MetricSchema,
-    }),
-
-  resolve: (data: MetricResolveRequest) =>
-    apiClient.post<MetricResolveResponse>('/metrics/resolve', data, {
-      schema: MetricResolveResponseSchema,
     }),
 };

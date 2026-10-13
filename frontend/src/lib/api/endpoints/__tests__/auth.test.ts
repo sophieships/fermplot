@@ -98,7 +98,7 @@ describe('authAPI', () => {
     expect(lastRequest().url).toBe('http://localhost:3100/api/auth/logout');
   });
 
-  it('parses a refreshed service principal with nullable email and no active workspace', async () => {
+  it('parses a service principal with nullable email and no active workspace', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({
         ...principal,
@@ -111,9 +111,9 @@ describe('authAPI', () => {
       })
     );
 
-    const result = await authAPI.refresh();
+    const result = await authAPI.me();
 
-    expect(lastRequest().url).toBe('http://localhost:3100/api/auth/refresh');
+    expect(lastRequest().url).toBe('http://localhost:3100/api/auth/me');
     expect(result).toMatchObject({ id: principal.id, principal_type: 'service', email: null });
   });
 

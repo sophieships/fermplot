@@ -21,7 +21,7 @@ import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({
   boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
-  templatesAPI: { list: vi.fn(), get: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
+  templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>);
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
