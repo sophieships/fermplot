@@ -64,7 +64,9 @@ jobs:
               pull_number: context.payload.pull_request.number,
             });
             const current = pull.data.head.sha === context.payload.pull_request.head.sha;
-            core.setOutput('active', String(current && !pull.data.draft));
+            // A draft push queued past ready_for_review would otherwise be a second live run for the head.
+            const ready = !context.payload.pull_request.draft && !pull.data.draft;
+            core.setOutput('active', String(current && ready));
 
       - name: Checkout
         if: steps.live.outputs.active == 'true'
