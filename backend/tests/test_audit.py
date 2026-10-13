@@ -28,6 +28,7 @@ from app.api.endpoints.audit import (
     verify_audit_logs,
 )
 from app.core.auth import require_auth
+from app.core.authorization import get_authorization_context
 from app.core.rate_limit import limiter
 from app.db.app_role import ensure_app_role
 from app.db.database import get_db
@@ -35,7 +36,7 @@ from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.middleware.audit_context import AuditContextMiddleware
 from app.models.domain import AuditAction, AuditLog, TargetType
 from app.schemas.audit import AuditLogEntry, AuditLogVerifyResponse
-from app.schemas.auth import Principal
+from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunEventCreate
 import app.services.audit as audit_module
 from app.services.audit import (
@@ -134,6 +135,7 @@ def _make_principal(*, admin: bool) -> Principal:
         display_name="audit-admin" if admin else "audit-viewer",
         principal_type="service",
         roles=["admin"] if admin else ["viewer"],
+        platform_roles=["admin"] if admin else [],
     )
 
 
@@ -220,11 +222,23 @@ def _runs_api_client(audit_db: AuditDbHarness) -> TestClient:
         finally:
             db.close()
 
-    async def _override_require_auth() -> Principal:
-        return _make_principal(admin=True)
+    actor = _make_principal(admin=True).model_copy(
+        update={
+            "active_workspace": WorkspaceAccess(
+                id=LEGACY_QUARANTINE_ID,
+                slug="legacy-quarantine",
+                name="Legacy Quarantine",
+                role="admin",
+            )
+        }
+    )
+
+    async def _override_actor() -> Principal:
+        return actor
 
     app.dependency_overrides[get_db] = _override_get_db
-    app.dependency_overrides[require_auth] = _override_require_auth
+    app.dependency_overrides[require_auth] = _override_actor
+    app.dependency_overrides[get_authorization_context] = _override_actor
     return TestClient(app)
 
 

@@ -9,11 +9,7 @@ from uuid import UUID
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Query, Session
 
-from app.core.auth import (
-    require_auth,
-    resolve_workspace_context,
-    workspace_enforcement_enabled,
-)
+from app.core.auth import require_auth, resolve_workspace_context
 from app.core.delegated_credentials import database_now, restrict_delegated_resources
 from app.db.database import get_db
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -35,9 +31,7 @@ def get_authorization_context(
     principal: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> Principal:
-    """Resolve workspace context only after staged enforcement is active."""
-    if not workspace_enforcement_enabled():
-        return principal
+    """Resolve the request's workspace context."""
     return resolve_workspace_context(db, principal, x_workspace_id)
 
 
@@ -70,8 +64,6 @@ def require_workspace_role(
     def dependency(
         principal: Principal = Depends(get_authorization_context),
     ) -> Principal:
-        if not workspace_enforcement_enabled():
-            return principal
         workspace = _active_workspace(principal)
         actual_level = WORKSPACE_ROLE_LEVEL.get(workspace.role, -1)
         if actual_level < required_level:
@@ -94,9 +86,7 @@ require_workspace_admin = require_workspace_role("admin")
 def require_platform_admin(
     principal: Principal = Depends(require_auth),
 ) -> Principal:
-    """Require the platform-admin role once staged enforcement is active."""
-    if not workspace_enforcement_enabled():
-        return principal
+    """Require the platform-admin role."""
     if not principal.registered or "admin" not in principal.platform_roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -137,20 +127,13 @@ def scope_workspace_query(
     principal: Principal,
 ) -> Query:
     """Constrain a direct-owner query to the authorized active workspace and resource grant."""
-    if not workspace_enforcement_enabled():
-        return query
     scoped = query.filter(workspace_column == active_workspace(principal).id)
     return restrict_delegated_resources(scoped, workspace_column, principal)
 
 
 def workspace_not_found(legacy_detail: Any) -> HTTPException:
-    """Hide scoped object existence while preserving dormant rollout responses."""
-    detail = (
-        {"code": "not_found"}
-        if workspace_enforcement_enabled()
-        else legacy_detail
-    )
-    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+    """Hide scoped object existence."""
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "not_found"})
 
 
 def parse_id_or_not_found(object_id: str | UUID, legacy_detail: Any) -> UUID:
@@ -171,14 +154,6 @@ def get_scoped_object_or_404(
     principal: Principal,
 ) -> ModelT:
     """Load a direct-owner object without revealing cross-workspace existence."""
-    if not workspace_enforcement_enabled():
-        result = db.get(model, object_id)
-        if result is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail={"code": "object_not_found"},
-            )
-        return result
     workspace = active_workspace(principal)
     result = (
         restrict_delegated_resources(db.query(model), model.workspace_id, principal)

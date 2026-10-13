@@ -12,6 +12,8 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
+from sqlalchemy import Update
+
 from app.models.domain import (
     CurationAction,
     DataSource,
@@ -20,9 +22,12 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
     MetricMapping,
+    Run,
     Unit,
     UnitAlias,
 )
+
+from tests.identity_doubles import FakeQuery as FilteringQuery
 
 _UNSET = object()
 
@@ -206,6 +211,8 @@ class FakeRemapSession:
         return None
 
     def query(self, model):
+        if model is CurationAction:
+            return FilteringQuery(self.actions.values())
         if model is MetricMapping:
             return FakeQuery([self.mapping])
         if model is MeasurementType:
@@ -344,3 +351,31 @@ class FakeLeaseDB:
 
     def execute(self, statement, params=None):
         return FakeLeaseResult(1 if self.fence_matches else 0)
+
+
+class OwnedSourceLeaseDB(FakeLeaseDB):
+    """Lease double whose every data source belongs to one workspace-owned run."""
+
+    def __init__(self):
+        super().__init__()
+        self.run = Run(id=uuid4(), workspace_id=uuid4(), name="Run", data_revision=0)
+        self.sources = {}
+
+    def get(self, model, identifier):
+        if model is DataSource:
+            return self.sources.setdefault(
+                str(identifier),
+                DataSource(
+                    id=identifier, workspace_id=self.run.workspace_id, run_id=self.run.id
+                ),
+            )
+        if model is Run:
+            return self.run if identifier == self.run.id else None
+        return super().get(model, identifier)
+
+    def execute(self, statement, params=None):
+        if isinstance(statement, Update) and statement.table.name == Run.__tablename__:
+            self.run.data_revision += 1
+            row = SimpleNamespace(id=self.run.id, data_revision=self.run.data_revision)
+            return SimpleNamespace(all=lambda: [row])
+        return super().execute(statement, params)

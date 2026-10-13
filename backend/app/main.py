@@ -56,7 +56,6 @@ from app.api.endpoints import (
     users,
 )
 from app.core.capabilities import configured_capabilities
-from app.core.auth import workspace_enforcement_enabled
 from app.core.delegated_policy import enforce_delegated_policy
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.origins import allowed_origins
@@ -203,13 +202,11 @@ def _curation_error_handler(request: Request, exc: CurationError) -> JSONRespons
             },
         )
     if isinstance(exc, CurationNotFoundError):
-        if workspace_enforcement_enabled():
-            return JSONResponse(
-                status_code=404,
-                content={"detail": {"code": "not_found"}},
-            )
-        status_code = 404
-    elif isinstance(exc, CurationConflictError):
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "not_found"}},
+        )
+    if isinstance(exc, CurationConflictError):
         status_code = 409
     else:
         status_code = 422

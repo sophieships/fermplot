@@ -102,7 +102,7 @@ class FakeExperimentDB:
 
 
 def _get(api_client, path: str, db: FakeExperimentDB, principal):
-    return api_client(principal=principal, db=db).get(path)
+    return api_client(principal=principal, authorization=principal, db=db).get(path)
 
 
 def test_list_experiments_returns_identity_status_and_run_count(principal_factory, api_client):
@@ -110,7 +110,7 @@ def test_list_experiments_returns_identity_status_and_run_count(principal_factor
     archived = _experiment(name="DOE-0", status="archived", description=None)
     db = FakeExperimentDB([(experiment, 3), (archived, 0)])
 
-    response = _get(api_client, "/api/experiments", db, principal_factory())
+    response = _get(api_client, "/api/experiments", db, principal_factory("viewer"))
 
     assert response.status_code == 200
     body = response.json()
@@ -163,8 +163,8 @@ def test_list_experiments_pages_within_the_bounded_limit(principal_factory, api_
     rows = [(_experiment(name=f"DOE-{index}"), index) for index in range(3)]
     db = FakeExperimentDB(rows)
 
-    paged = _get(api_client, "/api/experiments?limit=1&offset=1", db, principal_factory())
-    unbounded = _get(api_client, "/api/experiments?limit=201", db, principal_factory())
+    paged = _get(api_client, "/api/experiments?limit=1&offset=1", db, principal_factory("viewer"))
+    unbounded = _get(api_client, "/api/experiments?limit=201", db, principal_factory("viewer"))
 
     assert paged.status_code == 200
     assert [item["name"] for item in paged.json()["experiments"]] == ["DOE-1"]
@@ -180,7 +180,7 @@ def test_list_experiments_pages_within_the_bounded_limit(principal_factory, api_
 def test_list_experiments_rejects_a_status_outside_the_vocabulary(principal_factory, api_client):
     db = FakeExperimentDB([])
 
-    response = _get(api_client, "/api/experiments?status=deleted", db, principal_factory())
+    response = _get(api_client, "/api/experiments?status=deleted", db, principal_factory("viewer"))
 
     assert response.status_code == 422
 
@@ -189,7 +189,9 @@ def test_get_experiment_returns_the_detail_record(principal_factory, api_client)
     experiment = _experiment()
     db = FakeExperimentDB([(experiment, 7)])
 
-    response = _get(api_client, f"/api/experiments/{experiment.id}", db, principal_factory())
+    response = _get(
+        api_client, f"/api/experiments/{experiment.id}", db, principal_factory("viewer")
+    )
 
     assert response.status_code == 200
     assert response.json()["id"] == str(experiment.id)
@@ -197,11 +199,9 @@ def test_get_experiment_returns_the_detail_record(principal_factory, api_client)
 
 
 def test_get_experiment_hides_a_foreign_or_unknown_id_behind_one_response(
-    monkeypatch: pytest.MonkeyPatch,
     principal_factory,
     api_client,
 ):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     principal = principal_factory(
         "viewer", workspace_slug="sandbox", workspace_name="Sandbox", in_workspaces=True
     )
@@ -216,7 +216,7 @@ def test_get_experiment_hides_a_foreign_or_unknown_id_behind_one_response(
 def test_get_experiment_rejects_a_malformed_identifier(principal_factory, api_client):
     db = FakeExperimentDB([])
 
-    response = _get(api_client, "/api/experiments/not-a-uuid", db, principal_factory())
+    response = _get(api_client, "/api/experiments/not-a-uuid", db, principal_factory("viewer"))
 
     assert response.status_code == 422
 
@@ -303,7 +303,6 @@ def test_experiment_reads_are_workspace_local(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_experiment_rows(guarded_database.database_url)
 
     with TestClient(app) as client:

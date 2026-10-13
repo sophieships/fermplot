@@ -139,17 +139,6 @@ def test_workspace_context_failures_are_stable(
     assert exc_info.value.detail == {"code": expected_code}
 
 
-def test_workspace_gate_is_dormant_before_rollout(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-    legacy_principal = _principal(None, registered=False)
-
-    result = require_workspace_admin(principal=legacy_principal)
-
-    assert result is legacy_principal
-
-
 def test_platform_admin_does_not_follow_workspace_admin_role(
     monkeypatch: pytest.MonkeyPatch,
 ):

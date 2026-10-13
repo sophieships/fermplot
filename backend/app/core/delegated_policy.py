@@ -16,7 +16,6 @@ from app.core.auth import (
     _parse_workspace_id,
     _resolve_user_principal,
     charge_to_principal,
-    workspace_enforcement_enabled,
 )
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_credentials import (
@@ -37,7 +36,6 @@ from app.schemas.auth import DelegatedGrant, Principal
 
 logger = logging.getLogger(__name__)
 
-DELEGATED_UNAVAILABLE_DETAIL = {"code": "delegated_access_unavailable"}
 ROUTE_DENIED_DETAIL = {"code": "delegated_route_denied"}
 SCOPE_DENIED_DETAIL = {"code": "delegated_scope_denied"}
 RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}
@@ -396,15 +394,12 @@ def resolve_delegated_request(request: Request) -> Principal:
         HTTPException: 401 on an unusable credential, a conflicting credential pair, an
             unclassified path or a disabled ``agent_access`` capability, 403 when the
             operation, scope set or resource mode does not cover it, 404 when the
-            granted workspace is no longer live for this bearer, 503 when the workspace
-            boundary is inactive or the credential row stayed locked past the guard's
-            ceiling.
+            granted workspace is no longer live for this bearer, 503 when the credential
+            row stayed locked past the guard's ceiling.
     """
     from app.core.capabilities import configured_capabilities
 
     secret = presented_delegated_secret(request.headers)
-    if not workspace_enforcement_enabled():
-        raise _refuse(status.HTTP_503_SERVICE_UNAVAILABLE, DELEGATED_UNAVAILABLE_DETAIL)
     if not configured_capabilities()["agent_access"]:
         raise invalid_token_error()
     operation = matched_operation(request.scope)

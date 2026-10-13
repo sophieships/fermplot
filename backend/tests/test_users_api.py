@@ -446,29 +446,6 @@ def test_a_non_admin_is_refused(users_client: TestClient, request_kwargs: dict):
     assert response.json()["detail"] == {"code": "platform_admin_required"}
 
 
-@pytest.mark.parametrize(
-    "caller",
-    [
-        pytest.param(lambda: _principal(["scientist"]), id="registered-non-admin"),
-        pytest.param(lambda: _principal(["admin"], registered=False), id="unregistered-admin"),
-    ],
-)
-def test_a_non_admin_is_refused_while_enforcement_is_disabled(
-    users_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-    caller,
-):
-    """Sole test of the `registered` half: with the flag on the staged dependency refuses first."""
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-    app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
-    app.dependency_overrides[require_auth] = caller
-
-    response = users_client.get("/api/users")
-
-    assert response.status_code == 403
-    assert response.json()["detail"] == {"code": "platform_admin_required"}
-
-
 def test_an_unregistered_principal_is_refused(users_client: TestClient):
     app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
     app.dependency_overrides[require_auth] = lambda: _principal(["admin"], registered=False)

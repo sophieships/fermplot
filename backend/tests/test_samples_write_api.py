@@ -50,7 +50,8 @@ import pytest
     ],
 )
 def test_invalid_manual_input_returns_serializable_422(kind, body, api_client, principal_factory):
-    client = api_client(principal=principal_factory(), lifespan=False)
+    principal = principal_factory("technician")
+    client = api_client(principal=principal, authorization=principal, lifespan=False)
     parent = "runs" if kind == "samples" else "samples"
     response = client.post(
         f"/api/{parent}/{uuid4()}/{kind}",

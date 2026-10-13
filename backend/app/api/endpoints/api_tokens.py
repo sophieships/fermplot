@@ -10,14 +10,12 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import (
     no_store_route, planning_command_errors, preparation_errors, run_scoped_command,
 )
-from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import active_workspace, require_workspace_scientist
 from app.core.capabilities import require_capability_enabled
 from app.core.commands import (
     apply_receipt_headers,
     require_idempotency_key,
 )
-from app.core.delegated_policy import DELEGATED_UNAVAILABLE_DETAIL
 from app.core.http import NO_STORE
 from app.core.rate_limit import AUTH_LIMIT, DATA_LIMIT, limiter
 from app.db.database import get_db
@@ -59,16 +57,9 @@ def require_human_session(
     credential, or the development persona ``AUTH_MODE=disabled`` resolves.
 
     Raises:
-        HTTPException: 503 ``delegated_access_unavailable`` when the workspace boundary
-            that would govern the credential is inactive, 403 ``human_session_required``
-            when the caller is not a human session.
+        HTTPException: 403 ``human_session_required`` when the caller is not a human
+            session.
     """
-    if not workspace_enforcement_enabled():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=DELEGATED_UNAVAILABLE_DETAIL,
-            headers=NO_STORE,
-        )
     if actor.principal_type != "user" or actor.credential_type != "session":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

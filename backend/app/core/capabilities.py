@@ -5,7 +5,6 @@ from typing import get_args
 
 from fastapi import HTTPException
 
-from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_policy import granted_operations
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
@@ -149,8 +148,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
     configured = configured_capabilities()
     workspace = principal.active_workspace
     ready = bool(
-        workspace_enforcement_enabled()
-        and principal.registered
+        principal.registered
         and workspace
         and not principal.context_required
     )

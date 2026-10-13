@@ -179,16 +179,9 @@ def test_export_default_include_carries_the_documented_members(principal_factory
     }
 
 
-def test_export_answers_404_when_the_scoped_lookup_finds_nothing(principal_factory, api_client):
-    db = FakeExportRequestDB(None)
-
-    response = _get(api_client, principal_factory, db, f"/api/runs/{uuid4()}/export")
-
-    assert response.status_code == 404
-
-
-def test_export_404_uses_the_generic_envelope_under_enforcement(monkeypatch, principal_factory, api_client):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+def test_export_answers_the_generic_404_when_the_scoped_lookup_finds_nothing(
+    principal_factory, api_client
+):
     db = FakeExportRequestDB(None)
 
     response = _get(api_client, principal_factory, db, f"/api/runs/{uuid4()}/export")

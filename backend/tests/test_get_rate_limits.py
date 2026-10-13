@@ -73,7 +73,6 @@ def test_get_route_rejects_the_request_after_its_budget(
     path, probe, monkeypatch, principal_factory
 ):
     monkeypatch.setattr(docs, "engine", probe.state.docs_engine)
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
     monkeypatch.setattr(limiter, "enabled", True)
     database = MagicMock()
     database.query.side_effect = database.get.side_effect = database.execute.side_effect = _reached
@@ -82,7 +81,7 @@ def test_get_route_rejects_the_request_after_its_budget(
         database.query.return_value = FakeQuery(
             [SystemSetting(key="default_timezone", value="UTC")]
         )
-    actor = principal_factory()
+    actor = principal_factory("viewer", platform_roles=["admin"])
     monkeypatch.setattr(
         probe,
         "dependency_overrides",

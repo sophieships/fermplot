@@ -12,10 +12,10 @@ from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import AuditLog, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, register_ingest_principal
 
 
 def _post_upload(
@@ -47,7 +47,7 @@ def _post_upload(
 def _create_run(name: str, timezone: str | None = "UTC") -> str:
     with SessionLocal() as db:
         run = Run(
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
             name=name,
             status="completed",
             timezone=timezone,
@@ -84,6 +84,7 @@ def _job_detail(client, api_key: str, job_id: str) -> dict:
 def _set_api_key(monkeypatch, api_key: str) -> None:
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+    register_ingest_principal(api_key)
 
 
 @pytest.mark.integration
@@ -393,7 +394,7 @@ def test_upload_with_invalid_run_id_returns_404(requires_postgres, client, monke
     )
 
     assert response.status_code == 404, response.text
-    assert "Run" in response.json()["detail"]
+    assert response.json()["detail"] == {"code": "not_found"}
 
 
 @pytest.mark.integration
@@ -463,7 +464,7 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
 
     with SessionLocal() as db:
         data_source = DataSource(
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
             run_id=run_id,
             uploaded_file_id=None,
             source_type="csv_upload",
@@ -513,7 +514,7 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
 
     with SessionLocal() as db:
         uploaded_file = UploadedFile(
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
             filename="duplicate-timezone.csv",
             file_size=len(csv_content.encode("utf-8")),
             status="completed",
@@ -534,7 +535,7 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
         db.flush()
 
         data_source = DataSource(
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
             run_id=run_id,
             uploaded_file_id=uploaded_file.id,
             source_type="csv_upload",
@@ -812,7 +813,7 @@ def test_failed_upload_cleanup_is_recorded_durably(requires_postgres, client, mo
     with SessionLocal() as db:
         row = db.query(AuditLog).filter_by(target_type=TargetType.UPLOAD).one()
         assert UUID(row.target_id).version == 4
-        assert row.workspace_id == LEGACY_QUARANTINE_ID
+        assert row.workspace_id == INGEST_WORKSPACE_ID
         assert row.after_json == {
             "outcome": "cleanup_failed",
             "path": f"{failed_paths[0].parent.name}/{filename}",

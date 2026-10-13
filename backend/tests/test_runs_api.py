@@ -461,23 +461,7 @@ class TestRunSchemas:
                 ],
             )
 
-    def test_run_comparison_request_deduplicates_ids(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ):
-        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-        request = RunComparisonRequest(
-            series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_A_ID]
-        )
-
-        assert request.run_ids == [RUN_A_ID]
-
-    def test_run_comparison_request_rejects_enforced_duplicate_ids(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ):
-        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-
+    def test_run_comparison_request_rejects_duplicate_ids(self):
         with pytest.raises(ValueError, match="must not contain duplicates"):
             RunComparisonRequest(
                 series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_A_ID]
@@ -607,6 +591,10 @@ class TestRunSchemas:
 
 class TestRunEndpointsWithMocks:
     """Tests for run endpoints using mocked database sessions."""
+
+    @pytest.fixture(autouse=True)
+    def _actor(self, principal_factory):
+        self.actor = principal_factory("viewer", display_name="test")
 
     @pytest.fixture(autouse=True)
     def _mock_retained_selector(self, monkeypatch: pytest.MonkeyPatch):
@@ -814,7 +802,7 @@ class TestRunEndpointsWithMocks:
     def _curated_count_query(rows):
         """Mock the per-run curated measurement count aggregate."""
         query = MagicMock()
-        query.filter.return_value.group_by.return_value.all.return_value = rows
+        query.filter.return_value.filter.return_value.group_by.return_value.all.return_value = rows
         return query
 
     @staticmethod
@@ -877,6 +865,7 @@ class TestRunEndpointsWithMocks:
     def _client_with_db(api_client, principal_factory, db):
         return api_client(
             principal=principal_factory(display_name="test"),
+            authorization=principal_factory("viewer", display_name="test"),
             db=db,
             scientific_db=db,
         )
@@ -920,6 +909,7 @@ class TestRunEndpointsWithMocks:
             ),
             limit=50,
             offset=0,
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -971,7 +961,7 @@ class TestRunEndpointsWithMocks:
 
         mock_db = MagicMock()
         mock_query = MagicMock()
-        mock_query.filter.return_value.first.return_value = None
+        mock_query.filter.return_value.filter.return_value.first.return_value = None
         mock_db.query.return_value = mock_query
 
         with pytest.raises(HTTPException) as exc:
@@ -979,6 +969,7 @@ class TestRunEndpointsWithMocks:
                 request=make_mock_request(),
                 run_id=str(uuid4()),
                 response=Response(),
+                actor=self.actor,
                 db=mock_db,
             )
 
@@ -990,7 +981,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         mock_query = MagicMock()
         mock_run = self._create_mock_run()
-        mock_query.filter.return_value.first.return_value = mock_run
+        mock_query.filter.return_value.filter.return_value.first.return_value = mock_run
         mock_db.query.return_value = mock_query
 
         wire_response = Response()
@@ -998,6 +989,7 @@ class TestRunEndpointsWithMocks:
             request=make_mock_request(),
             run_id=str(mock_run.id),
             response=wire_response,
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1012,6 +1004,7 @@ class TestRunEndpointsWithMocks:
             run_id=str(mock_run.id),
             response=Response(),
             if_none_match=wire_response.headers["etag"],
+            actor=self.actor,
             db=mock_db,
         )
         assert isinstance(not_modified, Response)
@@ -1025,7 +1018,7 @@ class TestRunEndpointsWithMocks:
         mock_run = self._create_mock_run()
 
         run_query = MagicMock()
-        run_query.filter.return_value.first.return_value = mock_run
+        run_query.filter.return_value.filter.return_value.first.return_value = mock_run
 
         od_metric = self._create_mock_measurement_type(code="OD600", name="OD 600")
         temperature_metric = self._create_mock_measurement_type(
@@ -1089,7 +1082,7 @@ class TestRunEndpointsWithMocks:
             quality=None,
             rev="0",
             catalog="a" * 64,
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1113,7 +1106,7 @@ class TestRunEndpointsWithMocks:
         mock_run = self._create_mock_run()
 
         run_query = MagicMock()
-        run_query.filter.return_value.first.return_value = mock_run
+        run_query.filter.return_value.filter.return_value.first.return_value = mock_run
 
         def measurement_row(variable: str, time_hours: float, value: float):
             metric = SimpleNamespace(code=variable, name=variable)
@@ -1149,7 +1142,7 @@ class TestRunEndpointsWithMocks:
             response=wire_response,
             max_points=100,
             quality=None,
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1185,7 +1178,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         mock_run = self._create_mock_run(data_revision=8)
         run_query = MagicMock()
-        run_query.filter.return_value.first.return_value = mock_run
+        run_query.filter.return_value.filter.return_value.first.return_value = mock_run
         mock_db.query.return_value = run_query
         selector = MagicMock()
         monkeypatch.setattr("app.services.series_queries.select_retained_measurements", selector)
@@ -1199,7 +1192,7 @@ class TestRunEndpointsWithMocks:
                 max_points=1000,
                 quality=None,
                 rev="7",
-                actor="test",
+                actor=self.actor,
                 db=mock_db,
             )
 
@@ -1248,8 +1241,8 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         run = self._create_mock_run(id=RUN_A_ID)
         run_query = MagicMock()
-        run_query.filter.return_value.first.return_value = run
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.first.return_value = run
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
         mock_db.query.return_value = run_query
 
         with pytest.raises(RuntimeError, match="retained selector failed"):
@@ -1261,7 +1254,7 @@ class TestRunEndpointsWithMocks:
                     response=Response(),
                     max_points=10,
                     quality=None,
-                    actor="test",
+                    actor=self.actor,
                     db=mock_db,
                 )
             else:
@@ -1270,7 +1263,7 @@ class TestRunEndpointsWithMocks:
                     comparison=RunComparisonRequest(
                         series_representation="acquisition-v1", run_ids=[RUN_A_ID]
                     ),
-                    actor="test",
+                    actor=self.actor,
                     db=mock_db,
                 )
 
@@ -1308,7 +1301,7 @@ class TestRunEndpointsWithMocks:
         run_id = uuid4()
         mock_db = MagicMock()
         run_query = MagicMock()
-        run_query.filter.return_value.first.return_value = self._create_mock_run(id=run_id)
+        run_query.filter.return_value.filter.return_value.first.return_value = self._create_mock_run(id=run_id)
         mock_db.query.return_value = run_query
 
         client = self._client_with_db(api_client, principal_factory, mock_db)
@@ -1329,7 +1322,7 @@ class TestRunEndpointsWithMocks:
         run_b = self._create_mock_run(id=RUN_B_ID, name="Run B", data_revision=11)
 
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run_b, run_a]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run_b, run_a]
 
         od_metric = self._create_mock_measurement_type(code="OD600", name="OD 600")
         ph_metric = self._create_mock_measurement_type(code="pH", name="pH")
@@ -1398,7 +1391,7 @@ class TestRunEndpointsWithMocks:
                 run_ids=[RUN_A_ID, RUN_B_ID],
                 metrics=["OD600", "pH"],
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1436,7 +1429,7 @@ class TestRunEndpointsWithMocks:
         run = self._create_mock_run(id=RUN_A_ID, name="Run A")
 
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
 
         measurements = [
             self._create_mock_measurement(
@@ -1463,7 +1456,7 @@ class TestRunEndpointsWithMocks:
                 metrics=["OD600"],
                 alignment="absolute",
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1482,7 +1475,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         run = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
 
         measurements = [
             self._create_mock_measurement(
@@ -1509,7 +1502,7 @@ class TestRunEndpointsWithMocks:
                 metrics=["OD600"],
                 max_points_per_series=10,
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1540,7 +1533,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         run = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
         now = datetime.now(timezone.utc)
 
         measurements = [
@@ -1570,7 +1563,7 @@ class TestRunEndpointsWithMocks:
                 alignment="absolute",
                 max_points_per_series=10,
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1583,7 +1576,7 @@ class TestRunEndpointsWithMocks:
         run_a = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_b = self._create_mock_run(id=RUN_B_ID, name="Run B")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run_a, run_b]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run_a, run_b]
 
         measurements = [
             self._create_mock_measurement(
@@ -1632,7 +1625,7 @@ class TestRunEndpointsWithMocks:
             comparison=RunComparisonRequest(
                 series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_B_ID]
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1649,7 +1642,7 @@ class TestRunEndpointsWithMocks:
         run_a = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_b = self._create_mock_run(id=RUN_B_ID, name="Run B")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run_a, run_b]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run_a, run_b]
 
         metric_a = self._create_mock_measurement_type(code="OD600", name="OD600")
         metric_a.method = "spectrophotometer"
@@ -1688,7 +1681,7 @@ class TestRunEndpointsWithMocks:
                 run_ids=[RUN_A_ID, RUN_B_ID],
                 requested_unit="g/L",
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1704,7 +1697,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         run = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
         metric = self._create_mock_measurement_type(code="OD600", name="OD600")
         metric.method = None
         metric.basis = None
@@ -1730,7 +1723,7 @@ class TestRunEndpointsWithMocks:
                 run_ids=[RUN_A_ID],
                 requested_unit="g/L",
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1743,7 +1736,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         run = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
 
         measurement_query = self._measurement_rows_query([])
         mock_db.query.side_effect = [
@@ -1757,7 +1750,7 @@ class TestRunEndpointsWithMocks:
             comparison=RunComparisonRequest(
                 series_representation="acquisition-v1", run_ids=[RUN_A_ID], metrics=["OD600"]
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1778,7 +1771,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         run = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
 
         mock_db.query.side_effect = [
             run_query,
@@ -1795,7 +1788,7 @@ class TestRunEndpointsWithMocks:
                 comparison=RunComparisonRequest(
                     series_representation="acquisition-v1", run_ids=[RUN_A_ID]
                 ),
-                actor="test",
+                actor=self.actor,
                 db=mock_db,
             )
         finally:
@@ -1816,7 +1809,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         run = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
         measurement = self._create_mock_measurement(
             run_id=RUN_A_ID,
             time_hours=0.0,
@@ -1836,7 +1829,7 @@ class TestRunEndpointsWithMocks:
             comparison=RunComparisonRequest(
                 series_representation="acquisition-v1", run_ids=[RUN_A_ID]
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1858,7 +1851,7 @@ class TestRunEndpointsWithMocks:
 
         mock_db = MagicMock()
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
         event = self._create_mock_event(
             run_id=RUN_A_ID,
             event_type="inoculation",
@@ -1894,7 +1887,7 @@ class TestRunEndpointsWithMocks:
                 event_anchor="inoculation",
                 compatibility_mode=compatibility_mode,
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
@@ -1948,7 +1941,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         run = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
         phase_query = MagicMock()
         phase_query.filter.return_value.all.return_value = []
         measurement_query = self._measurement_rows_query([])
@@ -1964,7 +1957,7 @@ class TestRunEndpointsWithMocks:
                     phase_filter="production",
                     compatibility_mode="strict",
                 ),
-                actor="test",
+                actor=self.actor,
                 db=mock_db,
             )
 
@@ -1977,7 +1970,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         run = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [run]
+        run_query.filter.return_value.filter.return_value.all.return_value = [run]
         phase = MagicMock()
         phase.run_id = RUN_A_ID
         phase.phase_type = "production"
@@ -2005,40 +1998,12 @@ class TestRunEndpointsWithMocks:
                 metrics=["OD600"],
                 phase_filter="production",
             ),
-            actor="test",
+            actor=self.actor,
             db=mock_db,
         )
 
         assert [point.time_hours for point in result.series[0].points] == [1.5]
         assert result.warnings == []
-
-    def test_compare_runs_preserves_legacy_missing_run_detail(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ):
-        from app.api.endpoints.runs import compare_runs
-
-        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-        mock_db = MagicMock()
-        run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [self._create_mock_run(id=RUN_A_ID)]
-        mock_db.query.return_value = run_query
-
-        with pytest.raises(HTTPException) as exc:
-            compare_runs(
-                request=make_mock_request(),
-                comparison=RunComparisonRequest(
-                    series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_MISSING_ID]
-                ),
-                actor="test",
-                db=mock_db,
-            )
-
-        assert exc.value.status_code == 404
-        assert exc.value.detail == {
-            "message": "Run not found",
-            "run_ids": [RUN_MISSING_ID],
-        }
 
     def test_compare_runs_route_rejects_low_max_points(self, api_client, principal_factory):
         mock_db = MagicMock()
@@ -2061,7 +2026,7 @@ class TestRunEndpointsWithMocks:
         mock_run = self._create_mock_run()
 
         run_query = MagicMock()
-        run_query.filter.return_value.first.return_value = mock_run
+        run_query.filter.return_value.filter.return_value.first.return_value = mock_run
 
         events = [
             self._create_mock_event(event_type="inoculation"),
@@ -2074,7 +2039,7 @@ class TestRunEndpointsWithMocks:
         mock_db.query.side_effect = [run_query, event_query]
 
         result = get_run_events(
-            request=make_mock_request(), run_id=str(mock_run.id), db=mock_db
+            request=make_mock_request(), run_id=str(mock_run.id), actor=self.actor, db=mock_db
         )
 
         assert result.run_id == str(mock_run.id)
@@ -2327,18 +2292,12 @@ def _delete_run(db, actor, run_id, reason=None):
     )
 
 
-@pytest.fixture
-def workspace_enforcement(monkeypatch):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
 
 class TestRunRenameAndArchive:
     """Tests for the run rename and archive writers added for #473."""
 
-    def test_rename_applies_fields_and_writes_an_update_audit_row(
-        self,
-        workspace_enforcement,
-    ):
+    def test_rename_applies_fields_and_writes_an_update_audit_row(self):
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2379,7 +2338,7 @@ class TestRunRenameAndArchive:
             "origin_kind": None,
         }
 
-    def test_rename_leaves_untouched_fields_alone(self, workspace_enforcement):
+    def test_rename_leaves_untouched_fields_alone(self):
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2392,7 +2351,7 @@ class TestRunRenameAndArchive:
 
         assert run.description == "Original description"
 
-    def test_patch_restores_an_archived_run(self, workspace_enforcement):
+    def test_patch_restores_an_archived_run(self):
         run = _stored_run(status="archived")
         db = FakeRunMutationDB(run)
 
@@ -2409,10 +2368,7 @@ class TestRunRenameAndArchive:
         assert audit["before_json"]["status"] == "archived"
         assert audit["after_json"]["status"] == "completed"
 
-    def test_archive_soft_deletes_and_writes_a_delete_audit_row(
-        self,
-        workspace_enforcement,
-    ):
+    def test_archive_soft_deletes_and_writes_a_delete_audit_row(self):
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2437,10 +2393,7 @@ class TestRunRenameAndArchive:
         assert audit["before_json"]["archive_reason"] is None
         assert audit["after_json"]["archive_reason"] is None
 
-    def test_archive_records_the_archivers_reason_on_the_audit_event(
-        self,
-        workspace_enforcement,
-    ):
+    def test_archive_records_the_archivers_reason_on_the_audit_event(self):
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2455,10 +2408,7 @@ class TestRunRenameAndArchive:
         assert audit["after_json"]["archive_reason"] == "Superseded by re-run"
         assert audit["before_json"]["archive_reason"] is None
 
-    def test_archive_is_idempotent_without_a_second_audit_row(
-        self,
-        workspace_enforcement,
-    ):
+    def test_archive_is_idempotent_without_a_second_audit_row(self):
         run = _stored_run(status="archived")
         db = FakeRunMutationDB(run)
 
@@ -2476,7 +2426,6 @@ class TestRunRenameAndArchive:
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
     def test_a_run_outside_the_workspace_is_a_generic_404_with_no_write(
         self,
-        workspace_enforcement,
         mutate,
     ):
         db = FakeRunMutationDB(None)
@@ -2494,10 +2443,7 @@ class TestRunRenameAndArchive:
         assert db.committed is False
         assert db.query_object.filter_calls == 2
 
-    def test_a_rename_that_changes_nothing_is_not_audited(
-        self,
-        workspace_enforcement,
-    ):
+    def test_a_rename_that_changes_nothing_is_not_audited(self):
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2516,7 +2462,6 @@ class TestRunRenameAndArchive:
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
     def test_run_mutations_lock_the_row_they_are_about_to_change(
         self,
-        workspace_enforcement,
         mutate,
     ):
         run = _stored_run()
@@ -2530,7 +2475,7 @@ class TestRunRenameAndArchive:
 
         assert db.query_object.locked is True
 
-    def test_reading_a_run_takes_no_row_lock(self, workspace_enforcement):
+    def test_reading_a_run_takes_no_row_lock(self):
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2541,7 +2486,6 @@ class TestRunRenameAndArchive:
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
     def test_a_malformed_run_id_is_the_same_generic_404(
         self,
-        workspace_enforcement,
         mutate,
     ):
         db = FakeRunMutationDB(_stored_run())
@@ -2568,7 +2512,6 @@ class TestRunRenameAndArchive:
     )
     def test_run_mutations_enforce_their_permission_gate(
         self,
-        workspace_enforcement,
         method,
         denied_role,
         allowed_role,
@@ -2681,7 +2624,7 @@ def test_series_identity_tracks_scientific_meaning_and_ignores_descriptive_label
 
 
 @pytest.mark.integration
-def test_list_runs_filters_unassigned_in_count_and_page(guarded_database, workspace_enforcement):
+def test_list_runs_filters_unassigned_in_count_and_page(guarded_database):
     from dataclasses import replace
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session

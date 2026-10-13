@@ -5,7 +5,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session, defer
 
-from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
@@ -34,7 +33,6 @@ from app.schemas.analysis_results import (
 from app.schemas.auth import Principal
 from app.services.analysis_errors import (
     AnalysisError,
-    AnalysisNotFoundError,
     AnalysisValidationError,
 )
 from app.services.audit_context import AuditContext
@@ -51,8 +49,7 @@ derived_metric_service = DerivedMetricService(analysis_service=analysis_service)
 
 
 def _analysis_http_error(exc: AnalysisError) -> HTTPException:
-    status_code = 404 if isinstance(exc, AnalysisNotFoundError) else 422
-    return HTTPException(status_code=status_code, detail=str(exc))
+    return HTTPException(status_code=422, detail=str(exc))
 
 
 def _parse_quality(quality: str | None) -> tuple[str, ...] | None:
@@ -77,26 +74,18 @@ def _get_file_or_raise(
         .first()
     )
     if not file_record:
-        if workspace_enforcement_enabled():
-            raise workspace_not_found(f"File {file_id} not found")
-        raise AnalysisNotFoundError("File", str(file_id))
+        raise workspace_not_found(f"File {file_id} not found")
     return file_record
 
 
 def _get_run_or_raise(db: Session, run_id: UUID, actor: Principal) -> Run:
     run_record = (
-        db.get(Run, run_id)
-        if not workspace_enforcement_enabled()
-        else (
-            scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-            .filter(Run.id == run_id)
-            .first()
-        )
+        scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+        .filter(Run.id == run_id)
+        .first()
     )
     if run_record is None:
-        if workspace_enforcement_enabled():
-            raise workspace_not_found(f"Run {run_id} not found")
-        raise AnalysisNotFoundError("Run", str(run_id))
+        raise workspace_not_found(f"Run {run_id} not found")
     return run_record
 
 
@@ -261,17 +250,13 @@ def get_analysis_run(
 ):
     """Get one persisted analysis run."""
     analysis_run = (
-        db.get(AnalysisRun, analysis_run_id)
-        if not workspace_enforcement_enabled()
-        else (
-            scope_workspace_query(
-                db.query(AnalysisRun),
-                AnalysisRun.workspace_id,
-                actor,
-            )
-            .filter(AnalysisRun.id == analysis_run_id)
-            .first()
+        scope_workspace_query(
+            db.query(AnalysisRun),
+            AnalysisRun.workspace_id,
+            actor,
         )
+        .filter(AnalysisRun.id == analysis_run_id)
+        .first()
     )
     if analysis_run is None:
         raise workspace_not_found(f"Analysis run {analysis_run_id} not found")
@@ -294,13 +279,9 @@ def list_run_derived_metrics(
     """List latest materialized derived metrics for one run."""
     try:
         run_record = (
-            db.get(Run, run_id)
-            if not workspace_enforcement_enabled()
-            else (
-                scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-                .filter(Run.id == run_id)
-                .first()
-            )
+            scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+            .filter(Run.id == run_id)
+            .first()
         )
         if run_record is None:
             raise workspace_not_found(f"Run {run_id} not found")
@@ -313,9 +294,7 @@ def list_run_derived_metrics(
             db,
             run_id=run_id,
             quality_filter=requested_quality_filter,
-            workspace_id=(
-                run_record.workspace_id if workspace_enforcement_enabled() else None
-            ),
+            workspace_id=run_record.workspace_id,
         )
     except AnalysisError as exc:
         raise _analysis_http_error(exc) from exc
@@ -326,9 +305,7 @@ def list_run_derived_metrics(
             db,
             run_id=run_id,
             quality_filter=requested_quality_filter,
-            workspace_id=(
-                run_record.workspace_id if workspace_enforcement_enabled() else None
-            ),
+            workspace_id=run_record.workspace_id,
         )
     )
     return DerivedMetricListResponse(

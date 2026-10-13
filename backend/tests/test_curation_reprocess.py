@@ -21,7 +21,6 @@ from app.api.endpoints.curation import remap_data_source_column_metric
 from app.api.endpoints.audit import verify_audit_logs
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AcquisitionSourceSegment,
     AuditLog,
@@ -47,6 +46,7 @@ from app.services.curation_errors import (
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, register_ingest_principal
 
 
 SOURCE_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,6.8\n"
@@ -66,6 +66,7 @@ def _upload_and_ingest(
 ) -> dict:
     api_key = f"curation-reprocess-{uuid4()}"
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
+    register_ingest_principal(api_key)
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
     with SessionLocal() as db:
@@ -160,7 +161,7 @@ def _enqueue_reprocess(source_id: str | UUID) -> UUID:
             db,
             data_source_id=str(source_id),
             actor="curation-reprocess-test",
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         )
         job_id = job.id
         db.commit()
@@ -217,7 +218,7 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
 ):
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
     with SessionLocal() as db:
-        service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
+        service = CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
         invalid_target = _measurement_for_source_cell(
             db,
             source_id=payload["data_source_id"],
@@ -301,7 +302,7 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
         ] == origins_before
         invalid_reversal = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).reverse_action(
             action_ids[0],
             ctx=_ctx(),
@@ -309,7 +310,7 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
         )
         edit_reversal = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).reverse_action(
             action_ids[1],
             ctx=_ctx(),
@@ -370,11 +371,11 @@ def test_secondary_correction_identity_never_selects_the_first_independent_probe
             },
         }
         assert resolve_current_measurement_targets(
-            db, identities=[legacy], workspace_id=LEGACY_QUARANTINE_ID,
+            db, identities=[legacy], workspace_id=INGEST_WORKSPACE_ID,
         ) == []
         for selected in (identity, secondary):
             assert resolve_current_measurement_targets(
-                db, identities=[selected], workspace_id=LEGACY_QUARANTINE_ID,
+                db, identities=[selected], workspace_id=INGEST_WORKSPACE_ID,
             ) == [target]
 
 
@@ -395,7 +396,7 @@ def test_removed_target_column_completes_with_orphan_warning_and_audit(
         )
         action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
             [target.id],
             ctx=_ctx(),
@@ -479,7 +480,7 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
         target_id = target.id
         action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
             [target.id],
             ctx=_ctx(),
@@ -559,7 +560,7 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
         assert surviving.quality == "bad"
         reversal = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).reverse_action(
             action_id,
             ctx=_ctx(),
@@ -576,7 +577,7 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
     with SessionLocal() as db:
         remap_action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).remap_data_source_column(
             source_id,
             "pH",
@@ -615,7 +616,7 @@ def test_replay_twice_after_partial_flush_is_idempotent(
         )
         action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).edit_value(
             target.id,
             ctx=_ctx(),
@@ -698,7 +699,7 @@ def test_multi_source_action_replays_only_one_source_and_reverses_both(
         target_b_id = target_b.id
         action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
             [target_a.id, target_b.id],
             ctx=_ctx(),
@@ -732,7 +733,7 @@ def test_multi_source_action_replays_only_one_source_and_reverses_both(
 
         reversal = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).reverse_action(
             action_id,
             ctx=_ctx(),
@@ -785,7 +786,7 @@ def test_reverse_action_does_not_fallback_across_primary_source(
         unrelated_b_id = unrelated_b.id
         action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
             [missing_target.id],
             ctx=_ctx(),
@@ -799,7 +800,7 @@ def test_reverse_action_does_not_fallback_across_primary_source(
         with pytest.raises(CurationNotFoundError, match="stable correction targets"):
             CorrectionService(
                 db,
-                workspace_id=LEGACY_QUARANTINE_ID,
+                workspace_id=INGEST_WORKSPACE_ID,
             ).reverse_action(
                 action_id,
                 ctx=_ctx(),
@@ -824,7 +825,7 @@ def test_reprocess_replays_reversal_in_ledger_order(
             column_name="Glucose (g/L)",
             row_index=0,
         )
-        service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
+        service = CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
         invalid = service.mark_invalid(
             [target.id],
             ctx=_ctx(),
@@ -903,7 +904,7 @@ def test_correction_committed_before_replay_lock_is_replayed(
             )
             action = CorrectionService(
                 correction_db,
-                workspace_id=LEGACY_QUARANTINE_ID,
+                workspace_id=INGEST_WORKSPACE_ID,
             ).mark_invalid(
                 [target.id],
                 ctx=_ctx(),
@@ -992,7 +993,7 @@ def test_correction_waiting_behind_reprocess_is_refused_as_stale(
                 try:
                     CorrectionService(
                         correction_db,
-                        workspace_id=LEGACY_QUARANTINE_ID,
+                        workspace_id=INGEST_WORKSPACE_ID,
                     ).mark_invalid(
                         [stale_measurement_id],
                         ctx=_ctx(),
@@ -1010,7 +1011,7 @@ def test_correction_waiting_behind_reprocess_is_refused_as_stale(
             assert correction_finished.wait(timeout=0.25) is False
             release_commit.set()
             assert worker.result(timeout=30) == (replacement_job_id, "completed")
-            with pytest.raises(CurationNotFoundError, match=str(stale_measurement_id)):
+            with pytest.raises(CurationNotFoundError, match="Measurement selection not found"):
                 correction.result(timeout=30)
 
         with Session(engine) as verification_db:
@@ -1038,7 +1039,7 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
     with SessionLocal() as db:
         remap = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).remap_data_source_column(
             payload["data_source_id"],
             "pH",
@@ -1052,7 +1053,7 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
     with SessionLocal() as db:
         reversal = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).reverse_action(
             remap_id,
             ctx=_ctx(),
@@ -1094,11 +1095,11 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
 @pytest.mark.integration
 @pytest.mark.parametrize("failure_point", ["runtime", "handler_sql", "worker_sql"])
 def test_failed_synchronous_remap_cannot_mutate_after_response(
-    requires_postgres, client, monkeypatch, tmp_path, failure_point,
+    requires_postgres, client, monkeypatch, tmp_path, principal_factory, failure_point,
 ):
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
     source_id, run_id = UUID(payload["data_source_id"]), UUID(payload["run_id"])
-    actor = Principal(id=uuid4(), display_name="remap", principal_type="service", roles=["admin"])
+    actor = principal_factory("admin", workspace_id=INGEST_WORKSPACE_ID, display_name="remap")
     request = DataSourceColumnMetricRemapRequest(
         column_name="pH", measurement_type_code="temperature", reason="Probe identity",
     )
@@ -1175,6 +1176,7 @@ def test_failed_remap_reprocess_keeps_internal_exception_text_private(
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
     api_key = f"remap-leak-{uuid4()}"
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
+    register_ingest_principal(api_key)
     headers = {"X-Api-Key": api_key}
     source_id, run_id = payload["data_source_id"], payload["run_id"]
     leaked_path = f"/srv/fermplot/uploads/{source_id}/curation-reprocess.csv"
@@ -1215,11 +1217,11 @@ def test_failed_remap_reprocess_keeps_internal_exception_text_private(
 
 @pytest.mark.integration
 def test_concurrent_remap_requests_replay_one_action_and_revision(
-    requires_postgres, client, monkeypatch, tmp_path,
+    requires_postgres, client, monkeypatch, tmp_path, principal_factory,
 ):
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
     source_id, run_id = UUID(payload["data_source_id"]), UUID(payload["run_id"])
-    actor = Principal(id=uuid4(), display_name="remap", principal_type="service", roles=["admin"])
+    actor = principal_factory("admin", workspace_id=INGEST_WORKSPACE_ID, display_name="remap")
     request = DataSourceColumnMetricRemapRequest(
         column_name="pH", measurement_type_code="temperature", reason="Probe identity",
     )
@@ -1303,7 +1305,7 @@ def test_reversal_names_the_identity_value_it_rejects(
         )
         action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
             [target.id],
             ctx=_ctx(),
@@ -1319,7 +1321,7 @@ def test_reversal_names_the_identity_value_it_rejects(
         with pytest.raises(CurationValidationError, match="'source-7'"):
             CorrectionService(
                 db,
-                workspace_id=LEGACY_QUARANTINE_ID,
+                workspace_id=INGEST_WORKSPACE_ID,
             ).reverse_action(
                 action_id,
                 ctx=_ctx(),
@@ -1349,7 +1351,7 @@ def test_reversal_names_a_malformed_source_id_without_a_source_cell(
         )
         action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
             [target.id],
             ctx=_ctx(),
@@ -1365,7 +1367,7 @@ def test_reversal_names_a_malformed_source_id_without_a_source_cell(
         with pytest.raises(CurationValidationError, match="'source-7'"):
             CorrectionService(
                 db,
-                workspace_id=LEGACY_QUARANTINE_ID,
+                workspace_id=INGEST_WORKSPACE_ID,
             ).reverse_action(
                 action_id,
                 ctx=_ctx(),
@@ -1395,7 +1397,7 @@ def test_reversal_names_the_timestamp_it_rejects(
         )
         action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
             [target.id],
             ctx=_ctx(),
@@ -1412,7 +1414,7 @@ def test_reversal_names_the_timestamp_it_rejects(
         with pytest.raises(CurationValidationError, match="'hour 0'"):
             CorrectionService(
                 db,
-                workspace_id=LEGACY_QUARANTINE_ID,
+                workspace_id=INGEST_WORKSPACE_ID,
             ).reverse_action(
                 action_id,
                 ctx=_ctx(),
@@ -1442,7 +1444,7 @@ def test_replay_orphans_a_rejected_identity_and_records_the_value(
         )
         action = CorrectionService(
             db,
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
             [target.id],
             ctx=_ctx(),

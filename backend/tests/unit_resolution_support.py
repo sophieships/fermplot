@@ -3,12 +3,11 @@
 import hashlib
 import io
 from fractions import Fraction
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from app.api.endpoints import upload as upload_endpoint
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
     Measurement,
@@ -16,13 +15,19 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
     MetricMapping,
+    Role,
     Run,
+    ServicePrincipal,
     Unit,
+    Workspace,
+    WorkspaceMembership,
 )
 from app.workers.ingestion import IngestionWorker
 
 MICRO_SIGN = "\u00b5"
 GREEK_MU = "\u03bc"
+INGEST_WORKSPACE_ID = UUID("00000000-0000-4000-8000-0000000000aa")
+INGEST_WORKSPACE_SLUG = "ingest-tests"
 
 
 def prepare_catalog() -> None:
@@ -45,10 +50,34 @@ def prepare_catalog() -> None:
         db.commit()
 
 
+def register_ingest_principal(api_key: str, *, role: str = "admin") -> UUID:
+    """Register the API key as a service principal with one active workspace membership."""
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    with SessionLocal() as db:
+        if db.get(Workspace, INGEST_WORKSPACE_ID) is None:
+            db.add(Workspace(id=INGEST_WORKSPACE_ID, slug=INGEST_WORKSPACE_SLUG, name="Ingest Tests"))
+        if db.query(ServicePrincipal).filter_by(api_key_hash=api_key_hash).first() is None:
+            principal = ServicePrincipal(
+                id=uuid4(), name=f"ingest-{api_key_hash[:12]}", api_key_hash=api_key_hash
+            )
+            db.add(principal)
+            db.flush()
+            db.add(
+                WorkspaceMembership(
+                    id=uuid4(),
+                    workspace_id=INGEST_WORKSPACE_ID,
+                    role_id=db.query(Role.id).filter(Role.name == role).scalar(),
+                    service_principal_id=principal.id,
+                )
+            )
+        db.commit()
+    return INGEST_WORKSPACE_ID
+
+
 def create_run(name: str) -> str:
     with SessionLocal() as db:
         run = Run(
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
             name=name,
             status="completed",
             timezone="UTC",
@@ -128,4 +157,5 @@ def prepare_ingest_env(monkeypatch, tmp_path) -> str:
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
     prepare_catalog()
+    register_ingest_principal(api_key)
     return api_key

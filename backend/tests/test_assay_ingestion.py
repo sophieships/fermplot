@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.models.domain import IngestionJob, Run
+from app.models.domain import DataSource, IngestionJob, Run
 from app.services import ingestion_pipeline
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import (
@@ -21,7 +21,7 @@ from app.services.ingestion_pipeline import (
 )
 from app.services.unit_resolution import UnitResolver
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
-from tests.db_doubles import FakeLeaseDB
+from tests.db_doubles import OwnedSourceLeaseDB
 
 
 class _RecordingAssayPipeline:
@@ -46,7 +46,7 @@ def _reset_recording_pipeline():
 
 
 def test_enqueue_assay_ingestion_job_sets_assay_payload():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_assay_ingestion_job(
         db,
         file_path="/tmp/assay.csv",
@@ -63,7 +63,7 @@ def test_enqueue_assay_ingestion_job_sets_assay_payload():
 
 
 def test_worker_routes_assay_job_to_run_assay():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_assay_ingestion_job(
         db,
         file_path="/tmp/assay.csv",
@@ -544,7 +544,6 @@ def test_assay_upload_partial_failure_is_atomic(
     from app.db.database import SessionLocal
     from app.models.domain import (
         AssayResult,
-        DataSource,
         IngestionJob,
         Sample,
         UploadedFile,
@@ -615,7 +614,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-    from app.models.domain import AssayResult, DataSource, Unit, UnitAlias, UploadedFile
+    from app.models.domain import AssayResult, Unit, UnitAlias, UploadedFile
     from app.schemas.auth import Principal, WorkspaceAccess
 
     api_key = "test-assay-catalog-retry-key"

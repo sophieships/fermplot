@@ -31,7 +31,6 @@ from app.schemas.auth import Principal, WorkspaceAccess
 
 logger = logging.getLogger(__name__)
 
-DEV_PRINCIPAL_ID = UUID("00000000-0000-0000-0000-000000000000")
 AUTH_SERVICE_UNAVAILABLE_DETAIL = "Authentication service temporarily unavailable"
 PRINCIPAL_DEACTIVATED_DETAIL = "Principal deactivated"
 DEV_PERSONA_HEADER = "X-Dev-Persona"
@@ -77,30 +76,6 @@ def get_auth_mode() -> AuthMode:
     except ValueError as exc:
         valid_modes = ", ".join(auth_mode.value for auth_mode in AuthMode)
         raise RuntimeError(f"Invalid AUTH_MODE={mode!r}. Valid values: {valid_modes}.") from exc
-
-
-def workspace_enforcement_enabled() -> bool:
-    """Return whether the staged workspace authorization boundary is active."""
-    raw_value = os.getenv("WORKSPACE_ENFORCEMENT_ENABLED")
-    if raw_value in (None, ""):
-        return False
-    normalized = raw_value.lower()
-    if normalized == "true":
-        return True
-    if normalized == "false":
-        return False
-    raise RuntimeError(
-        "WORKSPACE_ENFORCEMENT_ENABLED must be 'true' or 'false'"
-    )
-
-
-def dev_persona_selection_enabled() -> bool:
-    """Return whether development requests may select seeded human personas."""
-    return (
-        os.getenv("ENV") == "development"
-        and os.getenv("AUTH_MODE") == AuthMode.DISABLED.value
-        and workspace_enforcement_enabled()
-    )
 
 
 def _verify_api_key(api_key: str) -> bool:
@@ -165,18 +140,6 @@ def _load_token_user(db: Session, user_id: UUID) -> User | None:
     return user
 
 
-def _build_dev_principal() -> Principal:
-    """Return the fixed development principal for disabled auth mode."""
-    return Principal(
-        id=DEV_PRINCIPAL_ID,
-        display_name="dev",
-        principal_type="service",
-        roles=["admin"],
-        platform_roles=["admin"],
-        registered=False,
-    )
-
-
 def _resolve_dev_persona(db: Session, request: Request) -> Principal:
     """Resolve the gated development persona selected by header or cookie."""
     persona_key = (
@@ -236,8 +199,6 @@ def _resolve_disabled_principal(db: Session, request: Request) -> Principal:
         raise RuntimeError(
             "AUTH_MODE=disabled principal resolution was reached outside ENV=development"
         )
-    if not dev_persona_selection_enabled():
-        return _build_dev_principal()
     return _resolve_dev_persona(db, request)
 
 

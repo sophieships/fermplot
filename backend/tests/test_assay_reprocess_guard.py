@@ -11,6 +11,7 @@ import pytest
 from app.api.endpoints import upload as upload_endpoint
 from app.models.domain import DataSource, IngestionJob, Run
 from app.workers.ingestion import IngestionWorker
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, register_ingest_principal
 
 ASSAY_CSV = (
     "sample_code,sample_time_hours,analyte,value,unit\n"
@@ -21,19 +22,19 @@ ASSAY_CSV = (
 
 def _api_key(monkeypatch, api_key: str) -> dict[str, str]:
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
+    register_ingest_principal(api_key)
     return {"X-Api-Key": api_key}
 
 
 def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str, csv=ASSAY_CSV):
     """Upload and ingest one assay file, returning its run and data source ids."""
     from app.db.database import SessionLocal
-    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
     with SessionLocal() as db:
         run = Run(
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
             name=run_name,
             status="completed",
             timezone="UTC",
@@ -310,7 +311,6 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     from app.db.database import SessionLocal
-    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
     from app.models.domain import AssayResult, MeasurementType, Sample
 
     headers = _api_key(monkeypatch, "legacy-timeseries-assay-key")
@@ -341,7 +341,7 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
         db.commit()
         result_id, sample_id = result.id, sample.id
         revision = db.get(Run, run_id).data_revision
-        assert db.get(Run, run_id).workspace_id == LEGACY_QUARANTINE_ID
+        assert db.get(Run, run_id).workspace_id == INGEST_WORKSPACE_ID
     response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=headers)
     assert response.status_code == 202, response.text
     with SessionLocal() as db:

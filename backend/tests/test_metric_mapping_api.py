@@ -30,6 +30,7 @@ from app.models.domain import (
 )
 from app.schemas.metric_mappings import MetricMappingUpdate
 from tests.db_doubles import FakeQuery
+from tests.identity_doubles import FakeQuery as FilteringQuery
 
 
 class FakeMappingDb:
@@ -105,8 +106,10 @@ class FakeMappingDb:
                     if raw.unit_raw
                 ]
             )
+        elif model is Run:
+            query = FilteringQuery([self.run])
         elif model is DataSource:
-            query = FakeQuery([self.data_source])
+            query = FilteringQuery([self.data_source])
         elif model is MetricMapping:
             query = FakeQuery(self.mappings)
         elif model is MeasurementType:
@@ -139,9 +142,11 @@ def _mapping_fixture():
     unit_id = uuid4()
     metric_id = uuid4()
     candidate_id = uuid4()
-    run = Run(id=run_id, name="Mapping Run", timezone="UTC")
+    workspace_id = uuid4()
+    run = Run(id=run_id, workspace_id=workspace_id, name="Mapping Run", timezone="UTC")
     data_source = DataSource(
         id=data_source_id,
+        workspace_id=workspace_id,
         run_id=run_id,
         uploaded_file_id=uploaded_file_id,
         source_type="csv_upload",
@@ -232,7 +237,7 @@ def _mapping_fixture():
     )
 
 
-def test_list_run_metric_mappings_returns_review_table_context(http_request):
+def test_list_run_metric_mappings_returns_review_table_context(http_request, principal_factory):
     fixture = _mapping_fixture()
 
     result = list_run_metric_mappings(
@@ -242,6 +247,7 @@ def test_list_run_metric_mappings_returns_review_table_context(http_request):
         resolution_method=None,
         limit=100,
         offset=0,
+        principal=principal_factory("viewer", workspace_id=fixture.run.workspace_id),
         db=fixture.db,
     )
 
@@ -266,7 +272,6 @@ def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     states = {
         "confirmed auto": (True, "auto_created"),
         "unconfirmed auto": (False, "auto_created"),
@@ -346,7 +351,7 @@ def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
         engine.dispose()
 
 
-def test_large_raw_rows_response_bounded(http_request):
+def test_large_raw_rows_response_bounded(http_request, principal_factory):
     fixture = _mapping_fixture()
     job_id = uuid4()
     fixture.db.raw_rows = [
@@ -372,6 +377,7 @@ def test_large_raw_rows_response_bounded(http_request):
         resolution_method=None,
         limit=100,
         offset=0,
+        principal=principal_factory("viewer", workspace_id=fixture.run.workspace_id),
         db=fixture.db,
     )
 
@@ -419,7 +425,11 @@ def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch, pr
             candidates=[],
             confirm=True,
         ),
-        actor=principal_factory(display_name="mapping-reviewer"),
+        actor=principal_factory(
+            "technician",
+            display_name="mapping-reviewer",
+            workspace_id=fixture.run.workspace_id,
+        ),
         db=fixture.db,
     )
 
@@ -450,7 +460,11 @@ def test_confirming_an_assumed_default_unit_stops_the_assumption(monkeypatch, pr
         request=http_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
         mapping_id=fixture.mapping.id,
         payload=MetricMappingUpdate(unit_id=fixture.unit.id),
-        actor=principal_factory(display_name="mapping-reviewer"),
+        actor=principal_factory(
+            "technician",
+            display_name="mapping-reviewer",
+            workspace_id=fixture.run.workspace_id,
+        ),
         db=fixture.db,
     )
 
@@ -476,7 +490,11 @@ def test_clearing_a_unit_records_that_none_is_supplied(monkeypatch, resolution, 
         request=http_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
         mapping_id=fixture.mapping.id,
         payload=MetricMappingUpdate(clear_unit=True),
-        actor=principal_factory(display_name="mapping-reviewer"),
+        actor=principal_factory(
+            "technician",
+            display_name="mapping-reviewer",
+            workspace_id=fixture.run.workspace_id,
+        ),
         db=fixture.db,
     )
 
@@ -505,7 +523,11 @@ def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch, princ
             confidence=100.0,
             candidates=[],
         ),
-        actor=principal_factory(display_name="mapping-reviewer"),
+        actor=principal_factory(
+            "technician",
+            display_name="mapping-reviewer",
+            workspace_id=fixture.run.workspace_id,
+        ),
         db=fixture.db,
     )
 
@@ -527,7 +549,11 @@ def test_confirm_metric_mapping_sets_persistent_confirmation(monkeypatch, princi
         request=http_request(method="POST", path=f"/api/metric-mappings/{fixture.mapping.id}/confirm"),
         mapping_id=fixture.mapping.id,
         payload=None,
-        actor=principal_factory(display_name="mapping-reviewer"),
+        actor=principal_factory(
+            "technician",
+            display_name="mapping-reviewer",
+            workspace_id=fixture.run.workspace_id,
+        ),
         db=fixture.db,
     )
 
@@ -545,7 +571,12 @@ def test_metric_mapping_routes_require_auth(client):
 
 def test_metric_mapping_route_registered_with_auth_override(api_client, principal_factory):
     fixture = _mapping_fixture()
-    test_client = api_client(principal=principal_factory(display_name="mapping-reviewer"), db=fixture.db)
+    actor = principal_factory(
+        "viewer",
+        display_name="mapping-reviewer",
+        workspace_id=fixture.run.workspace_id,
+    )
+    test_client = api_client(principal=actor, authorization=actor, db=fixture.db)
     response = test_client.get(f"/api/runs/{fixture.run.id}/metric-mappings")
 
     assert response.status_code == 200

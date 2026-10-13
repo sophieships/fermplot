@@ -240,7 +240,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_workspace_read_rows(guarded_database.database_url)
 
     with TestClient(app) as client:
@@ -486,32 +485,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
                 response.text,
             )
 
-        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-        legacy_duplicate_comparison = client.post(
-            "/api/runs/compare",
-            json={
-                "series_representation": "acquisition-v1",
-                "run_ids": [ids["sandbox_run"], ids["sandbox_run"]],
-            },
-        )
-        assert legacy_duplicate_comparison.status_code == 200
-        assert [run["id"] for run in legacy_duplicate_comparison.json()["runs"]] == [
-            ids["sandbox_run"]
-        ]
-        legacy_missing_id = str(uuid4())
-        legacy_missing_comparison = client.post(
-            "/api/runs/compare",
-            json={
-                "series_representation": "acquisition-v1",
-                "run_ids": [ids["sandbox_run"], legacy_missing_id],
-            },
-        )
-        assert legacy_missing_comparison.status_code == 404
-        assert legacy_missing_comparison.json()["detail"] == {
-            "message": "Run not found",
-            "run_ids": [legacy_missing_id],
-        }
-
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
@@ -533,7 +506,6 @@ def test_malformed_ids_answer_the_generic_not_found(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:

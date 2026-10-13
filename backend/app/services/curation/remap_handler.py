@@ -11,7 +11,6 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.auth import workspace_enforcement_enabled
 from app.models.domain import (
     AuditAction,
     CurationAction,
@@ -85,7 +84,7 @@ class RemapHandler:
         self._db = db
         self._pipeline_cls = pipeline_cls
         self._log_event = log_event_fn
-        if workspace_enforcement_enabled() and workspace_id is None:
+        if workspace_id is None:
             raise CurationValidationError("Workspace context is required for remap")
         self._workspace_id = workspace_id
 
@@ -227,10 +226,7 @@ class RemapHandler:
         job: IngestionJob | None = None,
     ) -> CurationAction:
         """Reverse a prior metric remap by replaying its recorded mapping state."""
-        if (
-            workspace_enforcement_enabled()
-            and action.workspace_id != self._workspace_id
-        ):
+        if action.workspace_id != self._workspace_id:
             raise CurationNotFoundError("CurationAction", str(action.id))
         before_mapping = cast(
             MappingSnapshot | None,
@@ -333,12 +329,10 @@ class RemapHandler:
             ) from exc
 
     def _load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
-        query = self._db.query(MetricMapping)
-        if workspace_enforcement_enabled():
-            query = query.join(
-                DataSource,
-                MetricMapping.data_source_id == DataSource.id,
-            ).filter(DataSource.workspace_id == self._workspace_id)
+        query = self._db.query(MetricMapping).join(
+            DataSource,
+            MetricMapping.data_source_id == DataSource.id,
+        ).filter(DataSource.workspace_id == self._workspace_id)
         mapping = query.filter(
             MetricMapping.id == coerce_uuid(mapping_id)
         ).first()
@@ -347,8 +341,6 @@ class RemapHandler:
         return mapping
 
     def _assert_mapping_workspace(self, mapping: MetricMapping) -> None:
-        if not workspace_enforcement_enabled():
-            return
         source = self._db.get(DataSource, mapping.data_source_id)
         if source is None or source.workspace_id != self._workspace_id:
             raise CurationNotFoundError("MetricMapping", str(mapping.id))

@@ -36,7 +36,6 @@ from app.models.domain import (
     Sample,
     UploadedFile,
 )
-from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 
 pytestmark = pytest.mark.core
@@ -160,7 +159,6 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     metric_count = _seed_catalog(guarded_database.database_url)
 
     with TestClient(app) as client:
@@ -393,7 +391,6 @@ def test_run_rename_and_archive_stay_workspace_local(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     _seed_catalog(guarded_database.database_url)
 
     engine = create_engine(guarded_database.database_url)
@@ -546,7 +543,6 @@ def test_database_rejects_workspace_snapshot_drift_before_worker_retry(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     _seed_catalog(guarded_database.database_url)
 
     engine = create_engine(guarded_database.database_url)
@@ -595,7 +591,6 @@ def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     _seed_catalog(guarded_database.database_url)
     _RetryPipeline.calls = []
     _RetryPipeline.fail = True
@@ -679,7 +674,6 @@ def test_owned_upload_reprocesses_from_its_durable_path(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     _seed_catalog(guarded_database.database_url)
 
     with TestClient(app) as client:
@@ -715,113 +709,3 @@ def test_owned_upload_reprocesses_from_its_durable_path(
     finally:
         engine.dispose()
 
-
-@pytest.mark.integration
-def test_dormant_writes_inherit_existing_workspace_owners(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-    _seed_catalog(guarded_database.database_url)
-
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            company_run = Run(
-                workspace_id=COMPANY_HISTORY_ID,
-                name="Dormant company run",
-                status="completed",
-            )
-            db.add(company_run)
-            db.commit()
-            company_run_id = str(company_run.id)
-
-        with TestClient(app) as client:
-            first = _upload(
-                client,
-                "dormant-company.csv",
-                run_id=company_run_id,
-            )
-            assert first.status_code == 202, first.text
-            payload = first.json()
-            _run_next_ingestion()
-
-            reprocessed = _upload(
-                client,
-                "dormant-company.csv",
-                run_id=company_run_id,
-                force_reprocess=True,
-            )
-            assert reprocessed.status_code == 202, reprocessed.text
-            assert reprocessed.json()["data_source_id"] == payload["data_source_id"]
-            _run_next_ingestion()
-
-            with Session(engine) as db:
-                company = _bundle(db, payload)
-                company_measurement = company["measurements"][0]
-                mapping = next(
-                    item
-                    for item in company["mappings"]
-                    if item.column_name == UNKNOWN_COLUMN
-                )
-                assert company["file"].workspace_id == COMPANY_HISTORY_ID
-                assert company["source"].workspace_id == COMPANY_HISTORY_ID
-                assert company["job"].step_details["worker"]["workspace_id"] == str(
-                    COMPANY_HISTORY_ID
-                )
-
-            curated = client.post(
-                "/api/curation/measurements/mark-suspect",
-                json={
-                    "measurement_ids": [str(company_measurement.id)],
-                    "reason": "Dormant company review",
-                },
-            )
-            assert curated.status_code == 200, curated.text
-
-            remapped = client.post(
-                f"/api/curation/metric-mappings/{mapping.id}/remap",
-                json={
-                    "measurement_type_code": "glucose",
-                    "reason": "Dormant company mapping",
-                    "confirm_mapping": True,
-                },
-            )
-            assert remapped.status_code == 200, remapped.text
-
-        with Session(engine) as db:
-            direct_job = IngestionPipeline(db).reprocess(
-                payload["data_source_id"],
-                actor="dormant-direct-service",
-            )
-            db.commit()
-            assert direct_job.step_details["workspace_id"] == str(
-                COMPANY_HISTORY_ID
-            )
-            assert {
-                measurement.workspace_id
-                for measurement in db.query(Measurement)
-                .filter(Measurement.run_id == UUID(payload["run_id"]))
-                .all()
-            } == {COMPANY_HISTORY_ID}
-
-            curation_actions = db.query(CurationAction).all()
-            assert curation_actions
-            assert {action.workspace_id for action in curation_actions} == {
-                COMPANY_HISTORY_ID
-            }
-            jobs = (
-                db.query(IngestionJob)
-                .filter(IngestionJob.data_source_id == UUID(payload["data_source_id"]))
-                .all()
-            )
-            assert jobs
-            assert {
-                job.step_details["worker"]["workspace_id"]
-                for job in jobs
-                if job.step_details and job.step_details.get("worker")
-            } == {str(COMPANY_HISTORY_ID)}
-    finally:
-        engine.dispose()

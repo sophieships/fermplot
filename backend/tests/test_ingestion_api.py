@@ -31,16 +31,21 @@ def test_ingestion_writes_refuse_a_request_without_a_session(api_client, action)
 
 
 def test_reprocess_commits_queue_state_without_opening_source_file():
+    workspace_id = uuid4()
     data_source_id = str(uuid4())
-    run = Run(id=uuid4(), name="Missing source", data_revision=0)
+    run = Run(id=uuid4(), workspace_id=workspace_id, name="Missing source", data_revision=0)
     data_source = DataSource(
-        id=uuid4(),
+        id=UUID(data_source_id),
+        workspace_id=workspace_id,
         run_id=run.id,
         source_type="csv_upload",
         source_name="missing.csv",
     )
 
     class _Query:
+        def __init__(self, result):
+            self.result = result
+
         def filter(self, *args, **kwargs):
             return self
 
@@ -48,7 +53,7 @@ def test_reprocess_commits_queue_state_without_opening_source_file():
             return self
 
         def first(self):
-            return None
+            return self.result
 
     class _FakeDB:
         committed = False
@@ -70,7 +75,7 @@ def test_reprocess_commits_queue_state_without_opening_source_file():
             self.added.append(obj)
 
         def query(self, model):
-            return _Query()
+            return _Query(data_source if model is DataSource else None)
 
         def flush(self):
             for obj in self.added:
@@ -96,6 +101,9 @@ def test_reprocess_commits_queue_state_without_opening_source_file():
             display_name="test-actor",
             principal_type="service",
             roles=["admin"],
+            active_workspace=WorkspaceAccess(
+                id=workspace_id, slug="lab", name="Lab", role="technician"
+            ),
         ),
         db=db,
     )
@@ -457,11 +465,14 @@ def test_list_ingestions_filters_by_since_and_status(workspace_enforcement):
 
 @pytest.mark.parametrize("error_type", [RuntimeError, IntegrityError])
 def test_reprocess_queue_failure_exposes_only_coded_correlated_message(monkeypatch, caplog, error_type):
-    source = DataSource(id=uuid4(), run_id=uuid4(), source_kind="timeseries")
-    run = Run(id=source.run_id, name="run")
+    workspace = WorkspaceAccess(id=uuid4(), slug="lab", name="Lab", role="technician")
+    source = DataSource(
+        id=uuid4(), workspace_id=workspace.id, run_id=uuid4(), source_kind="timeseries"
+    )
+    run = Run(id=source.run_id, workspace_id=workspace.id, name="run")
     db = MagicMock()
     db.get.side_effect = lambda model, key: source if model is DataSource else run
-    db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
+    db.query.return_value.filter.return_value.filter.return_value.first.return_value = source
     private_message = "private_constraint /srv/private.csv driver password parameter"
     error = (IntegrityError("INSERT private_table", {}, Exception(private_message))
              if error_type is IntegrityError else RuntimeError(private_message))
@@ -470,7 +481,13 @@ def test_reprocess_queue_failure_exposes_only_coded_correlated_message(monkeypat
     with pytest.raises(HTTPException) as caught:
         inspect.unwrap(reprocess_data_source)(
             request=SimpleNamespace(), data_source_id=str(source.id),
-            actor=Principal(id=uuid4(), display_name="actor", principal_type="service", roles=["admin"]),
+            actor=Principal(
+                id=uuid4(),
+                display_name="actor",
+                principal_type="service",
+                roles=["admin"],
+                active_workspace=workspace,
+            ),
             db=db,
         )
     assert caught.value.status_code == 500

@@ -102,7 +102,7 @@ def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch, principal_
             end_time_hours=36.0,
             metadata={"feed": "glucose"},
         ),
-        actor=principal_factory(),
+        actor=principal_factory("technician", workspace_id=run.workspace_id),
         db=db,
     )
 
@@ -132,7 +132,7 @@ def test_list_run_phases_returns_intervals_in_run_scope(principal_factory, http_
     result = runs.list_run_phases(
         request=http_request(path=f"/api/runs/{run.id}/phases"),
         run_id=run.id,
-        actor=principal_factory(),
+        actor=principal_factory("viewer", workspace_id=run.workspace_id),
         db=db,
     )
 
@@ -169,7 +169,7 @@ def test_update_run_phase_hides_foreign_event_existence(
             run_id=run.id,
             phase_id=phase.id,
             phase_update=ProcessPhaseUpdate(start_event_id=event.id),
-            actor=principal_factory(),
+            actor=principal_factory("technician", workspace_id=run.workspace_id),
             db=db,
         )
 
@@ -203,7 +203,7 @@ def test_update_run_phase_audits_description_and_metadata(monkeypatch, principal
             description="new note",
             metadata={"operator": "b"},
         ),
-        actor=principal_factory(),
+        actor=principal_factory("technician", workspace_id=run.workspace_id),
         db=db,
     )
 
