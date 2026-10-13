@@ -10,6 +10,7 @@ import type { UnitReconciliation } from '@/features/comparison/hooks/use-compari
 import {
   type CohortPanel,
   cohortCoordinateDomain,
+  cohortHoverRows,
   cohortPanelFootnote,
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
@@ -26,7 +27,6 @@ import {
   usePanelFailures,
 } from '@/features/runs/components/metric-panel-boundary';
 import { countLabel, pluralize } from '@/lib/count-label';
-import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 
 // Container query, not viewport. The stop is under the design's 920px content width
@@ -140,25 +140,7 @@ export function CohortPanelGrid({
   const rows: MetricHoverRow[] =
     hovered === null || cursorHours === null
       ? []
-      : hovered.series.map((entry) => {
-          const match = nearestTemporalObservation(
-            entry.samples,
-            cursorHours,
-            entry.toleranceHours,
-            (sample) => sample.hours
-          );
-          const sample = match.observation;
-          return {
-            code: entry.seriesId,
-            name: entry.seriesName,
-            unit: hovered.unit,
-            value: match.withinTolerance ? (sample?.value ?? null) : null,
-            observationHours: match.observationHours,
-            nearby: match.withinTolerance,
-            slot: entry.slot,
-            quality: match.withinTolerance ? sample?.quality : undefined,
-          };
-        });
+      : cohortHoverRows(hovered, cursorHours, (entry) => entry.seriesName);
 
   return (
     <div className="@container">
