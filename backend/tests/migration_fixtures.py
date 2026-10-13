@@ -26,6 +26,17 @@ def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _prepared_target(guarded_database, suffix: str, revision: str):
+    """Reset a sibling database named by `suffix` and upgrade it to `revision`."""
+    target = guarded_database.for_sibling_database(
+        f"{guarded_database.target.database}_{suffix}"
+    )
+    reset_test_database(target)
+    previous = _alembic(target, "upgrade", revision)
+    assert previous.returncode == 0, previous.stderr
+    return target
+
+
 DIGEST = "a" * 64
 
 

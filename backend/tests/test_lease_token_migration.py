@@ -7,8 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.db.test_database import reset_test_database
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, _prepared_target
 
 PREVIOUS_REVISION = "unit_resolution_20260904_01"
 LEASE_REVISION = "lease_token_20260904_01"
@@ -36,16 +35,6 @@ VALUES
     (:id, :data_source_id, :status, :completed_at, :updated_at,
      :lease_owner, :lease_expires_at, :heartbeat_at, :claimed_at)
 """
-
-
-def _prepared_target(guarded_database, suffix: str):
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_{suffix}"
-    )
-    reset_test_database(target)
-    previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
-    assert previous.returncode == 0, previous.stderr
-    return target
 
 
 def _seed_job(connection, label: str, **overrides) -> str:
@@ -90,7 +79,7 @@ def _job_row(connection, job_id: str) -> dict[str, object]:
 
 @pytest.mark.integration
 def test_upgrade_leaves_every_existing_job_in_a_legal_lifecycle_state(guarded_database):
-    target = _prepared_target(guarded_database, "lease_token_cleanup")
+    target = _prepared_target(guarded_database, "lease_token_cleanup", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
         with engine.begin() as connection:
