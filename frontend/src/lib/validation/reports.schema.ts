@@ -15,9 +15,9 @@ import {
  * every field is read from it and nothing is recovered from a current artifact.
  */
 export const PUBLICATION_ITEM_MAX = 24;
-const CHART_PANEL_MAX = 24;
-const RETAINED_POINT_MAX = 96_000;
-const PAYLOAD_BYTES_MAX = 16 * 1024 * 1024;
+export const CHART_PANEL_MAX = 24;
+export const RETAINED_POINT_MAX = 96_000;
+export const PAYLOAD_BYTES_MAX = 16 * 1024 * 1024;
 export const PUBLICATION_PAGE_DEFAULT = 25;
 const PUBLICATION_RENDERER_PROFILE = 'publication-v1';
 export const PUBLICATION_RENDER_OPTIONS = {
