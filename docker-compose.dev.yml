@@ -32,7 +32,6 @@ services:
       - DEBUG=1
       - ENV=development
       - AUTH_MODE=disabled
-      - WORKSPACE_ENFORCEMENT_ENABLED=true
       - DEV_DATA_PROFILE=minimal
       - REPAIR_APP_DB_ROLE=1
       - SYNC_DEV_VENV=1
@@ -58,7 +57,6 @@ services:
       - fermplot_storage:/app/storage
     environment:
       - ENV=development
-      - WORKSPACE_ENFORCEMENT_ENABLED=true
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
     restart: unless-stopped
 
@@ -74,7 +72,6 @@ services:
       - fermplot_storage:/app/storage
     environment:
       - ENV=development
-      - WORKSPACE_ENFORCEMENT_ENABLED=true
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
     restart: unless-stopped
 
@@ -84,7 +81,6 @@ services:
       target: development
     environment:
       - ENV=development
-      - WORKSPACE_ENFORCEMENT_ENABLED=true
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
     restart: unless-stopped
 

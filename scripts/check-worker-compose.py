@@ -154,9 +154,6 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
         assert export["tmpfs"] == ["/tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777"]
         assert not export.get("volumes")
         assert export["restart"] == "unless-stopped"
-        assert _environment(export)["WORKSPACE_ENFORCEMENT_ENABLED"] == (
-            _environment(backend)["WORKSPACE_ENFORCEMENT_ENABLED"]
-        )
     shared = verify_shared_storage(config)
     if not production:
         return f"Development compose workers verified: storage parent={shared}."

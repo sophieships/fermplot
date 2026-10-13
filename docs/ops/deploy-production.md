@@ -304,7 +304,6 @@ JWT_SECRET=<openssl rand -base64 48>
 COMPOSE_PROJECT_NAME=fermplot-alpha
 PUBLIC_APP_URL=https://alpha.fermplot.com
 ALLOWED_ORIGINS=https://alpha.fermplot.com
-WORKSPACE_ENFORCEMENT_ENABLED=true
 IMAGE_TAG=sha-<short>
 DEMO_USER_EMAIL=demo@fermplot.com
 EMAIL_BACKEND=ses

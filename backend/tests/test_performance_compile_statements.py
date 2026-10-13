@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -67,20 +66,6 @@ def test_raw_job_read_shape_is_the_ingestion_read():
 
     assert "FROM measurements_raw" in statement.sql
     assert statement.identifier_parameters == ("job_id_1",)
-
-
-def test_compiling_restores_the_ambient_enforcement_setting(monkeypatch):
-    monkeypatch.delenv("WORKSPACE_ENFORCEMENT_ENABLED", raising=False)
-
-    compile_shape("dense-run", _options())
-
-    assert "WORKSPACE_ENFORCEMENT_ENABLED" not in os.environ
-
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-
-    compile_shape("dense-run", _options())
-
-    assert os.environ["WORKSPACE_ENFORCEMENT_ENABLED"] == "false"
 
 
 @pytest.mark.parametrize("shape", SHAPES)

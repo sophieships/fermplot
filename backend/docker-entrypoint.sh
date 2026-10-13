@@ -1,19 +1,6 @@
 #!/usr/bin/env sh
 set -e
 
-case "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" in
-  [Tt][Rr][Uu][Ee])
-    WORKSPACE_ENFORCEMENT_ACTIVE=1
-    ;;
-  [Ff][Aa][Ll][Ss][Ee]|"")
-    WORKSPACE_ENFORCEMENT_ACTIVE=0
-    ;;
-  *)
-    echo "WORKSPACE_ENFORCEMENT_ENABLED must be 'true' or 'false'" >&2
-    exit 1
-    ;;
-esac
-
 case "${DEV_DATA_PROFILE-none}" in
   none|minimal|demo|scale)
     DEV_DATA_PROFILE_ACTIVE="${DEV_DATA_PROFILE-none}"
@@ -25,8 +12,8 @@ case "${DEV_DATA_PROFILE-none}" in
 esac
 
 if [ "$DEV_DATA_PROFILE_ACTIVE" != "none" ]; then
-  if [ "${ENV:-production}" != "development" ] || [ "$WORKSPACE_ENFORCEMENT_ACTIVE" != "1" ]; then
-    echo "DEV_DATA_PROFILE=$DEV_DATA_PROFILE_ACTIVE requires development workspace enforcement." >&2
+  if [ "${ENV:-production}" != "development" ]; then
+    echo "DEV_DATA_PROFILE=$DEV_DATA_PROFILE_ACTIVE requires ENV=development." >&2
     exit 1
   fi
   if [ -z "${MIGRATION_DATABASE_URL:-}" ]; then
@@ -65,23 +52,16 @@ print(parsed.username or "")
 PY
 )"
     if [ "$DB_USER" = "fermplot_app" ]; then
-      echo "Skipping Alembic migrations: DATABASE_URL uses fermplot_app."
-      echo "Set MIGRATION_DATABASE_URL to run migrations with owner role."
-      if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
-        echo "Workspace enforcement requires MIGRATION_DATABASE_URL." >&2
-        exit 1
-      fi
+      echo "DATABASE_URL uses fermplot_app; set MIGRATION_DATABASE_URL to run migrations with the owner role." >&2
+      exit 1
     else
       echo "Running Alembic migrations with DATABASE_URL..."
       python -m alembic upgrade head
     fi
   fi
 else
-  echo "Alembic not found; skipping migrations"
-  if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
-    echo "Workspace enforcement requires Alembic migrations." >&2
-    exit 1
-  fi
+  echo "Alembic not found; migrations cannot run." >&2
+  exit 1
 fi
 
 if [ "${REPAIR_APP_DB_ROLE:-0}" = "1" ] && [ -n "$MIGRATION_DATABASE_URL" ] && [ -n "$DATABASE_URL" ]; then
@@ -102,36 +82,34 @@ else
   python -m app.db.seeds.runner metrics
 fi
 
-if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
-  echo "Validating workspace enforcement schema through DATABASE_URL..."
-  python -m app.db.workspace_readiness
-  # Identity seeding is development-only on purpose. A production database gets
-  # its first administrator from an explicit operator command that must never run
-  # unattended: python -m app.db.bootstrap_admin
-  if [ "${ENV:-production}" = "development" ]; then
-    echo "Ensuring deterministic development personas..."
-    python -m app.db.seeds.runner development
+echo "Validating workspace enforcement schema through DATABASE_URL..."
+python -m app.db.workspace_readiness
+# Identity seeding is development-only on purpose. A production database gets
+# its first administrator from an explicit operator command that must never run
+# unattended: python -m app.db.bootstrap_admin
+if [ "${ENV:-production}" = "development" ]; then
+  echo "Ensuring deterministic development personas..."
+  python -m app.db.seeds.runner development
 
-    if [ "$DEV_DATA_PROFILE_ACTIVE" != "none" ]; then
-      echo "Ensuring Development Sandbox demo data..."
-      python -m scripts.synth_data.demo_data bootstrap \
-        --profile sandbox \
-        --workspace development-sandbox \
-        --actor local-docker-startup
-    fi
-    if [ "$DEV_DATA_PROFILE_ACTIVE" = "demo" ]; then
-      echo "Ensuring Fictional Company History preview data..."
-      python -m scripts.synth_data.demo_data bootstrap \
-        --profile company-preview \
-        --workspace fictional-company-history \
-        --actor local-docker-startup
-    elif [ "$DEV_DATA_PROFILE_ACTIVE" = "scale" ]; then
-      echo "Ensuring Fictional Company History scale data..."
-      python -m scripts.synth_data.demo_data bootstrap \
-        --profile company-full \
-        --workspace fictional-company-history \
-        --actor local-docker-startup
-    fi
+  if [ "$DEV_DATA_PROFILE_ACTIVE" != "none" ]; then
+    echo "Ensuring Development Sandbox demo data..."
+    python -m scripts.synth_data.demo_data bootstrap \
+      --profile sandbox \
+      --workspace development-sandbox \
+      --actor local-docker-startup
+  fi
+  if [ "$DEV_DATA_PROFILE_ACTIVE" = "demo" ]; then
+    echo "Ensuring Fictional Company History preview data..."
+    python -m scripts.synth_data.demo_data bootstrap \
+      --profile company-preview \
+      --workspace fictional-company-history \
+      --actor local-docker-startup
+  elif [ "$DEV_DATA_PROFILE_ACTIVE" = "scale" ]; then
+    echo "Ensuring Fictional Company History scale data..."
+    python -m scripts.synth_data.demo_data bootstrap \
+      --profile company-full \
+      --workspace fictional-company-history \
+      --actor local-docker-startup
   fi
 fi
 

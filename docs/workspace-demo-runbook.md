@@ -183,7 +183,6 @@ The local selector is available only when all of these are true:
 ```dotenv
 ENV=development
 AUTH_MODE=disabled
-WORKSPACE_ENFORCEMENT_ENABLED=true
 NEXT_PUBLIC_AUTH_MODE=disabled
 NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED=true
 ```

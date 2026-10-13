@@ -211,7 +211,7 @@ sanitized performance records visible without changing product logging:
 cd backend
 TEST_DATABASE_URL='<guarded disposable URL>' \
 TEST_MIGRATION_DATABASE_URL='<same guarded disposable URL>' \
-ENV=development AUTH_MODE=disabled WORKSPACE_ENFORCEMENT_ENABLED=true \
+ENV=development AUTH_MODE=disabled \
 PERFORMANCE_TIMING_ENABLED=true RATE_LIMIT_DATA='100/minute' \
 PGOPTIONS='-c random_page_cost=1.1' UV_NO_SYNC=1 \
 uv run python -m app.db.test_database run -- \
