@@ -22,30 +22,17 @@ from app.services.password_reset import (
     issue_password_reset,
     resolve_password_reset,
 )
-from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
+from tests.identity_doubles import FakeIdentityDB, ROLE_IDS, make_user
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 
 PASSWORD = "a-perfectly-good-password"
 SENT = "app.core.mail.send_email"
-
-
-def _user(
-    email: str = "ada@example.com",
-    password_hash: str | None = "$argon2id$stored",
-    is_active: bool = True,
-) -> User:
-    return User(
-        id=uuid4(),
-        email=email,
-        display_name="Ada Lovelace",
-        password_hash=password_hash,
-        is_active=is_active,
-    )
+STORED_HASH = "$argon2id$stored"
 
 
 def test_issue_password_reset_binds_the_current_credential_for_an_hour():
-    user = _user()
+    user = make_user(password_hash=STORED_HASH)
 
     issued = issue_password_reset(user)
 
@@ -59,7 +46,7 @@ def test_issue_password_reset_binds_the_current_credential_for_an_hour():
 
 @pytest.mark.parametrize("state", ["used", "inactive", "unknown", "invite", "expired"])
 def test_resolve_password_reset_refuses_an_unusable_link(state):
-    user = _user(is_active=state != "inactive")
+    user = make_user(password_hash=STORED_HASH, is_active=state != "inactive")
     token = issue_password_reset(user).token
     if state == "used":
         user.password_hash = hash_password(PASSWORD)
@@ -72,7 +59,7 @@ def test_resolve_password_reset_refuses_an_unusable_link(state):
 
 
 def test_issue_password_reset_works_for_an_account_without_a_password():
-    user = _user(password_hash=None)
+    user = make_user()
 
     issued = issue_password_reset(user)
 
@@ -80,7 +67,7 @@ def test_issue_password_reset_works_for_an_account_without_a_password():
 
 
 def test_forgot_password_mails_a_link_to_a_known_active_account(api_client):
-    user = _user()
+    user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
 
     with patch(SENT, return_value=True) as send:
@@ -101,7 +88,7 @@ def test_forgot_password_mails_a_link_to_a_known_active_account(api_client):
     "users",
     [
         pytest.param([], id="unknown address"),
-        pytest.param([_user(is_active=False)], id="deactivated account"),
+        pytest.param([make_user(password_hash=STORED_HASH, is_active=False)], id="deactivated account"),
     ],
 )
 def test_forgot_password_answers_202_and_sends_nothing_for_unusable_addresses(
@@ -136,7 +123,7 @@ def test_forgot_password_refuses_a_malformed_body(api_client, payload: dict):
 
 
 def test_forgot_password_refuses_a_cross_origin_browser_request(api_client):
-    client = api_client(db=FakeIdentityDB(users=[_user()]))
+    client = api_client(db=FakeIdentityDB(users=[make_user(password_hash=STORED_HASH)]))
 
     response = client.post(
         "/api/auth/forgot-password",
@@ -149,7 +136,7 @@ def test_forgot_password_refuses_a_cross_origin_browser_request(api_client):
 
 
 def test_get_password_reset_previews_the_account(api_client):
-    user = _user()
+    user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)
 
@@ -160,7 +147,7 @@ def test_get_password_reset_previews_the_account(api_client):
 
 
 def test_get_password_reset_refuses_a_bad_token(api_client):
-    user = _user()
+    user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
     invite = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
 
@@ -171,7 +158,7 @@ def test_get_password_reset_refuses_a_bad_token(api_client):
 
 
 def test_reset_password_sets_the_password_and_signs_in(api_client):
-    user = _user()
+    user = make_user(password_hash=STORED_HASH)
     workspace = Workspace(id=uuid4(), slug="lab", name="Lab", status="active")
     db = FakeIdentityDB(
         users=[user],
@@ -227,7 +214,7 @@ def test_reset_password_sets_the_password_and_signs_in(api_client):
 
 
 def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(api_client):
-    user = _user()
+    user = make_user(password_hash=STORED_HASH)
     db = FakeIdentityDB(users=[user])
     client = api_client(db=db)
     reset = issue_password_reset(user)
@@ -244,7 +231,7 @@ def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(api_cl
 
 
 def test_reset_password_refuses_an_expired_token(api_client):
-    user = _user()
+    user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
     token = issue_password_reset_token(
         user.id,
@@ -260,7 +247,7 @@ def test_reset_password_refuses_an_expired_token(api_client):
 
 
 def test_reset_password_refuses_a_cross_origin_browser_request(api_client):
-    user = _user()
+    user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)
 
@@ -277,7 +264,7 @@ def test_reset_password_refuses_a_cross_origin_browser_request(api_client):
 def test_password_reset_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("API_KEY_HASH", "0" * 64)
-    user = _user()
+    user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)
 

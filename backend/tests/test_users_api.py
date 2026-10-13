@@ -24,7 +24,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.schemas.auth import Principal
-from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
+from tests.identity_doubles import FakeIdentityDB, ROLE_IDS, make_user
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 
@@ -33,16 +33,6 @@ ADMIN_PASSWORD = "administrator-set-password"
 
 def _workspace(slug: str = "lab") -> Workspace:
     return Workspace(id=uuid4(), slug=slug, name=slug.title(), status="active")
-
-
-def _user(email: str = "member@example.com", is_active: bool = True) -> User:
-    return User(
-        id=uuid4(),
-        email=email,
-        display_name="Existing Member",
-        password_hash=None,
-        is_active=is_active,
-    )
 
 
 def _principal(platform_roles: list[str], registered: bool = True) -> Principal:
@@ -70,7 +60,7 @@ def _as_admin(db: FakeIdentityDB) -> None:
 
 def test_list_users_reports_roles_and_memberships(users_client: TestClient):
     workspace = _workspace()
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(
         users=[user],
         user_roles=[UserRole(user_id=user.id, role_id=ROLE_IDS["scientist"])],
@@ -108,7 +98,7 @@ def test_list_users_reports_roles_and_memberships(users_client: TestClient):
 
 def test_no_user_response_ever_carries_the_password_hash(users_client: TestClient):
     workspace = _workspace()
-    user = _user()
+    user = make_user()
     user.password_hash = "$argon2id$v=19$m=65536,t=3,p=4$stored-hash"
     db = FakeIdentityDB(users=[user], workspaces=[workspace])
     _as_admin(db)
@@ -186,7 +176,7 @@ def test_a_created_user_can_immediately_sign_in(users_client: TestClient):
 
 
 def test_create_user_rejects_a_duplicate_email(users_client: TestClient):
-    existing = _user("taken@example.com")
+    existing = make_user("taken@example.com")
     db = FakeIdentityDB(users=[existing])
     _as_admin(db)
 
@@ -234,7 +224,7 @@ def test_create_user_rejects_a_request_it_cannot_apply(
 
 
 def test_patch_sets_a_new_password(users_client: TestClient):
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
 
@@ -249,7 +239,7 @@ def test_patch_sets_a_new_password(users_client: TestClient):
 
 
 def test_patch_deactivates_without_touching_other_fields(users_client: TestClient):
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
 
@@ -257,7 +247,7 @@ def test_patch_deactivates_without_touching_other_fields(users_client: TestClien
 
     assert response.status_code == 200
     assert response.json()["is_active"] is False
-    assert user.display_name == "Existing Member"
+    assert user.display_name == "Ada Lovelace"
     assert user.password_hash is None
 
 
@@ -273,14 +263,14 @@ def test_patch_deactivates_without_touching_other_fields(users_client: TestClien
     ],
 )
 def test_patch_rejects_an_update_it_cannot_apply(users_client: TestClient, body: dict):
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
 
     response = users_client.patch(f"/api/users/{user.id}", json=body)
 
     assert response.status_code == 422
-    assert user.display_name == "Existing Member"
+    assert user.display_name == "Ada Lovelace"
     assert user.password_hash is None
     assert db.committed == 0
 
@@ -296,7 +286,7 @@ def test_patch_reports_an_unknown_user(users_client: TestClient):
 
 def test_assign_membership_grants_workspace_access(users_client: TestClient):
     workspace = _workspace()
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user], workspaces=[workspace])
     _as_admin(db)
 
@@ -319,7 +309,7 @@ def test_assign_membership_grants_workspace_access(users_client: TestClient):
 
 def test_assign_membership_shows_up_in_that_users_auth_me(users_client: TestClient):
     workspace = _workspace()
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user], workspaces=[workspace])
     _as_admin(db)
     granted = users_client.post(
@@ -350,7 +340,7 @@ def test_assign_membership_shows_up_in_that_users_auth_me(users_client: TestClie
 
 def test_assign_membership_reactivates_a_revoked_row(users_client: TestClient):
     workspace = _workspace()
-    user = _user()
+    user = make_user()
     revoked = WorkspaceMembership(
         id=uuid4(),
         workspace_id=workspace.id,
@@ -373,7 +363,7 @@ def test_assign_membership_reactivates_a_revoked_row(users_client: TestClient):
 
 
 def test_assign_membership_reports_an_unknown_workspace(users_client: TestClient):
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
 
@@ -389,7 +379,7 @@ def test_assign_membership_reports_an_unknown_workspace(users_client: TestClient
 
 def test_assign_membership_rejects_a_role_outside_the_ladder(users_client: TestClient):
     workspace = _workspace()
-    user = _user()
+    user = make_user()
     _as_admin(FakeIdentityDB(users=[user], workspaces=[workspace]))
 
     response = users_client.post(
@@ -402,7 +392,7 @@ def test_assign_membership_rejects_a_role_outside_the_ladder(users_client: TestC
 
 def test_revoke_membership_deactivates_rather_than_deleting(users_client: TestClient):
     workspace = _workspace()
-    user = _user()
+    user = make_user()
     membership = WorkspaceMembership(
         id=uuid4(),
         workspace_id=workspace.id,
@@ -423,7 +413,7 @@ def test_revoke_membership_deactivates_rather_than_deleting(users_client: TestCl
 
 def test_revoke_membership_reports_a_missing_grant(users_client: TestClient):
     workspace = _workspace()
-    user = _user()
+    user = make_user()
     _as_admin(FakeIdentityDB(users=[user], workspaces=[workspace]))
 
     response = users_client.delete(f"/api/users/{user.id}/memberships/{workspace.id}")
@@ -518,7 +508,7 @@ def test_a_rejected_non_secret_field_is_still_echoed_back(users_client: TestClie
 @pytest.fixture
 def two_accounts():
     """Two users in two workspaces: with one row, a dropped `user_id` filter is invisible."""
-    alice, bob = _user("alice@example.com"), _user("bob@example.com")
+    alice, bob = make_user("alice@example.com"), make_user("bob@example.com")
     lab, annex = _workspace("lab"), _workspace("annex")
     db = FakeIdentityDB(
         users=[alice, bob],
@@ -671,7 +661,7 @@ def test_deactivating_an_account_is_recorded(
     users_client: TestClient,
     caplog: pytest.LogCaptureFixture,
 ):
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
 
@@ -699,8 +689,8 @@ def _live_session(user_id) -> UserSession:
 
 
 def test_setting_a_password_revokes_every_live_session(users_client: TestClient):
-    user = _user()
-    other = _user("other@example.com")
+    user = make_user()
+    other = make_user("other@example.com")
     mine, mine_too, theirs = _live_session(user.id), _live_session(user.id), _live_session(other.id)
     already = UserSession(
         id=uuid4(),
@@ -723,7 +713,7 @@ def test_setting_a_password_revokes_every_live_session(users_client: TestClient)
 
 
 def test_deactivating_an_account_revokes_its_sessions(users_client: TestClient):
-    user = _user()
+    user = make_user()
     session = _live_session(user.id)
     db = FakeIdentityDB(users=[user])
     db.tables[UserSession] = [session]
@@ -736,7 +726,7 @@ def test_deactivating_an_account_revokes_its_sessions(users_client: TestClient):
 
 
 def test_renaming_an_account_leaves_its_sessions_alone(users_client: TestClient):
-    user = _user()
+    user = make_user()
     session = _live_session(user.id)
     db = FakeIdentityDB(users=[user])
     db.tables[UserSession] = [session]
@@ -777,7 +767,7 @@ def test_creating_an_account_is_recorded_in_the_audit_chain(users_client: TestCl
 
 
 def test_membership_changes_are_recorded_in_the_audit_chain(users_client: TestClient):
-    user = _user()
+    user = make_user()
     workspace = _workspace()
     db = FakeIdentityDB(users=[user], workspaces=[workspace])
     _as_admin(db)
@@ -827,7 +817,7 @@ def test_assign_membership_reports_a_role_the_database_does_not_have(
     users_client: TestClient,
 ):
     workspace = _workspace()
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user], workspaces=[workspace], roles=[])
     _as_admin(db)
 
@@ -973,7 +963,7 @@ def test_the_write_surface_against_a_real_database(
 )
 def test_no_validation_error_echoes_a_password(users_client: TestClient, body: dict):
     """A model-level validator reports `loc == ("body",)`, which field-path redaction misses."""
-    user = _user()
+    user = make_user()
     _as_admin(FakeIdentityDB(users=[user]))
 
     response = users_client.patch(f"/api/users/{user.id}", json=body)
@@ -1041,7 +1031,7 @@ def test_an_inactive_membership_or_workspace_grants_no_access(
 ):
     workspace = _workspace()
     workspace.status = workspace_status
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(
         users=[user],
         workspaces=[workspace],
@@ -1134,9 +1124,9 @@ def test_any_other_integrity_violation_is_re_raised(constraint):
 
 @pytest.mark.parametrize("other_admin", ["absent", "passwordless", "inactive", "workspace_only", "ready"])
 def test_deactivation_preserves_an_administrator_who_can_sign_in(users_client, other_admin):
-    user = _user("last-admin@example.com")
+    user = make_user("last-admin@example.com")
     user.password_hash = "$argon2id$existing"
-    other = _user("other-admin@example.com", is_active=other_admin != "inactive")
+    other = make_user("other-admin@example.com", is_active=other_admin != "inactive")
     other.password_hash = None if other_admin == "passwordless" else "$argon2id$other"
     grants = [UserRole(user_id=user.id, role_id=ROLE_IDS["admin"])]
     if other_admin not in {"absent", "workspace_only"}:
@@ -1168,7 +1158,7 @@ def test_deactivation_preserves_an_administrator_who_can_sign_in(users_client, o
         assert response.json()["detail"]["code"] == "last_platform_admin"
         assert "with a password" in response.json()["detail"]["message"]
         assert user.is_active is True
-        assert user.display_name == "Existing Member"
+        assert user.display_name == "Ada Lovelace"
         assert user.password_hash == "$argon2id$existing"
         assert family.revoked_at is None
         assert db.committed == 0

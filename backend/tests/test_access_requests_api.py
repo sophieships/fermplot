@@ -35,7 +35,7 @@ from app.services.access_requests import (
     resolve_invite,
     submit_access_request,
 )
-from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
+from tests.identity_doubles import FakeIdentityDB, ROLE_IDS, make_user
 from tests.test_users_api import _principal
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
@@ -58,16 +58,6 @@ def _request(
         reason="Evaluating for our lab",
         status=status,
         created_at=created_at or datetime.now(UTC),
-    )
-
-
-def _user(email: str = "ada@example.com", password_hash: str | None = None) -> User:
-    return User(
-        id=uuid4(),
-        email=email,
-        display_name="Ada Lovelace",
-        password_hash=password_hash,
-        is_active=True,
     )
 
 
@@ -122,7 +112,7 @@ def test_request_access_for_a_pending_address_is_a_silent_no_op(api_client):
 
 
 def test_request_access_for_an_existing_account_is_a_silent_no_op(api_client):
-    db = FakeIdentityDB(users=[_user()])
+    db = FakeIdentityDB(users=[make_user()])
     client = api_client(db=db)
 
     with patch(SENT, return_value=True) as send:
@@ -454,7 +444,7 @@ def test_approve_refuses_a_request_already_decided(api_client):
 
 def test_approve_refuses_when_the_address_gained_an_account(api_client):
     pending = _request()
-    db = FakeIdentityDB(users=[_user()], access_requests=[pending])
+    db = FakeIdentityDB(users=[make_user()], access_requests=[pending])
     client = api_client(db=db, principal=_principal(["admin"]))
 
     response = client.post(f"/api/access-requests/{pending.id}/approve")
@@ -591,7 +581,7 @@ def test_decline_refuses_a_request_already_decided(api_client):
 
 
 def test_invite_round_trip_resolves_the_account():
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user])
 
     invite = issue_invite(user)
@@ -601,7 +591,7 @@ def test_invite_round_trip_resolves_the_account():
 
 
 def test_invite_is_refused_for_an_inactive_or_unknown_account():
-    user = _user()
+    user = make_user()
     invite = issue_invite(user)
 
     with pytest.raises(InvalidInviteError):
@@ -612,13 +602,13 @@ def test_invite_is_refused_for_an_inactive_or_unknown_account():
 
 
 def test_invite_is_refused_when_not_an_invite():
-    user = _user()
+    user = make_user()
     with pytest.raises(InvalidInviteError):
         resolve_invite(FakeIdentityDB(users=[user]), issue_access_token(user.id))
 
 
 def test_get_invite_previews_the_account(api_client):
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user])
     client = api_client(db=db)
     invite = issue_invite(user)
@@ -630,7 +620,7 @@ def test_get_invite_previews_the_account(api_client):
 
 
 def test_get_invite_refuses_a_bad_token(api_client):
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user])
     client = api_client(db=db)
     expired = issue_invite_token(
@@ -646,7 +636,7 @@ def test_get_invite_refuses_a_bad_token(api_client):
 
 
 def test_accept_invite_sets_the_password_and_signs_in(api_client):
-    user = _user()
+    user = make_user()
     workspace = _workspace("lab")
     db = FakeIdentityDB(
         users=[user],
@@ -697,7 +687,7 @@ def test_accept_invite_sets_the_password_and_signs_in(api_client):
 
 
 def test_accept_invite_starts_a_session_and_closes_any_older_one(api_client):
-    user = _user()
+    user = make_user()
     stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
     db = FakeIdentityDB(users=[user])
     db.tables[UserSession] = [stale]
@@ -720,7 +710,7 @@ def test_accept_invite_starts_a_session_and_closes_any_older_one(api_client):
 
 
 def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(api_client):
-    user = _user()
+    user = make_user()
     db = FakeIdentityDB(users=[user])
     client = api_client(db=db)
     invite = issue_invite(user)
@@ -738,7 +728,7 @@ def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(api_c
 
 
 def test_accept_invite_refuses_a_used_token(api_client):
-    user = _user(password_hash="$argon2id$already-set")
+    user = make_user(password_hash="$argon2id$already-set")
     db = FakeIdentityDB(users=[user])
     client = api_client(db=db)
     stale = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
@@ -756,7 +746,7 @@ def test_accept_invite_refuses_a_used_token(api_client):
 def test_invite_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("API_KEY_HASH", "0" * 64)
-    user = _user()
+    user = make_user()
     client = api_client(db=FakeIdentityDB(users=[user]))
     invite = issue_invite(user)
 
@@ -770,7 +760,7 @@ def test_invite_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyP
 
 
 def test_users_invite_reissues_and_mails_a_link(api_client):
-    user = _user(password_hash="$argon2id$already-set")
+    user = make_user(password_hash="$argon2id$already-set")
     db = FakeIdentityDB(users=[user])
     client = api_client(db=db, principal=_principal(["admin"]))
 
@@ -792,7 +782,7 @@ def test_users_invite_reissues_and_mails_a_link(api_client):
 
 
 def test_users_invite_refuses_an_inactive_account(api_client):
-    user = _user()
+    user = make_user()
     user.is_active = False
     db = FakeIdentityDB(users=[user])
     client = api_client(db=db, principal=_principal(["admin"]))

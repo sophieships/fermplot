@@ -1,4 +1,4 @@
-"""Query doubles for the identity tables, shared by the auth and user suites.
+"""Identity rows and query doubles, shared by the auth and user suites.
 
 `matches_criterion` evaluates the real operator against the real column and raises on
 anything it cannot evaluate: a double that skips a criterion cannot fail when the code
@@ -45,6 +45,22 @@ _SUPPORTED_OPERATORS = {
     sql_operators.is_not: operator.ne,
     sql_operators.in_op: lambda actual, expected: actual in expected,
 }
+
+
+def make_user(
+    email: str = "ada@example.com",
+    *,
+    password_hash: str | None = None,
+    is_active: bool = True,
+) -> User:
+    """Build an unsaved user row with a fresh id."""
+    return User(
+        id=uuid4(),
+        email=email,
+        display_name="Ada Lovelace",
+        password_hash=password_hash,
+        is_active=is_active,
+    )
 
 
 class JoinedRow:
