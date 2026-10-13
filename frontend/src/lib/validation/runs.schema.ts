@@ -719,12 +719,6 @@ export const ProcessPhaseSchema = z.object({
   description: z.string().nullable().optional(),
 });
 
-export const ProcessPhaseListResponseSchema = z.object({
-  run_id: z.string().min(1),
-  phases: z.array(ProcessPhaseSchema),
-  total: z.number().int().nonnegative(),
-});
-
 export const RunDataResponseSchema = z
   .object({
     series_representation: SeriesRepresentationSchema,
@@ -851,4 +845,3 @@ export type RunDataUnresolvedUnit = z.infer<typeof RunDataUnresolvedUnitSchema>;
 export type RunEventSummary = z.infer<typeof RunEventSummarySchema>;
 export type RunEventsResponse = z.infer<typeof RunEventsResponseSchema>;
 export type ProcessPhase = z.infer<typeof ProcessPhaseSchema>;
-export type ProcessPhaseListResponse = z.infer<typeof ProcessPhaseListResponseSchema>;

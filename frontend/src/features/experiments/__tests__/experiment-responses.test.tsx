@@ -34,7 +34,7 @@ vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
   responseInputAPI: { metrics: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
 vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), getPhases: vi.fn(), getEvents: vi.fn(), getData: vi.fn() },
+  runsAPI: { list: vi.fn(), getEvents: vi.fn(), getData: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({

@@ -6,8 +6,6 @@ import {
 import type { DataRevision } from '@/lib/validation/common.schema';
 import {
   type ParsedRunComparisonRequest,
-  type ProcessPhaseListResponse,
-  ProcessPhaseListResponseSchema,
   type RunComparisonRequest,
   RunComparisonRequestSchema,
   type RunComparisonResponse,
@@ -191,12 +189,6 @@ export const runsAPI = {
       cache: 'no-store',
       params,
       schema: RunAcquisitionPageSchema,
-    }),
-
-  getPhases: (runId: string, config: RequestConfig = {}) =>
-    apiClient.get<ProcessPhaseListResponse>(`/runs/${encodeURIComponent(runId)}/phases`, {
-      ...config,
-      schema: ProcessPhaseListResponseSchema,
     }),
 
   // `async`, like `compare`: a body `parseRequest` rejects must arrive as a rejection, not a
