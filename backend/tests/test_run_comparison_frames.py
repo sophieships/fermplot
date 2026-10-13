@@ -187,7 +187,6 @@ def _missing_roles(cohort: Cohort, payload: dict) -> list[tuple[str, str]]:
 def compare_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
 
 @pytest.mark.integration

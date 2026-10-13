@@ -118,7 +118,6 @@ def unitless(requires_postgres, monkeypatch, tmp_path, client, principal_factory
     principal = principal_factory(
         "admin", workspace_id=workspace_id, principal_type="user", display_name="Ada Admin"
     )
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     app.dependency_overrides[require_auth] = lambda: principal
     app.dependency_overrides[get_authorization_context] = lambda: principal
     yield run_id, metric_ids, principal

@@ -819,7 +819,6 @@ def test_the_write_surface_against_a_real_database(
     # plain HTTP and would never send them back otherwise.
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("JWT_SECRET", "users-integration-secret-of-enough-length")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
     engine = create_engine(guarded_database.migration_database_url)
     try:

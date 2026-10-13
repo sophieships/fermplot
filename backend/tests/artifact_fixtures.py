@@ -186,7 +186,6 @@ def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_
     limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")

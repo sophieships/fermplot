@@ -102,7 +102,6 @@ def test_compare_runs_prunes_by_the_requested_metrics(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     requested_code = "mf_compare_a"
     excluded_code = "mf_compare_b"

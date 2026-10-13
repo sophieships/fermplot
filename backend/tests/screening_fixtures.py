@@ -29,7 +29,6 @@ WORKSPACE = DEVELOPMENT_SANDBOX_ID
 def screening(guarded_database, monkeypatch, tmp_path, api_client, principal_factory):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_SCREENING_ENABLED", "true")
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))

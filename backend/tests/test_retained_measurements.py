@@ -109,7 +109,6 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -180,7 +179,6 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
     max_points: int,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
 
     try:
@@ -249,7 +247,6 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     loaded_measurements: list[UUID] = []
     listener_attached = False
@@ -347,7 +344,6 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     case = next(
         case for case in _fixture_cases() if case["name"] == "equal_extrema_choose_earliest"
     )
@@ -417,7 +413,6 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     minute = 1.0 / 60.0
     first_segment = [100.0 + index * minute for index in range(25)]
@@ -516,7 +511,6 @@ def test_irregular_continuous_series_has_cadence_without_a_gap(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -580,7 +574,6 @@ def test_burst_cadence_series_stays_within_the_point_budget(
 ):
     """A gap-per-burst probe must not widen hydration: gaps are flagged, never retained."""
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     second = 1.0 / 3600.0
     times = [burst + sample * second for burst in range(400) for sample in range(3)]
@@ -642,7 +635,6 @@ def test_comparison_phase_filters_before_selection(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
 
     try:
@@ -710,7 +702,6 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     case = next(
         case for case in _fixture_cases() if case["name"] == "equal_extrema_choose_earliest"
     )
@@ -804,7 +795,6 @@ def test_omitted_metrics_preserves_discovered_missing_series(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -867,7 +857,6 @@ def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -929,7 +918,6 @@ def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
 def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -1013,7 +1001,6 @@ def test_independent_probes_keep_native_series_and_withhold_pooled_summary(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:

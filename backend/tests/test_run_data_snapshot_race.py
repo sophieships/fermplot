@@ -176,7 +176,6 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     wire_response = Response()
     original_run_loader = runs_endpoint._get_scoped_run_or_404
@@ -283,7 +282,6 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
 @pytest.mark.parametrize("mutated_count", [1, 2])
 def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monkeypatch, mutated_count):
     engine = create_engine(guarded_database.database_url)
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     try:
         workspace_id, first_id, metric_id = _seed_revision_zero_run(engine)
         second_id = uuid4()
@@ -322,8 +320,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monk
 
 
 @pytest.mark.integration
-def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(guarded_database, monkeypatch):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(guarded_database):
     engine = create_engine(guarded_database.database_url)
     try:
         workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
@@ -361,7 +358,6 @@ def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(gua
 
 @pytest.mark.integration
 def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(guarded_database, monkeypatch):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
@@ -408,7 +404,6 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
 
 @pytest.mark.integration
 def test_comparison_pins_inputs_and_has_a_deterministic_fingerprint(guarded_database, monkeypatch):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         workspace_id, run_id, _ = _seed_revision_zero_run(engine)

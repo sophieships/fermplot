@@ -69,7 +69,6 @@ class SyntheticAttemptGuard:
 def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     actor = Principal(

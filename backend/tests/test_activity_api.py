@@ -163,7 +163,6 @@ def test_activity_counts_a_whole_day_server_side_and_stays_workspace_local(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     _seed_activity_rows(guarded_database.database_url)
 
     engine = create_engine(guarded_database.database_url)

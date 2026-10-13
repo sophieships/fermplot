@@ -241,7 +241,6 @@ def test_discovery_selects_by_status_and_started_window(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -291,7 +290,6 @@ def test_discovery_is_workspace_local_for_every_role(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -392,7 +390,6 @@ def test_discovery_contract_is_workspace_local_and_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -708,7 +705,6 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     day = datetime(2025, 1, 1, tzinfo=timezone.utc)
 
     engine = create_engine(guarded_database.database_url)

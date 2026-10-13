@@ -90,7 +90,6 @@ def test_default_run_data_read_excludes_bad_before_reduction(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     run_id = _seed_quality_rows(guarded_database.database_url)
     path = f"/api/runs/{run_id}/data?series_representation=acquisition-v1"
 
@@ -163,7 +162,6 @@ def test_default_comparison_read_excludes_bad(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     run_id = _seed_quality_rows(guarded_database.database_url)
     body = {
         "series_representation": "acquisition-v1",

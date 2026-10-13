@@ -398,7 +398,6 @@ def test_run_summary_quality_counts_are_index_only(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_summary_rows(guarded_database.database_url)
     engine = create_engine(guarded_database.database_url)
     queries: list[Query] = []
@@ -459,7 +458,6 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_summary_rows(guarded_database.database_url)
 
     with TestClient(app) as client:
@@ -519,7 +517,6 @@ def test_run_summary_counts_a_legacy_row_without_a_type(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_summary_rows(guarded_database.database_url)
     legacy_last = 987.65
 
@@ -576,7 +573,6 @@ def test_summary_sparkline_matches_the_python_decimator(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     rng = random.Random(n)
     values = [rng.uniform(0, 100) for _ in range(n)]
     values[n // 3] = 1000.0
@@ -701,7 +697,6 @@ def test_summary_sparkline_uses_hand_computed_buckets(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
 
     with TestClient(app) as client:
@@ -731,7 +726,6 @@ def test_summary_sparkline_keeps_an_uncapped_series_whole(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
 
     with TestClient(app) as client:
@@ -755,7 +749,6 @@ def test_summary_sparkline_ignores_rows_without_a_number(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     rng = random.Random(45)
     values = [rng.uniform(0, 100) for _ in range(45)]
     times = [index * 0.5 for index in range(len(values))]
@@ -789,7 +782,6 @@ def test_run_summary_refuses_a_unit_only_half_the_rows_carry(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_summary_rows(guarded_database.database_url)
 
     with TestClient(app) as client:
@@ -827,7 +819,6 @@ def test_run_summary_resolves_the_headline_unit_without_a_matching_column(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_summary_rows(guarded_database.database_url)
 
     with TestClient(app) as client:
@@ -853,7 +844,6 @@ def test_summary_headline_skips_a_nan_only_candidate(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     run_id, nan_code, real_code = _seed_nan_headline_rows(
         guarded_database.database_url
     )
@@ -882,7 +872,6 @@ def test_run_summary_omits_runs_the_caller_cannot_see(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_summary_rows(guarded_database.database_url)
     unknown = str(uuid4())
 
@@ -916,7 +905,6 @@ def test_run_summary_cost_does_not_scale_with_the_page(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_summary_rows(guarded_database.database_url)
 
     from app.db.database import engine as app_engine
@@ -949,7 +937,6 @@ def test_run_summary_rejects_more_runs_than_a_page_holds(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     _seed_summary_rows(guarded_database.database_url)
 
     with TestClient(app) as client:
@@ -965,7 +952,6 @@ def test_run_summary_rejects_more_runs_than_a_page_holds(
 def test_run_list_default_science_excludes_bad_extrema(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     run_id, code = _seed_sparkline_rows(guarded_database.database_url, [2.0, 3.0, 4.0])
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:

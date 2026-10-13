@@ -94,11 +94,9 @@ def _dependency_calls(route: APIRoute) -> set[object]:
 @pytest.mark.parametrize("actual_role", ROLE_LEVEL)
 @pytest.mark.parametrize("required_role", ROLE_LEVEL)
 def test_workspace_role_hierarchy(
-    monkeypatch: pytest.MonkeyPatch,
     actual_role: str,
     required_role: str,
 ):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     dependency = ROLE_DEPENDENCIES[required_role]
 
     if ROLE_LEVEL[actual_role] >= ROLE_LEVEL[required_role]:
@@ -125,12 +123,10 @@ def test_workspace_role_hierarchy(
     ],
 )
 def test_workspace_context_failures_are_stable(
-    monkeypatch: pytest.MonkeyPatch,
     principal: Principal,
     expected_status: int,
     expected_code: str,
 ):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
     with pytest.raises(HTTPException) as exc_info:
         require_workspace_viewer(principal=principal)
@@ -139,10 +135,7 @@ def test_workspace_context_failures_are_stable(
     assert exc_info.value.detail == {"code": expected_code}
 
 
-def test_platform_admin_does_not_follow_workspace_admin_role(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+def test_platform_admin_does_not_follow_workspace_admin_role():
 
     with pytest.raises(HTTPException) as exc_info:
         require_platform_admin(principal=_principal("admin"))
@@ -195,13 +188,11 @@ def test_every_route_is_wired_to_its_contract_permission():
     ],
 )
 def test_company_scientist_cannot_reach_global_admin_surfaces(
-    monkeypatch: pytest.MonkeyPatch,
     method: str,
     path: str,
     payload: dict | None,
     api_client,
 ):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     client = api_client(principal=_principal("scientist"), db=MagicMock())
     response = client.request(method, path, json=payload)
 
@@ -209,10 +200,7 @@ def test_company_scientist_cannot_reach_global_admin_surfaces(
     assert response.json()["detail"] == {"code": "platform_admin_required"}
 
 
-def test_scoped_object_lookup_uses_one_generic_not_found_response(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+def test_scoped_object_lookup_uses_one_generic_not_found_response():
     model = MagicMock()
     model.id = MagicMock()
     model.workspace_id = MagicMock()

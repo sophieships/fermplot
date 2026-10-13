@@ -135,7 +135,6 @@ def test_lineage_hash_keeps_its_digest_without_loading_measurement_rows(guarded_
 def test_analysis_run_list_leaves_out_input_measurement_ids(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     _seed_run(guarded_database.database_url)
 
     with TestClient(app) as client:

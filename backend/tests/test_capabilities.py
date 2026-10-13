@@ -15,7 +15,6 @@ from app.schemas.capabilities import CapabilityName, CapabilityState
 def configured(monkeypatch):
     for name in get_args(CapabilityName):
         monkeypatch.delenv(f"FEATURE_{name.upper()}_ENABLED", raising=False)
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     return monkeypatch
 
 
