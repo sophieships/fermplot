@@ -22,6 +22,7 @@ from app.services.ingestion_pipeline import (
 )
 from app.services.unit_resolution import UnitResolver
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
+from tests.db_doubles import FakeLeaseDB
 
 
 def _write_csv(content: str) -> str:
@@ -29,65 +30,6 @@ def _write_csv(content: str) -> str:
     path = Path(tmpdir) / "assay.csv"
     path.write_text(content, encoding="utf-8")
     return str(path)
-
-
-
-
-class _FakeQuery:
-    def __init__(self, jobs):
-        self.jobs = jobs
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def with_for_update(self, *, skip_locked=False, **kwargs):
-        return self
-
-    def first(self):
-        return next((job for job in self.jobs if job.status == "pending"), None)
-
-
-class _FakeResult:
-    def __init__(self, rowcount):
-        self.rowcount = rowcount
-
-
-class _FakeDB:
-    """An in-memory session whose `execute` always answers the lease fence a match.
-
-    The fence predicate itself is proven against PostgreSQL in
-    tests/test_ingestion_worker_lease.py.
-    """
-
-    def __init__(self):
-        self.jobs = []
-        self.query_obj = _FakeQuery(self.jobs)
-
-    def add(self, obj):
-        if isinstance(obj, IngestionJob):
-            self.jobs.append(obj)
-
-    def flush(self):
-        for job in self.jobs:
-            if job.id is None:
-                job.id = uuid4()
-            if job.created_at is None:
-                job.created_at = datetime.now(timezone.utc)
-            if job.updated_at is None:
-                job.updated_at = datetime.now(timezone.utc)
-
-    def query(self, model):
-        assert model is IngestionJob
-        return self.query_obj
-
-    def expunge(self, obj):
-        pass
-
-    def execute(self, statement, params=None):
-        return _FakeResult(1)
 
 
 class _RecordingAssayPipeline:
@@ -112,7 +54,7 @@ def _reset_recording_pipeline():
 
 
 def test_enqueue_assay_ingestion_job_sets_assay_payload():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_assay_ingestion_job(
         db,
         file_path="/tmp/assay.csv",
@@ -129,7 +71,7 @@ def test_enqueue_assay_ingestion_job_sets_assay_payload():
 
 
 def test_worker_routes_assay_job_to_run_assay():
-    db = _FakeDB()
+    db = FakeLeaseDB()
     job = enqueue_assay_ingestion_job(
         db,
         file_path="/tmp/assay.csv",

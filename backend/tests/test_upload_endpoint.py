@@ -17,23 +17,7 @@ from app.api.endpoints import upload as upload_endpoint
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile as UploadedFileModel
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
-
-
-class _FakeQuery:
-    def __init__(self, rows=None):
-        self.rows = list(rows or [])
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def all(self):
-        return list(self.rows)
-
-    def first(self):
-        return self.rows[0] if self.rows else None
+from tests.db_doubles import FakeQuery
 
 
 class _FakeDB:
@@ -48,7 +32,7 @@ class _FakeDB:
         return None
 
     def query(self, model):
-        return _FakeQuery(self._active_jobs if model is IngestionJob else [])
+        return FakeQuery(self._active_jobs if model is IngestionJob else [])
 
     def add(self, obj):
         self._added.append(obj)
