@@ -15,8 +15,6 @@ EXPORT_INPUTS = (
     "frontend/src/export/",
     "frontend/src/lib/",
     "frontend/src/components/charts/",
-    "frontend/src/features/experiments/lib/",
-    "frontend/src/features/runs/types/",
     "frontend/package.json",
     "frontend/bun.lock",
     "frontend/tsconfig.json",
