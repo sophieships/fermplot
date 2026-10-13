@@ -22,7 +22,7 @@ from app.services.curation_errors import (
     CurationConflictError,
     CurationValidationError,
 )
-from tests.db_doubles import FakeQuery
+from tests.db_doubles import FakeQuery, _NoopTransaction
 
 
 class FakeSession:
@@ -67,14 +67,6 @@ class FakeSession:
 
     def begin_nested(self):
         return _NoopTransaction()
-
-
-class _NoopTransaction:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        return False
 
 
 def _measurement(**overrides):
