@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useInFlightRequest } from '@/hooks/use-in-flight-request';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { logError } from '@/lib/error-utils';
@@ -30,18 +31,10 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
   const [accepted, setAccepted] = useState<UploadDestinationAccepted | null>(null);
   const [failure, setFailure] = useState<DestinationUploadFailure | null>(null);
   const [busy, setBusy] = useState(false);
-  // Refs, not the rendered state: two submits from one render see the same stale state, and
+  // A ref, not the rendered state: two submits from one render see the same stale state, and
   // the second must be refused before either has settled.
   const retained = useRef<DestinationUploadRequest | null>(null);
-  const inFlight = useRef<AbortController | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      inFlight.current?.abort();
-    };
-  }, []);
+  const { inFlight, mounted } = useInFlightRequest();
 
   const retain = useCallback((request: DestinationUploadRequest | null) => {
     retained.current = request;
@@ -56,7 +49,7 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
     setAccepted(null);
     setFailure(null);
     setBusy(false);
-  }, [retain]);
+  }, [inFlight, retain]);
 
   const send = useCallback(
     async (request: DestinationUploadRequest): Promise<UploadDestinationAccepted | null> => {
@@ -102,7 +95,7 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
         }
       }
     },
-    [onDenied, retain]
+    [inFlight, mounted, onDenied, retain]
   );
 
   const submit = useCallback(
@@ -114,12 +107,12 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
       }
       return send({ ...parts, key: newIdempotencyKey() });
     },
-    [send]
+    [inFlight, send]
   );
 
   const retry = useCallback(
     () => (retained.current && !inFlight.current ? send(retained.current) : Promise.resolve(null)),
-    [send]
+    [inFlight, send]
   );
 
   return { pending, accepted, failure, busy, submit, retry, discard };
