@@ -1,7 +1,7 @@
 """Direct tests for the metric remap curation handler."""
 
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 
@@ -13,50 +13,12 @@ from app.models.domain import (
 )
 from app.services.audit_context import AuditContext
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
-from tests.db_doubles import FakeRemapSession
-
-
-class FakePipeline:
-    """Fake ingestion pipeline that records direct handler calls."""
-
-    calls = []
-
-    def __init__(self, db, **kwargs):
-        self.db = db
-
-    def reprocess(
-        self,
-        data_source_id,
-        actor,
-        ctx=None,
-        job=None,
-        workspace_id=None,
-    ):
-        FakePipeline.calls.append(
-            {
-                "data_source_id": data_source_id,
-                "actor": actor,
-                "ctx": ctx,
-                "job": job,
-            }
-        )
-        if job is not None:
-            job.status = "completed"
-            job.current_step = "curate"
-            job.error_message = None
-            return job
-        return SimpleNamespace(
-            id=uuid4(),
-            data_source_id=UUID(str(data_source_id)),
-            status="completed",
-            current_step="curate",
-            error_message=None,
-        )
+from tests.db_doubles import FakePipeline, FakeRemapSession
 
 
 @pytest.fixture(autouse=True)
 def _reset_pipeline():
-    FakePipeline.calls = []
+    FakePipeline.reset()
 
 
 def _fixture():

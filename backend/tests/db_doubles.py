@@ -8,6 +8,7 @@ the opposite and use `identity_doubles.FakeQuery`, which evaluates every criteri
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -107,6 +108,60 @@ class _NoopTransaction:
 
     def __exit__(self, exc_type, exc_value, traceback):
         return False
+
+
+class FakePipeline:
+    """Ingestion pipeline double that records reprocess calls and completes the job."""
+
+    calls = []
+    should_fail = False
+    replay_summary = {"replayed_action_ids": [], "orphaned_action_ids": []}
+
+    @classmethod
+    def reset(cls):
+        """Forget recorded calls and restore the succeeding, empty-replay defaults."""
+        cls.calls = []
+        cls.should_fail = False
+        cls.replay_summary = {"replayed_action_ids": [], "orphaned_action_ids": []}
+
+    def __init__(self, db, workspace_id=None, **kwargs):
+        self.db = db
+        self.workspace_id = workspace_id
+
+    def reprocess(
+        self,
+        data_source_id,
+        actor,
+        ctx=None,
+        job=None,
+        workspace_id=None,
+    ):
+        FakePipeline.calls.append(
+            {
+                "data_source_id": data_source_id,
+                "actor": actor,
+                "ctx": ctx,
+                "job": job,
+                "workspace_id": workspace_id,
+            }
+        )
+        if FakePipeline.should_fail:
+            raise RuntimeError("source file missing")
+        if job is not None:
+            job.status = "completed"
+            job.current_step = "curate"
+            job.error_message = None
+            details = dict(job.step_details or {})
+            details["curation_replay"] = dict(FakePipeline.replay_summary)
+            job.step_details = details
+            return job
+        return SimpleNamespace(
+            id=uuid4(),
+            data_source_id=UUID(str(data_source_id)),
+            status="completed",
+            current_step="curate",
+            error_message=None,
+        )
 
 
 class FakeRemapSession:
