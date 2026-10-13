@@ -13,7 +13,7 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import ReportExportFile, Run
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.services.report_publications import load_publication_manifest
+from app.services.publication_manifests import load_publication_manifest
 from app.workers.export_control import load_manifest
 
 from tests.export_control_fixtures import _attach, _claim

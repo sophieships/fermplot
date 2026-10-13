@@ -55,7 +55,7 @@ def post_report_export(
     if actor.principal_type != "user" or actor.credential_type in {"api_key", "delegated"}:
         raise HTTPException(403, detail={"code": "export_human_session_required"})
     workspace_id = active_workspace(actor).id
-    manifest = service.visible_publication(db, workspace_id, publication_id)
+    manifest = service.visible_publication_manifest(db, workspace_id, publication_id)
     command = CommandRequest(
         operation="report_exports.create",
         idempotency_key=idempotency_key,
@@ -69,7 +69,9 @@ def post_report_export(
         actor,
         command,
         handler=lambda context: service.enqueue_export(db, context, manifest=manifest, body=body),
-        check_visibility=lambda: service.visible_publication(db, workspace_id, publication_id),
+        check_visibility=lambda: service.visible_publication_manifest(
+            db, workspace_id, publication_id
+        ),
         minimum_role="technician",
         capability="reports",
         errors=artifact_command_errors,

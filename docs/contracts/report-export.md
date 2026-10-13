@@ -12,7 +12,7 @@ It accepts 1–24 items, at most 24 chart panels, 96,000 retained points and 16 
 frozen payload. Payload hashes, ordering, shared revisions and counts are validated.
 Rendering never fetches current artifact heads or recomputes scientific values.
 
-`report_publications.load_publication_manifest` reads the immutable publication row in
+`publication_manifests.load_publication_manifest` reads the immutable publication row in
 its owning workspace and validates its stored manifest. The publication's ordered item
 pins and the artifact graph enforce complete dependency ownership through composite
 foreign keys. Archived or newer source evidence does not change the stored edition or

@@ -43,8 +43,8 @@ from app.services.initiating_authority import (
     INITIATING_AUTHORITY_FIELDS,
     restore_initiating_authority,
 )
+from app.services.publication_manifests import load_publication_manifest
 from app.services.report_exports import MEDIA_TYPES, download_filename
-from app.services.report_publications import load_publication_manifest
 from app.workers.attempt_updates import bound_control_session, lock_unreleased_attempt
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused

@@ -35,7 +35,7 @@ from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
-from app.services.report_publications import load_publication_manifest
+from app.services.publication_manifests import load_publication_manifest
 
 WORKER_FRESH_SECONDS = 30
 MEDIA_TYPES = {"html": "text/html; charset=utf-8", "pdf": "application/pdf"}
@@ -59,7 +59,7 @@ def compatible_worker_present(db: Session, renderer_profile: str) -> bool:
     )
 
 
-def visible_publication(
+def visible_publication_manifest(
     db: Session, workspace_id: UUID, publication_id: UUID
 ) -> PublicationManifest:
     """Return the frozen manifest of a publication this workspace owns.
@@ -162,7 +162,7 @@ def visible_export(db: Session, workspace_id: UUID, export_id: UUID) -> ReportEx
 def _authorized_export(db: Session, actor: Principal, export_id: UUID) -> ReportExportRequest:
     workspace_id = active_workspace(actor).id
     row = visible_export(db, workspace_id, export_id)
-    visible_publication(db, workspace_id, row.publication_id)
+    visible_publication_manifest(db, workspace_id, row.publication_id)
     return row
 
 
