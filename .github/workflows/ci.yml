@@ -24,10 +24,11 @@ concurrency:
   queue: ${{ github.event_name == 'push' && 'single' || 'max' }}
 
 # Runner selection. Every job runs on the self-hosted runners on the runner host:
-# `fermplot-fast` takes the pull-request gate and the control jobs, `fermplot-full` the
-# full lanes, so a full run never delays a fast gate. While those runners are down, jobs
-# queue; they never fall back to GitHub-hosted runners. Only Sophie moves CI to hosted
-# runners, with the CI_HOSTED repository variable, and deletes it to move back:
+# `fermplot-fast` takes the pull-request gate, `fermplot-full` the full lanes, so a full
+# run never delays a fast gate. The seconds-long control jobs take any idle runner.
+# While those runners are down, jobs queue; they never fall back to GitHub-hosted
+# runners. Only Sophie moves CI to hosted runners, with the CI_HOSTED repository
+# variable, and deletes it to move back:
 #   gh variable set CI_HOSTED -R sophieships/fermplot-redesign --body true
 # Steps that only make sense on a hosted runner (apt installs, Actions cache for uv)
 # are gated on runner.environment so a hosted run stays complete.
@@ -35,7 +36,7 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect changed areas
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-fast"]') }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -480,7 +481,7 @@ jobs:
       - export-containment
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-fast"]') }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
