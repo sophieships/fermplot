@@ -553,8 +553,11 @@ def _plan_upload_reconciliation(
             AuditLog.after_json["outcome"].astext == "cleanup_failed",
         )
     ).all()
+    owner = storage_root / request
+    # A failed upload's cleanup unlinks its file and leaves the empty owner directory.
+    owned = tuple(owner.iterdir()) if owner.is_dir() and not owner.is_symlink() else (owner,)
     writer_paths = (
-        storage_root / request,
+        *owned,
         storage_root / SCREENING_STORAGE_PREFIX / request,
         *(storage_root / path for path in failed_cleanups),
     )
