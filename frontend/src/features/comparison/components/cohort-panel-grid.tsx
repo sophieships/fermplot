@@ -16,7 +16,12 @@ import {
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
 import { cohortPanelXAxisName } from '@/features/comparison/lib/compare-alignment';
-import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
+import {
+  type HoverCardPosition,
+  hoverCardPositionInColumn,
+  MetricHoverCard,
+  type MetricHoverRow,
+} from '@/features/runs/components/metric-hover-card';
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
@@ -27,13 +32,7 @@ import { formatUnitSymbol } from '@/lib/units';
 export const COHORT_GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2';
 
 // Wider than a run panel's card: a cohort row carries a run name as well as a value.
-const HOVER_CARD_WIDTH_PX = 360;
-const HOVER_CARD_MARGIN_PX = 8;
-const HOVER_CARD_OFFSET_PX = 12;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
-}
+const COHORT_HOVER_CARD_WIDTH_PX = 360;
 
 interface CohortPanelGridProps {
   panels: readonly CohortPanel[];
@@ -72,7 +71,7 @@ export function CohortPanelGrid({
   const containerRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
-  const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
+  const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   // One token per metric code: a grid-wide token would remount every healthy panel and drop the reader's zoom.
   const [retryTokens, setRetryTokens] = useState<ReadonlyMap<string, number>>(new Map());
@@ -143,26 +142,12 @@ export function CohortPanelGrid({
       setPointer(null);
       return;
     }
-    const column = panel.getBoundingClientRect();
-    const cursorX = event.clientX - box.left;
-    const cursorY = event.clientY - box.top;
-    const columnLeft = column.left - box.left;
-    const columnRight = column.right - box.left;
-    const rightOfCursor = cursorX + HOVER_CARD_OFFSET_PX;
-    const left =
-      rightOfCursor + HOVER_CARD_WIDTH_PX <= columnRight
-        ? rightOfCursor
-        : cursorX - HOVER_CARD_OFFSET_PX - HOVER_CARD_WIDTH_PX;
-    const height = cardRef.current?.offsetHeight ?? 0;
-    const belowCursor = cursorY + HOVER_CARD_OFFSET_PX;
-    const top =
-      belowCursor + height <= box.height - HOVER_CARD_MARGIN_PX
-        ? belowCursor
-        : cursorY - HOVER_CARD_OFFSET_PX - height;
-    setPointer({
-      left: clamp(left, columnLeft, Math.max(columnRight - HOVER_CARD_WIDTH_PX, columnLeft)),
-      top: clamp(top, HOVER_CARD_MARGIN_PX, Math.max(box.height - height, HOVER_CARD_MARGIN_PX)),
-    });
+    setPointer(
+      hoverCardPositionInColumn(event, box, panel.getBoundingClientRect(), {
+        widthPx: COHORT_HOVER_CARD_WIDTH_PX,
+        heightPx: cardRef.current?.offsetHeight ?? 0,
+      })
+    );
   }, []);
 
   const clear = useCallback(() => {
@@ -273,7 +258,7 @@ export function CohortPanelGrid({
             hours={cursorHours}
             clockOriginMs={clockOriginMs}
             xMode={xMode}
-            widthPx={HOVER_CARD_WIDTH_PX}
+            widthPx={COHORT_HOVER_CARD_WIDTH_PX}
             showRowUnits={false}
             subtitle={
               <>

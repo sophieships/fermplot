@@ -13,7 +13,12 @@ import type {
 } from '@/components/charts/metric-panel-option';
 import type { RunEventMarker } from '@/components/charts/run-event-markers';
 import { Button } from '@/components/ui/button';
-import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
+import {
+  type HoverCardPosition,
+  hoverCardPosition,
+  MetricHoverCard,
+  type MetricHoverRow,
+} from '@/features/runs/components/metric-hover-card';
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
@@ -58,10 +63,6 @@ interface MetricPanelGridProps {
   onMetricScaleChange?: (codes: readonly string[], scale: YAxisScale) => void;
 }
 
-const HOVER_CARD_WIDTH_PX = 304;
-const HOVER_CARD_MARGIN_PX = 8;
-const HOVER_CARD_OFFSET_PX = 12;
-
 // Container query, not a viewport breakpoint: the sidebar is 240px at 1440 and a rail at
 // 1024 (#577). The stops sit under the design's content widths (1152 / 920 / 343) because
 // the box is measured before its gutters and the page padding come out of it.
@@ -85,7 +86,7 @@ export function MetricPanelGrid({
 }: MetricPanelGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
-  const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
+  const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   // One token per metric code: a grid-wide token remounted all twelve panels, discarding
   // every healthy panel's zoom and cursor to retry the one that broke.
@@ -137,11 +138,7 @@ export function MetricPanelGrid({
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const box = containerRef.current?.getBoundingClientRect();
     if (!box) return;
-    const left = Math.min(
-      Math.max(event.clientX - box.left + HOVER_CARD_OFFSET_PX, HOVER_CARD_MARGIN_PX),
-      Math.max(box.width - HOVER_CARD_WIDTH_PX - HOVER_CARD_MARGIN_PX, HOVER_CARD_MARGIN_PX)
-    );
-    setPointer({ left, top: event.clientY - box.top + HOVER_CARD_OFFSET_PX });
+    setPointer(hoverCardPosition(event, box));
   }, []);
 
   const clear = useCallback(() => {

@@ -29,7 +29,7 @@ interface MetricHoverCardProps {
   clockOriginMs: number | null;
   rows: readonly MetricHoverRow[];
   slotColor: (slot: number) => string;
-  position: { left: number; top: number };
+  position: HoverCardPosition;
   xMode?: RunTimeAxisMode;
   subtitle?: React.ReactNode;
   showRowUnits?: boolean;
@@ -37,7 +37,61 @@ interface MetricHoverCardProps {
   ref?: React.Ref<HTMLDivElement>;
 }
 
-export const HOVER_CARD_WIDTH_PX = 304;
+export interface HoverCardPosition {
+  left: number;
+  top: number;
+}
+
+type Cursor = Pick<React.MouseEvent, 'clientX' | 'clientY'>;
+
+const HOVER_CARD_WIDTH_PX = 304;
+const HOVER_CARD_MARGIN_PX = 8;
+const HOVER_CARD_OFFSET_PX = 12;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+export function hoverCardPosition(cursor: Cursor, container: DOMRect): HoverCardPosition {
+  return {
+    left: clamp(
+      cursor.clientX - container.left + HOVER_CARD_OFFSET_PX,
+      HOVER_CARD_MARGIN_PX,
+      Math.max(container.width - HOVER_CARD_WIDTH_PX - HOVER_CARD_MARGIN_PX, HOVER_CARD_MARGIN_PX)
+    ),
+    top: cursor.clientY - container.top + HOVER_CARD_OFFSET_PX,
+  };
+}
+
+export function hoverCardPositionInColumn(
+  cursor: Cursor,
+  container: DOMRect,
+  column: DOMRect,
+  card: { widthPx: number; heightPx: number }
+): HoverCardPosition {
+  const cursorX = cursor.clientX - container.left;
+  const cursorY = cursor.clientY - container.top;
+  const columnLeft = column.left - container.left;
+  const columnRight = column.right - container.left;
+  const rightOfCursor = cursorX + HOVER_CARD_OFFSET_PX;
+  const left =
+    rightOfCursor + card.widthPx <= columnRight
+      ? rightOfCursor
+      : cursorX - HOVER_CARD_OFFSET_PX - card.widthPx;
+  const belowCursor = cursorY + HOVER_CARD_OFFSET_PX;
+  const top =
+    belowCursor + card.heightPx <= container.height - HOVER_CARD_MARGIN_PX
+      ? belowCursor
+      : cursorY - HOVER_CARD_OFFSET_PX - card.heightPx;
+  return {
+    left: clamp(left, columnLeft, Math.max(columnRight - card.widthPx, columnLeft)),
+    top: clamp(
+      top,
+      HOVER_CARD_MARGIN_PX,
+      Math.max(container.height - card.heightPx, HOVER_CARD_MARGIN_PX)
+    ),
+  };
+}
 
 // One grid for every row, not one per row: separate grids size their value track from their
 // own row, and the values then step in and out instead of forming a column.

@@ -20,7 +20,12 @@ import {
   OVERLAY_CHART_HEIGHT_PX,
   overlayAxisGroup,
 } from '@/features/comparison/lib/compare-overlay-option';
-import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
+import {
+  type HoverCardPosition,
+  hoverCardPosition,
+  MetricHoverCard,
+  type MetricHoverRow,
+} from '@/features/runs/components/metric-hover-card';
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatUnitSymbol } from '@/lib/units';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
@@ -42,9 +47,6 @@ interface UpdateAxisPointerEvent {
 }
 
 const AXIS_SIDES = ['left', 'right'] as const;
-const HOVER_CARD_WIDTH_PX = 304;
-const HOVER_CARD_MARGIN_PX = 8;
-const HOVER_CARD_OFFSET_PX = 12;
 // The design's content width, until the chart has been measured.
 const OVERLAY_FALLBACK_WIDTH_PX = 900;
 
@@ -70,7 +72,7 @@ export function CompareOverlay({
   const theme = useChartTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
-  const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
+  const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
 
   const plotRef = useRef<HTMLDivElement>(null);
   const [plotWidthPx, setPlotWidthPx] = useState(OVERLAY_FALLBACK_WIDTH_PX);
@@ -122,11 +124,7 @@ export function CompareOverlay({
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const box = containerRef.current?.getBoundingClientRect();
     if (!box) return;
-    const left = Math.min(
-      Math.max(event.clientX - box.left + HOVER_CARD_OFFSET_PX, HOVER_CARD_MARGIN_PX),
-      Math.max(box.width - HOVER_CARD_WIDTH_PX - HOVER_CARD_MARGIN_PX, HOVER_CARD_MARGIN_PX)
-    );
-    setPointer({ left, top: event.clientY - box.top + HOVER_CARD_OFFSET_PX });
+    setPointer(hoverCardPosition(event, box));
   }, []);
 
   const plotted = axes.flat();
