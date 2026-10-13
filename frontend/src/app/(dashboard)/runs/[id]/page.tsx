@@ -6,13 +6,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banner';
-import {
-  RunDetailSkeleton,
-  RunLoadError,
-  RunNotFound,
-} from '@/features/runs/components/run-detail-states';
+import { RunDetailSkeleton, RunNotFound } from '@/features/runs/components/run-detail-states';
 import { RunHeader } from '@/features/runs/components/run-header';
 import { RunTabs } from '@/features/runs/components/run-tabs';
 import { useRunDetail } from '@/features/runs/hooks/use-run-detail';
@@ -57,7 +54,7 @@ function RunDetailContent() {
   if (error) {
     return (
       <PageContainer>
-        <RunLoadError message={error} onRetry={reload} />
+        <LoadError message={error} onRetry={reload} />
       </PageContainer>
     );
   }
