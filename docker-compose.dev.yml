@@ -98,7 +98,6 @@ services:
     environment:
       - NODE_ENV=development
       - NEXT_PUBLIC_AUTH_MODE=disabled
-      - NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED=true
       - NEXT_PUBLIC_DOCS_URL=${NEXT_PUBLIC_DOCS_URL:-}
       # Required with mem_limit: Next otherwise sizes its heap at os.totalmem()/2, which is the whole
       # VM inside a container, and gets killed reaching it. Per Node process (the CLI forks), so well
