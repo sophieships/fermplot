@@ -7,7 +7,6 @@ import {
   LIGHT_CHART_CLASS,
   lightChartTheme,
   readChartTheme,
-  UNSTYLED_CHART_THEME,
   withAlpha,
   useChartTheme,
 } from '../chart-theme';
@@ -53,8 +52,31 @@ describe('readChartTheme', () => {
     });
   });
 
-  it('falls back to the unstyled palette when the stylesheet is missing', () => {
-    expect(readChartTheme()).toEqual(UNSTYLED_CHART_THEME);
+  it('draws in distinct, valid colours when the stylesheet is missing', () => {
+    const theme = readChartTheme();
+    const colours = [
+      ...theme.series,
+      theme.axis,
+      theme.grid,
+      theme.event,
+      theme.foreground,
+      theme.card,
+      theme.mutedForeground,
+      theme.border,
+      theme.primary,
+      theme.primaryForeground,
+    ];
+
+    const swatch = document.createElement('div');
+    for (const colour of colours) {
+      swatch.style.color = '';
+      swatch.style.color = colour;
+      expect(swatch.style.color, colour).toBe(colour);
+    }
+    expect(new Set(theme.series).size).toBe(CHART_SLOT_COUNT);
+    expect(theme.foreground).not.toBe(theme.card);
+    expect(theme.primaryForeground).not.toBe(theme.primary);
+    expect(theme.mono).not.toBe('');
   });
 
   it('reads a nominated element rather than the root', () => {
