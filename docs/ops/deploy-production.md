@@ -343,9 +343,10 @@ lifetimes. `EMAIL_BACKEND=ses` sends mail through SES in us-east-1 (m).
 Five values fail without naming themselves when wrong:
 
 - **`ALLOWED_ORIGINS` must contain `https://alpha.fermplot.com`.** Besides CORS,
-  `require_trusted_origin` (`backend/app/core/origins.py`) uses it as the CSRF trusted
-  set for `/api/auth/login`, `logout` and `refresh`, and every state-changing request
-  from the study adapter (p), which sends `Origin: <base-url>`. A wrong origin fails
+  `TrustedOriginMiddleware` (`backend/app/middleware/trusted_origin.py`) uses it as the
+  CSRF trusted set for every `POST`, `PUT`, `PATCH` and `DELETE`, including
+  `/api/auth/login`, `logout` and `refresh` and every state-changing request from the
+  study adapter (p), which sends `Origin: <base-url>`. A wrong origin fails
   sign-in with `403 untrusted_origin` while everything else looks healthy.
 - **`JWT_SECRET` must be at least 32 characters** (`MIN_SECRET_LENGTH` in
   `backend/app/core/tokens.py`). It signs sessions: changing it signs everyone out.
