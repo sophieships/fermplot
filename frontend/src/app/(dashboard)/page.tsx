@@ -31,7 +31,7 @@ import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
-import { useDashboardLayout } from '@/hooks/use-dashboard-layout';
+import { useDashboardLayout } from '@/features/dashboard/hooks/use-dashboard-layout';
 
 export default function DashboardPage() {
   const {
