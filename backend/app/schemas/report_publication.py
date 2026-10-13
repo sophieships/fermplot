@@ -13,6 +13,11 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.models.domain import (
+    REPORT_CHART_PANEL_LIMIT,
+    REPORT_ITEM_LIMIT,
+    REPORT_RETAINED_POINT_LIMIT,
+)
 from app.schemas.artifacts import (
     TITLE_MAX,
     ArtifactAttribution,
@@ -28,9 +33,6 @@ from app.schemas.scientific_queries import QueryRevision
 from app.services.artifact_canonical import canonical_bytes, canonical_digest, payload_digest
 
 PUBLICATION_RENDERER_PROFILE = "publication-v1"
-PUBLICATION_ITEM_MAX = 24
-CHART_PANEL_MAX = 24
-RETAINED_POINT_MAX = 96_000
 PAYLOAD_BYTES_MAX = 16 * 1024 * 1024
 CAPTION_MAX = 500
 ITEM_KEY_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
@@ -79,7 +81,7 @@ class PublicationLayout(Closed):
 class PublicationItem(Closed):
     """One ordered pin to an exact materialization, with the frozen payload it carries."""
 
-    position: int = Field(ge=0, lt=PUBLICATION_ITEM_MAX)
+    position: int = Field(ge=0, lt=REPORT_ITEM_LIMIT)
     item_key: str = Field(pattern=ITEM_KEY_PATTERN)
     artifact_id: UUID
     version_id: UUID
@@ -190,9 +192,9 @@ class PublicationEvidence(Closed):
 class PublicationCounts(Closed):
     """Document totals the publisher accepted, re-derived from the items on read."""
 
-    items: int = Field(ge=1, le=PUBLICATION_ITEM_MAX)
-    chart_panels: int = Field(ge=0, le=CHART_PANEL_MAX)
-    retained_points: int = Field(ge=0, le=RETAINED_POINT_MAX)
+    items: int = Field(ge=1, le=REPORT_ITEM_LIMIT)
+    chart_panels: int = Field(ge=0, le=REPORT_CHART_PANEL_LIMIT)
+    retained_points: int = Field(ge=0, le=REPORT_RETAINED_POINT_LIMIT)
     payload_bytes: int = Field(ge=1, le=PAYLOAD_BYTES_MAX)
     warnings: int = Field(ge=0)
 
@@ -222,7 +224,7 @@ class PublicationManifest(Closed):
     edition: int = Field(ge=1)
     title: str = Field(min_length=1, max_length=TITLE_MAX)
     mode: Literal["document"] = "document"
-    items: list[PublicationItem] = Field(min_length=1, max_length=PUBLICATION_ITEM_MAX)
+    items: list[PublicationItem] = Field(min_length=1, max_length=REPORT_ITEM_LIMIT)
     evidence: PublicationEvidence
     counts: PublicationCounts
     warnings: list[ManifestWarning] = Field(max_length=256)

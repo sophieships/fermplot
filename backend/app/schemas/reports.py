@@ -6,13 +6,10 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.models.domain import REPORT_ITEM_LIMIT
 from app.schemas.artifacts import TITLE_MAX, ArtifactAttribution, DataStateReason
 from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
-from app.schemas.report_publication import (
-    CAPTION_MAX,
-    PUBLICATION_ITEM_MAX,
-    PublicationLayout,
-)
+from app.schemas.report_publication import CAPTION_MAX, PublicationLayout
 
 PUBLICATION_PAGE_MAX = 100
 BOARD_ITEM_KEY_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
@@ -63,7 +60,7 @@ class ReportPublishRequest(Closed):
 
     title: str = Field(min_length=1, max_length=TITLE_MAX)
     mode: Literal["document"] = "document"
-    items: list[PublicationItemPin] = Field(min_length=1, max_length=PUBLICATION_ITEM_MAX)
+    items: list[PublicationItemPin] = Field(min_length=1, max_length=REPORT_ITEM_LIMIT)
     acknowledgements: PublicationAcknowledgements
 
     @model_validator(mode="after")
@@ -98,7 +95,7 @@ class ReportPublicationRead(Closed):
     edition_number: int = Field(ge=1)
     title: str
     mode: Literal["document"]
-    item_count: int = Field(ge=1, le=PUBLICATION_ITEM_MAX)
+    item_count: int = Field(ge=1, le=REPORT_ITEM_LIMIT)
     chart_panel_count: int = Field(ge=0)
     retained_point_count: int = Field(ge=0)
     catalogue_epoch: int = Field(ge=0)

@@ -15,7 +15,12 @@ from app.core.screening_limits import (
     PREVIEW_TTL_HOURS,
     REPORTED_PROBLEM_LIMIT,
 )
-from app.models.domain import REPORT_MANIFEST_BYTES
+from app.models.domain import (
+    REPORT_CHART_PANEL_LIMIT,
+    REPORT_ITEM_LIMIT,
+    REPORT_MANIFEST_BYTES,
+    REPORT_RETAINED_POINT_LIMIT,
+)
 from app.schemas.auth import Principal
 from app.schemas.capabilities import (
     CapabilityName,
@@ -24,7 +29,6 @@ from app.schemas.capabilities import (
     SessionCapabilities,
 )
 from app.schemas.experiment_responses import RESPONSE_BATCH_MAX
-from app.schemas.report_publication import CHART_PANEL_MAX, PUBLICATION_ITEM_MAX
 from app.services.catalogue_json import canonical_digest
 
 PLANNING_LIMITS = {
@@ -100,9 +104,9 @@ SCREENING_OPERATIONS = {
     "screening.imports.commit": "technician",
 }
 REPORT_LIMITS = {
-    "items": PUBLICATION_ITEM_MAX,
-    "chart_panels": CHART_PANEL_MAX,
-    "retained_points": 96_000,
+    "items": REPORT_ITEM_LIMIT,
+    "chart_panels": REPORT_CHART_PANEL_LIMIT,
+    "retained_points": REPORT_RETAINED_POINT_LIMIT,
     "manifest_bytes": REPORT_MANIFEST_BYTES,
     "list_page": 100,
 }

@@ -6,11 +6,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.report_publication import (
-    PUBLICATION_ITEM_MAX,
-    manifest_digest,
-    parse_manifest,
-)
+from app.models.domain import REPORT_ITEM_LIMIT
+from app.schemas.report_publication import manifest_digest, parse_manifest
 from app.services.artifact_canonical import canonical_bytes
 from tests.report_fixtures import (
     build_manifest,
@@ -148,7 +145,7 @@ def test_a_document_warning_may_only_name_an_item_of_the_document():
 
 def test_twenty_four_items_are_the_ceiling():
     manifest = build_manifest(four_kind_items(copies=6))
-    assert len(manifest.items) == PUBLICATION_ITEM_MAX
+    assert len(manifest.items) == REPORT_ITEM_LIMIT
     assert manifest.counts.chart_panels == 6
     items = four_kind_items(copies=6) + [
         item(24, fixture_payload("markdown-v1"), title="One too many", key="extra")
