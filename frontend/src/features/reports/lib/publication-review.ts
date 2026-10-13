@@ -6,7 +6,12 @@ import {
   type ArtifactPayload,
 } from '@/lib/validation/artifacts.schema';
 import type { BoardDetail } from '@/lib/validation/boards.schema';
-import type { ReportPublishRequest } from '@/lib/validation/reports.schema';
+import {
+  CHART_PANEL_MAX,
+  PAYLOAD_BYTES_MAX,
+  RETAINED_POINT_MAX,
+  type ReportPublishRequest,
+} from '@/lib/validation/reports.schema';
 
 export type SharedInput = 'run' | 'study' | 'response' | 'catalogue';
 
@@ -58,9 +63,6 @@ export interface PublicationProblem {
   text: string;
 }
 
-/** The budgets the server refuses a whole publication over. */
-const PUBLICATION_LIMITS = { panels: 24, points: 96_000, bytes: 16 * 1024 * 1024 };
-
 function isEmpty(payload: ArtifactPayload): boolean {
   if (payload.kind === 'timeseries:v1')
     return payload.series.length === 0 || payload.retained_point_count === 0;
@@ -83,12 +85,12 @@ export function sizeProblem(materials: readonly ArtifactMaterializationRead[]): 
     points += payload.data.retained_point_count;
   }
   const count = (value: number) => value.toLocaleString('en-GB');
-  if (panels > PUBLICATION_LIMITS.panels)
-    return `These items draw ${panels} charts; a published report holds ${PUBLICATION_LIMITS.panels}. Remove an item before publishing.`;
-  if (points > PUBLICATION_LIMITS.points)
-    return `These items hold ${count(points)} points; a published report holds ${count(PUBLICATION_LIMITS.points)}. Remove an item before publishing.`;
-  if (bytes > PUBLICATION_LIMITS.bytes)
-    return `These items hold ${Math.round(bytes / 1024 / 1024)} MB of data; a published report holds 16 MB. Remove an item before publishing.`;
+  if (panels > CHART_PANEL_MAX)
+    return `These items draw ${panels} charts; a published report holds ${CHART_PANEL_MAX}. Remove an item before publishing.`;
+  if (points > RETAINED_POINT_MAX)
+    return `These items hold ${count(points)} points; a published report holds ${count(RETAINED_POINT_MAX)}. Remove an item before publishing.`;
+  if (bytes > PAYLOAD_BYTES_MAX)
+    return `These items hold ${Math.round(bytes / 1024 / 1024)} MB of data; a published report holds ${PAYLOAD_BYTES_MAX / 1024 / 1024} MB. Remove an item before publishing.`;
   return null;
 }
 

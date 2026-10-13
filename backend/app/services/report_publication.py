@@ -33,6 +33,8 @@ from app.models.domain import (
     BoardCitation,
     BoardItem,
     ExperimentResponseSpecVersion,
+    REPORT_CHART_PANEL_LIMIT,
+    REPORT_RETAINED_POINT_LIMIT,
     ReportPublication,
     ReportPublicationCitation,
     ReportPublicationItem,
@@ -48,11 +50,9 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.schemas.report_publication import (
-    CHART_PANEL_MAX,
     PAYLOAD_BYTES_MAX,
     PUBLICATION_RENDERER_PROFILE,
     REQUIRED_ACKNOWLEDGEMENTS,
-    RETAINED_POINT_MAX,
     Acknowledgement,
     ConditionPin,
     ContextPin,
@@ -545,8 +545,8 @@ def publish(
     retained_points = sum(_retained_points(item) for item in items)
     payload_bytes = sum(item.materialization.payload_bytes for item in items)
     for budget, used, limit in (
-        ("chart_panels", panels, CHART_PANEL_MAX),
-        ("retained_points", retained_points, RETAINED_POINT_MAX),
+        ("chart_panels", panels, REPORT_CHART_PANEL_LIMIT),
+        ("retained_points", retained_points, REPORT_RETAINED_POINT_LIMIT),
         ("payload_bytes", payload_bytes, PAYLOAD_BYTES_MAX),
     ):
         if used > limit:
