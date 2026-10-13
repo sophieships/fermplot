@@ -10,7 +10,6 @@ import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { cohortPanels } from '../lib/compare-cohort';
 import {
   assignRunColorSlots,
-  runColor,
   runSlotIsDashed,
   sameRunColorSlots,
 } from '../lib/run-color-slots';
@@ -59,21 +58,6 @@ describe('sameRunColorSlots', () => {
     expect(sameRunColorSlots(slots, new Map(slots))).toBe(true);
     expect(sameRunColorSlots(slots, assignRunColorSlots(new Map(), [RUN_B, RUN_A]))).toBe(false);
     expect(sameRunColorSlots(slots, assignRunColorSlots(new Map(), [RUN_A]))).toBe(false);
-  });
-});
-
-describe('runColor', () => {
-  it('reads the slot out of the theme and wraps past the last one', () => {
-    expect(runColor(TEST_CHART_THEME, new Map([[RUN_A, 1]]), RUN_A)).toBe(
-      TEST_CHART_THEME.series[1]
-    );
-    expect(
-      runColor(TEST_CHART_THEME, new Map([[RUN_A, TEST_CHART_THEME.series.length]]), RUN_A)
-    ).toBe(TEST_CHART_THEME.series[0]);
-  });
-
-  it('falls to the first slot for a run nothing has assigned', () => {
-    expect(runColor(TEST_CHART_THEME, new Map(), RUN_A)).toBe(TEST_CHART_THEME.series[0]);
   });
 });
 

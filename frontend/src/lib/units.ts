@@ -12,9 +12,6 @@ const TEMPERATURE_SYMBOLS: Readonly<Record<string, string>> = {
   'deg F': '°F',
 };
 
-/** An em dash, not the `--` for missing data: a dimensionless metric is a known answer, not a gap. */
-export const DIMENSIONLESS_SYMBOL = '—';
-
 export function formatUnitSymbol(symbol: string | null | undefined): string | null {
   const trimmed = symbol?.trim();
   if (!trimmed) return null;
@@ -23,13 +20,6 @@ export function formatUnitSymbol(symbol: string | null | undefined): string | nu
   if (temperature) return temperature;
 
   return trimmed.replaceAll('*', '·');
-}
-
-export function formatRawUnitSymbols(symbols: readonly string[]): string | null {
-  const formatted = symbols
-    .map((symbol) => formatUnitSymbol(symbol))
-    .filter((symbol): symbol is string => symbol !== null);
-  return formatted.length > 0 ? [...new Set(formatted)].join(', ') : null;
 }
 
 /** `( RPM )` and `RPM` match, and so do `um` and `uM`: a CSV header's case differs from the mapping's. */

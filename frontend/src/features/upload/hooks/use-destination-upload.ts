@@ -14,13 +14,6 @@ import {
   sameDestinationRequest,
 } from '../lib/upload-destination';
 
-export interface DestinationUploadState {
-  pending: DestinationUploadRequest | null;
-  accepted: UploadDestinationAccepted | null;
-  failure: DestinationUploadFailure | null;
-  busy: boolean;
-}
-
 /**
  * Owns the exact request of one destination upload. While its outcome is unresolved the
  * only permitted send is a byte-identical replay under the same key; a changed request is
