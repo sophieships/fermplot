@@ -3,7 +3,6 @@
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
-from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -11,17 +10,6 @@ from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 from sqlalchemy.pool import StaticPool
 
 from app.api.endpoints import docs
-from app.schemas.auth import Principal
-
-
-def make_principal(display_name: str = "test-actor") -> Principal:
-    """Build a principal for endpoint unit tests."""
-    return Principal(
-        id=uuid4(),
-        display_name=display_name,
-        principal_type="service",
-        roles=["admin"],
-    )
 
 
 def set_docs_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -47,6 +35,7 @@ class TestBuildDocumentation:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
         http_request,
+        principal_factory,
     ) -> None:
         set_docs_paths(monkeypatch, tmp_path)
         request = http_request("POST", "/api/docs/build")
@@ -63,7 +52,7 @@ class TestBuildDocumentation:
         ) as mock_run:
             response = docs.build_documentation(
                 request=request,
-                actor=make_principal("test"),
+                actor=principal_factory(display_name="test"),
             )
 
         assert response == {
@@ -83,6 +72,7 @@ class TestBuildDocumentation:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
         http_request,
+        principal_factory,
     ) -> None:
         set_docs_paths(monkeypatch, tmp_path)
         monkeypatch.setattr(docs, "DOCS_BUILD_OUTPUT_LIMIT", 80)
@@ -104,7 +94,7 @@ class TestBuildDocumentation:
         ):
             response = docs.build_documentation(
                 request=request,
-                actor=make_principal("test"),
+                actor=principal_factory(display_name="test"),
             )
 
         assert response["status"] == "error"
@@ -120,6 +110,7 @@ class TestBuildDocumentation:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
         http_request,
+        principal_factory,
     ) -> None:
         set_docs_paths(monkeypatch, tmp_path)
         request = http_request("POST", "/api/docs/build")
@@ -132,14 +123,16 @@ class TestBuildDocumentation:
             with pytest.raises(HTTPException) as exc_info:
                 docs.build_documentation(
                     request=request,
-                    actor=make_principal("test"),
+                    actor=principal_factory(display_name="test"),
                 )
 
         assert exc_info.value.status_code == 408
         assert exc_info.value.detail == "Documentation build timed out"
 
 
-def test_get_table_summary_quotes_table_identifiers(monkeypatch, http_request):
+def test_get_table_summary_quotes_table_identifiers(
+    monkeypatch, http_request, principal_factory
+):
     table_name = "metrics; DROP TABLE runs--"
     engine = create_engine(
         "sqlite+pysqlite://",
@@ -155,7 +148,7 @@ def test_get_table_summary_quotes_table_identifiers(monkeypatch, http_request):
     try:
         result = docs.get_table_summary(
             request=http_request("GET", "/api/docs/schema/tables"),
-            actor=make_principal("test"),
+            actor=principal_factory(display_name="test"),
         )
     finally:
         engine.dispose()

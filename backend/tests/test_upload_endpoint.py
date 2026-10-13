@@ -74,16 +74,6 @@ class _FakeDB:
         self.rolled_back = True
 
 
-def make_principal(display_name: str = "test-actor") -> Principal:
-    """Build a principal for endpoint unit tests."""
-    return Principal(
-        id=uuid4(),
-        display_name=display_name,
-        principal_type="service",
-        roles=["admin"],
-    )
-
-
 def _upload(content: bytes, filename: str = "data.csv") -> UploadFile:
     return UploadFile(
         filename=filename,
@@ -102,6 +92,7 @@ def _prepare(monkeypatch, tmp_path) -> None:
 
 
 def _call_upload(
+    actor: Principal,
     upload: UploadFile,
     db: _FakeDB,
     *,
@@ -122,7 +113,7 @@ def _call_upload(
         destination=None,
         idempotency_key=None,
         if_match=None,
-        actor=make_principal(),
+        actor=actor,
         db=db,
     )
 
@@ -210,15 +201,15 @@ def test_resolve_effective_timezone_matrix(monkeypatch, requested, run_timezone,
     assert upload_endpoint._resolve_effective_timezone(_FakeDB(), requested, run) == expected
 
 
-def test_upload_rejects_missing_filename():
+def test_upload_rejects_missing_filename(principal_factory):
     upload = _upload(b"Time (h),OD 600\n0,0.1\n")
     upload.filename = None
     with pytest.raises(HTTPException) as caught:
-        _call_upload(upload, _FakeDB())
+        _call_upload(principal_factory(), upload, _FakeDB())
     assert caught.value.status_code == 400
 
 
-def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path):
+def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path, principal_factory):
     _prepare(monkeypatch, tmp_path)
     monkeypatch.setattr(
         upload_endpoint,
@@ -226,12 +217,12 @@ def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path):
         lambda actor, context: (_ for _ in ()).throw(ValueError("missing display name")),
     )
     with pytest.raises(HTTPException) as caught:
-        _call_upload(_upload(b"Time (h),OD 600\n0,0.1\n"), _FakeDB())
+        _call_upload(principal_factory(), _upload(b"Time (h),OD 600\n0,0.1\n"), _FakeDB())
     assert caught.value.status_code == 401
     assert list(tmp_path.rglob("*")) == []
 
 
-def test_new_upload_commits_durable_resources_without_parsing_or_running(monkeypatch, tmp_path):
+def test_new_upload_commits_durable_resources_without_parsing_or_running(monkeypatch, tmp_path, principal_factory):
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
     _prepare(monkeypatch, tmp_path)
     monkeypatch.setattr(
@@ -242,7 +233,7 @@ def test_new_upload_commits_durable_resources_without_parsing_or_running(monkeyp
         ),
     )
     db = _FakeDB()
-    result = _call_upload(_upload(content, "queued.csv"), db)
+    result = _call_upload(principal_factory(), _upload(content, "queued.csv"), db)
 
     assert result.status == "pending"
     assert result.job_id
@@ -258,17 +249,18 @@ def test_new_upload_commits_durable_resources_without_parsing_or_running(monkeyp
     assert (tmp_path / str(source.id) / "queued.csv").read_bytes() == content
 
 
-def test_malformed_csv_is_accepted_for_worker_validation(monkeypatch, tmp_path):
+def test_malformed_csv_is_accepted_for_worker_validation(monkeypatch, tmp_path, principal_factory):
     _prepare(monkeypatch, tmp_path)
-    result = _call_upload(_upload(b"not,a,valid,timeseries\n", "malformed.csv"), _FakeDB())
+    result = _call_upload(principal_factory(), _upload(b"not,a,valid,timeseries\n", "malformed.csv"), _FakeDB())
     assert result.status == "pending"
     assert result.filename == "malformed.csv"
 
 
-def test_assay_upload_queues_assay_worker_without_prevalidation(monkeypatch, tmp_path):
+def test_assay_upload_queues_assay_worker_without_prevalidation(monkeypatch, tmp_path, principal_factory):
     _prepare(monkeypatch, tmp_path)
     db = _FakeDB()
     result = _call_upload(
+        principal_factory(),
         _upload(b"sample_code,value\nS-1,4.2\n", "assay.csv"),
         db,
         file_kind="assay",
@@ -278,7 +270,7 @@ def test_assay_upload_queues_assay_worker_without_prevalidation(monkeypatch, tmp
     assert job.step_details["worker"]["kind"] == "assay"
 
 
-def test_forced_duplicate_queues_reprocess_without_executing_it(monkeypatch, tmp_path):
+def test_forced_duplicate_queues_reprocess_without_executing_it(monkeypatch, tmp_path, principal_factory):
     content = b"Time (h),OD 600\n0,0.1\n"
     _prepare(monkeypatch, tmp_path)
     existing_file = UploadedFileModel(id=uuid4(), filename="duplicate.csv", status="completed")
@@ -305,6 +297,7 @@ def test_forced_duplicate_queues_reprocess_without_executing_it(monkeypatch, tmp
     monkeypatch.setattr(upload_endpoint, "_find_duplicate_datasource", lambda *args: source)
 
     result = _call_upload(
+        principal_factory(),
         _upload(content, "duplicate.csv"), db, run_id=str(run.id), force_reprocess=True
     )
     job = next(obj for obj in db._added if isinstance(obj, IngestionJob))
@@ -329,6 +322,7 @@ def test_forced_duplicate_with_different_interpretation_creates_new_source(
     requested_kind,
     requested_timezone,
     expected_job_kind,
+    principal_factory,
 ):
     content = b"Time (h),OD 600\n0,0.1\n"
     _prepare(monkeypatch, tmp_path)
@@ -355,6 +349,7 @@ def test_forced_duplicate_with_different_interpretation_creates_new_source(
     )
 
     result = _call_upload(
+        principal_factory(),
         _upload(content, "reinterpret.csv"),
         db,
         run_id=str(run.id),
@@ -373,7 +368,7 @@ def test_forced_duplicate_with_different_interpretation_creates_new_source(
     assert job.step_details["worker"]["kind"] == expected_job_kind
 
 
-def test_active_duplicate_reuses_the_same_job(monkeypatch, tmp_path):
+def test_active_duplicate_reuses_the_same_job(monkeypatch, tmp_path, principal_factory):
     content = b"Time (h),OD 600\n0,0.1\n"
     _prepare(monkeypatch, tmp_path)
     existing_file = UploadedFileModel(id=uuid4(), filename="active.csv", status="processing")
@@ -397,14 +392,14 @@ def test_active_duplicate_reuses_the_same_job(monkeypatch, tmp_path):
     monkeypatch.setattr(upload_endpoint, "_get_run_or_404", lambda db, run_id: run)
     monkeypatch.setattr(upload_endpoint, "_find_duplicate_datasource", lambda *args: source)
 
-    result = _call_upload(_upload(content, "active.csv"), db, run_id=str(run.id))
+    result = _call_upload(principal_factory(), _upload(content, "active.csv"), db, run_id=str(run.id))
     assert result.job_id == str(active.id)
     assert result.status == "running"
     assert not any(isinstance(obj, IngestionJob) for obj in db._added)
 
 
 @pytest.mark.parametrize("sync", ["file", "destination_dir", "root"])
-def test_upload_sync_failure_removes_uncommitted_files(monkeypatch, tmp_path, sync):
+def test_upload_sync_failure_removes_uncommitted_files(monkeypatch, tmp_path, sync, principal_factory):
     _prepare(monkeypatch, tmp_path)
     db = _FakeDB()
 
@@ -421,13 +416,13 @@ def test_upload_sync_failure_removes_uncommitted_files(monkeypatch, tmp_path, sy
     else:
         monkeypatch.setattr(upload_endpoint, "fsync_directory", fail_sync)
     with pytest.raises(HTTPException) as caught:
-        _call_upload(_upload(b"Time (h),OD 600\n0,0.1\n"), db)
+        _call_upload(principal_factory(), _upload(b"Time (h),OD 600\n0,0.1\n"), db)
     assert caught.value.status_code == 500
     assert db.committed is False
     assert not list(tmp_path.rglob("*.csv*"))
 
 
-def test_queue_failure_removes_uncommitted_durable_file(monkeypatch, tmp_path, caplog):
+def test_queue_failure_removes_uncommitted_durable_file(monkeypatch, tmp_path, caplog, principal_factory):
     _prepare(monkeypatch, tmp_path)
     monkeypatch.setattr(
         upload_endpoint,
@@ -435,7 +430,7 @@ def test_queue_failure_removes_uncommitted_durable_file(monkeypatch, tmp_path, c
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("private_constraint /srv/private.csv driver password parameter")),
     )
     with pytest.raises(HTTPException) as caught:
-        _call_upload(_upload(b"Time (h),OD 600\n0,0.1\n", "failed.csv"), _FakeDB())
+        _call_upload(principal_factory(), _upload(b"Time (h),OD 600\n0,0.1\n", "failed.csv"), _FakeDB())
     assert caught.value.status_code == 500
     assert list(tmp_path.rglob("*.csv")) == []
     assert caught.value.detail["code"] == "ingestion_queue_creation_failed"
@@ -455,7 +450,7 @@ def test_upload_stream_ceiling_applies_without_size_hint(monkeypatch):
 
 @pytest.mark.parametrize("size_hint", [True, False])
 @pytest.mark.parametrize("length", [8, 9])
-def test_upload_stream_boundary(monkeypatch, tmp_path, size_hint, length):
+def test_upload_stream_boundary(monkeypatch, tmp_path, size_hint, length, principal_factory):
     _prepare(monkeypatch, tmp_path)
     monkeypatch.setattr(upload_endpoint, "MAX_FILE_SIZE", 8)
     monkeypatch.setattr(upload_endpoint, "STREAM_CHUNK_SIZE", 3)
@@ -463,11 +458,11 @@ def test_upload_stream_boundary(monkeypatch, tmp_path, size_hint, length):
     if not size_hint:
         file.size = None
     if length == 8:
-        result = _call_upload(file, _FakeDB())
+        result = _call_upload(principal_factory(), file, _FakeDB())
         assert result.status == "pending"
     else:
         with pytest.raises(HTTPException) as failure:
-            _call_upload(file, _FakeDB())
+            _call_upload(principal_factory(), file, _FakeDB())
         assert failure.value.status_code == 413
         assert not list(tmp_path.rglob("*.csv.tmp"))
         assert not list(tmp_path.rglob("*.csv"))
