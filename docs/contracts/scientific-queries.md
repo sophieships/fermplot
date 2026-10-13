@@ -151,3 +151,10 @@ one ceiling across all of them on every route that takes a slot. `POST /api/runs
 a slot (`demo_preparation` in `app/api/admission.py`) when the caller is the demo account,
 on top of each visitor's per-address `RATE_LIMIT_DATA` budget. They take no slot for any
 other caller.
+
+## Amendment — 2026-10-12: one run-resolver refusal
+
+Workspace enforcement is no longer a deployment setting, so the pre-enforcement comparison
+error body is gone: `POST /api/runs/compare` refuses a missing or hidden run with
+`404 comparison_runs_not_found` and no run ids, like every other caller of the shared run
+resolver.

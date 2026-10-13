@@ -639,6 +639,7 @@ def test_retained_source_reprocesses_after_generated_artifacts_are_deleted(
         job = IngestionPipeline(db).reprocess(
             str(source.id),
             actor="acceptance-test",
+            workspace_id=workspace.id,
         )
 
         assert job.status == "completed"

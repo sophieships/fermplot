@@ -123,7 +123,6 @@ def retained_property_database(
     monkeypatch: pytest.MonkeyPatch,
 ) -> _PropertyDatabase:
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:

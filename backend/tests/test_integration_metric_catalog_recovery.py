@@ -27,14 +27,15 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.workers.ingestion import IngestionWorker
+from tests.unit_resolution_support import INGEST_WORKSPACE_SLUG, register_ingest_principal
 
 QA_SAMPLES = Path(__file__).resolve().parents[1] / "sample-data" / "v2" / "qa"
-QUARANTINE_SLUG = "legacy-quarantine"
 API_KEY = "test-metric-catalog-recovery-key"
 
 
 def _set_api_key(monkeypatch) -> None:
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
+    register_ingest_principal(API_KEY)
 
 
 def _upload(client, filename: str) -> dict:
@@ -138,7 +139,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
 
     with SessionLocal() as db:
         with pytest.raises(ReprocessUploadsError):
-            reprocess_workspace_uploads(db, workspace_slug=QUARANTINE_SLUG)
+            reprocess_workspace_uploads(db, workspace_slug=INGEST_WORKSPACE_SLUG)
 
     with SessionLocal() as db:
         seed_metrics(db)
@@ -149,20 +150,20 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     with SessionLocal() as db:
         preview = reprocess_workspace_uploads(
             db,
-            workspace_slug=QUARANTINE_SLUG,
+            workspace_slug=INGEST_WORKSPACE_SLUG,
             dry_run=True,
         )
     assert preview.empty_data_sources == 2
     assert {outcome.outcome for outcome in preview.outcomes} == {"would-reprocess"}
 
     with SessionLocal() as db:
-        result = reprocess_workspace_uploads(db, workspace_slug=QUARANTINE_SLUG)
+        result = reprocess_workspace_uploads(db, workspace_slug=INGEST_WORKSPACE_SLUG)
     assert result.failures == ()
     assert result.empty_data_sources == 2
     assert all(outcome.rows_curated > 0 for outcome in result.outcomes)
 
     with SessionLocal() as db:
-        repeat = reprocess_workspace_uploads(db, workspace_slug=QUARANTINE_SLUG)
+        repeat = reprocess_workspace_uploads(db, workspace_slug=INGEST_WORKSPACE_SLUG)
     assert repeat.empty_data_sources == 0
     assert repeat.outcomes == ()
 

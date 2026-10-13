@@ -155,7 +155,7 @@ def resolve_pins(db: Session, workspace_id: UUID, body: ReportPublishRequest) ->
         ).all()
     }
     if len(artifacts) != len(artifact_ids) or len(materializations) != len(materialization_ids):
-        raise workspace_not_found("Artifact not found")
+        raise workspace_not_found()
     for pin in body.items:
         artifact = artifacts[pin.artifact_id]
         materialization = materializations[pin.materialization_id]
@@ -527,7 +527,7 @@ def publish(
         .execution_options(populate_existing=True)
     )
     if board is None:
-        raise workspace_not_found("Board not found")
+        raise workspace_not_found()
     assert_record_revision("board", board.id, board.record_revision, precondition)
     if board.state == "archived":
         raise PublicationRefused(409, "board_archived")
@@ -712,7 +712,7 @@ def visible_publication(db: Session, workspace_id: UUID, publication_id: UUID) -
         )
     )
     if row is None:
-        raise workspace_not_found("Publication not found")
+        raise workspace_not_found()
     return row
 
 

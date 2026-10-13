@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.api.endpoints import runs
 from app.core import auth
+from app.core.authorization import get_authorization_context
 from app.db.database import get_db, get_scientific_db
 from app.main import app
 
@@ -57,7 +58,9 @@ def test_no_route_is_a_coroutine_without_an_await():
     assert not violators, f"Coroutine routes or dependencies without an await: {violators}"
 
 
-def test_slow_summary_route_does_not_block_health(monkeypatch: pytest.MonkeyPatch):
+def test_slow_summary_route_does_not_block_health(
+    monkeypatch: pytest.MonkeyPatch, principal_factory
+):
     summary_started = threading.Event()
 
     def slow_parse_summary_columns(_columns):
@@ -71,8 +74,10 @@ def test_slow_summary_route_does_not_block_health(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setattr(runs, "parse_summary_columns", slow_parse_summary_columns)
+    principal = principal_factory("viewer")
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_scientific_db] = override_get_db
+    app.dependency_overrides[get_authorization_context] = lambda: principal
 
     try:
         with TestClient(app) as client:
@@ -93,6 +98,7 @@ def test_slow_summary_route_does_not_block_health(monkeypatch: pytest.MonkeyPatc
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_scientific_db, None)
+        app.dependency_overrides.pop(get_authorization_context, None)
 
     assert not summary_thread.is_alive()
     assert health_response.status_code in {200, 503}
@@ -113,7 +119,6 @@ def test_slow_auth_dependency_does_not_block_health(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
     monkeypatch.setattr(auth, "_resolve_disabled_principal", slow_resolve_disabled_principal)
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_scientific_db] = override_get_db

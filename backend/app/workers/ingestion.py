@@ -21,8 +21,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
-from app.core.auth import workspace_enforcement_enabled
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AuditAction,
     CurationAction,
@@ -230,15 +228,9 @@ def _job_workspace_id(
     db: Session,
     data_source_id: str | UUID,
     requested_workspace_id: str | UUID | None,
-) -> str | None:
+) -> str:
     """Snapshot and validate the source workspace for queued work."""
-    get = getattr(db, "get", None)
-    data_source = get(DataSource, data_source_id) if callable(get) else None
-    if (
-        not workspace_enforcement_enabled()
-        and (data_source is None or data_source.workspace_id is None)
-    ):
-        return str(requested_workspace_id or LEGACY_QUARANTINE_ID)
+    data_source = db.get(DataSource, data_source_id)
     if data_source is None or data_source.workspace_id is None:
         raise CurationValidationError(
             f"DataSource {data_source_id} has no workspace owner"
@@ -1306,8 +1298,6 @@ class IngestionWorker:
         payload: WorkerJobPayload,
     ) -> None:
         """Reject jobs whose immutable workspace snapshot drifted from the source."""
-        if not workspace_enforcement_enabled():
-            return
         if payload.workspace_id is None:
             raise WorkerPayloadError(
                 f"Ingestion job {job.id} has no workspace snapshot"

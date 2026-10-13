@@ -62,7 +62,6 @@ class Fixture:
 def queries(guarded_database, monkeypatch, api_client):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)

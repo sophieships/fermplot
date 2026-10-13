@@ -15,18 +15,9 @@ from app.schemas.bioprocess import (
     NormalizedMeasurementPoint,
     TimeSeriesData,
 )
+from tests.db_doubles import FakeQuery
 
 NON_FINITE = [float("inf"), float("-inf"), float("nan")]
-
-
-def measurement_rows_query(rows):
-    """Build a query double for Measurement + MeasurementType reads."""
-    query = MagicMock()
-    query.outerjoin.return_value = query
-    query.filter.return_value = query
-    query.order_by.return_value = query
-    query.all.return_value = rows
-    return query
 
 
 def curated_row(time_hours, value_numeric):
@@ -69,17 +60,12 @@ def normalized_row(time_hours, value_numeric):
 
 def normalized_db(rows):
     """Build a session double that finds run-1 and returns the given normalized rows."""
-    run_query = MagicMock()
-    run_query.filter.return_value.first.return_value = SimpleNamespace(id="run-1")
-    normalized_query = MagicMock()
-    normalized_rows_query = normalized_query.join.return_value.join.return_value.join.return_value.outerjoin.return_value  # noqa: E501
-    normalized_rows_query.filter.return_value.order_by.return_value.all.return_value = rows
     db = MagicMock()
-    db.query.side_effect = [run_query, normalized_query]
+    db.query.side_effect = [FakeQuery([SimpleNamespace(id="run-1")]), FakeQuery(rows)]
     return db
 
 
-def test_get_file_data_filters_by_quality(http_request):
+def test_get_file_data_filters_by_quality(http_request, principal_factory):
     file_record = SimpleNamespace(
         id="file-1",
         filename="example.csv",
@@ -102,17 +88,14 @@ def test_get_file_data_filters_by_quality(http_request):
         for quality, time, value in (("good", 0.0, 1.0), ("bad", 1.0, 9.0), ("good", 2.0, 3.0))
     ]
 
-    file_query = MagicMock()
-    file_query.filter.return_value.first.return_value = file_record
-    measurement_query = measurement_rows_query(rows)
     db = MagicMock()
-    db.query.side_effect = [file_query, measurement_query]
+    db.query.side_effect = [FakeQuery([file_record]), FakeQuery(rows)]
 
     result = get_file_data(
         request=http_request(path="/api/data/file-1?quality=good"),
         file_id="7a1c0d4e-2b3f-4c5d-8e6f-901a2b3c4d5e",
         quality="good",
-        actor=MagicMock(),
+        actor=principal_factory("viewer"),
         db=db,
     )
 
@@ -133,7 +116,7 @@ def test_get_file_data_filters_by_quality(http_request):
     ],
 )
 def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
-    unit_resolution, metadata, http_request
+    unit_resolution, metadata, http_request, principal_factory
 ):
     normalized_rows = [
         (
@@ -193,7 +176,7 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
         request=http_request(path="/api/data/normalized?run_id=run-1&quality=suspect"),
         run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
         quality="suspect",
-        actor=MagicMock(),
+        actor=principal_factory("viewer"),
         db=db,
     )
 
@@ -210,7 +193,7 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
     assert flag.params == {"value": 7.5, "max": 5.0}
 
 
-def test_get_normalized_data_rejects_invalid_quality_filter(http_request):
+def test_get_normalized_data_rejects_invalid_quality_filter(http_request, principal_factory):
     db = MagicMock()
 
     with pytest.raises(HTTPException) as exc:
@@ -218,18 +201,15 @@ def test_get_normalized_data_rejects_invalid_quality_filter(http_request):
             request=http_request(path="/api/data/normalized?run_id=run-1&quality=questionable"),
             run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
             quality="questionable",
-            actor=MagicMock(),
+            actor=principal_factory("viewer"),
             db=db,
         )
 
     assert exc.value.status_code == 422
 
 
-def test_get_file_data_treats_stored_nan_as_no_reading(http_request):
-    file_query = MagicMock()
-    file_query.filter.return_value.first.return_value = SimpleNamespace(
-        filename="example.csv", upload_metadata={}
-    )
+def test_get_file_data_treats_stored_nan_as_no_reading(http_request, principal_factory):
+    file_record = SimpleNamespace(filename="example.csv", upload_metadata={})
     rows = [
         curated_row(0.0, 1.0),
         curated_row(1.0, float("nan")),
@@ -237,13 +217,13 @@ def test_get_file_data_treats_stored_nan_as_no_reading(http_request):
         curated_row(2.0, 3.0),
     ]
     db = MagicMock()
-    db.query.side_effect = [file_query, measurement_rows_query(rows)]
+    db.query.side_effect = [FakeQuery([file_record]), FakeQuery(rows)]
 
     result = get_file_data(
         request=http_request(path="/api/data/file-1"),
         file_id="7a1c0d4e-2b3f-4c5d-8e6f-901a2b3c4d5e",
         quality=None,
-        actor=MagicMock(),
+        actor=principal_factory("viewer"),
         db=db,
     )
 
@@ -253,7 +233,7 @@ def test_get_file_data_treats_stored_nan_as_no_reading(http_request):
     ]
 
 
-def test_get_normalized_data_returns_stored_nan_value_as_null(http_request):
+def test_get_normalized_data_returns_stored_nan_value_as_null(http_request, principal_factory):
     db = normalized_db(
         [
             normalized_row(0.0, float("nan")),
@@ -266,7 +246,7 @@ def test_get_normalized_data_returns_stored_nan_value_as_null(http_request):
         request=http_request(path="/api/data/normalized?run_id=run-1"),
         run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
         quality=None,
-        actor=MagicMock(),
+        actor=principal_factory("viewer"),
         db=db,
     )
 

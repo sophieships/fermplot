@@ -134,7 +134,6 @@ def disable_rate_limiting(monkeypatch):
 def jwt_session_mode(monkeypatch):
     """Run the app as a production JWT deployment with workspace enforcement and console mail."""
     monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda *_: False)
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("JWT_SECRET", "jwt-session-suite-secret-of-enough-length")

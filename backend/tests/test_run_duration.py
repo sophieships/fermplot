@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+import pytest
+
 from app.api.endpoints.runs import (
     _duration_from_timestamps,
     _measured_durations,
@@ -35,38 +37,35 @@ def _grouped_extent_db(rows):
     """A db whose grouped min/max over measurements yields `rows`."""
     db = MagicMock()
     query = db.query.return_value
-    query.filter.return_value.group_by.return_value.all.return_value = rows
+    query.filter.return_value.filter.return_value.group_by.return_value.all.return_value = rows
     return db
 
 
 class TestMeasuredDurations:
-    def test_reads_the_extent_of_the_relative_time_axis(self):
+    @pytest.fixture
+    def actor(self, principal_factory):
+        return principal_factory("viewer")
+
+    def test_reads_the_extent_of_the_relative_time_axis(self, actor):
         run_id = uuid4()
-        durations = _measured_durations(
-            _grouped_extent_db([(run_id, 0.0, 42.5)]), MagicMock(), [run_id]
-        )
+        durations = _measured_durations(_grouped_extent_db([(run_id, 0.0, 42.5)]), actor, [run_id])
 
         assert durations == {str(run_id): 42.5}
 
-    def test_measures_from_the_first_reading_not_from_zero(self):
+    def test_measures_from_the_first_reading_not_from_zero(self, actor):
         run_id = uuid4()
-        durations = _measured_durations(
-            _grouped_extent_db([(run_id, 6.0, 30.0)]), MagicMock(), [run_id]
-        )
+        durations = _measured_durations(_grouped_extent_db([(run_id, 6.0, 30.0)]), actor, [run_id])
 
         assert durations == {str(run_id): 24.0}
 
-    def test_omits_a_run_whose_readings_share_one_instant(self):
+    def test_omits_a_run_whose_readings_share_one_instant(self, actor):
         run_id = uuid4()
-        assert _measured_durations(
-            _grouped_extent_db([(run_id, 5.0, 5.0)]), MagicMock(), [run_id]
-        ) == {}
+        assert _measured_durations(_grouped_extent_db([(run_id, 5.0, 5.0)]), actor, [run_id]) == {}
 
-    def test_omits_a_run_with_no_extent_to_report(self):
+    def test_omits_a_run_with_no_extent_to_report(self, actor):
         run_id = uuid4()
         assert (
-            _measured_durations(_grouped_extent_db([(run_id, None, None)]), MagicMock(), [run_id])
-            == {}
+            _measured_durations(_grouped_extent_db([(run_id, None, None)]), actor, [run_id]) == {}
         )
 
     def test_asks_nothing_of_the_database_for_an_empty_page(self):

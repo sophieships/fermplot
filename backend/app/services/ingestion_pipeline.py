@@ -13,7 +13,6 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Query, Session
 
-from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
@@ -394,13 +393,8 @@ class IngestionPipeline:
     ) -> UUID:
         """Validate the immutable source/run workspace snapshot."""
         if workspace_id is None:
-            if workspace_enforcement_enabled():
-                raise ValueError("Workspace snapshot is required for ingestion")
-            if data_source.workspace_id is None:
-                raise ValueError("Data source has no workspace owner")
-            resolved_workspace_id = data_source.workspace_id
-        else:
-            resolved_workspace_id = UUID(str(workspace_id))
+            raise ValueError("Workspace snapshot is required for ingestion")
+        resolved_workspace_id = UUID(str(workspace_id))
         if data_source.workspace_id != resolved_workspace_id:
             raise ValueError("Data source workspace does not match ingestion snapshot")
         run = self._db.get(Run, run_id)

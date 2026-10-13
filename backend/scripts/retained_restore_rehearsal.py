@@ -931,7 +931,6 @@ def launch(args) -> None:
                 **values,
                 "AUTH_MODE": "jwt",
                 "JWT_SECRET": secret,
-                "WORKSPACE_ENFORCEMENT_ENABLED": "true",
                 "ENV": "development",
             }
 

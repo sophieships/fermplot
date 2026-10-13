@@ -12,14 +12,11 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
-    DEV_PRINCIPAL_ID,
     JWT_ACCESS_COOKIE,
     _resolve_disabled_principal,
-    dev_persona_selection_enabled,
     get_auth_mode,
     require_auth,
     resolve_workspace_context,
-    workspace_enforcement_enabled,
 )
 from app.core.tokens import issue_access_token
 from app.db.seeds.runner import _require_seed_identity, seed_development
@@ -92,64 +89,6 @@ def _dev_db(user: User, platform_roles: list[str] | None = None) -> MagicMock:
     ]
     db.query.side_effect = [user_query, role_query]
     return db
-
-
-@pytest.mark.parametrize(
-    ("env", "auth_mode", "enforcement", "expected"),
-    [
-        ("development", "disabled", "true", True),
-        ("development", "disabled", "false", False),
-        ("development", "api_key", "true", False),
-        ("production", "disabled", "true", False),
-    ],
-)
-def test_dev_persona_selection_requires_all_rollout_gates(
-    monkeypatch: pytest.MonkeyPatch,
-    env: str,
-    auth_mode: str,
-    enforcement: str,
-    expected: bool,
-):
-    monkeypatch.setenv("ENV", env)
-    monkeypatch.setenv("AUTH_MODE", auth_mode)
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", enforcement)
-
-    assert dev_persona_selection_enabled() is expected
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        (None, False),
-        ("", False),
-        ("false", False),
-        ("FALSE", False),
-        ("true", True),
-        ("TRUE", True),
-    ],
-)
-def test_workspace_enforcement_flag_accepts_only_boolean_values(
-    monkeypatch: pytest.MonkeyPatch,
-    value: str | None,
-    expected: bool,
-):
-    if value is None:
-        monkeypatch.delenv("WORKSPACE_ENFORCEMENT_ENABLED", raising=False)
-    else:
-        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", value)
-
-    assert workspace_enforcement_enabled() is expected
-
-
-@pytest.mark.parametrize("value", ["ture", "1", "enabled", " true "])
-def test_workspace_enforcement_flag_rejects_invalid_values(
-    monkeypatch: pytest.MonkeyPatch,
-    value: str,
-):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", value)
-
-    with pytest.raises(RuntimeError, match="must be 'true' or 'false'"):
-        workspace_enforcement_enabled()
 
 
 def test_development_seed_rejects_non_development_environment(
@@ -245,7 +184,6 @@ def test_disabled_auth_resolves_the_seeded_persona(
     user = User(id=user_id, email=email, display_name=display_name, is_active=True)
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
     principal = require_auth(
         request=_request(persona),
@@ -255,7 +193,6 @@ def test_disabled_auth_resolves_the_seeded_persona(
     )
 
     assert principal.id == user_id
-    assert principal.id != DEV_PRINCIPAL_ID
     assert principal.email == email
     assert principal.principal_type == "user"
 
@@ -263,7 +200,6 @@ def test_disabled_auth_resolves_the_seeded_persona(
 def test_invalid_dev_persona_is_rejected(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
@@ -291,7 +227,6 @@ def test_disabled_principal_resolver_refuses_outside_development(
 ):
     monkeypatch.setenv("ENV", env)
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
     with pytest.raises(RuntimeError, match="outside ENV=development"):
         _resolve_disabled_principal(MagicMock(), _request())
@@ -638,7 +573,6 @@ def test_session_token_resolves_a_persona_with_roles_and_workspaces(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("AUTH_MODE", "jwt")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("JWT_SECRET", "workspace-session-secret-of-sufficient-length")
     db = workspace_db
     seed_development(db)

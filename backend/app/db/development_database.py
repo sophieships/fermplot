@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -34,7 +33,6 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "db"})
 _DEVELOPMENT_DATABASES = frozenset({"fermplot"})
 _DATA_PROFILES = frozenset({"none", "minimal", "demo", "scale"})
-_TRUE = re.compile(r"^true$", re.IGNORECASE)
 _RETAINED_EVIDENCE_REVISION = "retained_inputs_20260905_01"
 _RETAINED_EVIDENCE_TABLE = "scientific_input_manifests"
 
@@ -71,7 +69,6 @@ class DevelopmentDatabaseConfig:
         for variable_name in LIBPQ_ROUTING_ENVIRONMENT:
             child.pop(variable_name, None)
         child["ENV"] = "development"
-        child["WORKSPACE_ENFORCEMENT_ENABLED"] = "true"
         child["DATABASE_URL"] = self.database_url
         child["MIGRATION_DATABASE_URL"] = self.migration_database_url
         return child
@@ -84,10 +81,6 @@ def validate_development_database_environment(
     values = os.environ if environ is None else environ
     if values.get("ENV") != "development":
         raise DevelopmentDatabaseSafetyError("ENV must be exactly 'development'")
-    if not _TRUE.fullmatch(values.get("WORKSPACE_ENFORCEMENT_ENABLED", "")):
-        raise DevelopmentDatabaseSafetyError(
-            "WORKSPACE_ENFORCEMENT_ENABLED must be true"
-        )
 
     database_url = _required(values, "DATABASE_URL")
     migration_database_url = _required(values, "MIGRATION_DATABASE_URL")

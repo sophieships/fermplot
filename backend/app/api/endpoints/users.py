@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy.orm import Session
 
 from app.api.invites import invite_response, queue_invite_email
-from app.core.authorization import require_platform_admin_strict
+from app.core.authorization import require_platform_admin
 from app.models.domain import User
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -58,7 +58,7 @@ logger = logging.getLogger(__name__)
 
 # Platform-admin only regardless of the rollout flag: the staged require_platform_admin
 # no-ops until the flag flips, and a user directory must not be readable meanwhile.
-router = APIRouter(dependencies=[Depends(require_platform_admin_strict)])
+router = APIRouter(dependencies=[Depends(require_platform_admin)])
 
 
 def _serialize(profile: UserProfile) -> UserRead:
@@ -114,7 +114,7 @@ def create_user_account(
     request: Request,
     payload: UserCreateRequest,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(require_platform_admin_strict),
+    principal: Principal = Depends(require_platform_admin),
 ) -> UserRead:
     """Create an account with a password and its platform role grants.
 
@@ -161,7 +161,7 @@ def update_user_account(
     user_id: UUID,
     payload: UserUpdateRequest,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(require_platform_admin_strict),
+    principal: Principal = Depends(require_platform_admin),
 ) -> UserRead:
     """Rename an account, activate or deactivate it, or set its password.
 
@@ -211,7 +211,7 @@ def invite_user(
     user_id: UUID,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(require_platform_admin_strict),
+    principal: Principal = Depends(require_platform_admin),
 ) -> InviteIssued:
     """Email an account a fresh link to set its password, and return that link.
 
@@ -245,7 +245,7 @@ def assign_user_membership(
     user_id: UUID,
     payload: MembershipAssignRequest,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(require_platform_admin_strict),
+    principal: Principal = Depends(require_platform_admin),
 ) -> UserRead:
     """Grant or re-role one workspace membership.
 
@@ -291,7 +291,7 @@ def revoke_user_membership(
     user_id: UUID,
     workspace_id: UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(require_platform_admin_strict),
+    principal: Principal = Depends(require_platform_admin),
 ) -> UserRead:
     """Revoke one workspace membership by deactivating it.
 

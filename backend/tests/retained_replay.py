@@ -64,7 +64,7 @@ def _load_retained_execution(db, workspace_id, execution_id):
         )
     ).one_or_none()
     if row is None:
-        raise workspace_not_found("Execution not found")
+        raise workspace_not_found()
     manifest = db.scalar(
         select(ScientificInputManifest).where(
             ScientificInputManifest.id == row.input_manifest_id,

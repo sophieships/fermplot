@@ -304,7 +304,7 @@ def select_acquisition(
         )
     ).one_or_none()
     if acquisition is None:
-        raise workspace_not_found("Acquisition not found")
+        raise workspace_not_found()
     if acquisition.native_size > MAX_RECORD_BYTES:
         raise RetainedStorageError("retained_record_limit")
     return AcquisitionRead.model_validate(acquisition), None, count
@@ -333,7 +333,7 @@ def _window_row(db, model, selector, run_id, label):
             select(*columns).where(model.id == identity, model.run_id == run_id)
         ).one_or_none()
         if row is None:
-            raise workspace_not_found("Window not found")
+            raise workspace_not_found()
         return row, None
     rows = list(
         db.execute(
@@ -410,7 +410,7 @@ def resolve_window(
                 )
             ).one_or_none()
             if event is None:
-                raise workspace_not_found("Window event not found")
+                raise workspace_not_found()
             evidence[f"{edge}_event_ts_utc"] = (
                 event.event_ts_utc.isoformat() if event.event_ts_utc else None
             )

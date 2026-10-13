@@ -101,8 +101,8 @@ def _configure_catalog() -> None:
 
 def _create_run(filename: str) -> None:
     from app.db.database import SessionLocal
-    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
     from app.models.domain import Measurement, Run, UploadedFile
+    from tests.unit_resolution_support import INGEST_WORKSPACE_ID
 
     spec = FILE_SPECS[filename]
     with SessionLocal() as db:
@@ -115,7 +115,7 @@ def _create_run(filename: str) -> None:
         db.add(
             Run(
                 id=spec["run_id"],
-                workspace_id=LEGACY_QUARANTINE_ID,
+                workspace_id=INGEST_WORKSPACE_ID,
                 name=spec["run_name"],
                 status="completed",
                 timezone=spec["timezone"],
@@ -240,7 +240,10 @@ def observe_file(
     """Ingest one fixture and observe every persisted and public representation."""
     if setenv is not None:
         setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
+    from tests.unit_resolution_support import register_ingest_principal
+
     _configure_catalog()
+    register_ingest_principal(API_KEY)
     _create_run(filename)
     accepted = _post_upload(client, filename)
     _set_upload_anchor(accepted["data_source_id"])

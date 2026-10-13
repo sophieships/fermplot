@@ -273,3 +273,10 @@ skipping one statement.
 `GET /api/capabilities` projects `agent_access` as an operations-bearing family:
 `agent_access.mint`, `agent_access.list` and `agent_access.revoke`, each with the scientist
 floor, listed only while the capability is enabled for a ready workspace.
+
+## Unconditional workspace boundary (2026-10-12)
+
+Workspace enforcement is no longer a deployment setting: the boundary is always active. The
+management surface and delegated authentication therefore always run inside it, and the
+`503 delegated_access_unavailable` refusals described above for a deployment with the
+boundary off no longer exist.

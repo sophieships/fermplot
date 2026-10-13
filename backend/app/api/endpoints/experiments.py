@@ -291,7 +291,7 @@ def get_experiment(
         .first()
     )
     if row is None:
-        raise workspace_not_found("Experiment not found")
+        raise workspace_not_found()
     experiment, run_count, planned, bound = row
     response.headers.update(NO_STORE)
     response.headers["ETag"] = versioned_etag(

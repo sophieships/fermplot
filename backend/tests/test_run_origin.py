@@ -10,7 +10,6 @@ from uuid import UUID
 import pytest
 
 from app.db.database import SessionLocal
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
     IngestionJob,
@@ -22,6 +21,7 @@ from app.models.domain import (
     Sample,
 )
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, register_ingest_principal
 
 API_KEY = "run-origin-integration"
 T0 = datetime(2025, 1, 1, 8, tzinfo=UTC)
@@ -29,12 +29,13 @@ T0 = datetime(2025, 1, 1, 8, tzinfo=UTC)
 
 def _authorize(monkeypatch) -> None:
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
+    register_ingest_principal(API_KEY)
 
 
 def _create_run(name: str) -> UUID:
     with SessionLocal() as db:
         run = Run(
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
             name=name,
             status="completed",
             timezone="UTC",
@@ -419,7 +420,7 @@ def test_a_curated_row_without_lineage_is_left_alone(requires_postgres, client, 
     with SessionLocal() as db:
         metric_id = db.query(Measurement.measurement_type_id).limit(1).scalar()
         orphan = Measurement(
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
             run_id=run_id,
             measurement_type_id=metric_id,
             time_hours=99.0,

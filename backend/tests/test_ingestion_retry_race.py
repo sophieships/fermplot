@@ -159,7 +159,6 @@ def test_two_concurrent_retries_leave_one_active_job_and_a_named_conflict(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         workspace_id, source_id, [loser_id, winner_id] = _seed_source_with_two_terminal_jobs(
@@ -207,7 +206,6 @@ def test_a_retry_racing_a_requeue_conflicts_instead_of_failing(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         workspace_id, source_id, [retried_id, _spare_id] = _seed_source_with_two_terminal_jobs(
@@ -255,7 +253,6 @@ def test_a_requeue_racing_a_retry_conflicts_instead_of_failing(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         workspace_id, source_id, [retried_id, _spare_id] = _seed_source_with_two_terminal_jobs(
@@ -307,7 +304,6 @@ def test_an_unrelated_integrity_error_is_not_reported_as_an_active_sibling(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     try:
         workspace_id, _source_id, [job_id, _spare_id] = _seed_source_with_two_terminal_jobs(

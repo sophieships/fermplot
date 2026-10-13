@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.auth import (
-    DEV_PRINCIPAL_ID,
     INVALID_SESSION_TOKEN_DETAIL,
     JWT_ACCESS_COOKIE,
     MISSING_SESSION_TOKEN_DETAIL,
@@ -278,34 +277,6 @@ def test_get_auth_me_returns_resolved_principal(
     assert response.json() == {
         "id": str(service_principal.id),
         "display_name": "Automation Worker",
-        "principal_type": "service",
-        "roles": ["admin"],
-        "email": None,
-        "platform_roles": ["admin"],
-        "workspaces": [],
-        "active_workspace": None,
-        "context_required": False,
-        "catalogue_stale": False,
-        "demo": False,
-        "example_workspace_id": None,
-    }
-
-
-def test_get_auth_me_returns_dev_principal_when_disabled(
-    auth_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.delenv("WORKSPACE_ENFORCEMENT_ENABLED", raising=False)
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
-    response = auth_client.get("/api/auth/me")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "id": str(DEV_PRINCIPAL_ID),
-        "display_name": "dev",
         "principal_type": "service",
         "roles": ["admin"],
         "email": None,
@@ -1230,7 +1201,6 @@ def test_a_rejected_sign_in_body_does_not_echo_the_password(
 def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.MonkeyPatch, http_request):
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     persona = PERSONAS_BY_KEY["developer"]
     deactivated = User(
         id=persona.id,

@@ -9,11 +9,7 @@ from uuid import UUID
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Query, Session
 
-from app.core.auth import (
-    require_auth,
-    resolve_workspace_context,
-    workspace_enforcement_enabled,
-)
+from app.core.auth import require_auth, resolve_workspace_context
 from app.core.delegated_credentials import database_now, restrict_delegated_resources
 from app.db.database import get_db
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -35,9 +31,7 @@ def get_authorization_context(
     principal: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> Principal:
-    """Resolve workspace context only after staged enforcement is active."""
-    if not workspace_enforcement_enabled():
-        return principal
+    """Resolve the request's workspace context."""
     return resolve_workspace_context(db, principal, x_workspace_id)
 
 
@@ -70,8 +64,6 @@ def require_workspace_role(
     def dependency(
         principal: Principal = Depends(get_authorization_context),
     ) -> Principal:
-        if not workspace_enforcement_enabled():
-            return principal
         workspace = _active_workspace(principal)
         actual_level = WORKSPACE_ROLE_LEVEL.get(workspace.role, -1)
         if actual_level < required_level:
@@ -94,30 +86,7 @@ require_workspace_admin = require_workspace_role("admin")
 def require_platform_admin(
     principal: Principal = Depends(require_auth),
 ) -> Principal:
-    """Require the platform-admin role once staged enforcement is active."""
-    if not workspace_enforcement_enabled():
-        return principal
-    if not principal.registered or "admin" not in principal.platform_roles:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "platform_admin_required"},
-        )
-    return principal
-
-
-def require_platform_admin_strict(
-    principal: Principal = Depends(require_platform_admin),
-) -> Principal:
-    """Require the platform-admin role whatever the rollout flag says.
-
-    ``require_platform_admin`` returns any principal untouched while
-    ``WORKSPACE_ENFORCEMENT_ENABLED`` is false; a user-management surface cannot wait
-    for the flag. It layers on the staged dependency so the route contract test still
-    finds ``require_platform_admin`` in the dependency tree.
-
-    Raises:
-        HTTPException: 403 ``platform_admin_required``.
-    """
+    """Require the platform-admin role."""
     if not principal.registered or "admin" not in principal.platform_roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -137,23 +106,16 @@ def scope_workspace_query(
     principal: Principal,
 ) -> Query:
     """Constrain a direct-owner query to the authorized active workspace and resource grant."""
-    if not workspace_enforcement_enabled():
-        return query
     scoped = query.filter(workspace_column == active_workspace(principal).id)
     return restrict_delegated_resources(scoped, workspace_column, principal)
 
 
-def workspace_not_found(legacy_detail: Any) -> HTTPException:
-    """Hide scoped object existence while preserving dormant rollout responses."""
-    detail = (
-        {"code": "not_found"}
-        if workspace_enforcement_enabled()
-        else legacy_detail
-    )
-    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+def workspace_not_found() -> HTTPException:
+    """Hide scoped object existence."""
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "not_found"})
 
 
-def parse_id_or_not_found(object_id: str | UUID, legacy_detail: Any) -> UUID:
+def parse_id_or_not_found(object_id: str | UUID) -> UUID:
     """Parse a requested object id, answering a malformed one as a hidden object."""
     if isinstance(object_id, UUID):
         return object_id
@@ -161,7 +123,7 @@ def parse_id_or_not_found(object_id: str | UUID, legacy_detail: Any) -> UUID:
         return UUID(object_id)
     except ValueError as exc:
         # Unparsed, a malformed id reaches Postgres as an invalid uuid literal and 500s.
-        raise workspace_not_found(legacy_detail) from exc
+        raise workspace_not_found() from exc
 
 
 def get_scoped_object_or_404(
@@ -171,14 +133,6 @@ def get_scoped_object_or_404(
     principal: Principal,
 ) -> ModelT:
     """Load a direct-owner object without revealing cross-workspace existence."""
-    if not workspace_enforcement_enabled():
-        result = db.get(model, object_id)
-        if result is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail={"code": "object_not_found"},
-            )
-        return result
     workspace = active_workspace(principal)
     result = (
         restrict_delegated_resources(db.query(model), model.workspace_id, principal)
@@ -222,7 +176,7 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
         .first()
     )
     if workspace is None or workspace.status != "active":
-        raise workspace_not_found("Workspace not found")
+        raise workspace_not_found()
     identity_model = User if principal.principal_type == "user" else ServicePrincipal
     identity = (
         db.query(identity_model)
@@ -293,7 +247,7 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
         .first()
     )
     if membership is None or not membership.is_active:
-        raise workspace_not_found("Workspace not found")
+        raise workspace_not_found()
     live_level = WORKSPACE_ROLE_LEVEL.get(membership.name, -1)
     if principal.delegated is not None:
         # The dependency clamps the request role to min(live, ceiling); this final check

@@ -140,7 +140,7 @@ def _responses(db, workspace_id, experiment_id, selected):
     if selected is not None:
         by_id = {row.id: row for row in definitions}
         if set(selected) != set(by_id):
-            raise workspace_not_found("Response not found")
+            raise workspace_not_found()
         definitions = [by_id[identity] for identity in selected]
     versions = db.scalars(
         latest_spec_versions([row.id for row in definitions]).where(
@@ -186,7 +186,7 @@ def _cohort(db, workspace_id, experiment_id, selection):
         )
     ).all()
     if {row.run_id for row in references} != set(selection.reference_run_ids):
-        raise workspace_not_found("Reference run not found")
+        raise workspace_not_found()
     reference_ids = [row.run_id for row in references]
     unit = ExperimentDesignUnit
     query = (
@@ -226,7 +226,7 @@ def _cohort(db, workspace_id, experiment_id, selection):
         query = query.where(Run.id.in_(selection.run_ids))
         count = db.scalar(select(func.count()).select_from(query.subquery()))
         if count != len(selection.run_ids):
-            raise workspace_not_found("Run not found")
+            raise workspace_not_found()
     return query, {row.run_id: row for row in references}
 
 
@@ -627,7 +627,7 @@ def _factor_columns(rows, selection):
     if identities is None:
         identities = sorted(versions, key=lambda identity: (versions[identity].factor_id, identity))
     if not set(identities) <= versions.keys():
-        raise workspace_not_found("Factor version not found")
+        raise workspace_not_found()
     return [versions[identity] for identity in identities]
 
 

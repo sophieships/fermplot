@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, Header, Query, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
@@ -50,8 +49,6 @@ def _correction_service(
     db: Session,
     actor: Principal,
 ) -> CorrectionService:
-    if not workspace_enforcement_enabled():
-        return CorrectionService(db)
     return CorrectionService(db, workspace_id=active_workspace(actor).id)
 
 
@@ -112,7 +109,7 @@ def _execute_remap_request(
     """Replay keyed remap outcomes without reprocessing or advancing revisions."""
     key = fingerprint = None
     if idempotency_key is not None:
-        workspace_id = active_workspace(actor).id if workspace_enforcement_enabled() else None
+        workspace_id = active_workspace(actor).id
         identity = f"{workspace_id}:{actor.principal_type}:{actor.id}:{idempotency_key}"
         digest = hashlib.sha256(identity.encode()).digest()
         key = f"curation-request:{digest.hex()}"
@@ -448,27 +445,18 @@ def list_run_curation_actions(
 ):
     """List curation actions affecting curated measurements in one run."""
     run = (
-        db.get(Run, run_id)
-        if not workspace_enforcement_enabled()
-        else (
-            scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-            .filter(Run.id == run_id)
-            .first()
-        )
+        scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+        .filter(Run.id == run_id)
+        .first()
     )
     if run is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
 
-    query = db.query(CurationAction)
-    if workspace_enforcement_enabled():
-        query = scope_workspace_query(
-            query,
-            CurationAction.workspace_id,
-            actor,
-        )
-    else:
-        query = query.filter(CurationAction.workspace_id == run.workspace_id)
-    query = query.filter(
+    query = scope_workspace_query(
+        db.query(CurationAction),
+        CurationAction.workspace_id,
+        actor,
+    ).filter(
         CurationAction.audit_target_metadata.contains({"run_ids": [str(run_id)]})
     )
     total = query.count()

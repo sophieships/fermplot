@@ -315,8 +315,7 @@ excluded.
 
 ### Users and access requests
 
-Platform admin only, checked regardless of `WORKSPACE_ENFORCEMENT_ENABLED`; no response
-carries `password_hash`.
+Platform admin only; no response carries `password_hash`.
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -347,8 +346,7 @@ is `app/core/delegated_policy.py`; operations are default-denied.
 Management requires the default-off `agent_access` capability. A disabled gate returns 404 `capability_unavailable` after authorization.
 Present `Authorization: Bearer fp_…` (or `X-API-Key`) with `X-Workspace-ID`; a delegated
 credential never falls back to a cookie. Unusable credentials return 401 `invalid_token`
-with `WWW-Authenticate: Bearer`; workspace enforcement off returns 503
-`delegated_access_unavailable`. Route/scope/resource refusals are distinct 403 codes;
+with `WWW-Authenticate: Bearer`. Route/scope/resource refusals are distinct 403 codes;
 objects outside a fixed-run grant are generic 404s.
 
 Every delegated response and management refusal is private/no-store. Creation replay

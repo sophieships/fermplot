@@ -29,7 +29,6 @@ def planning(guarded_database, monkeypatch, api_client, principal_factory):
     limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.delenv("COMMAND_LOCK_TIMEOUT_MS", raising=False)
     monkeypatch.delenv("COMMAND_STATEMENT_TIMEOUT_MS", raising=False)

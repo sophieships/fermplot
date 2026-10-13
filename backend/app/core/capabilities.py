@@ -5,7 +5,6 @@ from typing import get_args
 
 from fastapi import HTTPException
 
-from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_policy import granted_operations
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
@@ -111,7 +110,7 @@ REPORT_OPERATIONS = {"reports.publish": "scientist"}
 
 
 def configured_capabilities() -> dict[CapabilityName, bool]:
-    """Read closed feature flags and reject malformed or unscoped enablement."""
+    """Read closed feature flags and reject a malformed one."""
     configured = {}
     for name in get_args(CapabilityName):
         variable = f"FEATURE_{name.upper()}_ENABLED"
@@ -119,9 +118,6 @@ def configured_capabilities() -> dict[CapabilityName, bool]:
         if raw not in {"true", "false"}:
             raise RuntimeError(f"{variable} must be true or false")
         configured[name] = raw == "true"
-    enabled = {name for name, value in configured.items() if value}
-    if enabled and not workspace_enforcement_enabled():
-        raise RuntimeError("Workbench capabilities require workspace enforcement")
     return configured
 
 
@@ -152,8 +148,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
     configured = configured_capabilities()
     workspace = principal.active_workspace
     ready = bool(
-        workspace_enforcement_enabled()
-        and principal.registered
+        principal.registered
         and workspace
         and not principal.context_required
     )

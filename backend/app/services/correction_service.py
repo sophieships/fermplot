@@ -9,7 +9,6 @@ from uuid import UUID
 from sqlalchemy import null
 from sqlalchemy.orm import Session
 
-from app.core.auth import workspace_enforcement_enabled
 from app.core.quality import validate_quality_value
 from app.models.domain import (
     CurationAction,
@@ -59,7 +58,7 @@ class CorrectionService:
         workspace_id: UUID | None = None,
     ):
         self._db = db
-        if workspace_enforcement_enabled() and workspace_id is None:
+        if workspace_id is None:
             raise CurationValidationError("Workspace context is required for curation")
         self._workspace_id = workspace_id
 
@@ -292,16 +291,12 @@ class CorrectionService:
     ) -> CurationAction:
         """Reverse a prior correction by restoring its recorded before-state."""
         action = (
-            self._db.get(CurationAction, coerce_uuid(action_id))
-            if not workspace_enforcement_enabled()
-            else (
-                self._db.query(CurationAction)
-                .filter(
-                    CurationAction.id == coerce_uuid(action_id),
-                    CurationAction.workspace_id == self._workspace_id,
-                )
-                .first()
+            self._db.query(CurationAction)
+            .filter(
+                CurationAction.id == coerce_uuid(action_id),
+                CurationAction.workspace_id == self._workspace_id,
             )
+            .first()
         )
         if action is None:
             raise CurationNotFoundError("CurationAction", str(action_id))
@@ -489,26 +484,18 @@ class CorrectionService:
         if lock_data_sources:
             self._lock_measurement_data_sources(ids)
 
-        if workspace_enforcement_enabled():
-            rows = (
-                self._db.query(Measurement)
-                .filter(
-                    Measurement.id.in_(ids),
-                    Measurement.workspace_id == self._workspace_id,
-                )
-                .all()
+        rows = (
+            self._db.query(Measurement)
+            .filter(
+                Measurement.id.in_(ids),
+                Measurement.workspace_id == self._workspace_id,
             )
-            rows_by_id = {row.id: row for row in rows}
-            if len(rows_by_id) != len(ids):
-                raise CurationNotFoundError("Measurement", "selection")
-            measurements = [rows_by_id[measurement_id] for measurement_id in ids]
-        else:
-            measurements = []
-            for measurement_id in ids:
-                measurement = self._db.get(Measurement, measurement_id)
-                if measurement is None:
-                    raise CurationNotFoundError("Measurement", str(measurement_id))
-                measurements.append(measurement)
+            .all()
+        )
+        rows_by_id = {row.id: row for row in rows}
+        if len(rows_by_id) != len(ids):
+            raise CurationNotFoundError("Measurement", "selection")
+        measurements = [rows_by_id[measurement_id] for measurement_id in ids]
         self._adopt_measurement_workspace(measurements)
         return measurements
 
@@ -528,20 +515,18 @@ class CorrectionService:
                 Measurement.normalized_measurement_id == MeasurementNormalized.id,
             )
             .filter(Measurement.id.in_(measurement_ids))
+            .filter(DataSource.workspace_id == self._workspace_id)
             .order_by(DataSource.id)
         )
-        if workspace_enforcement_enabled():
-            query = query.filter(DataSource.workspace_id == self._workspace_id)
         query.with_for_update(read=True, of=DataSource).all()
 
     def _load_scoped_mapping(self, *filters) -> MetricMapping | None:
-        query = self._db.query(MetricMapping)
-        if workspace_enforcement_enabled():
-            query = query.join(
-                DataSource,
-                MetricMapping.data_source_id == DataSource.id,
-            ).filter(DataSource.workspace_id == self._workspace_id)
-        mapping = query.filter(*filters).first()
+        mapping = (
+            self._db.query(MetricMapping)
+            .join(DataSource, MetricMapping.data_source_id == DataSource.id)
+            .filter(DataSource.workspace_id == self._workspace_id, *filters)
+            .first()
+        )
         if mapping is None:
             return None
         source = self._db.get(DataSource, mapping.data_source_id)
@@ -572,15 +557,8 @@ class CorrectionService:
     ) -> None:
         if workspace_id is None:
             raise CurationValidationError(f"{target} has no workspace owner")
-        if self._workspace_id is None:
-            self._workspace_id = workspace_id
-            return
         if self._workspace_id != workspace_id:
-            if workspace_enforcement_enabled():
-                raise CurationNotFoundError(target, "selection")
-            raise CurationValidationError(
-                "Curation targets must belong to one workspace"
-            )
+            raise CurationNotFoundError(target, "selection")
 
     def _restore_measurement_snapshot(
         self,

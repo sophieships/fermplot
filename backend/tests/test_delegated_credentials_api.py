@@ -119,7 +119,6 @@ def delegated(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("JWT_SECRET", "delegated-suite-secret-of-sufficient-length")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
     # The per-operation probes mint one credential each, well past the minute the auth
@@ -1585,23 +1584,6 @@ def test_use_is_recorded_once_per_interval_and_shown_in_the_listing(delegated, m
     assert second == first
     listed = client.get("/api/api-tokens", headers=HUMAN).json()["credentials"][0]
     assert datetime.fromisoformat(listed["last_used_at"]) == first
-
-
-def test_a_credential_is_unusable_while_the_workspace_boundary_is_inactive(
-    delegated, monkeypatch
-):
-    client, _ = delegated
-    secret, _ = _mint(client)
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-
-    refused = client.get("/api/runs", headers=_bearer(secret))
-    unmanageable = client.get("/api/api-tokens", headers=HUMAN)
-
-    assert refused.status_code == 503
-    assert refused.json()["detail"] == {"code": "delegated_access_unavailable"}
-    assert unmanageable.status_code == 503
-    assert unmanageable.json()["detail"] == {"code": "delegated_access_unavailable"}
-    assert unmanageable.headers["Cache-Control"] == "private, no-store"
 
 
 def test_a_real_delegated_token_cannot_publish_a_report(delegated, monkeypatch):

@@ -1,4 +1,4 @@
-"""Fail-closed tests for development workspace enforcement startup."""
+"""Fail-closed tests for the backend container entrypoint."""
 
 from __future__ import annotations
 
@@ -32,21 +32,12 @@ exit 0
     return executable
 
 
-@pytest.mark.parametrize(
-    ("enforcement", "expected_returncode"),
-    (("true", 17), ("TRUE", 17), ("false", 17), ("invalid", 1)),
-)
-def test_entrypoint_migration_failure_respects_enforcement(
-    tmp_path: Path,
-    enforcement: str,
-    expected_returncode: int,
-):
+def test_entrypoint_stops_on_migration_failure(tmp_path: Path):
     _failing_python(tmp_path)
     environment = {
         **os.environ,
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "MIGRATION_DATABASE_URL": "postgresql://migration.test/fermplot",
-        "WORKSPACE_ENFORCEMENT_ENABLED": enforcement,
     }
 
     completed = subprocess.run(
@@ -58,9 +49,7 @@ def test_entrypoint_migration_failure_respects_enforcement(
         check=False,
     )
 
-    assert completed.returncode == expected_returncode
-    if enforcement == "invalid":
-        assert "must be 'true' or 'false'" in completed.stderr
+    assert completed.returncode == 17
 
 
 def test_entrypoint_probes_application_database_after_migration(tmp_path: Path):
@@ -71,7 +60,6 @@ def test_entrypoint_probes_application_database_after_migration(tmp_path: Path):
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "MIGRATION_DATABASE_URL": "postgresql://owner@migration-db/fermplot",
         "DATABASE_URL": "postgresql://app@app-db/fermplot",
-        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
         "READINESS_EXIT": "23",
     }
 
@@ -102,7 +90,6 @@ def test_entrypoint_seeds_metric_catalog_outside_development(
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
         "DATABASE_URL": "postgresql://app@database/fermplot",
-        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
         "ENV": environment_name,
         "PYTHON_CALL_LOG": str(call_log),
     }
@@ -125,32 +112,6 @@ def test_entrypoint_seeds_metric_catalog_outside_development(
         "-m app.db.workspace_readiness",
     ]
     assert "-m app.db.seeds.runner development" not in calls
-
-
-def test_entrypoint_seeds_metric_catalog_without_workspace_enforcement(tmp_path: Path):
-    executable = _failing_python(tmp_path)
-    executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
-    call_log = tmp_path / "python-calls.log"
-    environment = {
-        **os.environ,
-        "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
-        "DATABASE_URL": "postgresql://app@database/fermplot",
-        "WORKSPACE_ENFORCEMENT_ENABLED": "false",
-        "PYTHON_CALL_LOG": str(call_log),
-    }
-
-    completed = subprocess.run(
-        [str(ENTRYPOINT), "true"],
-        cwd=BACKEND_ROOT,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert completed.returncode == 0
-    assert "-m app.db.seeds.runner metrics" in call_log.read_text().splitlines()
 
 
 @pytest.mark.parametrize(
@@ -197,7 +158,6 @@ def test_entrypoint_runs_exact_development_data_profile(
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
         "DATABASE_URL": "postgresql://app@database/fermplot",
-        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
         "DEV_DATA_PROFILE": profile,
         "ENV": "development",
         "PYTHON_CALL_LOG": str(call_log),
@@ -233,7 +193,6 @@ def test_entrypoint_rejects_data_profiles_outside_development(
     environment = {
         **os.environ,
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
         "DEV_DATA_PROFILE": profile,
         "ENV": "production",
     }
@@ -248,7 +207,7 @@ def test_entrypoint_rejects_data_profiles_outside_development(
     )
 
     assert completed.returncode == 1
-    assert f"DEV_DATA_PROFILE={profile} requires development workspace enforcement" in (
+    assert f"DEV_DATA_PROFILE={profile} requires ENV=development" in (
         completed.stderr
     )
 
@@ -260,7 +219,6 @@ def test_entrypoint_requires_owner_dsn_for_data_profiles(tmp_path: Path, profile
         **os.environ,
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "DATABASE_URL": "postgresql://owner@database/fermplot",
-        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
         "DEV_DATA_PROFILE": profile,
         "ENV": "development",
     }

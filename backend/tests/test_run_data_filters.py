@@ -108,7 +108,6 @@ def test_run_data_metric_selector_matrix(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     seeded = _seed_run_data_filter_rows(guarded_database.database_url)
     path = f"/api/runs/{seeded['visible']}/data?series_representation=acquisition-v1"
 
@@ -197,7 +196,6 @@ def test_run_data_window_validation_and_inclusive_boundaries(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     seeded = _seed_run_data_filter_rows(guarded_database.database_url)
     path = f"/api/runs/{seeded['visible']}/data?series_representation=acquisition-v1"
 
@@ -270,7 +268,6 @@ def test_run_data_filters_preserve_quality_workspace_and_empty_shape(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     seeded = _seed_run_data_filter_rows(guarded_database.database_url)
     path = f"/api/runs/{seeded['visible']}/data?series_representation=acquisition-v1"
 

@@ -55,7 +55,7 @@ def _visible_rows(db: Session, model, workspace_id: UUID, experiment_id: UUID, i
         .all()
     )
     if len(rows) != len(ids):
-        raise workspace_not_found("Design item not found")
+        raise workspace_not_found()
     return {str(row.id): row for row in rows}
 
 

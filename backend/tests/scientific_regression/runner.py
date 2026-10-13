@@ -73,7 +73,6 @@ CONVERSIONS = {
 def fixture_setup(engine, root, case, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
     root.mkdir()
     actor = Principal(

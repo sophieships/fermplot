@@ -156,7 +156,6 @@ def register_worker(engine, *, profile=PROFILE, age_seconds=0.0) -> None:
 def exports(guarded_database, monkeypatch, api_client):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     manifest = build_manifest()

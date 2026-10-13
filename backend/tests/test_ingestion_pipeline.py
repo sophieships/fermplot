@@ -910,7 +910,9 @@ class TestReprocess:
         pipeline._step_validate = lambda *args, **kwargs: None
         pipeline._step_curate = lambda *args, **kwargs: None
 
-        job = pipeline.reprocess(str(data_source_id), actor="test-user")
+        job = pipeline.reprocess(
+            str(data_source_id), actor="test-user", workspace_id=LEGACY_QUARANTINE_ID
+        )
 
         assert job.status == "completed"
         assert intake_calls == [str(file_path)]
@@ -967,7 +969,9 @@ class TestReprocess:
         db.get.side_effect = get_side_effect
 
         with pytest.raises(FileNotFoundError):
-            pipeline.reprocess(str(data_source_id), actor="test-user")
+            pipeline.reprocess(
+                str(data_source_id), actor="test-user", workspace_id=LEGACY_QUARANTINE_ID
+            )
 
         db.query.assert_not_called()
         job = next(
@@ -1025,6 +1029,7 @@ class TestRunWorkerJobShortCircuit:
             timezone="UTC",
             actor="worker-user",
             job=worker_job,
+            workspace_id=LEGACY_QUARANTINE_ID,
         )
 
         assert result is worker_job

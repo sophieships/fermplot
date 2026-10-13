@@ -23,8 +23,7 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def samples(guarded_database, monkeypatch, api_client, principal_factory):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+def samples(guarded_database, api_client, principal_factory):
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine, expire_on_commit=False) as db:
@@ -189,7 +188,7 @@ def test_reads_filter_real_rows_and_preserve_reported_and_canonical_values(sampl
     assert client.get(path, params={"quality": "legacy_valid"}).status_code == 422
 
 
-def test_foreign_and_unknown_objects_return_identical_404(samples, monkeypatch):
+def test_foreign_and_unknown_objects_return_identical_404(samples):
     client, _, runs, rows, _, _, _ = samples
     for foreign, absent in (
         (f"/api/runs/{runs[2].id}/samples", f"/api/runs/{uuid4()}/samples"),
@@ -204,13 +203,6 @@ def test_foreign_and_unknown_objects_return_identical_404(samples, monkeypatch):
             missing.text,
         )
         assert hidden.json() == missing.json()
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-    for visible, absent in (
-        (f"/api/runs/{runs[0].id}/samples", f"/api/runs/{uuid4()}/samples"),
-        (f"/api/samples/{rows[0].id}", f"/api/samples/{uuid4()}"),
-    ):
-        assert client.get(visible).status_code == 200
-        assert client.get(absent).status_code == 404
 
 
 def test_manual_writes_commit_values_audit_and_one_revision(samples):

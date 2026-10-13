@@ -11,8 +11,7 @@ import argparse
 import os
 import re
 import textwrap
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -96,20 +95,6 @@ class CompiledStatement:
         return _ordered(name for name in self.parameters if name not in identifiers)
 
 
-@contextmanager
-def _workspace_enforced() -> Iterator[None]:
-    """Compile with workspace enforcement on, as every deployment runs it; restore afterwards."""
-    previous = os.environ.get("WORKSPACE_ENFORCEMENT_ENABLED")
-    os.environ["WORKSPACE_ENFORCEMENT_ENABLED"] = "true"
-    try:
-        yield
-    finally:
-        if previous is None:
-            os.environ.pop("WORKSPACE_ENFORCEMENT_ENABLED", None)
-        else:
-            os.environ["WORKSPACE_ENFORCEMENT_ENABLED"] = previous
-
-
 def _stand_in_actor() -> Principal:
     """A principal whose only job is to carry one active workspace into the filters."""
     return Principal(
@@ -144,20 +129,19 @@ def _compile(statement) -> tuple[str, Mapping[str, Any]]:
 
 
 def _run_data_shape(shape: str, request: str, *, run_count: int, max_points: int):
-    with _workspace_enforced():
-        filters = _domain_filters(
-            Session(),
-            _stand_in_actor(),
-            run_ids=_stand_in_run_ids(run_count),
-            metric_codes=None,
-            qualities=None,
-            start_hours=None,
-            end_hours=None,
-            phase_type=None,
-        )
-        sql, parameters = _compile(
-            _run_data_statement(filters, max_points, catalog_fingerprint="a" * 64)
-        )
+    filters = _domain_filters(
+        Session(),
+        _stand_in_actor(),
+        run_ids=_stand_in_run_ids(run_count),
+        metric_codes=None,
+        qualities=None,
+        start_hours=None,
+        end_hours=None,
+        phase_type=None,
+    )
+    sql, parameters = _compile(
+        _run_data_statement(filters, max_points, catalog_fingerprint="a" * 64)
+    )
     return CompiledStatement(
         shape=shape,
         request=request,
@@ -225,18 +209,17 @@ def run_list_statement(
         scale_l_max=None,
         tags=(),
     )
-    with _workspace_enforced():
-        query = apply_run_discovery_filters(
-            scope_workspace_query(
-                Session().query(*run_summary_columns()),
-                Run.workspace_id,
-                _stand_in_actor(),
-            ),
-            filters,
-        )
-        sql, parameters = _compile(
-            query.order_by(*run_sort_criteria(sort, order)).offset(offset).limit(limit).statement
-        )
+    query = apply_run_discovery_filters(
+        scope_workspace_query(
+            Session().query(*run_summary_columns()),
+            Run.workspace_id,
+            _stand_in_actor(),
+        ),
+        filters,
+    )
+    sql, parameters = _compile(
+        query.order_by(*run_sort_criteria(sort, order)).offset(offset).limit(limit).statement
+    )
     return CompiledStatement(
         shape="run-list",
         request="GET /api/runs?limit=<L>&offset=<O>",

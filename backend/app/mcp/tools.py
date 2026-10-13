@@ -73,8 +73,6 @@ REPAIR_HINTS: dict[str, str] = {
     "mints a credential with it.",
     "delegated_resource_denied": "The credential is fixed to explicit runs; study-wide "
     "discovery and study templates are not available to it.",
-    "delegated_access_unavailable": "The server is not enforcing workspace boundaries; nothing "
-    "delegated can run until an operator enables them.",
     "workspace_context_required": "The configured workspace is not this bearer's only "
     "membership; check FERMPLOT_WORKSPACE_ID.",
     "not_found": "The object is absent or not visible to this credential.",

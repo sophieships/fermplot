@@ -70,6 +70,7 @@ class TestFullPipelineFlow:
                 run_id=str(run_id),
                 timezone="UTC",
                 actor="test_user",
+                workspace_id=LEGACY_QUARANTINE_ID,
             )
 
         assert job.status == "completed"
@@ -112,6 +113,7 @@ class TestFullPipelineFlow:
             run_id=str(run_id),
             timezone="UTC",
             actor="test",
+            workspace_id=LEGACY_QUARANTINE_ID,
         )
 
         assert result.id == existing_job.id
@@ -151,6 +153,7 @@ class TestFullPipelineFlow:
                 run_id=str(run_id),
                 timezone="UTC",
                 actor="test",
+                workspace_id=LEGACY_QUARANTINE_ID,
             )
 
         added_jobs = [

@@ -76,7 +76,7 @@ def _historical_context(snapshot, requested, limit, offset, include_retired):
     frozen = snapshot.context_snapshot
     all_units = sorted(frozen["design_units"], key=lambda row: (row["position"], row["id"]))
     if requested is not None and not set(requested) <= {row["id"] for row in all_units}:
-        raise workspace_not_found("Design unit not found")
+        raise workspace_not_found()
     eligible = [row for row in all_units if include_retired or row["retired_at"] is None]
     if requested is None:
         units = eligible[offset : offset + limit]
@@ -135,7 +135,7 @@ def export_experiment(
             .first()
         )
         if snapshot is None:
-            raise workspace_not_found("Completion snapshot not found")
+            raise workspace_not_found()
         context, selection = _historical_context(
             snapshot, requested, limit, offset, include_retired
         )
@@ -167,7 +167,7 @@ def export_experiment(
         if requested is not None and query.filter(
             ExperimentDesignUnit.id.in_(requested)
         ).count() != len(requested):
-            raise workspace_not_found("Design unit not found")
+            raise workspace_not_found()
         if not include_retired:
             query = query.filter(ExperimentDesignUnit.retired_at.is_(None))
         total = query.count()
@@ -359,7 +359,7 @@ def export_response_matrix(
             .first()
         )
         if snapshot is None:
-            raise workspace_not_found("Completion snapshot not found")
+            raise workspace_not_found()
         frozen = TypeAdapter(CompletionResponseManifest).validate_json(
             json.dumps(snapshot.response_manifest)
         )
@@ -395,19 +395,19 @@ def select_frozen_matrix(matrix: PreparedStudy, selection: PreparedSelection) ->
         else [response.id for response in matrix.responses[:4]]
     )
     if not set(response_ids) <= definitions.keys():
-        raise workspace_not_found("Response not found")
+        raise workspace_not_found()
     if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
         raise HTTPException(422, detail={"code": "matrix_sort_response_not_selected"})
     references = {run.id for run in matrix.rows if run.membership == "reference"}
     if not set(selection.reference_run_ids) <= references:
-        raise workspace_not_found("Reference not found")
+        raise workspace_not_found()
     cohort = {
         run.id: run for run in matrix.rows
         if run.membership == "home" or run.id in selection.reference_run_ids
     }
     if selection.run_ids is not None:
         if not set(selection.run_ids) <= cohort.keys():
-            raise workspace_not_found("Run not found")
+            raise workspace_not_found()
         cohort = {identity: cohort[identity] for identity in selection.run_ids}
     selected = []
     for run in cohort.values():

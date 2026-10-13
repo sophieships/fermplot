@@ -25,6 +25,7 @@ def _fixture():
     data_source_id = uuid4()
     data_source = DataSource(
         id=data_source_id,
+        workspace_id=uuid4(),
         run_id=uuid4(),
         source_type="csv_upload",
         source_name="remap.csv",
@@ -71,11 +72,12 @@ def _fixture():
     )
 
 
-def _handler(db) -> RemapHandler:
+def _handler(fixture) -> RemapHandler:
     return RemapHandler(
-        db,
+        fixture.db,
         pipeline_cls=FakePipeline,
         log_event_fn=lambda *args, **kwargs: True,
+        workspace_id=fixture.data_source.workspace_id,
     )
 
 
@@ -91,7 +93,7 @@ def test_remap_handler_apply_reprocesses_mapping():
         selection_query={"metric_mapping_id": str(fixture.mapping.id)},
     )
 
-    action = _handler(fixture.db).apply(
+    action = _handler(fixture).apply(
         fixture.mapping,
         ctx=_ctx(),
         target=target,
@@ -111,7 +113,7 @@ def test_remap_handler_apply_reprocesses_mapping():
 
 def test_remap_handler_reverse_replays_previous_mapping():
     fixture = _fixture()
-    handler = _handler(fixture.db)
+    handler = _handler(fixture)
     action = handler.apply(
         fixture.mapping,
         ctx=_ctx(),

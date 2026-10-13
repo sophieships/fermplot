@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth, workspace_enforcement_enabled
+from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_admin,
     require_workspace_technician,
@@ -413,23 +413,19 @@ def _get_mapping_or_404(
     principal: Principal,
 ) -> MetricMapping:
     mapping = (
-        db.get(MetricMapping, mapping_id)
-        if not workspace_enforcement_enabled()
-        else (
-            scope_workspace_query(
-                db.query(MetricMapping).join(
-                    DataSource,
-                    MetricMapping.data_source_id == DataSource.id,
-                ),
-                DataSource.workspace_id,
-                principal,
-            )
-            .filter(MetricMapping.id == mapping_id)
-            .first()
+        scope_workspace_query(
+            db.query(MetricMapping).join(
+                DataSource,
+                MetricMapping.data_source_id == DataSource.id,
+            ),
+            DataSource.workspace_id,
+            principal,
         )
+        .filter(MetricMapping.id == mapping_id)
+        .first()
     )
     if mapping is None:
-        raise workspace_not_found(f"MetricMapping {mapping_id} not found")
+        raise workspace_not_found()
     return mapping
 
 
@@ -464,16 +460,12 @@ def list_run_metric_mappings(
 ):
     """List reviewable metric mappings for every data source in a run."""
     run = (
-        db.get(Run, run_id)
-        if not workspace_enforcement_enabled()
-        else (
-            scope_workspace_query(db.query(Run), Run.workspace_id, principal)
-            .filter(Run.id == run_id)
-            .first()
-        )
+        scope_workspace_query(db.query(Run), Run.workspace_id, principal)
+        .filter(Run.id == run_id)
+        .first()
     )
     if run is None:
-        raise workspace_not_found(f"Run {run_id} not found")
+        raise workspace_not_found()
     data_sources = (
         scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
         .filter(DataSource.run_id == run_id)
@@ -507,16 +499,12 @@ def list_data_source_metric_mappings(
 ):
     """List reviewable metric mappings for one data source."""
     data_source = (
-        db.get(DataSource, data_source_id)
-        if not workspace_enforcement_enabled()
-        else (
-            scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
-            .filter(DataSource.id == data_source_id)
-            .first()
-        )
+        scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
+        .filter(DataSource.id == data_source_id)
+        .first()
     )
     if data_source is None:
-        raise workspace_not_found(f"DataSource {data_source_id} not found")
+        raise workspace_not_found()
     return _list_mappings_for_data_sources(
         db=db,
         data_source_ids=[data_source.id],
@@ -717,7 +705,7 @@ def _unit_review_run(db: Session, run_id: UUID, principal: Principal) -> Run:
     run = (scope_workspace_query(db.query(Run), Run.workspace_id, principal)
            .filter(Run.id == run_id).first())
     if run is None:
-        raise workspace_not_found(f"Run {run_id} not found")
+        raise workspace_not_found()
     db.execute(text("SET LOCAL statement_timeout = '20s'"))
     db.execute(text("SET LOCAL lock_timeout = '3s'"))
     return run

@@ -118,7 +118,6 @@ def workflow(guarded_database, monkeypatch, tmp_path):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("JWT_SECRET", "mcp-workflow-suite-secret-of-sufficient-length")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")

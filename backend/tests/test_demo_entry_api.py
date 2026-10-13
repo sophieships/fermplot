@@ -50,7 +50,6 @@ def demo(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("JWT_SECRET", "demo-entry-suite-secret-of-sufficient-length")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
     monkeypatch.setenv("DEMO_USER_EMAIL", DEMO_EMAIL)

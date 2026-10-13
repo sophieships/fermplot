@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field, ValidationError
 
 from app.api.command_routes import command_errors, run_scoped_command
-from app.core.auth import require_auth, workspace_enforcement_enabled
+from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -48,7 +48,6 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import SessionLocal, get_db
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AuditAction,
     DataSource,
@@ -268,11 +267,9 @@ def _find_duplicate_datasource(
     interpretation_fingerprint: str,
 ) -> DataSource | None:
     """Return a source with identical bytes and interpretation in the target run."""
-    query = db.query(DataSource)
-    if workspace_enforcement_enabled():
-        query = query.join(Run, DataSource.run_id == Run.id).filter(
-            DataSource.workspace_id == Run.workspace_id
-        )
+    query = db.query(DataSource).join(Run, DataSource.run_id == Run.id).filter(
+        DataSource.workspace_id == Run.workspace_id
+    )
     return query.filter(
         DataSource.run_id == run_id,
         DataSource.checksum == checksum,
@@ -282,13 +279,11 @@ def _find_duplicate_datasource(
 
 def _get_run_or_404(db: Session, run_id: str) -> Run:
     """Fetch a run by ID or raise 404."""
-    run_uuid = parse_id_or_not_found(run_id, f"Run {run_id} not found")
+    run_uuid = parse_id_or_not_found(run_id)
 
     run = db.query(Run).filter(Run.id == run_uuid).first()
     if run is None:
-        if workspace_enforcement_enabled():
-            raise workspace_not_found(f"Run {run_id} not found")
-        raise HTTPException(404, f"Run {run_id} not found")
+        raise workspace_not_found()
     return run
 
 
@@ -888,8 +883,7 @@ def upload_file(
             detail=f"Cannot determine upload actor identity: {exc}",
         ) from exc
     ctx = AuditContext.from_request(request, actor)
-    enforcement_enabled = workspace_enforcement_enabled()
-    workspace_id = active_workspace(actor).id if enforcement_enabled else None
+    workspace_id = active_workspace(actor).id
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     temp_file_path: Path | None = None
@@ -898,13 +892,8 @@ def upload_file(
     created_paths: list[Path] = []
     reservation_id = None
     existing_run = _get_run_or_404(db, run_id) if run_id else None
-    if existing_run is not None:
-        if enforcement_enabled and existing_run.workspace_id != workspace_id:
-            raise workspace_not_found(f"Run {run_id} not found")
-        if not enforcement_enabled:
-            workspace_id = existing_run.workspace_id
-    if workspace_id is None:
-        workspace_id = LEGACY_QUARANTINE_ID
+    if existing_run is not None and existing_run.workspace_id != workspace_id:
+        raise workspace_not_found()
 
     with _upload_file_exclusion():
         try:
@@ -1096,12 +1085,8 @@ def upload_file(
                         ) from exc
 
                     db_run = _get_run_or_404(db, existing_run_id)
-                    if (
-                        enforcement_enabled
-                        and workspace_id is not None
-                        and db_run.workspace_id != workspace_id
-                    ):
-                        raise workspace_not_found(f"Run {existing_run_id} not found")
+                    if db_run.workspace_id != workspace_id:
+                        raise workspace_not_found()
                     existing_duplicate = _find_duplicate_datasource(
                         db,
                         existing_run_id,

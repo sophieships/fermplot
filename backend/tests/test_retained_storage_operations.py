@@ -720,7 +720,6 @@ def approval(guarded_database, tmp_path, monkeypatch, api_client):
         "AUTH_MODE": "disabled",
         "JWT_SECRET": "retained-approval-suite-secret-of-enough-length",
         "EMAIL_BACKEND": "console",
-        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
         "FEATURE_PLANNING_ENABLED": "true",
         "FEATURE_RESPONSES_ENABLED": "true",
     }.items():

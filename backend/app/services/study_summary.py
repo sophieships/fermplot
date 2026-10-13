@@ -312,6 +312,6 @@ def read_study_summary(
             )
         )
         if factor is None:
-            raise workspace_not_found("Factor not found")
+            raise workspace_not_found()
     study = prepare_study(db, workspace_id, experiment_id, selection)
     return summarize_study(study, options)

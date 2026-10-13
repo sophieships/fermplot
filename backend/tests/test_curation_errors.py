@@ -22,16 +22,7 @@ def _mapped_response(http_request, exc: CurationError):
     return handler(http_request("POST", "/api/curation/test"), exc)
 
 
-def test_curation_not_found_error_preserves_legacy_detail(monkeypatch, http_request):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-    response = _mapped_response(http_request, CurationNotFoundError("Measurement", "m-1"))
-
-    assert response.status_code == 404
-    assert json.loads(response.body) == {"detail": "Measurement m-1 not found"}
-
-
-def test_curation_not_found_error_is_generic_when_enforced(monkeypatch, http_request):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+def test_curation_not_found_error_is_generic(http_request):
     response = _mapped_response(http_request, CurationNotFoundError("Measurement", "m-1"))
 
     assert response.status_code == 404

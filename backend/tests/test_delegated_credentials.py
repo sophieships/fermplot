@@ -144,7 +144,6 @@ def test_the_contract_lists_exactly_the_allowed_operations():
 
 @pytest.fixture
 def agent_access_off(monkeypatch):
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.delenv("FEATURE_AGENT_ACCESS_ENABLED", raising=False)
     return monkeypatch
 

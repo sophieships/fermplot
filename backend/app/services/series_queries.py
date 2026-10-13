@@ -12,7 +12,6 @@ from fastapi import HTTPException
 from sqlalchemy import and_, case, false, func, or_
 from sqlalchemy.orm import Session
 
-from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import scope_workspace_query
 from app.models.domain import (
     Acquisition,
@@ -286,13 +285,8 @@ def resolve_series_scope(
     run_ids: Sequence[str],
     *,
     missing_code: str,
-    legacy_detail: bool = False,
 ) -> SeriesScope:
-    """Resolve every requested run in one snapshot, or refuse the whole selection.
-
-    ``legacy_detail`` preserves the pre-enforcement comparison error body for the one
-    caller that shipped it; every other caller stays generic in both modes.
-    """
+    """Resolve every requested run in one snapshot, or refuse the whole selection."""
     runs = (
         scope_workspace_query(db.query(Run), Run.workspace_id, actor)
         .filter(Run.id.in_(run_ids))
@@ -301,11 +295,6 @@ def resolve_series_scope(
     found = {str(run.id): run for run in runs}
     missing_run_ids = [run_id for run_id in run_ids if run_id not in found]
     if missing_run_ids:
-        if legacy_detail and not workspace_enforcement_enabled():
-            raise HTTPException(
-                status_code=404,
-                detail={"message": "Run not found", "run_ids": missing_run_ids},
-            )
         raise HTTPException(status_code=404, detail={"code": missing_code})
     return SeriesScope(
         runs=tuple(found[run_id] for run_id in run_ids),

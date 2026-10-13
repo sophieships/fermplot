@@ -6,16 +6,16 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+from app.services.audit_context import AuditContext
+from app.services.correction_service import CorrectionService, RemapMetricError
+from app.services.run_data_revisions import RunDataRevision
+from app.workers.ingestion import IngestionWorker
 from app.models.domain import (
     DataSource,
     MeasurementType,
     MetricMapping,
     Unit,
 )
-from app.services.audit_context import AuditContext
-from app.services.correction_service import CorrectionService, RemapMetricError
-from app.services.run_data_revisions import RunDataRevision
-from app.workers.ingestion import IngestionWorker
 from tests.db_doubles import FakePipeline, FakeRemapSession
 
 
@@ -142,7 +142,8 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch, api
         ),
     )
     mapping_id = uuid4()
-    client = api_client(principal=principal_factory(display_name="curator"), db=db)
+    actor = principal_factory("scientist", display_name="curator")
+    client = api_client(principal=actor, authorization=actor, db=db)
     response = client.post(
         f"/api/curation/metric-mappings/{mapping_id}/remap",
         json={
@@ -157,6 +158,7 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch, api
     assert body["action_type"] == "remap_metric"
     assert body["run_data_revisions"][0]["data_revision"] == "1"
     service = FakeCorrectionService.instances[0]
+    assert service.workspace_id == actor.active_workspace.id
     call_name, call_mapping_id, kwargs = service.calls[0]
     assert call_name == "remap_metric"
     assert call_mapping_id == mapping_id
@@ -172,7 +174,7 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
         "orphaned_action_ids": ["orphaned-action"],
     }
 
-    action = CorrectionService(fixture.db).remap_metric(
+    action = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID).remap_metric(
         fixture.mapping.id,
         ctx=AuditContext(actor_name="curator", source="test"),
         reason="Column was OD 600",
@@ -210,12 +212,12 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
     assert FakePipeline.calls[0]["data_source_id"] == str(fixture.data_source.id)
 
 
-def test_dormant_remap_inherits_data_source_workspace():
+def test_remap_records_action_and_job_in_the_service_workspace():
     fixture = _fixture()
     workspace_id = uuid4()
     fixture.data_source.workspace_id = workspace_id
 
-    action = CorrectionService(fixture.db).remap_metric(
+    action = CorrectionService(fixture.db, workspace_id=workspace_id).remap_metric(
         fixture.mapping.id,
         ctx=AuditContext(actor_name="curator", source="test"),
         reason="Owner inheritance",
@@ -231,7 +233,7 @@ def test_dormant_remap_inherits_data_source_workspace():
 def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
     fixture = _fixture()
 
-    action = CorrectionService(fixture.db).remap_metric(
+    action = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID).remap_metric(
         fixture.mapping.id,
         ctx=AuditContext(actor_name="curator", source="test"),
         reason="Column was OD 600",
@@ -252,7 +254,7 @@ def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
 def test_remap_data_source_column_selects_mapping_by_source_column():
     fixture = _fixture()
 
-    action = CorrectionService(fixture.db).remap_data_source_column(
+    action = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID).remap_data_source_column(
         fixture.data_source.id,
         "OD 600 (AU)",
         ctx=AuditContext(actor_name="curator", source="test"),
@@ -274,7 +276,7 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
     FakePipeline.should_fail = True
 
     with pytest.raises(RemapMetricError) as exc_info:
-        CorrectionService(fixture.db).remap_metric(
+        CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID).remap_metric(
             fixture.mapping.id,
             ctx=AuditContext(actor_name="curator", source="test"),
             reason="Bad remap",
@@ -305,7 +307,7 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
 @pytest.mark.acceptance
 def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     fixture = _fixture()
-    service = CorrectionService(fixture.db)
+    service = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID)
     remap_action = service.remap_metric(
         fixture.mapping.id,
         ctx=AuditContext(actor_name="curator", source="test"),
@@ -333,7 +335,7 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
 
 def test_reverse_remap_metric_failure_records_failed_reversal():
     fixture = _fixture()
-    service = CorrectionService(fixture.db)
+    service = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID)
     remap_action = service.remap_metric(
         fixture.mapping.id,
         ctx=AuditContext(actor_name="curator", source="test"),

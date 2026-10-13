@@ -23,7 +23,6 @@ from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     scientific_metric_definitions,
 )
-from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import (
     parse_id_or_not_found,
     require_workspace_admin,
@@ -305,13 +304,6 @@ def _phase_audit_payload(phase: ProcessPhase) -> dict:
     }
 
 
-def _get_run_or_404(db: Session, run_id: UUID) -> Run:
-    run = db.get(Run, run_id)
-    if run is None:
-        raise HTTPException(404, "Run not found")
-    return run
-
-
 def _get_process_phase_or_404(db: Session, run_id: UUID, phase_id: UUID) -> ProcessPhase:
     phase = db.get(ProcessPhase, phase_id)
     if phase is None or phase.run_id != run_id:
@@ -395,7 +387,7 @@ def _get_scoped_run_or_404(
     attributes, so a concurrent write would make the audit row's ``after`` describe a
     state the run was never in.
     """
-    scoped_id = parse_id_or_not_found(run_id, "Run not found")
+    scoped_id = parse_id_or_not_found(run_id)
     query = scope_workspace_query(db.query(Run), Run.workspace_id, actor).filter(
         Run.id == scoped_id
     )
@@ -403,7 +395,7 @@ def _get_scoped_run_or_404(
         query = query.with_for_update()
     run = query.first()
     if run is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     return run
 
 
@@ -691,7 +683,6 @@ def compare_runs(
             actor,
             comparison.run_ids,
             missing_code="comparison_runs_not_found",
-            legacy_detail=True,
         )
         phase.annotate(run_count=len(scope.runs))
     runs_by_id = scope.runs_by_id
@@ -1417,11 +1408,7 @@ def list_run_phases(
     db: Session = Depends(get_db),
 ):
     """List process phases for a run."""
-    run = (
-        _get_run_or_404(db, run_id)
-        if not workspace_enforcement_enabled()
-        else _get_scoped_run_or_404(db, run_id, actor)
-    )
+    run = _get_scoped_run_or_404(db, run_id, actor)
     phases = (
         db.query(ProcessPhase)
         .filter(ProcessPhase.run_id == run.id)

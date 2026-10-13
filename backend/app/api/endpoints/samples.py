@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth, workspace_enforcement_enabled
+from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
@@ -54,30 +54,18 @@ from app.services.run_data_revisions import bump_run_data_revisions
 router = APIRouter(dependencies=[Depends(require_auth)])
 
 
-def _ensure_sample_exists(db: Session, sample_id: UUID) -> Sample:
-    sample = db.get(Sample, sample_id)
-    if sample is None:
-        raise HTTPException(status_code=404, detail="Sample not found")
-    return sample
-
-
 def _get_scoped_run_or_404(
     db: Session,
     run_id: UUID,
     principal: Principal,
 ) -> Run:
-    if not workspace_enforcement_enabled():
-        run = db.get(Run, run_id)
-        if run is None:
-            raise workspace_not_found("Run not found")
-        return run
     run = (
         scope_workspace_query(db.query(Run), Run.workspace_id, principal)
         .filter(Run.id == run_id)
         .first()
     )
     if run is None:
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     return run
 
 
@@ -86,8 +74,6 @@ def _get_scoped_sample_or_404(
     sample_id: UUID,
     principal: Principal,
 ) -> Sample:
-    if not workspace_enforcement_enabled():
-        return _ensure_sample_exists(db, sample_id)
     sample = (
         scope_workspace_query(
             db.query(Sample).join(Run, Sample.run_id == Run.id),
@@ -98,7 +84,7 @@ def _get_scoped_sample_or_404(
         .first()
     )
     if sample is None:
-        raise workspace_not_found("Sample not found")
+        raise workspace_not_found()
     return sample
 
 

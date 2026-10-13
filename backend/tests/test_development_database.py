@@ -28,7 +28,6 @@ OWNER_URL = "postgresql+psycopg://fermplot:owner@localhost:5532/fermplot"
 def _environment(**overrides: str) -> dict[str, str]:
     return {
         "ENV": "development",
-        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
         "DATABASE_URL": APP_URL,
         "MIGRATION_DATABASE_URL": OWNER_URL,
         **overrides,
@@ -39,7 +38,6 @@ def _environment(**overrides: str) -> dict[str, str]:
     ("overrides", "message"),
     [
         ({"ENV": "production"}, "ENV must be exactly"),
-        ({"WORKSPACE_ENFORCEMENT_ENABLED": "false"}, "must be true"),
         ({"DATABASE_URL": ""}, "DATABASE_URL is required"),
         ({"MIGRATION_DATABASE_URL": ""}, "MIGRATION_DATABASE_URL is required"),
         ({"DATABASE_URL": "sqlite:///fermplot"}, "PostgreSQL"),

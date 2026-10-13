@@ -525,7 +525,7 @@ class TestMetricsEndpointsWithMocks:
     def test_quality_rule_endpoint_rejects_invalid_params(
         self, params, message, api_client, principal_factory
     ):
-        client = api_client(principal=principal_factory(), db=MagicMock())
+        client = api_client(principal=principal_factory(platform_roles=["admin"]), db=MagicMock())
         response = client.put(
             f"/api/metric-types/{uuid4()}/quality-rules",
             json={"quality_rules": [{"rule": "spike", "params": params, "severity": "warn"}]},

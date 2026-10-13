@@ -72,7 +72,7 @@ def check_history_visibility(
         or_(Run.experiment_id == experiment_id, historical, referenced),
     ))
     if definition is None or run is None:
-        raise workspace_not_found("Response history not found")
+        raise workspace_not_found()
 
 
 def _query(workspace_id, experiment_id, response_id, run_id):
@@ -290,7 +290,7 @@ def read_response_diff(
     )
     visible = set(db.scalars(query.with_only_columns(ResponseJob.analysis_run_id)))
     if visible != identities:
-        raise workspace_not_found("Response history not found")
+        raise workspace_not_found()
     current = _current(db, workspace_id, experiment_id, response_id, run_id)
     entries = {
         row.analysis_run_id: _entry(row, workspace_id=workspace_id, run_id=run_id,

@@ -13,7 +13,6 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.auth import workspace_enforcement_enabled
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import Digest
 from app.schemas.metrics import MeasurementCategoryType
@@ -345,9 +344,9 @@ class RunComparisonRequest(BaseModel):
                 raise ValueError(f"run_ids contains an invalid UUID: {raw_run_id!r}") from exc
         if not normalized:
             raise ValueError("run_ids must include at least one run id")
-        if workspace_enforcement_enabled() and len(set(normalized)) != len(normalized):
+        if len(set(normalized)) != len(normalized):
             raise ValueError("run_ids must not contain duplicates")
-        return list(dict.fromkeys(normalized))
+        return normalized
 
     @field_validator("metrics")
     @classmethod

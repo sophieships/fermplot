@@ -20,9 +20,11 @@ from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import (
     CurationConflictError,
+    CurationNotFoundError,
     CurationValidationError,
 )
 from tests.db_doubles import FakeQuery, _NoopTransaction
+from tests.identity_doubles import FakeQuery as FilteringQuery
 
 
 class FakeSession:
@@ -60,6 +62,10 @@ class FakeSession:
             and entities[1] is MeasurementRaw
         ):
             return FakeQuery(self.current_target_rows)
+        if len(entities) == 1 and entities[0] is Measurement:
+            return FilteringQuery(self.measurements.values())
+        if len(entities) == 1 and entities[0] is CurationAction:
+            return FilteringQuery(self.actions.values())
         return FakeQuery(self.lineages)
 
     def flush(self):
@@ -125,7 +131,7 @@ def test_mark_invalid_updates_curated_measurements_and_records_action(monkeypatc
         lambda *args, **kwargs: audit_calls.append(kwargs) or True,
     )
 
-    action = CorrectionService(db).mark_invalid(
+    action = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID).mark_invalid(
         [measurement.id],
         ctx=_ctx(),
         reason="Probe fouling confirmed",
@@ -165,7 +171,7 @@ def test_duplicate_measurement_ids_are_deduped_in_the_ledger(monkeypatch):
         lambda *args, **kwargs: True,
     )
 
-    action = CorrectionService(db).mark_invalid(
+    action = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID).mark_invalid(
         [measurement.id, measurement.id],
         ctx=_ctx(),
         reason="Bad duplicate input",
@@ -197,7 +203,7 @@ def test_quality_action_records_only_runs_with_changed_rows(monkeypatch):
         lambda *args, **kwargs: True,
     )
 
-    action = CorrectionService(db).mark_invalid(
+    action = CorrectionService(db, workspace_id=workspace_id).mark_invalid(
         [unchanged.id, changed.id],
         ctx=_ctx(),
         reason="Mixed no-op and changed rows",
@@ -209,7 +215,7 @@ def test_quality_action_records_only_runs_with_changed_rows(monkeypatch):
     assert action.audit_target_metadata["changed_run_ids"] == [str(changed_run_id)]
 
 
-def test_dormant_curation_inherits_measurement_workspace(monkeypatch):
+def test_curation_records_action_and_audit_in_the_service_workspace(monkeypatch):
     workspace_id = uuid4()
     measurement = _measurement(workspace_id=workspace_id)
     db = FakeSession([measurement])
@@ -219,7 +225,7 @@ def test_dormant_curation_inherits_measurement_workspace(monkeypatch):
         lambda *args, **kwargs: audit_calls.append(kwargs) or True,
     )
 
-    action = CorrectionService(db).mark_suspect(
+    action = CorrectionService(db, workspace_id=workspace_id).mark_suspect(
         [measurement.id],
         ctx=_ctx(),
         reason="Review",
@@ -229,7 +235,7 @@ def test_dormant_curation_inherits_measurement_workspace(monkeypatch):
     assert audit_calls[0]["workspace_id"] == workspace_id
 
 
-def test_dormant_curation_rejects_mixed_workspace_selection(monkeypatch):
+def test_curation_rejects_selection_outside_the_workspace(monkeypatch):
     measurement_a = _measurement(workspace_id=uuid4())
     measurement_b = _measurement(workspace_id=uuid4())
     db = FakeSession([measurement_a, measurement_b])
@@ -238,11 +244,8 @@ def test_dormant_curation_rejects_mixed_workspace_selection(monkeypatch):
         lambda *args, **kwargs: True,
     )
 
-    with pytest.raises(
-        CurationValidationError,
-        match="one workspace owner",
-    ):
-        CorrectionService(db).mark_invalid(
+    with pytest.raises(CurationNotFoundError):
+        CorrectionService(db, workspace_id=measurement_a.workspace_id).mark_invalid(
             [measurement_a.id, measurement_b.id],
             ctx=_ctx(),
             reason="Invalid mixed batch",
@@ -260,7 +263,7 @@ def test_add_deviation_note_is_ledger_only(monkeypatch):
         lambda *args, **kwargs: True,
     )
 
-    action = CorrectionService(db).add_deviation_note(
+    action = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID).add_deviation_note(
         [measurement.id],
         ctx=_ctx(),
         note="Sample pulled during feed transition",
@@ -280,7 +283,7 @@ def test_reverse_deviation_note_requires_no_measurement_identity(monkeypatch):
         "app.services.correction_service.log_event",
         lambda *args, **kwargs: True,
     )
-    service = CorrectionService(db)
+    service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
     note = service.add_deviation_note(
         [measurement.id],
         ctx=_ctx(),
@@ -309,7 +312,7 @@ def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
         "app.services.correction_service.log_event",
         lambda *args, **kwargs: True,
     )
-    service = CorrectionService(db)
+    service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
 
     edit_action = service.edit_value(
         measurement.id,
@@ -362,7 +365,7 @@ def test_reverse_action_rejects_mutating_actions_without_before_state(monkeypatc
     )
 
     with pytest.raises(CurationValidationError, match="no reversible measurement state"):
-        CorrectionService(db).reverse_action(
+        CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID).reverse_action(
             action.id,
             ctx=_ctx(),
             reason="Undo",
@@ -378,7 +381,7 @@ def test_audit_failure_rejects_curated_mutation(monkeypatch):
     )
 
     with pytest.raises(RuntimeError, match="audit log write failed"):
-        CorrectionService(db).edit_value(
+        CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID).edit_value(
             measurement.id,
             ctx=_ctx(),
             reason="Audit failure",
@@ -393,7 +396,7 @@ def test_mark_suspect_and_restore_quality_use_locked_vocabulary(monkeypatch):
         "app.services.correction_service.log_event",
         lambda *args, **kwargs: True,
     )
-    service = CorrectionService(db)
+    service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
 
     service.mark_suspect(
         [measurement.id],
@@ -425,7 +428,7 @@ def test_reverse_action_rejects_non_applied_action(monkeypatch):
         "app.services.correction_service.log_event",
         lambda *args, **kwargs: True,
     )
-    service = CorrectionService(db)
+    service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
     action = service.mark_invalid(
         [measurement.id],
         ctx=_ctx(),

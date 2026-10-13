@@ -177,7 +177,6 @@ def test_bootstrapped_admin_can_sign_in_and_sees_one_workspace(
     # Secure cookie. AUTH_MODE stays jwt, so this is the real session path.
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("JWT_SECRET", "bootstrap-integration-secret-of-length")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.migration_database_url)
     try:
         with Session(engine) as db:

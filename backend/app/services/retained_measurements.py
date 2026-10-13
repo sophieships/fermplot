@@ -30,7 +30,6 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID as PostgresUUID, aggregate_order_by
 from sqlalchemy.orm import Session
 
-from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import active_workspace
 from app.core.measurement_identity import metric_code_expression, metric_filter
 from app.models.domain import (
@@ -206,9 +205,10 @@ def _domain_filters(
     phase_type: str | None,
     acquisition_ids: Sequence[UUID] | None = None,
 ):
-    filters = [Measurement.run_id.in_(run_ids)]
-    if workspace_enforcement_enabled():
-        filters.append(Measurement.workspace_id == active_workspace(actor).id)
+    filters = [
+        Measurement.run_id.in_(run_ids),
+        Measurement.workspace_id == active_workspace(actor).id,
+    ]
     if acquisition_ids is not None:
         filters.append(Measurement.acquisition_id.in_(acquisition_ids))
     if qualities is not None:

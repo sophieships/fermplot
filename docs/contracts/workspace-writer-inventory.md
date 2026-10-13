@@ -681,3 +681,9 @@ only bounded retained context, outcomes and chunk/source ledger identities, neve
 observation chunks or source files. Its consumed canonical/output unit chains, complete
 window proof and input-evidence content identity are frozen evidence; runtime identity
 is separate. Unknown or mixed selected lineage is a generic 404.
+
+## Unconditional workspace boundary (2026-10-12)
+
+Workspace enforcement is no longer a deployment setting, so every writer in this inventory
+runs inside the workspace boundary. The `app/api/endpoints/users.py` row of the identity
+writers amendment keeps its platform-admin gate; there is no longer a flag for it to wait on.

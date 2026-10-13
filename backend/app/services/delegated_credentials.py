@@ -151,7 +151,7 @@ def _resolve_fixed_runs(db: Session, workspace_id: UUID, run_ids: list[UUID]) ->
         )
     }
     if visible != set(run_ids):
-        raise workspace_not_found("Run not found")
+        raise workspace_not_found()
     return sorted(visible, key=str)
 
 
@@ -267,7 +267,7 @@ def revoke_credential(
         db.rollback()
         raise authority_busy_error() from None
     if credential is None:
-        raise workspace_not_found("Delegated credential not found")
+        raise workspace_not_found()
     if credential.revoked_at is not None:
         return credential
     before = audit_snapshot(summarize(db, credential))

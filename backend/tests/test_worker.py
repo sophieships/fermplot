@@ -16,7 +16,7 @@ from app.services.curation_errors import CurationValidationError
 from app.workers import ingestion as ingestion_module
 from app.workers import retry_policy as retry_policy_module
 from app.workers.retry_policy import RetryPolicy
-from tests.db_doubles import FakeLeaseDB
+from tests.db_doubles import OwnedSourceLeaseDB
 from app.workers.ingestion import (
     WORKER_FATAL_EXIT_CODE,
     IngestionQueueWakeup,
@@ -64,7 +64,7 @@ def _reset_pipeline():
 
 
 def test_worker_claims_and_runs_queued_ingestion_job():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_ingestion_job(
         db,
         file_path="/tmp/source.csv",
@@ -88,7 +88,7 @@ def test_worker_claims_and_runs_queued_ingestion_job():
 
 
 def test_worker_claims_and_runs_queued_reprocess_job():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(
         db,
         data_source_id=str(uuid4()),
@@ -104,7 +104,7 @@ def test_worker_claims_and_runs_queued_reprocess_job():
 
 
 def test_worker_loop_preserves_queued_actor():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(
         db,
         data_source_id=str(uuid4()),
@@ -118,7 +118,7 @@ def test_worker_loop_preserves_queued_actor():
 
 
 def test_run_job_preserves_supplied_audit_context():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     ctx = AuditContext(actor_name="curator", source="api", request_id="request-1")
 
@@ -128,7 +128,7 @@ def test_run_job_preserves_supplied_audit_context():
 
 
 def test_worker_records_structured_failure_detail():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_ingestion_job(
         db,
         file_path="/tmp/source.csv",
@@ -171,7 +171,7 @@ class _BuggyPipeline(_RecordingPipeline):
 
 
 def test_a_bug_is_retried_to_the_ceiling_then_exhausted():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_ingestion_job(
         db,
         file_path="/tmp/source.csv",
@@ -198,7 +198,7 @@ def test_a_bug_is_retried_to_the_ceiling_then_exhausted():
 
 
 def test_a_tighter_policy_ceiling_dead_letters_before_the_job_ceiling(monkeypatch):
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_ingestion_job(
         db,
         file_path="/tmp/source.csv",
@@ -233,7 +233,7 @@ def test_a_tighter_policy_ceiling_dead_letters_before_the_job_ceiling(monkeypatc
 
 
 def test_worker_records_payload_parse_failure_detail():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.step_details = {"worker": {"kind": "nonsense"}}
 
@@ -261,7 +261,7 @@ def test_worker_records_payload_parse_failure_detail():
 
 
 def test_a_previous_attempts_code_does_not_decide_this_attempt():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.step_details = {"worker": {"kind": "not_a_kind"}}
     # A transient predecessor. The claim clears it, so this attempt cannot fail
@@ -282,7 +282,7 @@ def test_a_previous_attempts_code_does_not_decide_this_attempt():
 
 
 def test_direct_job_execution_records_attempt():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
 
     result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(
@@ -298,7 +298,7 @@ def test_direct_job_execution_records_attempt():
 
 
 def test_failed_job_retry_records_new_attempt():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.status = "failed"
     job.job_attempt = 1
@@ -314,7 +314,7 @@ def test_failed_job_retry_records_new_attempt():
 
 
 def test_completed_job_retry_is_idempotent():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.status = "completed"
 
@@ -325,7 +325,7 @@ def test_completed_job_retry_is_idempotent():
 
 
 def test_a_lost_fence_stops_the_attempt_before_it_commits():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     db.fence_matches = False
     worker = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-a")
@@ -349,7 +349,7 @@ def test_a_lost_fence_stops_the_attempt_before_it_commits():
 
 
 def test_second_worker_cannot_claim_an_active_lease():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     first = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-a")
     second = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-b")
@@ -363,7 +363,7 @@ def test_second_worker_cannot_claim_an_active_lease():
 
 
 def test_live_worker_heartbeats_through_an_independent_session():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
     worker = IngestionWorker(
@@ -385,7 +385,7 @@ def test_live_worker_heartbeats_through_an_independent_session():
 
 
 def test_expired_lease_is_requeued_with_backoff():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
     job.status = "running"
@@ -404,7 +404,7 @@ def test_expired_lease_is_requeued_with_backoff():
 
 
 def test_exhausted_lease_is_dead_lettered():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
     job.status = "running"
@@ -419,7 +419,7 @@ def test_exhausted_lease_is_dead_lettered():
 
 
 def test_operator_retry_resets_the_same_generation():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     job.status = "dead_letter"
     job.job_attempt = 5
@@ -586,7 +586,7 @@ def test_worker_loop_closes_its_listener_after_a_failed_attempt(monkeypatch):
 
     monkeypatch.setattr(ingestion_module, "IngestionQueueWakeup", _RecordingWakeup)
     monkeypatch.setattr(ingestion_module.time, "sleep", lambda seconds: None)
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
     worker = IngestionWorker(db)
     monkeypatch.setattr(
         worker,
@@ -602,7 +602,7 @@ def test_worker_loop_closes_its_listener_after_a_failed_attempt(monkeypatch):
 
 
 def test_empty_claim_ends_the_control_transaction():
-    db = FakeLeaseDB()
+    db = OwnedSourceLeaseDB()
 
     assert IngestionWorker(db).claim_next() is None
     assert db.rollbacks == 1

@@ -14,6 +14,7 @@ from app.schemas.curation import EditValueRequest
 from app.services.curation_errors import CurationNotFoundError
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
+from tests.identity_doubles import FakeQuery as FilteringQuery
 
 
 def _action(**overrides):
@@ -124,7 +125,8 @@ def curation_client(monkeypatch, api_client, principal_factory):
         fake_bump,
     )
     db.revision_calls = revision_calls
-    return api_client(principal=principal_factory(display_name="curator"), db=db), db
+    actor = principal_factory("scientist", display_name="curator")
+    return api_client(principal=actor, authorization=actor, db=db), db
 
 
 def test_mark_invalid_endpoint_calls_correction_service(curation_client):
@@ -189,7 +191,7 @@ def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch
     )
 
     assert response.status_code == 404
-    assert response.json()["detail"] == f"CurationAction {action_id} not found"
+    assert response.json()["detail"] == {"code": "not_found"}
     db.rollback.assert_called_once()
 
 
@@ -206,20 +208,14 @@ class FakeDB:
     """Minimal DB object for run curation action list tests."""
 
     def __init__(self, run_id, action):
-        self.run_id = run_id
         self.workspace_id = uuid4()
+        self.run = SimpleNamespace(id=run_id, workspace_id=self.workspace_id)
         self.action = action
         self.action_query = FakeQuery([self.action])
 
-    def get(self, model, identifier):
-        if model is Run and identifier == self.run_id:
-            return SimpleNamespace(
-                id=self.run_id,
-                workspace_id=self.workspace_id,
-            )
-        return None
-
     def query(self, model):
+        if model is Run:
+            return FilteringQuery([self.run])
         if model is CurationAction:
             return self.action_query
         raise AssertionError(f"Unexpected query for {model!r}")
@@ -236,7 +232,11 @@ def test_list_run_curation_actions_returns_action_summaries(http_request, princi
         run_id=run_id,
         limit=50,
         offset=0,
-        actor=principal_factory(display_name="curator"),
+        actor=principal_factory(
+            "viewer",
+            display_name="curator",
+            workspace_id=db.workspace_id,
+        ),
         db=db,
     )
 

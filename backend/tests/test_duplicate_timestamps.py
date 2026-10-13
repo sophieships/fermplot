@@ -19,7 +19,6 @@ from app.core.csv_processor import CSVProcessor
 from app.core.source_interpretation import current_interpretation
 from app.db.database import SessionLocal, engine
 from app.db.seeds.runner import seed_metrics
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     IngestionJob,
     MeasurementType,
@@ -31,7 +30,11 @@ from app.models.domain import (
 from app.services.curation_target_identity import measurement_target_identities
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
-from tests.unit_resolution_support import prepare_catalog
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    prepare_catalog,
+    register_ingest_principal,
+)
 
 API_KEY = "duplicate-timestamp-key"
 
@@ -58,12 +61,13 @@ def _parse(tmp_path, content: str, name: str = "duplicate.csv") -> dict:
 
 def _set_api_key(monkeypatch) -> None:
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
+    register_ingest_principal(API_KEY)
 
 
 def _create_run(name: str) -> str:
     with SessionLocal() as db:
         run = Run(
-            workspace_id=LEGACY_QUARANTINE_ID,
+            workspace_id=INGEST_WORKSPACE_ID,
             name=name,
             status="completed",
             timezone="UTC",
@@ -343,7 +347,7 @@ def test_rows_without_ingestion_lineage_raise_no_warning(requires_postgres, clie
         metric_id = db.query(MeasurementType.id).filter(MeasurementType.code == "od_600").scalar()
         db.add_all(
             Measurement(
-                workspace_id=LEGACY_QUARANTINE_ID,
+                workspace_id=INGEST_WORKSPACE_ID,
                 run_id=UUID(run_id),
                 measurement_type_id=metric_id,
                 time_hours=0.0,
