@@ -13,7 +13,6 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
@@ -55,28 +54,6 @@ READ_CHUNK_BYTES = 64 * 1024
 IDENTITY_LINE_BYTES = 512
 PREVIEW_ADDRESS_SPACE_BYTES = 1024**3
 _REPORTS = TypeAdapter(PreviewChildReport)
-
-
-def read_framed_report(
-    output_fd: int,
-    exit_fd: int,
-    *,
-    timeout: float,
-    limit: int,
-    poll: Callable[[], str | None] | None = None,
-) -> tuple[bytes | None, str | None]:
-    """Read one newline-framed report of at most ``limit`` bytes from a contained child.
-
-    Returns the framed bytes, or ``(None, reason)`` when the read is refused and
-    ``(None, None)`` when the child closed its pipe or exited without reporting. Reads
-    are chunked and capped so a child that never writes a newline cannot exhaust memory,
-    which a blocking readline over a 5 MiB payload would allow.
-    """
-    line, refusal = FramedReader(output_fd, chunk_bytes=READ_CHUNK_BYTES).read(
-        deadline=monotonic() + timeout, limit=limit, exit_fd=exit_fd, poll=poll,
-        poll_interval=REFUSAL_POLL_SECONDS,
-    )
-    return line, _framing_refusal(refusal)
 
 
 def _framing_refusal(reason: str | None) -> str | None:

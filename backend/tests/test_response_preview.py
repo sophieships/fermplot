@@ -2,6 +2,7 @@
 
 import os
 import threading
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from time import monotonic
 from types import SimpleNamespace
@@ -56,7 +57,6 @@ from app.workers.preview_control import (
     record_preview_child,
     storage_refusal_code,
 )
-from app.workers.preview_supervisor import read_framed_report
 from app.workers import child_process
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused
@@ -267,10 +267,27 @@ def _pipes():
     return output_read, output_write, exit_read, exit_write
 
 
-def test_a_report_is_framed_on_its_newline_and_trailing_bytes_are_not_consumed():
+def _read_report(monkeypatch, output_fd, exit_fd, *, timeout, limit, refused=None):
+    supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
+    supervisor._engine = object()
+    claim = None
+    if refused is not None:
+        monkeypatch.setattr(preview_supervisor, "Session", lambda *_: nullcontext(object()))
+        monkeypatch.setattr(preview_supervisor, "bound_control_session", lambda *_: None)
+        monkeypatch.setattr(preview_supervisor, "preview_refused", lambda *_: refused())
+        claim = _claim()
+    reader = child_process.FramedReader(
+        output_fd, chunk_bytes=preview_supervisor.READ_CHUNK_BYTES
+    )
+    return supervisor._read_line(
+        reader, SimpleNamespace(fd=exit_fd), timeout, limit, claim=claim
+    )
+
+
+def test_a_report_is_framed_on_its_newline_and_trailing_bytes_are_not_consumed(monkeypatch):
     output_read, output_write, exit_read, _exit_write = _pipes()
     os.write(output_write, b'{"outcome":"refused"}\nrest')
-    line, refusal = read_framed_report(output_read, exit_read, timeout=1.0, limit=1024)
+    line, refusal = _read_report(monkeypatch, output_read, exit_read, timeout=1.0, limit=1024)
     assert (line, refusal) == (b'{"outcome":"refused"}', None)
 
 
@@ -283,7 +300,7 @@ def test_a_terminated_report_obeys_the_payload_ceiling(monkeypatch, size, chunk_
     try:
         payload = b"x" * size
         os.write(output_write, payload + b"\n")
-        result = read_framed_report(output_read, exit_read, timeout=1.0, limit=8)
+        result = _read_report(monkeypatch, output_read, exit_read, timeout=1.0, limit=8)
         expected = (payload, None) if size <= 8 else (None, "preview_payload_too_large")
         assert result == expected
     finally:
@@ -291,7 +308,7 @@ def test_a_terminated_report_obeys_the_payload_ceiling(monkeypatch, size, chunk_
             os.close(descriptor)
 
 
-def test_a_child_that_never_frames_its_report_is_refused_at_the_payload_ceiling():
+def test_a_child_that_never_frames_its_report_is_refused_at_the_payload_ceiling(monkeypatch):
     output_read, output_write, exit_read, _exit_write = _pipes()
     os.set_blocking(output_write, False)
     written = 0
@@ -300,36 +317,41 @@ def test_a_child_that_never_frames_its_report_is_refused_at_the_payload_ceiling(
             written += os.write(output_write, b"x" * 65536)
         except BlockingIOError:
             break
-    line, refusal = read_framed_report(output_read, exit_read, timeout=2.0, limit=1024)
+    line, refusal = _read_report(monkeypatch, output_read, exit_read, timeout=2.0, limit=1024)
     assert line is None and refusal == "preview_payload_too_large"
 
 
-def test_a_closed_pipe_and_a_readable_exit_both_end_the_read_without_a_report():
+def test_a_closed_pipe_and_a_readable_exit_both_end_the_read_without_a_report(monkeypatch):
     output_read, output_write, exit_read, _exit_write = _pipes()
     os.close(output_write)
-    assert read_framed_report(output_read, exit_read, timeout=1.0, limit=1024) == (None, None)
+    assert _read_report(
+        monkeypatch, output_read, exit_read, timeout=1.0, limit=1024
+    ) == (None, None)
     output_read, _output_write, exit_read, exit_write = _pipes()
     os.write(exit_write, b"\0")
-    assert read_framed_report(output_read, exit_read, timeout=1.0, limit=1024) == (None, None)
+    assert _read_report(
+        monkeypatch, output_read, exit_read, timeout=1.0, limit=1024
+    ) == (None, None)
 
 
-def test_a_silent_child_is_refused_at_the_original_deadline():
+def test_a_silent_child_is_refused_at_the_original_deadline(monkeypatch):
     output_read, _output_write, exit_read, _exit_write = _pipes()
-    line, refusal = read_framed_report(output_read, exit_read, timeout=0.05, limit=1024)
+    line, refusal = _read_report(monkeypatch, output_read, exit_read, timeout=0.05, limit=1024)
     assert line is None and refusal == "preview_deadline_exceeded"
 
 
-def test_a_cancellation_seen_while_waiting_stops_the_read_before_the_deadline():
+def test_a_cancellation_seen_while_waiting_stops_the_read_before_the_deadline(monkeypatch):
     output_read, _output_write, exit_read, _exit_write = _pipes()
     started = monotonic()
-    line, refusal = read_framed_report(
-        output_read, exit_read, timeout=30.0, limit=1024, poll=lambda: "preview_cancelled"
+    line, refusal = _read_report(
+        monkeypatch, output_read, exit_read, timeout=30.0, limit=1024,
+        refused=lambda: "preview_cancelled",
     )
     assert (line, refusal) == (None, "preview_cancelled")
     assert monotonic() - started < 5.0
 
 
-def test_a_steadily_writing_child_is_still_cancelled_and_still_hits_its_deadline():
+def test_a_steadily_writing_child_is_still_cancelled_and_still_hits_its_deadline(monkeypatch):
     """A readable pipe must not defer cancellation until the payload ceiling is reached."""
     output_read, output_write, exit_read, _exit_write = _pipes()
     os.set_blocking(output_write, False)
@@ -344,12 +366,13 @@ def test_a_steadily_writing_child_is_still_cancelled_and_still_hits_its_deadline
     writer = threading.Thread(target=keep_writing, daemon=True)
     writer.start()
     polls = []
-    line, refusal = read_framed_report(
+    line, refusal = _read_report(
+        monkeypatch,
         output_read,
         exit_read,
         timeout=30.0,
         limit=PREVIEW_PAYLOAD_BYTES,
-        poll=lambda: (polls.append(1), "preview_cancelled")[1],
+        refused=lambda: (polls.append(1), "preview_cancelled")[1],
     )
     assert (line, refusal) == (None, "preview_cancelled")
     assert polls
@@ -357,8 +380,8 @@ def test_a_steadily_writing_child_is_still_cancelled_and_still_hits_its_deadline
     os.set_blocking(output_write2, False)
     threading.Thread(target=keep_writing, daemon=True).start()
     started = monotonic()
-    line, refusal = read_framed_report(
-        output_read2, exit_read2, timeout=0.2, limit=PREVIEW_PAYLOAD_BYTES
+    line, refusal = _read_report(
+        monkeypatch, output_read2, exit_read2, timeout=0.2, limit=PREVIEW_PAYLOAD_BYTES
     )
     assert (line, refusal) == (None, "preview_deadline_exceeded")
     assert monotonic() - started < 5.0
@@ -379,7 +402,9 @@ def test_a_read_without_a_poll_callback_never_spins_on_a_zero_timeout(monkeypatc
     monkeypatch.setattr(child_process.select, "select", record)
     monkeypatch.setattr(preview_supervisor, "REFUSAL_POLL_SECONDS", 0.01)
     output_read, _output_write, exit_read, _exit_write = _pipes()
-    assert read_framed_report(output_read, exit_read, timeout=30.0, limit=1024) == (None, None)
+    assert _read_report(
+        monkeypatch, output_read, exit_read, timeout=30.0, limit=1024
+    ) == (None, None)
     assert len(waits) > 3
     assert all(wait > 0 for wait in waits)
 
