@@ -15,6 +15,7 @@ import {
   MAX_OVERLAY_METRICS,
   overlayAxisGroup,
 } from '../lib/compare-overlay-option';
+import { seriesOf } from '@/__tests__/chart-series';
 
 function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
   const points: [number, number | null][] = overrides.points ?? [
@@ -91,17 +92,12 @@ function eventMarkLinesOf(option: ReturnType<typeof optionFor>) {
   return (events as LineSeriesOption | undefined)?.markLine?.data ?? [];
 }
 
-function seriesOf(option: ReturnType<typeof optionFor>) {
-  const series = Array.isArray(option.series) ? option.series : [];
-  return series.filter((entry) => !String(entry.name ?? '').startsWith('__fermplot'));
-}
-
 function runSeriesOf(option: ReturnType<typeof optionFor>) {
-  return seriesOf(option).filter((entry): entry is LineSeriesOption => entry.type === 'line');
+  return seriesOf(option, { internal: false }).filter((entry): entry is LineSeriesOption => entry.type === 'line');
 }
 
 function flaggedSeriesOf(option: ReturnType<typeof optionFor>) {
-  return seriesOf(option).filter((entry): entry is ScatterSeriesOption => entry.type === 'scatter');
+  return seriesOf(option, { internal: false }).filter((entry): entry is ScatterSeriesOption => entry.type === 'scatter');
 }
 
 describe('overlayAxisGroup', () => {
