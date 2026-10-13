@@ -1,6 +1,5 @@
 'use client';
 
-import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import { MetricPanel } from '@/components/charts/metric-panel';
@@ -12,14 +11,21 @@ import type {
   YAxisScale,
 } from '@/components/charts/metric-panel-option';
 import type { RunEventMarker } from '@/components/charts/run-event-markers';
-import { Button } from '@/components/ui/button';
-import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
-import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
+import {
+  type HoverCardPosition,
+  hoverCardPosition,
+  MetricHoverCard,
+  type MetricHoverRow,
+} from '@/features/runs/components/metric-hover-card';
+import {
+  MetricPanelBoundary,
+  PanelFailureBanner,
+  usePanelFailures,
+} from '@/features/runs/components/metric-panel-boundary';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
 import type { Quality } from '@/lib/validation/common.schema';
-import { countLabel, pluralize } from '@/lib/count-label';
 
 export interface MetricPanelSpec {
   descriptor: SeriesDescriptor;
@@ -58,10 +64,6 @@ interface MetricPanelGridProps {
   onMetricScaleChange?: (codes: readonly string[], scale: YAxisScale) => void;
 }
 
-const HOVER_CARD_WIDTH_PX = 304;
-const HOVER_CARD_MARGIN_PX = 8;
-const HOVER_CARD_OFFSET_PX = 12;
-
 // Container query, not a viewport breakpoint: the sidebar is 240px at 1440 and a rail at
 // 1024 (#577). The stops sit under the design's content widths (1152 / 920 / 343) because
 // the box is measured before its gutters and the page padding come out of it.
@@ -85,32 +87,9 @@ export function MetricPanelGrid({
 }: MetricPanelGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
-  const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
-  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
-  // One token per metric code: a grid-wide token remounted all twelve panels, discarding
-  // every healthy panel's zoom and cursor to retry the one that broke.
-  const [retryTokens, setRetryTokens] = useState<ReadonlyMap<string, number>>(new Map());
+  const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
 
-  const markFailed = useCallback((code: string, isFailed: boolean) => {
-    setFailed((current) => {
-      if (current.has(code) === isFailed) return current;
-      const next = new Set(current);
-      if (isFailed) next.add(code);
-      else next.delete(code);
-      return next;
-    });
-  }, []);
-
-  // Only panels still on screen: removing a chip must not leave its failure in the count.
-  const failedCount = panels.filter((panel) => failed.has(panel.code)).length;
-
-  const retryFailed = useCallback(() => {
-    setRetryTokens((current) => {
-      const next = new Map(current);
-      for (const code of failed) next.set(code, (next.get(code) ?? 0) + 1);
-      return next;
-    });
-  }, [failed]);
+  const { failedCount, markFailed, retryFailed, boundaryKey } = usePanelFailures(panels);
 
   // A fresh `chart` prop each render would rebuild every panel's ECharts option and,
   // through `onEvents`, the instance itself.
@@ -137,11 +116,7 @@ export function MetricPanelGrid({
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const box = containerRef.current?.getBoundingClientRect();
     if (!box) return;
-    const left = Math.min(
-      Math.max(event.clientX - box.left + HOVER_CARD_OFFSET_PX, HOVER_CARD_MARGIN_PX),
-      Math.max(box.width - HOVER_CARD_WIDTH_PX - HOVER_CARD_MARGIN_PX, HOVER_CARD_MARGIN_PX)
-    );
-    setPointer({ left, top: event.clientY - box.top + HOVER_CARD_OFFSET_PX });
+    setPointer(hoverCardPosition(event, box));
   }, []);
 
   const clear = useCallback(() => {
@@ -200,32 +175,15 @@ export function MetricPanelGrid({
         onMouseLeave={clear}
         data-testid="metric-panel-grid"
       >
-        {failedCount > 0 && (
-          <div
-            className="mb-4 flex items-center gap-2 rounded-md border border-error/40 bg-error-bg px-2.5 py-2 text-sm text-error"
-            data-testid="panel-failure-banner"
-          >
-            <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
-            <span>
-              <b className="font-medium">
-                {failedCount} of {countLabel(panels.length, 'panel')} failed
-                to draw.
-              </b>{' '}
-              The rest are current.
-            </span>
-            <span className="flex-1" />
-            <Button variant="ghost" size="sm" className="text-error" onClick={retryFailed}>
-              <IconRefresh aria-hidden="true" />
-              Retry {pluralize(failedCount, 'failed panel')}
-            </Button>
-          </div>
-        )}
+        <PanelFailureBanner
+          failedCount={failedCount}
+          panelCount={panels.length}
+          onRetry={retryFailed}
+        />
         <div className={PANEL_GRID_CLASS}>
           {panels.map((panel, slot) => (
             <MetricPanelBoundary
-              // The token is in the key so a retry remounts the boundary: a boundary that has caught
-              // keeps its state until it is replaced, and replacing it gives the panel a fresh chart.
-              key={`${panel.code}-${retryTokens.get(panel.code) ?? 0}`}
+              key={boundaryKey(panel.code)}
               metricName={panel.name}
               slotColor={slotColor(slot)}
               unit={panel.unit}

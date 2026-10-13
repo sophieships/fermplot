@@ -2,6 +2,7 @@ import type {
   MetricPanelAssayPoint,
   MetricPanelFlaggedPoint,
 } from '@/components/charts/metric-panel-option';
+import type { MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
 import { numericExtent } from '@/lib/numeric-extent';
@@ -11,7 +12,7 @@ import {
   seriesCoordinateKey,
   seriesCoordinateLabel,
 } from '@/lib/series-identity';
-import { temporalToleranceHours } from '@/lib/temporal-nearest';
+import { nearestTemporalObservation, temporalToleranceHours } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
@@ -315,4 +316,30 @@ export function cohortUnitNote(panel: CohortPanel, units: UnitReconciliation): s
   return units === 'warn'
     ? `${affected.length} series in separate unit panels: ${named}`
     : `${affected.length} series excluded from this axis: ${named}`;
+}
+
+export function cohortHoverRows(
+  panel: CohortPanel,
+  cursorHours: number,
+  rowName: (entry: CohortRunSeries) => string
+): MetricHoverRow[] {
+  return panel.series.map((entry) => {
+    const match = nearestTemporalObservation(
+      entry.samples,
+      cursorHours,
+      entry.toleranceHours,
+      (sample) => sample.hours
+    );
+    const sample = match.observation;
+    return {
+      code: entry.seriesId,
+      name: rowName(entry),
+      unit: panel.unit,
+      value: match.withinTolerance ? (sample?.value ?? null) : null,
+      observationHours: match.observationHours,
+      nearby: match.withinTolerance,
+      slot: entry.slot,
+      quality: match.withinTolerance ? sample?.quality : undefined,
+    };
+  });
 }

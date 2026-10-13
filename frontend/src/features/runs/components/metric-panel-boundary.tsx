@@ -1,9 +1,11 @@
 'use client';
 
 import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
+import { useCallback, useState } from 'react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Button } from '@/components/ui/button';
+import { countLabel, pluralize } from '@/lib/count-label';
 import { formatUnitSymbol } from '@/lib/units';
 
 interface MetricPanelBoundaryProps {
@@ -12,6 +14,72 @@ interface MetricPanelBoundaryProps {
   unit: string | null;
   onErrorChange: (error: Error | null) => void;
   children: React.ReactNode;
+}
+
+export function usePanelFailures(panels: readonly { code: string }[]) {
+  // One token per metric code: a grid-wide token would remount every healthy panel and drop
+  // the reader's zoom and cursor to retry the one that broke.
+  const [retryTokens, setRetryTokens] = useState<ReadonlyMap<string, number>>(new Map());
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+
+  const markFailed = useCallback((code: string, isFailed: boolean) => {
+    setFailed((current) => {
+      if (current.has(code) === isFailed) return current;
+      const next = new Set(current);
+      if (isFailed) next.add(code);
+      else next.delete(code);
+      return next;
+    });
+  }, []);
+
+  // Only panels still on screen: removing a chip must not leave its failure in the count.
+  const failedCount = panels.filter((panel) => failed.has(panel.code)).length;
+
+  const retryFailed = useCallback(() => {
+    setRetryTokens((current) => {
+      const next = new Map(current);
+      for (const code of failed) next.set(code, (next.get(code) ?? 0) + 1);
+      return next;
+    });
+  }, [failed]);
+
+  // The token is in the key so a retry remounts the boundary: a boundary that has caught
+  // keeps its state until it is replaced, and replacing it gives the panel a fresh chart.
+  const boundaryKey = (code: string) => `${code}-${retryTokens.get(code) ?? 0}`;
+
+  return { failedCount, markFailed, retryFailed, boundaryKey };
+}
+
+export function PanelFailureBanner({
+  failedCount,
+  panelCount,
+  onRetry,
+}: {
+  failedCount: number;
+  panelCount: number;
+  onRetry: () => void;
+}) {
+  if (failedCount === 0) return null;
+  return (
+    <div
+      className="mb-4 flex items-center gap-2 rounded-md border border-error/40 bg-error-bg px-2.5 py-2 text-sm text-error"
+      data-testid="panel-failure-banner"
+    >
+      <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+      <span>
+        <b className="font-medium">
+          {failedCount} of {countLabel(panelCount, 'panel')} failed
+          to draw.
+        </b>{' '}
+        The rest are current.
+      </span>
+      <span className="flex-1" />
+      <Button variant="ghost" size="sm" className="text-error" onClick={onRetry}>
+        <IconRefresh aria-hidden="true" />
+        Retry {pluralize(failedCount, 'failed panel')}
+      </Button>
+    </div>
+  );
 }
 
 // Per panel, not around the grid: one boundary above it would answer a broken pH panel by

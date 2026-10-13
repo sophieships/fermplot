@@ -1,15 +1,13 @@
 'use client';
 
-import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table';
+import { createColumnHelper } from '@tanstack/react-table';
 import { useMemo } from 'react';
 import { clockLabel } from '@/components/charts/metric-panel-option';
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+  MAX_TABLE_ROWS,
+  PanelTableSheet,
+  panelTableFeatures,
+} from '@/components/charts/panel-table-sheet';
 import type { MetricPanelSpec } from '@/features/runs/components/metric-panel-grid';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { observationOriginLabel } from '@/lib/series-identity';
@@ -17,8 +15,6 @@ import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
-
-const MAX_TABLE_ROWS = 500;
 
 interface MetricTableRow {
   observationOrigin: ObservationOrigin;
@@ -28,8 +24,7 @@ interface MetricTableRow {
   reported?: { value: number; unit: string | null };
 }
 
-const features = tableFeatures({});
-const helper = createColumnHelper<typeof features, MetricTableRow>();
+const helper = createColumnHelper<typeof panelTableFeatures, MetricTableRow>();
 
 interface MetricTableSheetProps {
   panel: MetricPanelSpec | null;
@@ -139,56 +134,19 @@ export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricT
     [panel?.name, unit, clockOriginMs, showQuality, showReported]
   );
 
-  const table = useTable({ features, columns, data: rows });
-
   return (
-    <Sheet open={panel !== null} onOpenChange={onOpenChange}>
-      <SheetContent
-        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
-        data-testid="metric-table-sheet"
-      >
-        <SheetHeader>
-          <SheetTitle>{panel?.name}</SheetTitle>
-          <SheetDescription>
-            {total > rows.length
-              ? `First ${rows.length.toLocaleString()} of ${total.toLocaleString()} points. Export the panel for all of them.`
-              : `${total.toLocaleString()} points, as plotted.`}
-          </SheetDescription>
-        </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <th
-                      key={header.id}
-                      scope="col"
-                      className="sticky top-0 bg-background py-1.5 pr-3 text-left font-medium shadow-[inset_0_-1px_0_var(--border)]"
-                    >
-                      <table.FlexRender header={header} />
-                    </th>
-                  ))}
-                </tr>
-              ))}
-            </thead>
-            <tbody>
-              {table.getRowModel().rows.map((row) => (
-                <tr key={row.id} className="border-b last:border-b-0">
-                  {row.getAllCells().map((cell) => (
-                    <td
-                      key={cell.id}
-                      className="py-1 pr-3 font-mono text-[13px] tabular-nums first:w-20"
-                    >
-                      <table.FlexRender cell={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </SheetContent>
-    </Sheet>
+    <PanelTableSheet
+      open={panel !== null}
+      onOpenChange={onOpenChange}
+      testId="metric-table-sheet"
+      title={panel?.name}
+      description={
+        total > rows.length
+          ? `First ${rows.length.toLocaleString()} of ${total.toLocaleString()} points. Export the panel for all of them.`
+          : `${total.toLocaleString()} points, as plotted.`
+      }
+      columns={columns}
+      data={rows}
+    />
   );
 }

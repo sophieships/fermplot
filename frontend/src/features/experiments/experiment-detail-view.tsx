@@ -14,6 +14,7 @@ import { IconRoute2, IconTableImport } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -25,11 +26,7 @@ import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { pluralize } from '@/lib/count-label';
-import {
-  ExperimentDetailSkeleton,
-  ExperimentLoadError,
-  ExperimentNotFound,
-} from './components/experiment-detail-states';
+import { ExperimentDetailSkeleton, ExperimentNotFound } from './components/experiment-detail-states';
 import { ExperimentStatusBadge } from './components/experiment-status-badge';
 import { ExperimentAuthoring } from './components/experiment-authoring';
 import { ExperimentActivity } from './components/experiment-activity';
@@ -82,7 +79,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   }
   if (query.error) {
     return (
-      <ExperimentLoadError
+      <LoadError
         message={getApiErrorMessage(query.error)}
         onRetry={() => void query.refetch()}
       />

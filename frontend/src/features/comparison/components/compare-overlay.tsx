@@ -14,16 +14,20 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
-import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
+import { type CohortPanel, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
 import {
   buildCompareOverlayOption,
   OVERLAY_CHART_HEIGHT_PX,
   overlayAxisGroup,
 } from '@/features/comparison/lib/compare-overlay-option';
-import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
+import {
+  type HoverCardPosition,
+  hoverCardPosition,
+  MetricHoverCard,
+  type MetricHoverRow,
+} from '@/features/runs/components/metric-hover-card';
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatUnitSymbol } from '@/lib/units';
-import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { countLabel, pluralize } from '@/lib/count-label';
 
 echarts.use([
@@ -42,9 +46,6 @@ interface UpdateAxisPointerEvent {
 }
 
 const AXIS_SIDES = ['left', 'right'] as const;
-const HOVER_CARD_WIDTH_PX = 304;
-const HOVER_CARD_MARGIN_PX = 8;
-const HOVER_CARD_OFFSET_PX = 12;
 // The design's content width, until the chart has been measured.
 const OVERLAY_FALLBACK_WIDTH_PX = 900;
 
@@ -70,7 +71,7 @@ export function CompareOverlay({
   const theme = useChartTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
-  const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
+  const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
 
   const plotRef = useRef<HTMLDivElement>(null);
   const [plotWidthPx, setPlotWidthPx] = useState(OVERLAY_FALLBACK_WIDTH_PX);
@@ -122,11 +123,7 @@ export function CompareOverlay({
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const box = containerRef.current?.getBoundingClientRect();
     if (!box) return;
-    const left = Math.min(
-      Math.max(event.clientX - box.left + HOVER_CARD_OFFSET_PX, HOVER_CARD_MARGIN_PX),
-      Math.max(box.width - HOVER_CARD_WIDTH_PX - HOVER_CARD_MARGIN_PX, HOVER_CARD_MARGIN_PX)
-    );
-    setPointer({ left, top: event.clientY - box.top + HOVER_CARD_OFFSET_PX });
+    setPointer(hoverCardPosition(event, box));
   }, []);
 
   const plotted = axes.flat();
@@ -136,25 +133,7 @@ export function CompareOverlay({
     cursorHours === null
       ? []
       : plotted.flatMap((panel) =>
-          panel.series.map((entry): MetricHoverRow => {
-            const match = nearestTemporalObservation(
-              entry.samples,
-              cursorHours,
-              entry.toleranceHours,
-              (sample) => sample.hours
-            );
-            const sample = match.observation;
-            return {
-              code: entry.seriesId,
-              name: `${entry.seriesName} · ${panel.name}`,
-              unit: panel.unit,
-              value: match.withinTolerance ? (sample?.value ?? null) : null,
-              observationHours: match.observationHours,
-              nearby: match.withinTolerance,
-              slot: entry.slot,
-              quality: match.withinTolerance ? sample?.quality : undefined,
-            };
-          })
+          cohortHoverRows(panel, cursorHours, (entry) => `${entry.seriesName} · ${panel.name}`)
         );
 
   return (

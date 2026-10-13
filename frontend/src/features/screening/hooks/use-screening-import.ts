@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useInFlightRequest } from '@/hooks/use-in-flight-request';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { ScreeningBatch, ScreeningPreview } from '@/lib/validation/screening.schema';
@@ -29,15 +30,7 @@ export function useScreeningImport(experimentId: string, { onDenied }: { onDenie
   // A ref, not the rendered state: two submits from one render see the same stale state, and
   // the second must be refused before the first has settled.
   const retained = useRef<{ batchId: string; key: string } | null>(null);
-  const inFlight = useRef<AbortController | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      inFlight.current?.abort();
-    };
-  }, []);
+  const { inFlight, mounted } = useInFlightRequest();
 
   const deny = useCallback(() => {
     inFlight.current?.abort();
@@ -48,7 +41,7 @@ export function useScreeningImport(experimentId: string, { onDenied }: { onDenie
     setAccepted(null);
     setBusy(false);
     onDenied();
-  }, [onDenied]);
+  }, [inFlight, onDenied]);
 
   const discardPreview = useCallback(() => {
     if (retained.current !== null) return;
@@ -83,7 +76,7 @@ export function useScreeningImport(experimentId: string, { onDenied }: { onDenie
         if (mounted.current) setBusy(false);
       }
     },
-    [busy, deny, experimentId]
+    [busy, deny, experimentId, inFlight, mounted]
   );
 
   const commit = useCallback(async (): Promise<ScreeningBatch | null> => {
@@ -133,7 +126,7 @@ export function useScreeningImport(experimentId: string, { onDenied }: { onDenie
       inFlight.current = null;
       if (mounted.current) setBusy(false);
     }
-  }, [busy, deny, preview]);
+  }, [busy, deny, inFlight, mounted, preview]);
 
   return { preview, pending, accepted, failure, busy, runPreview, commit, discardPreview };
 }

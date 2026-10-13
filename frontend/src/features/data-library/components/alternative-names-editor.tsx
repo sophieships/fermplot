@@ -1,10 +1,11 @@
 'use client';
 
 import { IconPlus, IconX } from '@tabler/icons-react';
-import { type KeyboardEvent, useState } from 'react';
+import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useChipListEditor } from '../hooks/use-chip-list-editor';
 
 interface AlternativeNamesEditorProps {
   value: string[];
@@ -14,24 +15,13 @@ interface AlternativeNamesEditorProps {
 export function AlternativeNamesEditor({ value, onChange }: AlternativeNamesEditorProps) {
   const [inputValue, setInputValue] = useState('');
 
-  const handleAdd = () => {
-    const trimmedValue = inputValue.trim();
-    if (trimmedValue && !value.includes(trimmedValue)) {
-      onChange([...value, trimmedValue]);
-      setInputValue('');
-    }
-  };
-
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleAdd();
-    }
-  };
-
-  const handleRemove = (nameToRemove: string) => {
-    onChange(value.filter((name) => name !== nameToRemove));
-  };
+  const { add, handleKeyDown, remove } = useChipListEditor({
+    value,
+    onChange,
+    keyOf: (name) => name,
+    draft: () => inputValue.trim() || null,
+    clearDraft: () => setInputValue(''),
+  });
 
   return (
     <div className="space-y-3">
@@ -48,7 +38,7 @@ export function AlternativeNamesEditor({ value, onChange }: AlternativeNamesEdit
           type="button"
           variant="outline"
           size="icon"
-          onClick={handleAdd}
+          onClick={add}
           disabled={!inputValue.trim()}
         >
           <IconPlus className="h-4 w-4" />
@@ -61,7 +51,7 @@ export function AlternativeNamesEditor({ value, onChange }: AlternativeNamesEdit
               {name}
               <button
                 type="button"
-                onClick={() => handleRemove(name)}
+                onClick={() => remove(name)}
                 className="ml-1 hover:text-destructive"
               >
                 <IconX className="h-3 w-3" />
