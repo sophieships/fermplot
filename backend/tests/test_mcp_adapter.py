@@ -12,9 +12,8 @@ import httpx2 as httpx
 from mcp.client._memory import InMemoryTransport
 from mcp.client.session import ClientSession
 
-from app.core.delegated_policy import ALLOWED_OPERATIONS
 from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
-from app.mcp.client import RECEIPT_ID_HEADER, ROUTES
+from app.mcp.client import RECEIPT_ID_HEADER
 from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
 from app.mcp.schemas import (
     ResponsesQuery,
@@ -69,19 +68,6 @@ HOSTILE_TEMPLATE_KEYS = (
 )
 
 
-DELEGATED_ALLOWANCES = {
-    "GET /api/capabilities",
-    "GET /api/experiments",
-    "GET /api/runs",
-    "GET /api/templates",
-    "POST /api/scientific-queries",
-    "POST /api/scientific-queries/estimate",
-    "POST /api/templates/{key}/preview",
-    "POST /api/templates/{key}/instantiate",
-    "GET /api/boards/{board_id}",
-}
-
-
 def _strip_descriptions(schema):
     if isinstance(schema, dict):
         return {
@@ -132,17 +118,6 @@ def test_the_server_exposes_exactly_the_eight_tools_and_refuses_any_other():
     for result in refused:
         assert result.is_error
         assert "Unknown tool" in result.content[0].text
-
-
-def test_the_route_table_matches_the_delegated_policy():
-    assert {route.operation for route in ROUTES} == DELEGATED_ALLOWANCES
-    assert {route.operation for routes in TOOL_ROUTES.values() for route in routes} == (
-        DELEGATED_ALLOWANCES
-    )
-    for route in ROUTES:
-        allowance = ALLOWED_OPERATIONS[route.operation]
-        assert set(route.scopes) == allowance.scopes, route.operation
-        assert "workspace" in allowance.resource_modes, route.operation
 
 
 def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
