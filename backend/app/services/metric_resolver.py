@@ -103,7 +103,3 @@ class MetricResolver:
             )
 
         return ResolveResult(confidence=candidates[0][1], candidates=candidates)
-
-    def resolve_batch(self, column_names: list[str]) -> dict[str, ResolveResult]:
-        """Resolve multiple column headers, keyed by column name."""
-        return {name: self.resolve(name) for name in column_names}

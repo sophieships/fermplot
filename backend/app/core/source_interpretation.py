@@ -10,8 +10,6 @@ SourceKind = Literal["timeseries", "assay"]
 
 CURRENT_TIMESTAMP_POLICY = "strict_iso8601_v1"
 CURRENT_PARSER_VERSION = "fermplot_csv_v2"
-LEGACY_TIMESTAMP_POLICY = "legacy_pandas_infer_utc_v1"
-LEGACY_PARSER_VERSION = "fermplot_csv_legacy_v1"
 
 
 class InterpretationSource(Protocol):
