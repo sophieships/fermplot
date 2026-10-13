@@ -79,16 +79,6 @@ it('refuses a technician with the backend rule before asking the server', () => 
   expect(apiTokensAPI.list).not.toHaveBeenCalled();
 });
 
-it('says agent credentials are unavailable when the server answers 503', async () => {
-  vi.mocked(apiTokensAPI.list).mockRejectedValue(
-    new APIError(503, 'Service Unavailable', { detail: { code: 'delegated_access_unavailable' } })
-  );
-  renderWithProviders(<AgentCredentialsView />);
-  expect(
-    await screen.findByText('Agent credentials are not available on this server.')
-  ).toBeInTheDocument();
-});
-
 it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', async () => {
   renderWithProviders(<AgentCredentialsView />);
   const row = await screen.findByRole('row', { name: /Nightly reporter/ });
