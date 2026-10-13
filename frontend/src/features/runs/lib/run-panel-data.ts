@@ -53,14 +53,6 @@ export function plottableMetrics(
   return [...new Map(choices.map((choice) => [choice.code, choice])).values()];
 }
 
-export function sharedXDomain(data: RunDataResponse): [number, number] | null {
-  const times =
-    data.unified_time.length > 0
-      ? data.unified_time
-      : data.variables.flatMap((variable) => variable.times);
-  return numericExtent(times);
-}
-
 export function variablePoints(variable: RunDataVariable): [number, number | null][] {
   return variable.times.map((time, index) => [time, variable.values[index] ?? null]);
 }

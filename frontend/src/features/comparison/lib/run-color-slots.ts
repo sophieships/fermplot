@@ -1,4 +1,4 @@
-import { CHART_SLOT_COUNT, type ChartTheme } from '@/lib/chart-theme';
+import { CHART_SLOT_COUNT } from '@/lib/chart-theme';
 
 // A run's slot holds still across the overlay, the panels, the legend and the table:
 // colouring by position in the filtered series array repainted every run when the metric
@@ -42,16 +42,6 @@ export function sameRunColorSlots(
     if (right.get(runId) !== slot) return false;
   }
   return true;
-}
-
-/** The run's colour; an unassigned run falls to the first slot rather than no colour. */
-export function runColor(
-  theme: ChartTheme,
-  slots: ReadonlyMap<string, number>,
-  runId: string
-): string {
-  const slot = slots.get(runId) ?? 0;
-  return theme.series[slot % theme.series.length];
 }
 
 /** Runs 7–12 reuse the eight colours and are drawn dashed so a repeated colour is distinguishable. */
