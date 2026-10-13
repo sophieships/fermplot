@@ -29,22 +29,12 @@ def test_frontend_only_selects_only_the_frontend_lane(path):
 @pytest.mark.parametrize(
     "path",
     [
-        "frontend/src/export/render-entry.ts",
-        "frontend/src/export/publication-html.ts",
-        "frontend/src/lib/render/render-artifact.ts",
-        "frontend/src/lib/validation/common.schema.ts",
-        "frontend/src/lib/format-measurement.ts",
-        "frontend/src/lib/numeric-extent.ts",
-        "frontend/src/components/charts/metric-panel-option.ts",
-        "frontend/src/components/charts/event-label-placement.ts",
-        "frontend/src/features/experiments/lib/results-display.ts",
-        "frontend/src/features/runs/types/index.ts",
         "frontend/package.json",
         "frontend/bun.lock",
         "frontend/tsconfig.json",
     ],
 )
-def test_export_frontend_inputs_select_backend_and_frontend_lanes(path):
+def test_export_build_inputs_select_backend_and_frontend_lanes(path):
     lanes, unknown = ci_changed.classify_paths([path])
 
     assert unknown == []

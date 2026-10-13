@@ -375,6 +375,17 @@ def real_graphs():
     return test_changed.backend_graph(), test_changed.frontend_graph()
 
 
+def test_every_file_the_export_bundle_imports_selects_the_export_lanes(real_graphs):
+    graph = real_graphs[1]
+    entries = ["frontend/src/export/render-entry.ts", "frontend/src/export/publication-html.ts"]
+    bundled = set().union(*(test_changed.closure(graph, entry) for entry in entries)) & graph.keys()
+
+    assert len(bundled) > len(entries)
+    for path in sorted(bundled):
+        lanes, _ = test_changed.classify_paths([path])
+        assert "ci-export-containment" in lanes.make_targets().split(), path
+
+
 @pytest.mark.parametrize("component, guard", [
     ("metric-panel", "metric-panel-option"),
     ("run-time-series-chart", "run-time-series-option"),
