@@ -2,7 +2,7 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import type { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/lib/run-status';
 import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
@@ -97,7 +97,6 @@ async function openArchiveForm(
 }
 
 beforeEach(() => {
-  vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
   state.role = 'admin';
   openRun(runId);
   state.update.mockReset();
@@ -108,7 +107,6 @@ beforeEach(() => {
   state.derivedMetrics.mockResolvedValue({ metrics: [], requested_quality_filter: ['good'] });
 });
 
-afterEach(() => vi.unstubAllEnvs());
 
 describe('rename from run detail', () => {
   it('submits the trimmed body and shows the new title', async () => {
@@ -393,18 +391,5 @@ describe('role gating', () => {
       'true'
     );
     expect(screen.queryByRole('menuitem', { name: 'Archive run…' })).not.toBeInTheDocument();
-  });
-
-  it('permits both while enforcement is off, whatever the role says', async () => {
-    vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'false');
-    state.role = 'viewer';
-    renderPage();
-    await openActionsMenu();
-
-    expect(await screen.findByRole('menuitem', { name: 'Rename run' })).not.toHaveAttribute(
-      'aria-disabled',
-      'true'
-    );
-    expect(screen.getByRole('menuitem', { name: 'Archive run…' })).toBeInTheDocument();
   });
 });

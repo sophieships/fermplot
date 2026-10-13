@@ -44,8 +44,6 @@ beforeEach(() => {
   navigation.pathname = '/runs';
 });
 
-// The archive gate is dormant here (NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED unset) and
-// the admin role permits it either way.
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
@@ -406,7 +404,6 @@ describe('RunsViewContent bulk archive', () => {
   });
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 
@@ -486,8 +483,7 @@ describe('RunsViewContent bulk archive', () => {
     );
   });
 
-  it('offers a viewer no archive control at all once enforcement is on', async () => {
-    vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
+  it('offers a viewer no archive control at all', async () => {
     authMocks.role = 'viewer';
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
