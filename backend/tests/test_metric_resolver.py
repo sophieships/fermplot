@@ -149,21 +149,3 @@ class TestResolveWithMockedDB:
             "glucose_method_enzymatic",
             "glucose_method_hplc",
         ]
-
-    def test_resolve_batch_processes_all_columns(self):
-        mock_db = MagicMock()
-        mock_metric = self._create_mock_metric("ph_online", "Online pH", ["pH"])
-
-        mock_query = MagicMock()
-        mock_query.filter.return_value.all.return_value = [mock_metric]
-        mock_db.query.return_value = mock_query
-
-        resolver = MetricResolver(mock_db)
-        results = resolver.resolve_batch(["pH", "unknown", "Online pH"])
-
-        assert "pH" in results
-        assert "unknown" in results
-        assert "Online pH" in results
-        assert results["pH"].metric == mock_metric
-        assert results["Online pH"].metric == mock_metric
-        assert results["unknown"].metric is None

@@ -39,7 +39,6 @@ logger = logging.getLogger(__name__)
 PENDING = "pending"
 APPROVED = "approved"
 DECLINED = "declined"
-STATUSES: frozenset[str] = frozenset({PENDING, APPROVED, DECLINED})
 
 PLATFORM_ADMIN_ROLE = "admin"
 WORKSPACE_ADMIN_ROLE = "admin"
