@@ -23,23 +23,18 @@ export type DevPersonaKey = (typeof devPersonas)[number]['key'];
 interface DevAuthEnvironment {
   nodeEnv: string | undefined;
   authMode: string | undefined;
-  workspaceEnforcementEnabled: string | undefined;
 }
 
 export function isDevPersonaSelectionEnabled({
   nodeEnv,
   authMode,
-  workspaceEnforcementEnabled,
 }: DevAuthEnvironment): boolean {
-  return (
-    nodeEnv === 'development' && authMode === 'disabled' && workspaceEnforcementEnabled === 'true'
-  );
+  return nodeEnv === 'development' && authMode === 'disabled';
 }
 
 export const devPersonaSelectionEnabled = isDevPersonaSelectionEnabled({
   nodeEnv: process.env.NODE_ENV,
   authMode: process.env.NEXT_PUBLIC_AUTH_MODE,
-  workspaceEnforcementEnabled: process.env.NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED,
 });
 
 export function devPersonaKeyForPrincipal(principalId: string): DevPersonaKey | null {

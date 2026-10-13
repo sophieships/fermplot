@@ -59,8 +59,8 @@ interface ExportBundleDialogProps {
 }
 
 export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogProps) {
-  // Not `permitsWorkspaceWrite`: the server withholds `audit.jsonl` from a non-admin whether
-  // or not enforcement is on (`_is_workspace_admin`, run_export.py).
+  // Not `permitsWorkspaceWrite`: it permits an unresolved or unknown role, but the server
+  // withholds `audit.jsonl` from every non-admin (`_is_workspace_admin`, run_export.py).
   const isAdmin = (roleLevel(workspaceRole) ?? -1) >= WORKSPACE_ROLE_LEVEL.admin;
   const offered = BUNDLE_COMPONENTS.filter(({ id }) => id !== 'audit' || isAdmin);
 

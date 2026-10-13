@@ -114,7 +114,6 @@ beforeAll(() => {
 describe('AnalysisTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
     state.workspaceRole = 'scientist';
     listDerived.mockResolvedValue(derivedResponse([]));
     listRuns.mockResolvedValue(runsResponse([]));
@@ -458,17 +457,6 @@ describe('AnalysisTab', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('Analysis requires at least one measurement')
     );
-  });
-
-  it('keeps the writes live when the server is not enforcing roles', async () => {
-    vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'false');
-    state.workspaceRole = 'technician';
-    renderTab();
-
-    expect(await screen.findByRole('button', { name: 'Run analysis' })).toBeEnabled();
-    expect(
-      screen.queryByText('Running analysis needs the scientist role in this workspace.')
-    ).not.toBeInTheDocument();
   });
 
   it('keeps the writes live for a role the ladder has not heard of', async () => {

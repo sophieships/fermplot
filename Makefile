@@ -348,8 +348,7 @@ BUILDX_BUILDER := fermplot-multiarch
 # PUBLISH_ENV_VARS is the single list; scripts/check-next-public-args.sh checks it against
 # the Dockerfile ARGs and .env.publish.example.
 PUBLISH_ENV_FILE ?= .env.publish
-PUBLISH_ENV_VARS := NEXT_PUBLIC_API_URL NEXT_PUBLIC_AUTH_MODE NEXT_PUBLIC_DOCS_URL \
-	NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED
+PUBLISH_ENV_VARS := NEXT_PUBLIC_API_URL NEXT_PUBLIC_AUTH_MODE NEXT_PUBLIC_DOCS_URL
 REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend

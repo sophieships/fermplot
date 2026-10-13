@@ -315,8 +315,7 @@ function RunsViewContent() {
   };
 
   const { isSwitching, principal, selectWorkspace } = useCurrentUser();
-  // Advisory only: with enforcement off the server checks nothing, so a client block would
-  // deny a write the API accepts. A 403 the gate misses still reaches the summary toast.
+  // Advisory only: a 403 the gate misses still reaches the summary toast.
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);

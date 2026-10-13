@@ -1,7 +1,7 @@
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import UploadView from '../upload-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
@@ -46,12 +46,6 @@ function renderView() {
     </QueryClientProvider>
   );
 }
-
-beforeEach(() => {
-  vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
-});
-
-afterEach(() => vi.unstubAllEnvs());
 
 describe('upload page by workspace role', () => {
   it('disables file selection for a viewer and says why', () => {
