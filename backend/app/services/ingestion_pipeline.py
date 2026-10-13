@@ -566,7 +566,7 @@ class IngestionPipeline:
 
         A database error has already aborted the transaction, so any further
         statement would replace it with ``InFailedSqlTransaction``. The caller
-        owns the rollback and records the original failure after it (#831).
+        owns the rollback and records the original failure after it.
         """
         if isinstance(error, SQLAlchemyError):
             return

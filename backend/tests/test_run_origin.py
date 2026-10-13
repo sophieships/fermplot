@@ -8,6 +8,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DataError, IntegrityError
 
 from app.db.database import SessionLocal
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
@@ -21,6 +23,7 @@ from app.models.domain import (
     Run,
     Sample,
 )
+from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 
 API_KEY = "run-origin-integration"
@@ -599,7 +602,7 @@ def _projected_duplicates(origin: datetime) -> dict[str, list[tuple]]:
 def test_relative_duplicates_ingest_and_reprocess_under_a_declared_origin(
     requires_postgres, client, monkeypatch
 ):
-    """A projected instant is not a source instant, so it carries no uniqueness (#831)."""
+    """A projected instant is not a source instant, so it carries no uniqueness."""
     _authorize(monkeypatch)
     run_id = _create_run("declared origin before relative duplicates")
     _declare_origin(client, run_id, T0)
@@ -652,8 +655,6 @@ def test_declaring_and_redeclaring_an_origin_keeps_relative_duplicates(
 def test_an_absolute_instant_stays_unique_within_its_acquisition(
     requires_postgres, client, monkeypatch
 ):
-    from sqlalchemy.exc import IntegrityError
-
     _authorize(monkeypatch)
     run_id = _create_run("absolute instant identity")
     _upload(client, run_id=run_id, filename="absolute.csv", content=_timestamp_csv(0))
@@ -690,12 +691,7 @@ def test_an_absolute_instant_stays_unique_within_its_acquisition(
 def test_a_database_error_during_ingestion_is_recorded_as_itself(
     requires_postgres, client, monkeypatch
 ):
-    """The failure audit must not run in the aborted transaction and mask the cause (#831)."""
-    from sqlalchemy import text
-    from sqlalchemy.exc import DataError
-
-    from app.services.ingestion_pipeline import IngestionPipeline
-
+    """The failure audit must not run in the aborted transaction and mask the cause."""
     def divide_by_zero(self, job, data_source):
         self._db.execute(text("SELECT 1 / 0"))
 
