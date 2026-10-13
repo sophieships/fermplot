@@ -22,6 +22,12 @@ from app.services.ingestion_pipeline import (
 from app.services.unit_resolution import UnitResolver
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
 from tests.db_doubles import OwnedSourceLeaseDB
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    INGEST_WORKSPACE_SLUG,
+    create_run,
+    register_ingest_principal,
+)
 
 
 class _RecordingAssayPipeline:
@@ -402,6 +408,7 @@ def _set_api_key(monkeypatch, api_key: str) -> None:
     import hashlib
 
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
+    register_ingest_principal(api_key)
 
 
 def _post_assay_upload(client, api_key, filename, csv_content, run_id):
@@ -412,24 +419,6 @@ def _post_assay_upload(client, api_key, filename, csv_content, run_id):
         files=files,
         headers={"X-Api-Key": api_key},
     )
-
-
-def _create_run(name: str) -> str:
-    from app.db.database import SessionLocal
-    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-    from app.models.domain import Run
-
-    with SessionLocal() as db:
-        run = Run(
-            workspace_id=LEGACY_QUARANTINE_ID,
-            name=name,
-            status="completed",
-            timezone="UTC",
-        )
-        db.add(run)
-        db.commit()
-        db.refresh(run)
-        return str(run.id)
 
 
 @pytest.mark.integration
@@ -451,7 +440,7 @@ def test_assay_upload_creates_linked_samples_and_results(
         assert db.query(Unit).filter(Unit.symbol == "g/L").first()
         assert db.query(Unit).filter(Unit.symbol == "%").first()
 
-    run_id = _create_run("assay-roundtrip-run")
+    run_id = create_run("assay-roundtrip-run")
     csv_content = (
         "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit,method,"
         "preparation,dilution_factor,deviation_note,quality\n"
@@ -554,7 +543,7 @@ def test_assay_upload_partial_failure_is_atomic(
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
-    run_id = _create_run("assay-atomic-run")
+    run_id = create_run("assay-atomic-run")
     csv_content = (
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S-1,8,glucose,4.2,g/L\n"
@@ -613,7 +602,6 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     from app.api.endpoints import ingestion as ingestion_endpoint
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
-    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
     from app.models.domain import AssayResult, Unit, UnitAlias, UploadedFile
     from app.schemas.auth import Principal, WorkspaceAccess
 
@@ -622,7 +610,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
-    run_id = _create_run("assay-catalog-retry-run")
+    run_id = create_run("assay-catalog-retry-run")
     csv_content = (
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S-1,8,glucose,4.2,gramsPerLitre\n"
@@ -650,9 +638,9 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
         db.commit()
 
     workspace = WorkspaceAccess(
-        id=LEGACY_QUARANTINE_ID,
-        slug="legacy-quarantine",
-        name="Legacy quarantine",
+        id=INGEST_WORKSPACE_ID,
+        slug=INGEST_WORKSPACE_SLUG,
+        name="Ingest Tests",
         role="technician",
     )
     technician = Principal(
@@ -694,7 +682,7 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
     api_key = "timestamp-assay-projection"
     _set_api_key(monkeypatch, api_key)
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
-    run_id = _create_run("timestamp CSV reconciliation")
+    run_id = create_run("timestamp CSV reconciliation")
     with SessionLocal() as db:
         run = db.get(Run, run_id)
         run.origin_ts_utc = datetime(2025, 1, 1, tzinfo=timezone.utc)
