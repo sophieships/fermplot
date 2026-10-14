@@ -8,6 +8,7 @@ QUALITY_VALUES = ("good", "suspect", "bad")
 # Widening this set changes every default plot, reduction, analysis and derived metric at
 # once (`docs/contracts/run-data.md`, "Quality display defaults amendment (2026-08-30)").
 DEFAULT_QUALITY_FILTER = ("good", "suspect")
+FLAGGED_QUALITIES = ("suspect", "bad")
 VALIDATION_FLAG_SEVERITIES = ("info", "warn", "error")
 
 

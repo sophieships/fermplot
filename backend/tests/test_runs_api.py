@@ -2662,3 +2662,53 @@ def test_list_runs_filters_unassigned_in_count_and_page(guarded_database):
             assert all(run.experiment_id is None for page in pages for run in page.runs)
     finally:
         engine.dispose()
+
+
+@pytest.mark.integration
+def test_list_runs_flagged_keeps_runs_with_a_suspect_or_bad_measurement(guarded_database):
+    from dataclasses import replace
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.endpoints.runs import list_runs
+    from app.models.domain import Measurement, MeasurementType, Workspace
+
+    engine = create_engine(guarded_database.database_url)
+    workspace_id = uuid4()
+    suspect_run, bad_run, clean_run, empty_run = uuid4(), uuid4(), uuid4(), uuid4()
+    try:
+        with Session(engine) as db:
+            db.add(Workspace(id=workspace_id, slug=str(workspace_id), name="Flagged fixture"))
+            metric = MeasurementType(
+                id=uuid4(), code=f"flagged_{uuid4().hex[:8]}", name="Flagged", current_version=1
+            )
+            db.add(metric)
+            db.flush()
+            db.add_all([
+                Run(id=suspect_run, workspace_id=workspace_id, name="A suspect"),
+                Run(id=bad_run, workspace_id=workspace_id, name="B bad"),
+                Run(id=clean_run, workspace_id=workspace_id, name="C clean"),
+                Run(id=empty_run, workspace_id=workspace_id, name="D no data"),
+            ])
+            db.flush()
+            db.add_all(
+                Measurement(
+                    id=uuid4(), workspace_id=workspace_id, run_id=run_id,
+                    measurement_type_id=metric.id, measurement_type_version=1,
+                    time_hours=hours, value_numeric=1.0, quality=quality,
+                )
+                for run_id, hours, quality in [
+                    (suspect_run, 0.0, "good"), (suspect_run, 1.0, "suspect"),
+                    (bad_run, 0.0, "bad"),
+                    (clean_run, 0.0, "good"), (clean_run, 1.0, "good"),
+                ]
+            )
+            db.commit()
+            filters = replace(TestRunEndpointsWithMocks._no_filters(), flagged=True)
+            page = list_runs(
+                request=make_mock_request(), filters=filters, sort="name", order="asc",
+                limit=50, offset=0, actor=_workspace_actor(workspace_id, "viewer"), db=db,
+            )
+            assert page.total == 2
+            assert [run.name for run in page.runs] == ["A suspect", "B bad"]
+    finally:
+        engine.dispose()

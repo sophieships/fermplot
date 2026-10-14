@@ -16,6 +16,7 @@ from sqlalchemy import (
     and_,
     case,
     cast,
+    exists,
     func,
     literal,
     not_,
@@ -29,7 +30,8 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
-from app.models.domain import DataSource, IngestionJob, Run
+from app.core.quality import FLAGGED_QUALITIES
+from app.models.domain import DataSource, IngestionJob, Measurement, Run
 from app.schemas.auth import Principal
 from app.schemas.runs import (
     ARCHIVED_RUN_STATUS,
@@ -87,6 +89,7 @@ class RunDiscoveryFilters:
     started_after: datetime | None = None
     started_before: datetime | None = None
     unassigned: bool = False
+    flagged: bool = False
     ids: tuple[UUID, ...] = ()
 
 
@@ -124,6 +127,7 @@ def run_discovery_filters(
     started_before: str | None = Query(None),
     experiment_id: UUID | None = Query(None),
     unassigned: bool = False,
+    flagged: bool = False,
     ids: Annotated[list[UUID] | None, Query(max_length=200)] = None,
     search: str | None = Query(None, min_length=1),
     program: str | None = Query(None, min_length=1),
@@ -178,6 +182,7 @@ def run_discovery_filters(
         statuses=tuple(normalized_statuses),
         experiment_id=experiment_id,
         unassigned=unassigned,
+        flagged=flagged,
         ids=tuple(ids or ()),
         search=search,
         program=program,
@@ -284,6 +289,14 @@ def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
         query = query.filter(Run.experiment_id == filters.experiment_id)
     if filters.unassigned:
         query = query.filter(Run.experiment_id.is_(None))
+    if filters.flagged:
+        query = query.filter(
+            exists().where(
+                Measurement.run_id == Run.id,
+                Measurement.workspace_id == Run.workspace_id,
+                Measurement.quality.in_(FLAGGED_QUALITIES),
+            )
+        )
     if filters.search is not None:
         escaped = filters.search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"

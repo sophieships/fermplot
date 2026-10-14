@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.sql import operators
 
 from app.api.endpoints import ingestion as ingestion_endpoint
 
@@ -165,6 +166,8 @@ def _matches(row: dict, criterion) -> bool:
         if column.table.name == "data_sources"
         else getattr(row["job"], column.key)
     )
+    if criterion.operator is operators.in_op:
+        return actual in expected
     return criterion.operator(actual, expected)
 
 
@@ -433,12 +436,12 @@ def test_list_ingestions_filters_by_since_and_status():
         principal,
         since=since,
     )
-    status_only = _list_ingestions(_FakeIngestionListDB(rows), principal, status="failed")
+    status_only = _list_ingestions(_FakeIngestionListDB(rows), principal, status=["failed"])
     both = _list_ingestions(
         _FakeIngestionListDB(rows),
         principal,
         since=since,
-        status="failed",
+        status=["failed"],
     )
 
     assert {job.id for job in since_only.jobs} == {
@@ -456,6 +459,25 @@ def test_list_ingestions_filters_by_since_and_status():
         str(boundary_failure["job"].id),
     ]
     assert both.total == 2
+
+
+def test_list_ingestions_accepts_several_statuses():
+    workspace_id = uuid4()
+    failed = _row(workspace_id, status="failed")
+    dead_letter = _row(workspace_id, status="dead_letter", created_at=BASE_TIME - timedelta(hours=1))
+    completed = _row(workspace_id, status="completed")
+
+    response = _list_ingestions(
+        _FakeIngestionListDB([failed, dead_letter, completed]),
+        _viewer(workspace_id),
+        status=["failed", "dead_letter"],
+    )
+
+    assert [job.id for job in response.jobs] == [
+        str(failed["job"].id),
+        str(dead_letter["job"].id),
+    ]
+    assert response.total == 2
 
 
 @pytest.mark.parametrize("error_type", [RuntimeError, IntegrityError])
