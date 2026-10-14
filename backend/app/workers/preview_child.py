@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import assert_live_workspace_authority
 from app.core.capabilities import require_capability_enabled
+from app.core.clock import utc_now
 from app.db.transaction_budget import TransactionBudgetExceeded
 from app.models.domain import Experiment, ScientificPreviewAttempt
 from app.schemas.response_input_discovery import ResponseInputStudy
@@ -221,7 +222,10 @@ def _read_bounded_line(stream, limit: int) -> str | None:
         chunks.append(character)
 
 
-def main(run: Callable[..., PreviewChildSuccess | PreviewChildFailure] = run_preview) -> int:
+def main(
+    run: Callable[..., PreviewChildSuccess | PreviewChildFailure] = run_preview,
+    now: Callable[[], datetime] = utc_now,
+) -> int:
     """Handshake with the preview supervisor, evaluate after GO and report one outcome line.
 
     ``run`` receives the claim and keyword arguments ``database_url``, ``storage_root``
@@ -240,7 +244,7 @@ def main(run: Callable[..., PreviewChildSuccess | PreviewChildFailure] = run_pre
     except ValidationError:
         return EXIT_BEFORE_GO
     claim = descriptor.claim
-    remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
+    remaining = (claim.deadline_at - now()).total_seconds()
     if remaining <= 0:
         return EXIT_BEFORE_GO
     # The cap is applied here, not in the work itself, so a scripted child cannot run

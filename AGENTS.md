@@ -18,11 +18,11 @@ needs fixing.
 - `CI success` on a pull request runs `make ci-pr`: static checks, the `core` set and
   the tests the diff selects, up to 30 backend and 25 frontend test files. A diff over
   that cap, or one the selection cannot classify, runs static checks and `core` only
-  and is validated on main. A dependency file adds the dependency audit. Only a
-  `SENSITIVE` prefix in `scripts/ci_changed.py` (migrations and the gate definition)
-  runs the full lanes. Main keeps one active run and the newest pending snapshot;
-  every main run runs every lane. `make publish-images` requires a green CI run on
-  main for the exact commit.
+  and is validated on main. A backend dependency file adds the backend dependency
+  audit. Only a `SENSITIVE` prefix in `scripts/ci_changed.py` (migrations and the gate
+  definition) runs the full lanes. Main keeps one active run and the newest pending
+  snapshot; every main run runs every lane. `make publish-images` requires a green CI
+  run on main for the exact commit.
   When `make test-changed` says core only or static checks only, run the test files
   that cover your change with `make test-integration`, `make test-unit` or
   `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.

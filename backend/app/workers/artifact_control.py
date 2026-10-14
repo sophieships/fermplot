@@ -225,15 +225,28 @@ def record_child_identity(
 def heartbeat_attempt(
     db: Session, claim: ArtifactClaim, *, lease_seconds: int = DEFAULT_LEASE_SECONDS
 ) -> bool:
-    """Renew the lease of the exact attempt and token, or report that it is gone."""
+    """Renew an unexpired lease from database wall time; false means it is gone or lapsed."""
     bound_control_session(db)
-    moment = utc_now()
+    # UPDATE can evaluate its clock predicate before waiting for an unchanged locked row.
+    # Acquire that lock first so the renewal predicate observes time after the wait.
+    db.execute(
+        select(ArtifactMaterializationAttempt.id)
+        .where(
+            ArtifactMaterializationAttempt.id == claim.attempt_id,
+            ArtifactMaterializationAttempt.token == claim.token,
+        )
+        .with_for_update()
+    ).scalar_one_or_none()
     matched = update_unfinished_attempt(
         db,
         ArtifactMaterializationAttempt,
         claim.attempt_id,
         claim.token,
-        {"heartbeat_at": moment, "lease_expires_at": moment + timedelta(seconds=lease_seconds)},
+        {
+            "heartbeat_at": func.clock_timestamp(),
+            "lease_expires_at": func.clock_timestamp() + timedelta(seconds=lease_seconds),
+        },
+        ArtifactMaterializationAttempt.lease_expires_at > func.clock_timestamp(),
     )
     db.commit()
     return matched
@@ -244,7 +257,7 @@ def attempt_refused(db: Session, claim: ArtifactClaim) -> str | None:
     row = db.execute(
         select(
             ArtifactMaterializationRequest.cancel_requested_at,
-            ArtifactMaterializationRequest.state,
+            ArtifactMaterializationAttempt.lease_expires_at,
             ArtifactMaterializationAttempt.wall_deadline_at,
             func.clock_timestamp(),
         )
@@ -255,15 +268,18 @@ def attempt_refused(db: Session, claim: ArtifactClaim) -> str | None:
         .where(
             ArtifactMaterializationAttempt.id == claim.attempt_id,
             ArtifactMaterializationAttempt.token == claim.token,
+            ArtifactMaterializationAttempt.finished_at.is_(None),
         )
     ).one_or_none()
     if row is None:
-        # No attempt carries this token any more, so this owner was superseded; that is a
-        # lost lease, not the caller cancelling.
+        # No live attempt carries this token, so this owner was superseded or already
+        # finished; that is a lost lease, not the caller cancelling.
         return "lease_expired"
-    cancelled, state, wall_deadline, moment = row
-    if cancelled is not None or state in ("cancelled", "failed"):
+    cancelled, lease_expiry, wall_deadline, moment = row
+    if cancelled is not None:
         return "cancelled"
+    if lease_expiry <= moment:
+        return "lease_expired"
     if wall_deadline <= moment:
         return "deadline_exceeded"
     return None

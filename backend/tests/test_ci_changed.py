@@ -90,7 +90,7 @@ def test_unknown_path_fails_open_to_full_gate():
     lanes, unknown = ci_changed.classify_paths(["new-toolchain.toml"])
 
     assert unknown == ["new-toolchain.toml"]
-    assert lanes == ci_changed.LaneSelection.all()
+    assert lanes == ci_changed.LaneSelection(backend=True, frontend=True, docstyle=True, docs_models=True)
 
 
 def test_repository_prose_selects_no_lane():
@@ -135,7 +135,7 @@ def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_chang
 def test_the_files_that_define_the_gate_run_every_lane(path):
     lanes, _ = ci_changed.classify_paths([path])
 
-    assert lanes == ci_changed.LaneSelection.all()
+    assert lanes == ci_changed.LaneSelection(backend=True, frontend=True, docstyle=True, docs_models=True)
     assert "ci-compose" in lanes.make_targets().split()
 
 
@@ -220,7 +220,7 @@ def test_a_new_root_script_fails_open():
     lanes, unknown = ci_changed.classify_paths(["scripts/new_tool.py"])
 
     assert unknown == ["scripts/new_tool.py"]
-    assert lanes == ci_changed.LaneSelection.all()
+    assert lanes == ci_changed.LaneSelection(backend=True, frontend=True, docstyle=True, docs_models=True)
 
 
 def test_the_frontend_build_arg_guard_selects_only_the_frontend_lane():
