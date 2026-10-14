@@ -76,7 +76,12 @@ Production readiness remains open until the approved plan and actual workspace
 inventory are reviewed, the intended scoped decisions are applied, queued repairs
 complete, and a fresh inventory confirms the remaining exclusions.
 
-Unit evidence and applied reviews pin the metric's full catalogue row and all units
-in its default unit's conversion tree. Unrelated metrics and conversion trees do
-not invalidate them. Inventory manifests still pin the full catalogue for apply
-validation. Existing stale evidence requires the reviewed repair path above.
+Unit evidence and applied reviews hash the metric fields `id`, `code`,
+`default_unit_id`, `data_type`, `molar_mass`, `method`, `basis`, `wavelength`, and
+`assay_type`. They also hash `id`, `symbol`, `unit_type`,
+`conversion_factor_numerator`, `conversion_factor_denominator`,
+`conversion_offset_numerator`, `conversion_offset_denominator`, and `base_unit_id`
+for all units in its default unit's conversion tree, ordered by id. Unrelated
+metrics, other conversion trees, names, and quality rules preserve admission.
+Inventory manifests still pin the full catalogue for apply validation. Existing
+stale evidence requires the reviewed repair path above.

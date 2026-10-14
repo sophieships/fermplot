@@ -29,9 +29,10 @@ def authored_run(requires_postgres, monkeypatch, tmp_path, client):
     return run_id, {"X-Api-Key": api_key}
 
 
-@pytest.mark.parametrize("change", ["unrelated", "factor", "default", "metric", "offset", "base"])
+@pytest.mark.parametrize("change", ["unrelated", "presentation", "factor", "default", "metric", "offset", "base"])
 def test_catalogue_edits_only_exclude_affected_metric(authored_run, client, change):
     run_id, headers = authored_run
+    remains_eligible = change in {"unrelated", "presentation"}
     with SessionLocal() as db:
         assert stale_normalized_count(db) == 0
         glucose = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
@@ -39,29 +40,33 @@ def test_catalogue_edits_only_exclude_affected_metric(authored_run, client, chan
         if change == "unrelated":
             db.add(MeasurementType(code="new_metric", name="New metric"))
             db.add(Unit(symbol="new_root", name="Unrelated root", unit_type="test"))
-            db.scalar(select(Unit).where(Unit.symbol == "RPM")).name = "Revised unrelated unit"
+            db.scalar(select(Unit).where(Unit.symbol == "RPM")).set_conversion_factor(Fraction(2))
+        elif change == "presentation":
+            glucose.name = "Revised glucose"
+            glucose.quality_rules = {"min": 0, "max": 10}
+            source.name = "Revised unit name"
         elif change == "factor":
             source.set_conversion_factor(Fraction(1, 100))
         elif change == "default":
             glucose.default_unit_id = source.id
         elif change == "metric":
-            glucose.name = "Revised glucose"
+            glucose.basis = "dry_weight"
         elif change == "offset":
             source.set_conversion_offset(Fraction(1))
         else:
             source.base_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "RPM"))
         db.commit()
-        assert workspace_has_stale_catalogue(db, INGEST_WORKSPACE_ID) is (change != "unrelated")
-        assert stale_normalized_count(db) == (0 if change == "unrelated" else 2)
+        assert workspace_has_stale_catalogue(db, INGEST_WORKSPACE_ID) is (not remains_eligible)
+        assert stale_normalized_count(db) == (0 if remains_eligible else 2)
     response = client.get(f"/api/runs/{run_id}/data?series_representation=acquisition-v1", headers=headers)
     assert response.status_code == 200, response.text
     data = response.json()
     values = {row["variable_name"]: row["values"] for row in data["variables"]}
     assert values == ({"glucose": [1, 2], "temperature": [20, 25]}
-                      if change == "unrelated" else {"temperature": [20, 25]})
+                      if remains_eligible else {"temperature": [20, 25]})
     assert [(row["variable_name"], row["ineligibility_reason"], row["count"])
             for row in data["eligibility_exclusions"]] == (
-                [] if change == "unrelated" else [("glucose", "unit_evidence_unreviewed", 2)])
+                [] if remains_eligible else [("glucose", "unit_evidence_unreviewed", 2)])
 
 
 def test_no_default_unit_ignores_unit_edits_but_rejects_cycles(requires_postgres):
@@ -71,10 +76,10 @@ def test_no_default_unit_ignores_unit_edits_but_rejects_cycles(requires_postgres
         db.flush()
         before = unit_evidence_fingerprints(db)[str(metric.id)]
         unit = db.scalar(select(Unit).order_by(Unit.id))
-        unit.name = "Revised unit name"
+        unit.symbol = "unitless_test_unit"
         db.flush()
         assert unit_evidence_fingerprints(db)[str(metric.id)] == before
-        metric.name = "Revised metric name"
+        metric.basis = "dry_weight"
         db.flush()
         assert unit_evidence_fingerprints(db)[str(metric.id)] != before
         unit.base_unit_id = unit.id

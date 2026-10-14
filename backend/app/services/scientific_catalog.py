@@ -13,6 +13,15 @@ from app.services.catalogue_json import canonical_digest
 from app.services.scientific_eligibility import EVIDENCE_KEY
 from app.services.unit_conversion import conversion_root
 
+_METRIC_FIELDS = (
+    "id", "code", "default_unit_id", "data_type", "molar_mass", "method", "basis",
+    "wavelength", "assay_type",
+)
+_UNIT_FIELDS = (
+    "id", "symbol", "unit_type", "conversion_factor_numerator", "conversion_factor_denominator",
+    "conversion_offset_numerator", "conversion_offset_denominator", "base_unit_id",
+)
+
 _FINGERPRINT = MeasurementNormalized.norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"].astext
 
 
@@ -70,12 +79,15 @@ def scientific_catalog_fingerprint(db: Session) -> str:
 
 
 def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
-    """Hash each metric and the full conversion tree of its default unit."""
+    """Hash value and unit semantics for each metric and its default conversion tree."""
     metric_rows = db.execute(
-        select(MeasurementType.__table__).order_by(MeasurementType.id)
+        select(*(MeasurementType.__table__.c[field] for field in _METRIC_FIELDS))
+        .order_by(MeasurementType.id)
     ).mappings()
     metrics = [dict(row) for row in metric_rows]
-    rows = [dict(row) for row in db.execute(select(Unit.__table__).order_by(Unit.id)).mappings()]
+    rows = [dict(row) for row in db.execute(
+        select(*(Unit.__table__.c[field] for field in _UNIT_FIELDS)).order_by(Unit.id)
+    ).mappings()]
     units = {row["id"]: Unit(**row) for row in rows}
     for unit in units.values():
         attributes.set_committed_value(unit, "base_unit", units.get(unit.base_unit_id))

@@ -17,6 +17,15 @@ down_revision = "admin_audit_targets_20261011_01"
 branch_labels = None
 depends_on = None
 
+_METRIC_FIELDS = (
+    "id", "code", "default_unit_id", "data_type", "molar_mass", "method", "basis",
+    "wavelength", "assay_type",
+)
+_UNIT_FIELDS = (
+    "id", "symbol", "unit_type", "conversion_factor_numerator", "conversion_factor_denominator",
+    "conversion_offset_numerator", "conversion_offset_denominator", "base_unit_id",
+)
+
 
 def _digest(value):
     return hashlib.sha256(json.dumps(
@@ -46,10 +55,10 @@ def _fingerprints(connection):
             current = unit["base_unit_id"]
     trees = defaultdict(list)
     for unit in catalog["units"]:
-        trees[roots[unit["id"]]].append(unit)
+        trees[roots[unit["id"]]].append({field: unit[field] for field in _UNIT_FIELDS})
     fingerprints = {
         str(metric["id"]): _digest({
-            "measurement_types": [metric],
+            "measurement_types": [{field: metric[field] for field in _METRIC_FIELDS}],
             "units": trees[roots[metric["default_unit_id"]]]
             if metric["default_unit_id"] is not None else [],
         })
