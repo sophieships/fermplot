@@ -291,7 +291,6 @@ def admit_series(db: Session, actor: Principal, query: SeriesQuery) -> SeriesAdm
         db,
         actor,
         run_ids=list(selection.run_ids),
-        catalog_fingerprint=scope.catalog_fingerprint,
         observation_ceiling=ELIGIBLE_OBSERVATION_CEILING,
         series_ceiling=SERIES_DISCOVERED_LIMIT,
         point_budget=selection.point_budget,

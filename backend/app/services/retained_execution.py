@@ -91,7 +91,9 @@ from app.services.retained_storage import (
     storage_transaction,
     store_scientific_chunk,
 )
-from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
+from app.services.scientific_catalog import (
+    fence_catalog_epoch, read_catalog_epoch, unit_evidence_fingerprints,
+)
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.scientific_rate_units import log_chain_compatible, matching_rate_approval
 from app.services.scientific_methods import (
@@ -535,7 +537,7 @@ def _stream_scalar_snapshot(
     if spec.calculation.method == "rate:v1" and spec.calculation.parameters.fit == "log_linear":
         log_incompatible = tuple(unit_id for unit_id in approval.source_unit_ids
                                  if not log_chain_compatible(unit_id, units))
-    base = observation_query(workspace_id, run_id, spec, fingerprint)
+    base = observation_query(workspace_id, run_id, spec, unit_evidence_fingerprints(db))
     evidence, references, proofs, unavailable, source_ids = [], [], [], set(), []
     for source in _verified_sources(
         db, base, workspace_id, run_id, storage_root=storage_root, checkpoint=checkpoint

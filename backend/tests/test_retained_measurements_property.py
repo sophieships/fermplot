@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
-from app.services.scientific_catalog import scientific_catalog_fingerprint
 
 import pytest
 from fastapi.testclient import TestClient
@@ -204,7 +203,6 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
         _actor(),
         run_ids=[run.id],
         max_points=max_points,
-        catalog_fingerprint=scientific_catalog_fingerprint(db),
     )
     retained_ids = [row.measurement_id for row in result.rows]
     retained_gap_after = [row.gap_after for row in result.rows]

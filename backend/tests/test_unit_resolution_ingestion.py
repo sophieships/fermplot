@@ -12,7 +12,7 @@ from app.models.domain import (
     MetricMapping,
     Unit,
 )
-from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import measurement_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
@@ -343,7 +343,7 @@ def _scientific_unit_reasons(db, run_id):
     reason = measurement_ineligibility_reason(
         Measurement,
         MeasurementNormalized,
-        catalogue_fingerprint=scientific_catalog_fingerprint(db),
+        unit_fingerprints=unit_evidence_fingerprints(db),
     )
     return db.scalars(
         select(reason)
@@ -419,7 +419,7 @@ def test_review_is_generation_pinned_and_cannot_override_unknown_units(ingest_en
             "schema_version": 1,
             "decision": "safe",
             "manifest_digest": "a" * 64,
-            "catalogue_fingerprint": scientific_catalog_fingerprint(db),
+            "catalogue_fingerprint": unit_evidence_fingerprints(db)[str(measurement.measurement_type_id)],
             "normalized_id": str(normalized.id),
             "unit_id": str(measurement.unit_id),
             "metric_id": str(measurement.measurement_type_id),
@@ -450,7 +450,7 @@ def test_dimensionless_identity_needs_an_explicit_pinned_review(ingest_env, clie
             "schema_version": 1,
             "decision": "safe",
             "manifest_digest": "b" * 64,
-            "catalogue_fingerprint": scientific_catalog_fingerprint(db),
+            "catalogue_fingerprint": unit_evidence_fingerprints(db)[str(measurement.measurement_type_id)],
             "normalized_id": str(measurement.normalized_measurement_id),
             "unit_id": None,
             "metric_id": str(measurement.measurement_type_id),

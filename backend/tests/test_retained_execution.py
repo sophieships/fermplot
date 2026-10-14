@@ -74,7 +74,7 @@ from app.services.retained_storage import (
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.sample_writes import create_assay_result, create_sample
-from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.study_summary import read_study_summary
 from app.services.unit_resolution import load_unit_resolver
@@ -408,7 +408,7 @@ def test_manual_assay_zero_text_and_projection_alias_keep_distinct_meaning(scala
         run = db.get(Run, fixture.run_id)
         metric = db.get(MeasurementType, fixture.spec.input.metric_id)
         unit = db.get(Unit, metric.default_unit_id)
-        fingerprint = scientific_catalog_fingerprint(db)
+        fingerprint = unit_evidence_fingerprints(db)[str(metric.id)]
         sample = Sample(
             id=uuid4(), run_id=run.id, sample_code="synthetic-manual", sample_time_hours=0
         )
@@ -533,12 +533,12 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
         unit.set_conversion_offset(Fraction(0) if overflow else Fraction(10))
         db.add(unit)
         db.flush()
-        fingerprint = scientific_catalog_fingerprint(db)
+        fingerprints = unit_evidence_fingerprints(db)
         for row in db.scalars(select(Measurement).where(Measurement.run_id == fixture.run_id)):
             metadata = dict(row.measurement_metadata)
             metadata["scientific_unit_review"] = {
                 **metadata["scientific_unit_review"],
-                "catalogue_fingerprint": fingerprint,
+                "catalogue_fingerprint": fingerprints[str(row.measurement_type_id)],
             }
             row.measurement_metadata = metadata
             if overflow and row.value_numeric == 1:
@@ -1352,7 +1352,7 @@ def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fi
         create_assay_result(
             db, ctx=ctx, workspace_id=run.workspace_id, sample=sample, metric=metric,
             unit=unit, resolver=load_unit_resolver(db),
-            catalogue_fingerprint=scientific_catalog_fingerprint(db), value_numeric=7,
+            catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)], value_numeric=7,
         )
         bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
         assert sample.sample_time_hours == 2.0
@@ -1469,14 +1469,14 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
         db.flush()
         pin = RateUnitPin(output_unit_id=inverse.id, numerator_unit_id=None)
         set_rate_unit(db, pin, operator="Fixture author", rationale="Reviewed inverse-hour fixture")
-        fingerprint = scientific_catalog_fingerprint(db)
+        fingerprints = unit_evidence_fingerprints(db)
         rows = db.scalars(select(Measurement).where(Measurement.run_id == fixture.run_id)
                           .order_by(Measurement.time_hours)).all()
         for row, time, value in zip(rows, [0.0, 1.0, 3.0, 2.0], [1.0, 2.0, 8.0, 100.0], strict=True):
             row.time_hours, row.value_numeric, row.quality = time, value, "good"
             metadata = dict(row.measurement_metadata)
             metadata["scientific_unit_review"] = {
-                **metadata["scientific_unit_review"], "catalogue_fingerprint": fingerprint}
+                **metadata["scientific_unit_review"], "catalogue_fingerprint": fingerprints[str(row.measurement_type_id)]}
             row.measurement_metadata = metadata
         db.get(MeasurementNormalized, rows[-1].normalized_measurement_id).original_unit_id = shifted.id
         db.get(Run, fixture.run_id).data_revision += 1

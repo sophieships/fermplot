@@ -75,3 +75,8 @@ apply. Source files above the checksum budget are explicitly reported, not verif
 Production readiness remains open until the approved plan and actual workspace
 inventory are reviewed, the intended scoped decisions are applied, queued repairs
 complete, and a fresh inventory confirms the remaining exclusions.
+
+Unit evidence and applied reviews pin the metric's full catalogue row and all units
+in its default unit's conversion tree. Unrelated metrics and conversion trees do
+not invalidate them. Inventory manifests still pin the full catalogue for apply
+validation. Existing stale evidence requires the reviewed repair path above.

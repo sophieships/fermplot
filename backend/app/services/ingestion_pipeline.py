@@ -61,7 +61,7 @@ from app.services.acquisitions import ASSAY_CHANNEL, ensure_source_segment, sour
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
     read_catalog_epoch,
-    scientific_catalog_fingerprint,
+    unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import record_normalization_unit_evidence
 from app.services.audit import _is_strict, log_event
@@ -1148,7 +1148,7 @@ class IngestionPipeline:
         measurement_type_map = {
             measurement_type.id: measurement_type for measurement_type in measurement_types
         }
-        catalogue_fingerprint = scientific_catalog_fingerprint(self._db)
+        unit_fingerprints = unit_evidence_fingerprints(self._db)
         normalized_batch = []
         rows_skipped = 0
         rows_normalization_failed = 0
@@ -1192,7 +1192,7 @@ class IngestionPipeline:
             )
             record_normalization_unit_evidence(
                 norm_row, mapping, measurement_type,
-                catalogue_fingerprint=catalogue_fingerprint,
+                catalogue_fingerprint=unit_fingerprints[str(measurement_type.id)],
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
                 rows_normalization_failed += 1
@@ -1550,7 +1550,7 @@ class IngestionPipeline:
         sample_metadata_by_code = resolve_sample_metadata(rows)
         catalogue_epoch = read_catalog_epoch(self._db)
         metrics_by_code, resolver = self._resolve_assay_lookups(rows)
-        catalogue_fingerprint = scientific_catalog_fingerprint(self._db)
+        unit_fingerprints = unit_evidence_fingerprints(self._db)
         try:
             refuse_incompatible_assay_units(
                 rows,
@@ -1651,7 +1651,7 @@ class IngestionPipeline:
                 metric=metric,
                 unit=unit,
                 resolver=resolver,
-                catalogue_fingerprint=catalogue_fingerprint,
+                catalogue_fingerprint=unit_fingerprints[str(metric.id)],
                 value_numeric=row.value,
                 method=row.method,
                 preparation=row.preparation,

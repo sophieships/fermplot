@@ -1,21 +1,19 @@
 """Stable identity for mutable catalog inputs to scientific representations."""
 
+from collections import defaultdict
 from uuid import UUID
 
-from sqlalchemy import bindparam, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session, attributes
 
 from app.models.domain import (
     Measurement, MeasurementNormalized, MeasurementType, ScientificCatalogEpoch, Unit,
 )
 from app.services.catalogue_json import canonical_digest
 from app.services.scientific_eligibility import EVIDENCE_KEY
+from app.services.unit_conversion import conversion_root
 
 _FINGERPRINT = MeasurementNormalized.norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"].astext
-_STALE_NORMALIZED = or_(
-    _FINGERPRINT < bindparam("catalogue_fingerprint"),
-    _FINGERPRINT > bindparam("catalogue_fingerprint"),
-)
 
 
 class CatalogueEpochChanged(RuntimeError):
@@ -71,18 +69,56 @@ def scientific_catalog_fingerprint(db: Session) -> str:
     return canonical_digest(catalog, default=str)
 
 
+def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
+    """Hash each metric and the full conversion tree of its default unit."""
+    metric_rows = db.execute(
+        select(MeasurementType.__table__).order_by(MeasurementType.id)
+    ).mappings()
+    metrics = [dict(row) for row in metric_rows]
+    rows = [dict(row) for row in db.execute(select(Unit.__table__).order_by(Unit.id)).mappings()]
+    units = {row["id"]: Unit(**row) for row in rows}
+    for unit in units.values():
+        attributes.set_committed_value(unit, "base_unit", units.get(unit.base_unit_id))
+    roots = {unit.id: conversion_root(unit).id for unit in units.values()}
+    trees = defaultdict(list)
+    for row in rows:
+        trees[roots[row["id"]]].append(row)
+    return {
+        str(metric["id"]): canonical_digest({
+            "measurement_types": [metric],
+            "units": trees[roots[metric["default_unit_id"]]]
+            if metric["default_unit_id"] is not None else [],
+        }, default=str)
+        for metric in metrics
+    }
+
+
+def _stale_normalized(unit_fingerprints: dict[str, str]):
+    """Use open index ranges for the complement of the current fingerprint set."""
+    fingerprints = sorted(set(unit_fingerprints.values()))
+    if not fingerprints:
+        return _FINGERPRINT.is_not(None)
+    return or_(
+        _FINGERPRINT < fingerprints[0],
+        *(and_(_FINGERPRINT > left, _FINGERPRINT < right)
+          for left, right in zip(fingerprints, fingerprints[1:])),
+        _FINGERPRINT > fingerprints[-1],
+    )
+
+
 def stale_normalized_count(db: Session) -> int:
     """Count normalized rows with an outdated, non-null catalogue fingerprint."""
     return db.execute(
-        select(func.count()).select_from(MeasurementNormalized).where(_STALE_NORMALIZED),
-        {"catalogue_fingerprint": scientific_catalog_fingerprint(db)},
+        select(func.count()).select_from(MeasurementNormalized)
+        .where(_stale_normalized(unit_evidence_fingerprints(db))),
     ).scalar_one()
 
 
 def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
     """Report whether a workspace has curated measurements with stale evidence."""
     # OFFSET 0 prevents EXISTS from choosing a full scan for its low startup cost.
-    stale = select(MeasurementNormalized.id).where(_STALE_NORMALIZED).offset(0).subquery()
+    stale = (select(MeasurementNormalized.id)
+             .where(_stale_normalized(unit_evidence_fingerprints(db))).offset(0).subquery())
     return db.execute(
         select(select(stale.c.id).where(
             select(Measurement.id).where(
@@ -90,7 +126,6 @@ def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
                 Measurement.workspace_id == workspace_id,
             ).exists(),
         ).exists()),
-        {"catalogue_fingerprint": scientific_catalog_fingerprint(db)},
     ).scalar_one()
 
 

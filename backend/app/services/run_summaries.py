@@ -130,7 +130,7 @@ def summary_metric_aggregates(
     run_ids: list,
     codes: list[str],
     measurement_type_ids: Iterable[UUID],
-    catalog_fingerprint: str,
+    unit_fingerprints: dict[str, str],
 ) -> dict:
     """Every requested aggregation of every requested metric, in one grouped scan."""
     if not codes:
@@ -141,7 +141,7 @@ def summary_metric_aggregates(
                 db, actor, run_ids, codes, measurement_type_ids, quality_filter=False
             ).whereclause,
         ],
-        catalog_fingerprint=catalog_fingerprint,
+        unit_fingerprints=unit_fingerprints,
     ).cte("summary_measurement_domain")
     usable = and_(
         domain.c.value_numeric.isnot(None),
@@ -238,7 +238,7 @@ def summary_sparklines(
     run_ids: list,
     code: str,
     measurement_type_ids: Iterable[UUID],
-    catalog_fingerprint: str,
+    unit_fingerprints: dict[str, str],
 ) -> dict:
     """Load SQL-decimated headline series for a page of runs in one statement."""
     filtered = measurement_series_statement(
@@ -247,7 +247,7 @@ def summary_sparklines(
                 db, actor, run_ids, [code], measurement_type_ids
             ).whereclause,
         ],
-        catalog_fingerprint=catalog_fingerprint,
+        unit_fingerprints=unit_fingerprints,
     ).cte("sparkline_filtered_measurements")
     points = retained_cte(filtered, SPARKLINE_MAX_POINTS, with_cadence=False)
     rows = db.execute(
