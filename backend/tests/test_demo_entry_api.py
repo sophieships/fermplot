@@ -182,6 +182,41 @@ def test_the_demo_session_reads_no_other_members_address(demo):
     assert all(OTHER_EMAIL not in read.text for read in reads)
 
 
+def test_the_demo_session_lists_no_viewer_member_as_an_owner(demo):
+    client, engine = demo
+    with Session(engine) as db:
+        scientist = db.query(User).filter(User.email == OTHER_EMAIL).one()
+        tester = User(email="jane@fermplot.test", display_name="Jane Doe", is_active=True)
+        db.add(tester)
+        db.flush()
+        db.add_all(
+            [
+                WorkspaceMembership(
+                    workspace_id=DEMO_WORKSPACE,
+                    user_id=scientist.id,
+                    role_id=_role_id(db, "scientist"),
+                    is_active=True,
+                ),
+                WorkspaceMembership(
+                    workspace_id=DEMO_WORKSPACE,
+                    user_id=tester.id,
+                    role_id=_role_id(db, "viewer"),
+                    is_active=True,
+                ),
+            ]
+        )
+        db.commit()
+    assert _start(client).status_code == 200
+
+    owners = client.get("/api/experiments/owners", params={"limit": 200})
+    probe = client.get("/api/experiments/owners", params={"search": "Jane"})
+
+    assert owners.status_code == 200, owners.text
+    assert [row["display_name"] for row in owners.json()["owners"]] == ["Scientist"]
+    assert owners.json()["total"] == 1
+    assert probe.json() == {"owners": [], "total": 0, "limit": 50, "offset": 0}
+
+
 def test_the_demo_session_cannot_select_another_workspace(demo):
     client, _ = demo
     assert _start(client).status_code == 200

@@ -657,7 +657,7 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
     assert _counts(engine) == (0, 0, 0, 2)
 
 
-def test_owner_discovery_is_bounded_workspace_local_and_active_human_only(planning):
+def test_owner_discovery_is_bounded_workspace_local_and_active_scientists_only(planning):
 
     client, engine, _ = planning
     with Session(engine) as db:
@@ -691,6 +691,17 @@ def test_owner_discovery_is_bounded_workspace_local_and_active_human_only(planni
                 role_id=role_id,
             )
         )
+        for role in ("viewer", "technician"):
+            user_id = uuid4()
+            db.add(User(id=user_id, display_name=role, email=f"{user_id}@example.test"))
+            db.flush()
+            db.add(
+                WorkspaceMembership(
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    user_id=user_id,
+                    role_id=db.query(Role.id).filter(Role.name == role).scalar(),
+                )
+            )
         db.get(User, DEVELOPER_USER_ID).display_name = "Devel%oper"
         db.commit()
     response = client.get("/api/experiments/owners")
