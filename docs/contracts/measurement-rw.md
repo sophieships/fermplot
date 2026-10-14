@@ -221,13 +221,16 @@ missing target.
 
 ## Sample and assay immutability amendment (2026-10-14)
 
-Decided 2026-10-14 for issue #383. `Sample` and `AssayResult` rows are immutable
-after write. The write API and ingestion create them; no command edits or deletes an
-individual sample or assay row, and the curation path (`CurationAction`,
-`CorrectionService`) covers curated measurements only. The one exception is the
-derived run-relative `sample_time_hours`, which the run-origin projection recomputes
-from `sample_ts_utc` when a run's origin changes; the entered timestamp and values are
-unchanged.
+Decided 2026-10-14 for issue #383. No user command edits or deletes an individual
+`Sample` or `AssayResult` row after it is written. The write API and ingestion create
+them, and the curation path (`CurationAction`, `CorrectionService`) covers curated
+measurements only. Three system behaviours that change these rows stay as the
+"Stable assay generations amendment (2026-09-05)" of
+`docs/contracts/ingestion-worker.md` defines them: ingestion fills absent sample
+metadata with an audit event and rejects conflicting values; generation reset and
+canonical replacement delete generation-owned assay results and import associations,
+never physical samples; and the run-origin projection recomputes the derived
+`sample_time_hours` from `sample_ts_utc` when a run's origin changes.
 
 Reopen this decision when a user needs to correct an entered assay value. The
 correction then goes through the curation journal with before/after snapshots and
