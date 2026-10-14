@@ -17,13 +17,27 @@ import {
 } from './board-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/boards', () => ({
-  boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
-  templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>);
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+vi.mock(
+  '@/lib/api/endpoints/boards',
+  () =>
+    ({
+      boardsAPI: {
+        list: vi.fn(),
+        get: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        archive: vi.fn(),
+      },
+      templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
+);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
@@ -57,6 +71,35 @@ describe('board editor layout', () => {
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Move up' })).toHaveLength(2);
     expect(screen.getByRole('region', { name: 'Citations of Interpretation' })).toBeInTheDocument();
+  });
+
+  it("reads as a document: no provenance, and status folded under each item's options", async () => {
+    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    const chart = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
+    await screen.findByTestId('chart');
+
+    expect(screen.queryByRole('region', { name: 'Provenance' })).not.toBeInTheDocument();
+    const options = within(chart).getByText('Item options').closest('details');
+    expect(options).not.toHaveAttribute('open');
+    expect(
+      within(options as HTMLElement).getByRole('combobox', { name: 'Binding' })
+    ).toBeInTheDocument();
+    expect(
+      within(options as HTMLElement).getByRole('button', { name: 'Move up' })
+    ).toBeInTheDocument();
+    expect(within(chart).getByRole('textbox', { name: 'Caption' }).closest('details')).toBeNull();
+  });
+
+  it('keeps provenance and status on each card in the grid arrangement', async () => {
+    vi.mocked(boardsAPI.get).mockResolvedValue(
+      versionedBoard(boardDetail([chartItem()], { mode: 'grid' }))
+    );
+    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    const chart = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
+    await screen.findByTestId('chart');
+
+    expect(within(chart).getByRole('region', { name: 'Provenance' })).toBeInTheDocument();
+    expect(within(chart).queryByText('Item options')).not.toBeInTheDocument();
   });
 
   it('scrolls a wide retained-point table inside its own container', async () => {

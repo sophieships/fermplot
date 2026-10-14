@@ -268,9 +268,7 @@ export function KpiFields({
         <select
           className={designSelectClass}
           value={draft.statistic}
-          onChange={(event) =>
-            set({ statistic: event.target.value as KpiDraft['statistic'] })
-          }
+          onChange={(event) => set({ statistic: event.target.value as KpiDraft['statistic'] })}
         >
           {KpiStatisticSchema.options.map((statistic) => (
             <option key={statistic} value={statistic}>
@@ -280,7 +278,10 @@ export function KpiFields({
         </select>
       </Field>
       <Field label="Block label">
-        <Input value={draft.blockLabel} onChange={(event) => set({ blockLabel: event.target.value })} />
+        <Input
+          value={draft.blockLabel}
+          onChange={(event) => set({ blockLabel: event.target.value })}
+        />
       </Field>
       <Field label="Sample role">
         <select
@@ -400,7 +401,10 @@ function BlockFields({
           </select>
         </Field>
         <Field label="Heading" hint={INLINE_HINT}>
-          <Input value={block.text} onChange={(event) => onChange({ ...block, text: event.target.value })} />
+          <Input
+            value={block.text}
+            onChange={(event) => onChange({ ...block, text: event.target.value })}
+          />
         </Field>
       </div>
     );
@@ -444,18 +448,13 @@ function BlockFields({
 
 export function MarkdownFields({
   draft,
-  evidence = null,
   onChange,
 }: {
   draft: MarkdownDraft;
-  evidence?: readonly CitableEvidence[] | null;
   onChange: (draft: ArtifactDraft) => void;
 }) {
   const setBlocks = (blocks: NarrativeDraftBlock[]) => onChange({ ...draft, blocks });
-  const workspace = useCitableArtifacts(
-    evidence === null || draft.citations.some((citation) => citation.title === null)
-  );
-  const citable = evidence ?? workspace;
+  const citable = useCitableArtifacts(true);
   const cite = (index: number, chosen: CitableEvidence, label: string) => {
     const { citations, markup } = citeEvidence(draft.citations, chosen, label);
     onChange({
@@ -488,7 +487,10 @@ export function MarkdownFields({
     const next = [...draft.blocks];
     const target = index + delta;
     if (target < 0 || target >= next.length) return;
-    moved.current = { id: next[index].id, direction: delta < 0 ? 'up' : 'down' };
+    moved.current = {
+      id: next[index].id,
+      direction: delta < 0 ? 'up' : 'down',
+    };
     [next[index], next[target]] = [next[target], next[index]];
     setBlocks(next);
   };
@@ -545,7 +547,7 @@ export function MarkdownFields({
         </fieldset>
       ))}
       {draft.citations.length > 0 ? (
-        <Citations citations={draft.citations} known={[...citable, ...workspace]} />
+        <Citations citations={draft.citations} known={citable} />
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
@@ -553,7 +555,10 @@ export function MarkdownFields({
           variant="outline"
           size="sm"
           onClick={() =>
-            setBlocks([...draft.blocks, { id: draftBlockId(), type: 'heading', level: 2, text: '' }])
+            setBlocks([
+              ...draft.blocks,
+              { id: draftBlockId(), type: 'heading', level: 2, text: '' },
+            ])
           }
         >
           Add heading
@@ -563,10 +568,7 @@ export function MarkdownFields({
           variant="outline"
           size="sm"
           onClick={() =>
-            setBlocks([
-              ...draft.blocks,
-              { id: draftBlockId(), type: 'paragraph', text: '' },
-            ])
+            setBlocks([...draft.blocks, { id: draftBlockId(), type: 'paragraph', text: '' }])
           }
         >
           Add paragraph

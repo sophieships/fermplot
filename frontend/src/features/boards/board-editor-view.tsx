@@ -31,7 +31,7 @@ import {
 import { cn } from '@/lib/utils';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
-import { BoardNarrativeComposer } from './components/board-narrative-composer';
+import { BoardTextCell } from './components/board-text-cell';
 import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
 import {
   type BoardDraft,
@@ -55,6 +55,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const [draft, setDraft] = useState<BoardDraft | null>(null);
   const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
   const [invalid, setInvalid] = useState<string[]>([]);
+  const [writing, setWriting] = useState(false);
 
   const detail = query.data?.data ?? null;
   const etag = query.data?.etag ?? null;
@@ -78,7 +79,9 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   }, [loadedRevision, revision, saved]);
 
   const items = useMemo(() => draft?.items ?? [], [draft]);
-  const materializations = useItemMaterializations(items.map((item) => item.shownMaterializationId));
+  const materializations = useItemMaterializations(
+    items.map((item) => item.shownMaterializationId)
+  );
   const controls = useRef(new Map<string, HTMLButtonElement | null>());
   const justMoved = useRef<{ key: string; direction: MoveDirection } | null>(null);
 
@@ -224,20 +227,13 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                     setItems([...items, placedItem({ ...placed, itemKey: nextItemKey(items) })])
                   }
                 />
-                <BoardNarrativeComposer
-                  items={items}
-                  disabled={archived || full}
-                  onComposed={(narrative) =>
-                    setItems([
-                      ...items,
-                      placedItem({
-                        ...narrative,
-                        kind: 'markdown:v1',
-                        itemKey: nextItemKey(items),
-                      }),
-                    ])
-                  }
-                />
+                <Button
+                  variant="outline"
+                  disabled={archived || full || writing}
+                  onClick={() => setWriting(true)}
+                >
+                  Add text
+                </Button>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button
@@ -361,15 +357,16 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           </label>
         </div>
 
-        {items.length === 0 ? (
+        {items.length === 0 && !writing ? (
           <p className="text-muted-foreground text-sm">
-            This board holds nothing yet. Add an artifact or a narrative.
+            This board holds nothing yet. Add an artifact or text.
           </p>
         ) : (
           <div
             className={cn(
-              'gap-4',
-              draft.mode === 'grid' ? 'grid lg:grid-cols-12' : 'flex flex-col'
+              draft.mode === 'grid'
+                ? 'grid gap-4 lg:grid-cols-12'
+                : 'mx-auto flex w-full max-w-3xl flex-col gap-10'
             )}
           >
             {items.map((item, index) => (
@@ -406,6 +403,25 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 }}
               />
             ))}
+            {writing ? (
+              <div className={draft.mode === 'grid' ? 'lg:col-span-12' : undefined}>
+                <BoardTextCell
+                  items={items}
+                  onDiscard={() => setWriting(false)}
+                  onComposed={(narrative) => {
+                    setWriting(false);
+                    setItems([
+                      ...items,
+                      placedItem({
+                        ...narrative,
+                        kind: 'markdown:v1',
+                        itemKey: nextItemKey(items),
+                      }),
+                    ]);
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
         )}
       </div>
