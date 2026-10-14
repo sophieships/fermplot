@@ -7,7 +7,8 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, attributes
 
 from app.models.domain import (
-    Measurement, MeasurementNormalized, MeasurementType, ScientificCatalogEpoch, Unit,
+    DataSource, Measurement, MeasurementNormalized, MeasurementType, ScientificCatalogEpoch, Unit,
+    Workspace,
 )
 from app.services.catalogue_json import canonical_digest
 from app.services.scientific_eligibility import EVIDENCE_KEY
@@ -105,7 +106,7 @@ def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
     }
 
 
-def _stale_normalized(unit_fingerprints: dict[str, str]):
+def stale_normalized_condition(unit_fingerprints: dict[str, str]):
     """Use open index ranges for the complement of the current fingerprint set."""
     fingerprints = sorted(set(unit_fingerprints.values()))
     if not fingerprints:
@@ -119,10 +120,15 @@ def _stale_normalized(unit_fingerprints: dict[str, str]):
 
 
 def stale_normalized_count(db: Session) -> int:
-    """Count normalized rows with an outdated, non-null catalogue fingerprint."""
+    """Count stale normalized rows outside archived workspaces, which no principal can open."""
     return db.execute(
         select(func.count()).select_from(MeasurementNormalized)
-        .where(_stale_normalized(unit_evidence_fingerprints(db))),
+        .join(DataSource, DataSource.id == MeasurementNormalized.data_source_id)
+        .join(Workspace, Workspace.id == DataSource.workspace_id)
+        .where(
+            stale_normalized_condition(unit_evidence_fingerprints(db)),
+            Workspace.status != "archived",
+        ),
     ).scalar_one()
 
 
@@ -130,7 +136,7 @@ def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
     """Report whether a workspace has curated measurements with stale evidence."""
     # OFFSET 0 prevents EXISTS from choosing a full scan for its low startup cost.
     stale = (select(MeasurementNormalized.id)
-             .where(_stale_normalized(unit_evidence_fingerprints(db))).offset(0).subquery())
+             .where(stale_normalized_condition(unit_evidence_fingerprints(db))).offset(0).subquery())
     return db.execute(
         select(select(stale.c.id).where(
             select(Measurement.id).where(
