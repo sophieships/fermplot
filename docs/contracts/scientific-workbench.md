@@ -233,8 +233,10 @@ database on 2026-10-14, posted on #934.
 | Normal workload | One user uploading one CSV at a time. The one tester upload (2026-10-09) is 20,255 bytes: 2,021 measurements, 17 metrics, 193 time points over 48 h |
 | Largest workload | The `alpha-studies` workspace as loaded on 2026-09-20 (generator revision `v4-mechanistic-2`): 180 runs, 10.9 MB of CSV, 1,582,755 measurements, 9 experiments and 370 response jobs recomputed in 22 minutes; largest file 143,892 bytes with 20,423 measurements; database 4,357 MB |
 
-The owner has not yet named the pilot question. It still gates real-pilot scientific
-acceptance on #934.
+Alpha pilot question: using fermplot's descriptive methods only, which induction
+temperature and IPTG concentration maximise FP-101 titer at harvest without acetate
+exceeding 2 g/L, and do the two interact (FP-101 induction temperature × IPTG DoE, both
+blocks)? A real-lab pilot names its own question before its data is activated.
 
 Adding users, widening the allowlist, raising the ceiling, or a deployment other than
 alpha needs new owner answers.
