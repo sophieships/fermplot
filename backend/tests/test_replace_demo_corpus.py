@@ -78,9 +78,7 @@ def _replace(db, tmp_path, **options):
 
 
 @pytest.mark.integration
-def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(
-    session, tmp_path
-):
+def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(session, tmp_path):
     old_id, viewer_id, old_run_id = _loaded_workspace(session, tmp_path)
     user_run = Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0)
     session.add(user_run)
@@ -106,9 +104,10 @@ def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(
         old_run_id,
         user_run.id,
     }
-    assert session.scalar(
-        select(CorpusLoad.actor_label).where(CorpusLoad.workspace_id == old_id)
-    ) == "first-load"
+    assert (
+        session.scalar(select(CorpusLoad.actor_label).where(CorpusLoad.workspace_id == old_id))
+        == "first-load"
+    )
     memberships = {
         (row.workspace_id, row.is_active)
         for row in session.scalars(
@@ -119,9 +118,7 @@ def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(
 
 
 @pytest.mark.integration
-def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(
-    session, tmp_path
-):
+def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(session, tmp_path):
     old_id, _, old_run_id = _loaded_workspace(session, tmp_path)
     session.add(Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0))
     session.commit()

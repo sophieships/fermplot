@@ -1,4 +1,4 @@
-"""Replace a loaded corpus by retiring its workspace and recreating the workspace under the same slug.
+"""Replace a loaded corpus by retiring its workspace and recreating it under the same slug.
 
 A workspace that has run response recomputes holds retained scientific evidence and
 artifact dependencies that the database never lets anyone delete, so a corpus is never
