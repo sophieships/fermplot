@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.experiment_commands import experiment_command_response
 from app.core.authorization import (
+    WORKSPACE_ROLE_LEVEL,
     active_workspace,
     get_authorization_context,
     require_workspace_scientist,
@@ -23,6 +24,7 @@ from app.models.domain import (
     ExperimentChange,
     ExperimentDesignUnit,
     ExperimentStatus,
+    Role,
     Run,
     User,
     WorkspaceMembership,
@@ -199,15 +201,22 @@ def list_experiment_owners(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List active human owner candidates in the selected workspace."""
+    """List active human scientists and admins of the selected workspace as owner candidates."""
     search = _trimmed_discovery_search(search)
+    owner_roles = [
+        role
+        for role, level in WORKSPACE_ROLE_LEVEL.items()
+        if level >= WORKSPACE_ROLE_LEVEL["scientist"]
+    ]
     query = (
         db.query(WorkspaceMembership.id, User.display_name)
         .join(User, User.id == WorkspaceMembership.user_id)
+        .join(Role, Role.id == WorkspaceMembership.role_id)
         .filter(
             WorkspaceMembership.workspace_id == active_workspace(actor).id,
             WorkspaceMembership.is_active.is_(True),
             User.is_active.is_(True),
+            Role.name.in_(owner_roles),
         )
     )
     if search is not None:

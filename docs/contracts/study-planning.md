@@ -118,3 +118,10 @@ GET /api/experiments/owners returns membership ID and display name only, and its
 matches display names only. Viewer authority covers every approved alpha user and the
 anonymous demo session on the shared example workspace, so the directory never carries
 or matches another member's email address.
+
+## Owner directory limited to scientists and admins (2026-10-13)
+
+GET /api/experiments/owners lists only active human memberships whose workspace role is
+scientist or admin. Viewers and technicians are left out, so a viewer of the shared
+example workspace, including the anonymous demo session, cannot read the names of the
+approved alpha users who joined it as viewers. Assignment of an owner is unchanged.
