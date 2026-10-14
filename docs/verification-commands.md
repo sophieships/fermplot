@@ -102,7 +102,7 @@ full execution selects the backend lane, whose integration run executes the scie
 profile and verifies it complete. The dependency audit runs on pull requests that change
 a dependency file and weekly on main (`.github/workflows/dependency-audit.yml`), never
 on other runs. The synthetic-data tests run on pull requests that change them and
-nightly (`.github/workflows/synth-tests.yml`). The containment jobs run on main only.
+nightly (`.github/workflows/synth-tests.yml`). The containment jobs run on pushes to main and manual dispatch.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every manual dispatch runs every lane. The
