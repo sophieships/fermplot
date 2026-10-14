@@ -13,6 +13,7 @@ import type { CohortPanel, CohortRunSeries } from '../lib/compare-cohort';
 import {
   buildCompareOverlayOption,
   overlayAxisGroup,
+  overlayChoiceLabels,
   overlayChosenPanels,
   overlayMetricChoices,
   overlayPickerNote,
@@ -192,6 +193,17 @@ describe('overlayMetricChoices (#895)', () => {
       ['titer', true, 'last'],
       ['glucose', false, 'axis'],
     ]);
+  });
+});
+
+describe('overlayChoiceLabels (#895)', () => {
+  it('adds the unit only where split panels repeat a metric name', () => {
+    const grams = panel({ code: 'titer:g', name: 'Titer', unit: 'g/L' });
+    const milligrams = panel({ code: 'titer:mg', name: 'Titer', unit: 'mg/L' });
+
+    expect(
+      overlayChoiceLabels(overlayMetricChoices([grams, milligrams, PH], [grams, milligrams]))
+    ).toEqual(['Titer (g/L)', 'Titer (mg/L)', 'pH']);
   });
 });
 

@@ -22,6 +22,7 @@ import {
   MAX_OVERLAY_METRICS,
   OVERLAY_CHART_HEIGHT_PX,
   overlayAxisGroup,
+  overlayChoiceLabels,
   overlayChosenPanels,
   overlayLockedReason,
   type OverlayMetricChoice,
@@ -275,6 +276,7 @@ function OverlayMetricPicker({ choices, onChange }: OverlayMetricPickerProps) {
   const labelId = useId();
   const noteId = useId();
   const note = overlayPickerNote(choices);
+  const labels = overlayChoiceLabels(choices);
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
       <span id={labelId} className="text-xs text-muted-foreground">
@@ -288,7 +290,7 @@ function OverlayMetricPicker({ choices, onChange }: OverlayMetricPickerProps) {
         onValueChange={onChange}
         className={`${SEGMENTED_CLASS} h-auto flex-wrap`}
       >
-        {choices.map((choice) => (
+        {choices.map((choice, index) => (
           <ToggleGroupItem
             key={choice.panel.code}
             value={choice.panel.code}
@@ -296,7 +298,7 @@ function OverlayMetricPicker({ choices, onChange }: OverlayMetricPickerProps) {
             title={overlayLockedReason(choice) ?? undefined}
             className={SEGMENTED_ITEM_CLASS}
           >
-            {choice.panel.name}
+            {labels[index]}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>

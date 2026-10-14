@@ -53,7 +53,8 @@ interface CohortPanelGridProps {
   slotColor: (slot: number) => string;
   /** Every other run is faded behind this one, in every panel. */
   highlightRunId: string | null;
-  onExportPanel: (code: string) => void;
+  /** The panel's y scale too, so the PNG shows the axis on screen. */
+  onExportPanel: (code: string, yScale: YAxisScale) => void;
   onExportCsv: (code: string) => void;
   onViewAsTable: (code: string) => void;
 }
@@ -138,10 +139,11 @@ export function CohortPanelGrid({
       }),
     [linearCharts]
   );
-  const charts = panels.map((panel, index) =>
-    logCodes.has(panel.code) && logUnavailableReasons[index] === null
-      ? logCharts[index]
-      : linearCharts[index]
+  const scales: YAxisScale[] = panels.map((panel, index) =>
+    logCodes.has(panel.code) && logUnavailableReasons[index] === null ? 'log' : 'linear'
+  );
+  const charts = scales.map((scale, index) =>
+    scale === 'log' ? logCharts[index] : linearCharts[index]
   );
   const setPanelScale = useCallback((code: string, scale: YAxisScale) => {
     setLogCodes((current) => {
@@ -248,7 +250,7 @@ export function CohortPanelGrid({
                     plotLabel={`${panel.name}: ${panel.series.length} independent series in ${countLabel(runCount, 'run')} against ${panel.coordinateLabel}`}
                     footnote={footnote}
                     onCursorChange={setCursorHours}
-                    onExportPng={() => onExportPanel(panel.code)}
+                    onExportPng={() => onExportPanel(panel.code, scales[index])}
                     onExportCsv={() => onExportCsv(panel.code)}
                     exportCsvLabel={`Export CSV, ${countLabel(runCount, 'run')}`}
                     onViewAsTable={() => onViewAsTable(panel.code)}

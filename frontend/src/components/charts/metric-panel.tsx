@@ -74,6 +74,12 @@ export interface MetricPanelProps {
   dimmedSeriesKeys?: ReadonlySet<string>;
 }
 
+interface SavedZoom {
+  start: number;
+  end: number;
+  xDomain: readonly [number, number];
+}
+
 interface UpdateAxisPointerEvent {
   axesInfo?: { axisDim: string; value: number }[];
 }
@@ -143,6 +149,31 @@ export function MetricPanel({
     });
     instance.setOption({ series: faded.series }, { notMerge: false });
   }, [option, dimmedSeriesKeys, chart, theme, plotWidthPx]);
+
+  // A rebuilt option replaces the chart whole (`notMerge`), which resets its zoom. The window is
+  // read in the cleanup, before the replacement is applied, and put back after it, so a scale
+  // or width change keeps the time window the linked panels still show. A new x domain resets it.
+  const savedZoomRef = useRef<SavedZoom | null>(null);
+  useLayoutEffect(() => {
+    const instance = chartRef.current?.getEchartsInstance();
+    if (!instance) return;
+    const saved = savedZoomRef.current;
+    if (
+      saved &&
+      saved.xDomain[0] === chart.xDomain[0] &&
+      saved.xDomain[1] === chart.xDomain[1] &&
+      (saved.start > 0 || saved.end < 100)
+    ) {
+      instance.dispatchAction({ type: 'dataZoom', start: saved.start, end: saved.end });
+    }
+    return () => {
+      if (instance.isDisposed()) return;
+      const zoom = (instance.getOption()?.dataZoom as { start?: number; end?: number }[] | undefined)?.[0];
+      savedZoomRef.current = zoom
+        ? { start: zoom.start ?? 0, end: zoom.end ?? 100, xDomain: chart.xDomain }
+        : null;
+    };
+  }, [option, chart.xDomain]);
 
   const log = chart.yScale === 'log';
   const omissions = useMemo(() => (log ? metricPanelLogOmissions(chart) : null), [chart, log]);
@@ -236,12 +267,20 @@ export function MetricPanel({
                 <DropdownMenuLabel>Y axis</DropdownMenuLabel>
                 <DropdownMenuRadioGroup
                   value={chart.yScale ?? 'linear'}
-                  onValueChange={(value) => onYScaleChange(value as YAxisScale)}
+                  onValueChange={(value) => {
+                    if (value === 'log' && logUnavailableReason !== null) return;
+                    onYScaleChange(value as YAxisScale);
+                  }}
                 >
                   <DropdownMenuRadioItem value="linear">Linear</DropdownMenuRadioItem>
                   <DropdownMenuRadioItem
                     value="log"
-                    disabled={logUnavailableReason !== null}
+                    // aria-disabled, not disabled: the menu still focuses it, so the reason is read.
+                    aria-disabled={logUnavailableReason !== null || undefined}
+                    onSelect={(event) => {
+                      if (logUnavailableReason !== null) event.preventDefault();
+                    }}
+                    className={logUnavailableReason !== null ? 'opacity-50' : undefined}
                     aria-describedby={logUnavailableReason !== null ? logReasonId : undefined}
                   >
                     Log₁₀

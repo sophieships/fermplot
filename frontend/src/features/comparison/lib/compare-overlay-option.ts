@@ -163,19 +163,31 @@ function nameList(names: readonly string[]): string {
 
 /** The sentence under the picker naming each metric left out and why; null when none is. */
 export function overlayPickerNote(choices: readonly OverlayMetricChoice[]): string | null {
-  const limited = choices.filter((choice) => choice.locked === 'limit');
-  const offAxis = choices.filter((choice) => choice.locked === 'axis');
+  const labels = overlayChoiceLabels(choices);
+  const limited = labels.filter((_, index) => choices[index].locked === 'limit');
   const axisLabel = choices.find((choice) => choice.chosen)?.panel.coordinateLabel;
   const sentences = [
-    limited.length > 0
-      ? `Clear a metric to overlay ${nameList(limited.map((choice) => choice.panel.name))}.`
-      : null,
-    ...offAxis.map(
-      (choice) =>
-        `${choice.panel.name} is plotted against ${choice.panel.coordinateLabel}, not ${axisLabel}, so it stays in Grid view.`
+    limited.length > 0 ? `Clear a metric to overlay ${nameList(limited)}.` : null,
+    ...choices.flatMap((choice, index) =>
+      choice.locked === 'axis'
+        ? [
+            `${labels[index]} is plotted against ${choice.panel.coordinateLabel}, not ${axisLabel}, so it stays in Grid view.`,
+          ]
+        : []
     ),
   ].filter((sentence) => sentence !== null);
   return sentences.length > 0 ? sentences.join(' ') : null;
+}
+
+/** Each toggle's label: the metric name, with its unit where split panels repeat a name. */
+export function overlayChoiceLabels(choices: readonly OverlayMetricChoice[]): string[] {
+  return choices.map(({ panel }) => {
+    const repeated = choices.some(
+      (other) => other.panel !== panel && other.panel.name === panel.name
+    );
+    const unit = formatUnitSymbol(panel.unit);
+    return repeated && unit ? `${panel.name} (${unit})` : panel.name;
+  });
 }
 
 /** The tooltip on a locked toggle. */
