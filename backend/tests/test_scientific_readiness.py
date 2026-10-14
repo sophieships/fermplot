@@ -365,3 +365,118 @@ def test_auth_me_reports_stale_catalogue_until_evidence_is_current(
         db.commit()
         response = client.get("/api/auth/me")
         assert response.json()["catalogue_stale"] is False
+
+
+SUPERSEDED_GLOBAL_DIGEST = "77ee26e3" + "0" * 56
+
+
+def _glucose_plan(db):
+    metrics = db.scalars(select(MeasurementType)).all()
+    units = db.scalars(select(Unit)).all()
+    metric = next(row for row in metrics if row.code == "glucose")
+    source = next(row for row in units if row.symbol == "mg/L")
+    return PilotCataloguePlan.model_validate_json(json.dumps({
+        "schema_version": 1,
+        "expected_catalogue_digest": catalogue_snapshot(
+            metrics, units, db.scalars(select(UnitAlias)).all(),
+        )["catalogue_digest"],
+        "reviewer": "Synthetic test fixture", "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "metrics": [{"metric_id": str(metric.id), "canonical_unit_id": str(metric.default_unit_id),
+                     "dimensionless": False, "source_unit_ids": [str(source.id)],
+                     "rationale": "Synthetic conversion oracle", "conversions": []}],
+    }))
+
+
+@pytest.fixture
+def superseded(requires_postgres, monkeypatch, tmp_path, client):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    with SessionLocal() as db:
+        db.query(MeasurementType).filter_by(code="glucose").one().is_reviewed = True
+        db.commit()
+    run_id = UUID(create_run("superseded-evidence"))
+    ingest(client, api_key, "superseded.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id))
+    with SessionLocal() as db:
+        observations = db.scalars(
+            select(Measurement).where(Measurement.run_id == run_id).order_by(Measurement.time_hours)
+        ).all()
+        normalized_ids = [row.normalized_measurement_id for row in observations]
+        for normalized_id in normalized_ids:
+            normalized = db.get(MeasurementNormalized, normalized_id)
+            normalized.norm_metadata = {**normalized.norm_metadata, EVIDENCE_KEY: {
+                **normalized.norm_metadata[EVIDENCE_KEY],
+                "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
+            }}
+        db.commit()
+        return run_id, db.get(Run, run_id).workspace_id, normalized_ids
+
+
+def _restamp(workspace_id, plan, *, apply):
+    from app.db.database import engine
+    from app.db.scientific_readiness import restamp_workspace
+
+    return restamp_workspace(
+        engine, workspace_id, plan,
+        ctx=AuditContext(actor_name="Restamp test", source="test") if apply else None,
+        reason="Superseded global digest" if apply else None,
+    )
+
+
+def test_superseded_evidence_that_still_holds_is_restamped_after_a_dry_run(superseded):
+    from app.services.scientific_catalog import workspace_has_stale_catalogue
+
+    run_id, workspace_id, normalized_ids = superseded
+    with SessionLocal() as db:
+        plan = _glucose_plan(db)
+        before = db.get(Run, run_id).data_revision
+    dry = _restamp(workspace_id, plan, apply=False)
+    assert (dry["examined"], dry["restamped"], dry["still_stale"]) == (2, 2, {})
+    with SessionLocal() as db:
+        assert db.get(Run, run_id).data_revision == before
+        assert workspace_has_stale_catalogue(db, workspace_id) is True
+    applied = _restamp(workspace_id, plan, apply=True)
+    assert (applied["examined"], applied["restamped"], applied["still_stale"]) == (2, 2, {})
+    with SessionLocal() as db:
+        assert db.get(Run, run_id).data_revision == before + 1
+        assert workspace_has_stale_catalogue(db, workspace_id) is False
+        assert [db.get(MeasurementNormalized, row).value_numeric for row in normalized_ids] == [1.0, 2.0]
+        reason = measurement_ineligibility_reason(
+            Measurement, MeasurementNormalized, unit_fingerprints=unit_evidence_fingerprints(db),
+        )
+        assert db.execute(select(reason).select_from(Measurement).join(
+            MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
+        ).where(Measurement.run_id == run_id)).scalars().all() == [None, None]
+    assert _restamp(workspace_id, plan, apply=True)["examined"] == 0
+
+
+def test_superseded_evidence_stays_stale_when_its_unit_chain_changed(superseded):
+    from app.services.scientific_catalog import workspace_has_stale_catalogue
+
+    run_id, workspace_id, normalized_ids = superseded
+    with SessionLocal() as db:
+        milligrams = db.query(Unit).filter_by(symbol="mg/L").one()
+        milligrams.conversion_factor_numerator, milligrams.conversion_factor_denominator = 1, 100
+        db.commit()
+        plan = _glucose_plan(db)
+        before = db.get(Run, run_id).data_revision
+    report = _restamp(workspace_id, plan, apply=True)
+    assert (report["examined"], report["restamped"]) == (2, 0)
+    assert report["still_stale"] == {"unit_evidence_changed": 2}
+    with SessionLocal() as db:
+        assert db.get(Run, run_id).data_revision == before
+        assert workspace_has_stale_catalogue(db, workspace_id) is True
+        assert {
+            db.get(MeasurementNormalized, row).norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"]
+            for row in normalized_ids
+        } == {SUPERSEDED_GLOBAL_DIGEST}
+
+
+def test_stale_total_leaves_out_archived_workspaces(superseded):
+    from app.models.domain import Workspace
+    from app.services.scientific_catalog import stale_normalized_count
+
+    _, workspace_id, _ = superseded
+    with SessionLocal() as db:
+        assert stale_normalized_count(db) == 2
+        db.get(Workspace, workspace_id).status = "archived"
+        db.commit()
+        assert stale_normalized_count(db) == 0

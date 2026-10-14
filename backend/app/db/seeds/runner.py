@@ -37,8 +37,8 @@ def metrics(dry_run: bool) -> None:
             stale_count = stale_normalized_count(db)
             if stale_count:
                 click.echo(
-                    f"{stale_count} stale normalized rows: see docs/ops/scientific-readiness.md "
-                    '"Reviewed apply and optional repair".'
+                    f"{stale_count} stale normalized rows outside archived workspaces: see "
+                    'docs/ops/scientific-readiness.md "Superseded evidence restamp".'
                 )
     except Exception as e:  # noqa: BLE001 - CLI boundary: roll back, report, exit 1
         db.rollback()

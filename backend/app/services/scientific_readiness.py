@@ -45,9 +45,11 @@ from app.services.scientific_catalog import (
     fence_catalog_epoch,
     read_catalog_epoch,
     scientific_catalog_fingerprint,
+    stale_normalized_condition,
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import (
+    EVIDENCE_KEY,
     REVIEW_KEY,
     assay_ineligibility_reason,
     measurement_ineligibility_reason,
@@ -86,6 +88,10 @@ def _stored(row) -> dict | None:
     if row is None:
         return None
     return {attribute.key: getattr(row, attribute.key) for attribute in row.__mapper__.column_attrs}
+
+
+def _identity(value: UUID | None) -> str | None:
+    return str(value) if value is not None else None
 
 
 def _same_number(left: float | None, right: float | None) -> bool:
@@ -455,6 +461,34 @@ class ReadinessInventory:
             and mapping.unit_id in approval.source_unit_ids
         )
 
+    def superseded_evidence_reason(self, record: ReadinessRecord) -> str | None:
+        """Return why superseded normalized evidence cannot be restamped, or None if it holds.
+
+        The recorded mapping decision must still describe the row and the current
+        catalogue, and the retained raw value must re-resolve and re-convert to the
+        stored value under the approved current units.
+        """
+        normalized = record.normalized
+        approval = self.approvals.get(normalized.measurement_type_id)
+        if approval is None:
+            return "outside_approved_pilot"
+        metric = self.metrics[normalized.measurement_type_id]
+        evidence = (normalized.norm_metadata or {}).get(EVIDENCE_KEY) or {}
+        expected = {
+            "schema_version": 1,
+            "metric_id": str(normalized.measurement_type_id),
+            "metric_version": normalized.measurement_type_version,
+            "source_unit_id": _identity(normalized.original_unit_id),
+            "effective_unit_id": _identity(normalized.unit_id),
+            "canonical_unit_id": _identity(metric.default_unit_id),
+            "unit_resolution": normalized.unit_resolution,
+        }
+        if any(evidence.get(key) != value for key, value in expected.items()):
+            return "unit_evidence_changed"
+        if not self._historical_measurement(record, approval):
+            return "unit_evidence_changed"
+        return None
+
     def batches(self) -> Iterator[ReadinessBatch]:
         """Yield bounded run batches while reconciling every owner-scoped observation."""
         pending: dict[UUID | None, tuple[int | None, list[ObservationReadiness]]] = {}
@@ -685,5 +719,135 @@ def apply_readiness_batch(
         after={"operation": "scientific_unit_readiness", "reason": reason.strip(), **report},
     ):
         raise RuntimeError("Scientific unit review audit was not staged")
+    inventory.check_budget()
+    return report
+
+
+def restamp_superseded_evidence(
+    db: Session,
+    workspace_id: UUID,
+    plan: PilotCataloguePlan,
+    *,
+    after: UUID | None,
+    ctx: AuditContext | None,
+    reason: str | None,
+    deadline: float,
+) -> dict:
+    """Re-evaluate one page of stale normalized evidence and stamp rows whose evidence holds.
+
+    Rows recorded under a superseded fingerprint (an older global catalogue digest or an
+    earlier per-metric digest) get their metric's current fingerprint when the recorded
+    unit decision still matches the row, the current catalogue and the retained raw
+    value. Other rows keep their fingerprint and stay stale. Without ``ctx`` the page is
+    read-only. With it, the caller commits the restamp, the run revisions and their audit
+    together. Values, quality, reviews and mappings are not changed.
+    """
+    if ctx is not None and (not ctx.actor_name.strip() or not (reason or "").strip()):
+        raise ValueError("Operator identity and restamp reason are required")
+    stale = stale_normalized_condition(unit_evidence_fingerprints(db))
+    page = (
+        select(Measurement.id, Measurement.run_id, MeasurementNormalized.data_source_id)
+        .join(
+            MeasurementNormalized,
+            MeasurementNormalized.id == Measurement.normalized_measurement_id,
+        )
+        .where(Measurement.workspace_id == workspace_id, stale)
+        .order_by(Measurement.id)
+        .limit(BATCH_SIZE)
+    )
+    if after is not None:
+        page = page.where(Measurement.id > after)
+    candidates = db.execute(page).all()
+    if not candidates:
+        return {
+            "applied": ctx is not None, "examined": 0, "restamped": 0, "reasons": {},
+            "last_id": None,
+        }
+    if ctx is not None:
+        if db.scalar(
+            select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(read=True)
+        ) is None:
+            raise ValueError("Workspace not found")
+        source_ids = sorted({row.data_source_id for row in candidates})
+        db.scalars(
+            select(DataSource.id).where(DataSource.id.in_(source_ids))
+            .order_by(DataSource.id).with_for_update()
+        ).all()
+        if db.scalar(
+            select(IngestionJob.id).where(
+                IngestionJob.data_source_id.in_(source_ids),
+                IngestionJob.status.in_(("pending", "running")),
+            ).limit(1)
+        ) is not None:
+            raise ValueError("Drain active source ingestion before restamping evidence")
+        run_ids = sorted({row.run_id for row in candidates if row.run_id is not None})
+        db.scalars(
+            select(Run.id).where(Run.id.in_(run_ids)).order_by(Run.id).with_for_update()
+        ).all()
+    epoch = read_catalog_epoch(db)
+    inventory = ReadinessInventory(db, workspace_id, plan, deadline=deadline)
+    current = set(inventory.unit_fingerprints.values())
+    rows = db.execute(
+        inventory.measurement_query()
+        .where(Measurement.id.in_([row.id for row in candidates]))
+        .order_by(Measurement.id)
+        .execution_options(populate_existing=True)
+    ).all()
+    reasons: Counter = Counter()
+    restamped: Counter = Counter()
+    for values in rows:
+        inventory.check_budget()
+        record = ReadinessRecord(*values)
+        evidence = (record.normalized.norm_metadata or {}).get(EVIDENCE_KEY) or {}
+        if evidence.get("catalogue_fingerprint") in current:
+            continue
+        failure = inventory.superseded_evidence_reason(record)
+        if failure is not None:
+            reasons[failure] += 1
+            continue
+        restamped[record.observation.run_id] += 1
+        if ctx is not None:
+            record.normalized.norm_metadata = {
+                **record.normalized.norm_metadata,
+                EVIDENCE_KEY: {
+                    **evidence,
+                    "catalogue_fingerprint": inventory.unit_fingerprints[
+                        str(record.normalized.measurement_type_id)
+                    ],
+                },
+            }
+    report = {
+        "applied": ctx is not None,
+        "examined": len(rows),
+        "restamped": sum(restamped.values()),
+        "reasons": dict(sorted(reasons.items())),
+        "last_id": str(candidates[-1].id),
+    }
+    if ctx is None or not restamped:
+        return report
+    db.flush()
+    changed_runs = [run_id for run_id in restamped if run_id is not None]
+    before = dict(db.execute(
+        select(Run.id, Run.data_revision).where(Run.id.in_(changed_runs))
+    ).all())
+    revisions = bump_run_data_revisions(db, workspace_id=workspace_id, run_ids=changed_runs)
+    fence_catalog_epoch(db, epoch)
+    for revision in revisions:
+        if not log_event(
+            db,
+            ctx=ctx,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.RUN,
+            target_id=str(revision.run_id),
+            workspace_id=workspace_id,
+            before={"data_revision": str(before[revision.run_id])},
+            after={
+                "operation": "scientific_unit_evidence_restamp",
+                "reason": reason.strip(),
+                "restamped_observations": restamped[revision.run_id],
+                "data_revision": str(revision.data_revision),
+            },
+        ):
+            raise RuntimeError("Scientific unit evidence restamp audit was not staged")
     inventory.check_budget()
     return report
