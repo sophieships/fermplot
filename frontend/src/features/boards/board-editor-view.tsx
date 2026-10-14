@@ -31,7 +31,7 @@ import {
 import { cn } from '@/lib/utils';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
-import { BoardNarrativeComposer } from './components/board-narrative-composer';
+import { BoardTextCell } from './components/board-text-cell';
 import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
 import {
   type BoardDraft,
@@ -55,6 +55,8 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const [draft, setDraft] = useState<BoardDraft | null>(null);
   const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
   const [invalid, setInvalid] = useState<string[]>([]);
+  const [writing, setWriting] = useState(false);
+  const [textSaving, setTextSaving] = useState(false);
 
   const detail = query.data?.data ?? null;
   const etag = query.data?.etag ?? null;
@@ -78,7 +80,9 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   }, [loadedRevision, revision, saved]);
 
   const items = useMemo(() => draft?.items ?? [], [draft]);
-  const materializations = useItemMaterializations(items.map((item) => item.shownMaterializationId));
+  const materializations = useItemMaterializations(
+    items.map((item) => item.shownMaterializationId)
+  );
   const controls = useRef(new Map<string, HTMLButtonElement | null>());
   const justMoved = useRef<{ key: string; direction: MoveDirection } | null>(null);
 
@@ -164,6 +168,8 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const template = board.template ? templateTitle(board.template.key) : null;
   const archived = board.state === 'archived';
   const dirty = saved !== null && draftChanged(saved, draft);
+  const composing = writing && !archived;
+  const pending = dirty || composing;
   const full = items.length >= BOARD_ITEM_LIMIT;
   const publishable = draft.mode === 'document';
   const notes = [
@@ -173,6 +179,13 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           publishable
             ? 'Save or cancel the changes before publishing or archiving.'
             : 'Save or cancel the changes before archiving.',
+        ]
+      : []),
+    ...(composing
+      ? [
+          publishable
+            ? 'Add or discard the text before publishing or archiving.'
+            : 'Add or discard the text before archiving.',
         ]
       : []),
   ];
@@ -196,10 +209,13 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 {dirty ? (
                   <>
                     <span className="text-muted-foreground text-xs">Unsaved changes</span>
-                    <Button disabled={moveOutOfDate || command.busy} onClick={() => void save()}>
+                    <Button
+                      disabled={moveOutOfDate || command.busy || textSaving}
+                      onClick={() => void save()}
+                    >
                       {command.busy ? 'Saving…' : 'Save board'}
                     </Button>
-                    <Button variant="ghost" disabled={command.busy} onClick={adopt}>
+                    <Button variant="ghost" disabled={command.busy || textSaving} onClick={adopt}>
                       Cancel
                     </Button>
                   </>
@@ -210,7 +226,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                   disabled={
                     !publishable ||
                     archived ||
-                    dirty ||
+                    pending ||
                     moveOutOfDate ||
                     command.busy ||
                     etag === null
@@ -219,31 +235,24 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 />
                 <BoardAddItem
                   items={items}
-                  disabled={archived || full}
+                  disabled={archived || full || textSaving}
                   onPlace={(placed) =>
                     setItems([...items, placedItem({ ...placed, itemKey: nextItemKey(items) })])
                   }
                 />
-                <BoardNarrativeComposer
-                  items={items}
-                  disabled={archived || full}
-                  onComposed={(narrative) =>
-                    setItems([
-                      ...items,
-                      placedItem({
-                        ...narrative,
-                        kind: 'markdown:v1',
-                        itemKey: nextItemKey(items),
-                      }),
-                    ])
-                  }
-                />
+                <Button
+                  variant="outline"
+                  disabled={archived || full || writing}
+                  onClick={() => setWriting(true)}
+                >
+                  Add text
+                </Button>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button
                       variant="outline"
-                      disabled={archived || dirty || etag === null || command.busy}
-                      aria-describedby={dirty ? notesId : undefined}
+                      disabled={archived || pending || etag === null || command.busy}
+                      aria-describedby={pending ? notesId : undefined}
                     >
                       Archive
                     </Button>
@@ -361,15 +370,16 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           </label>
         </div>
 
-        {items.length === 0 ? (
+        {items.length === 0 && !composing ? (
           <p className="text-muted-foreground text-sm">
-            This board holds nothing yet. Add an artifact or a narrative.
+            This board holds nothing yet. Add an artifact or text.
           </p>
         ) : (
           <div
             className={cn(
-              'gap-4',
-              draft.mode === 'grid' ? 'grid lg:grid-cols-12' : 'flex flex-col'
+              draft.mode === 'grid'
+                ? 'grid gap-4 lg:grid-cols-12'
+                : 'mx-auto flex w-full max-w-3xl flex-col gap-10'
             )}
           >
             {items.map((item, index) => (
@@ -406,6 +416,34 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 }}
               />
             ))}
+            {composing ? (
+              <div className={draft.mode === 'grid' ? 'lg:col-span-12' : undefined}>
+                <BoardTextCell
+                  items={items}
+                  held={command.busy}
+                  onDiscard={() => setWriting(false)}
+                  onSaving={setTextSaving}
+                  onComposed={(narrative) => {
+                    setWriting(false);
+                    setDraft((current) =>
+                      current
+                        ? {
+                            ...current,
+                            items: [
+                              ...current.items,
+                              placedItem({
+                                ...narrative,
+                                kind: 'markdown:v1',
+                                itemKey: nextItemKey(current.items),
+                              }),
+                            ],
+                          }
+                        : current
+                    );
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
         )}
       </div>

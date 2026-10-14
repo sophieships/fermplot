@@ -317,20 +317,28 @@ export function citeEvidence(
       )
     : [...citations, { ...evidence }];
   const markup = nodeMarkup(
-    { type: 'citation', materialization_id: evidence.materializationId, label: label || null },
+    {
+      type: 'citation',
+      materialization_id: evidence.materializationId,
+      label: label || null,
+    },
     {},
     next
   );
   return { citations: next, markup };
 }
 
-function narrativeBlocks(
+export function narrativeBlocks(
   blocks: readonly NarrativeDraftBlock[],
   citations: readonly CitedEvidence[]
 ): NarrativeBlock[] {
   return blocks.map((block) => {
     if (block.type === 'heading') {
-      return { type: 'heading', level: block.level, content: inlineNodes(block.text, citations) };
+      return {
+        type: 'heading',
+        level: block.level,
+        content: inlineNodes(block.text, citations),
+      };
     }
     if (block.type === 'list') {
       return {
@@ -344,6 +352,109 @@ function narrativeBlocks(
     }
     return { type: 'paragraph', content: inlineNodes(block.text, citations) };
   }) as NarrativeBlock[];
+}
+
+export function citedInOrder(
+  blocks: readonly NarrativeBlock[]
+): { materializationId: string; label: string | null }[] {
+  const cited = new Map<string, string | null>();
+  const visit = (nodes: readonly NarrativeInline[]) => {
+    for (const node of nodes) {
+      if (node.type === 'citation' && !cited.has(node.materialization_id)) {
+        cited.set(node.materialization_id, node.label ?? null);
+      }
+    }
+  };
+  for (const block of blocks) {
+    if (block.type === 'list') block.items.forEach(visit);
+    else visit(block.content);
+  }
+  return [...cited].map(([materializationId, label]) => ({ materializationId, label }));
+}
+
+const HEADING_LINE = /^ {0,3}(#{1,4})[ \t]+(\S.*?)(?:[ \t]+#+)?$/;
+const LIST_LINE = /^ {0,3}(?:([-*+])|[0-9]{1,9}[.)])[ \t]+(\S.*)$/;
+
+export function markdownDraftBlocks(source: string): NarrativeDraftBlock[] {
+  const blocks: NarrativeDraftBlock[] = [];
+  let paragraph: string[] | null = null;
+  let list: { ordered: boolean; items: string[] } | null = null;
+  const close = () => {
+    if (paragraph)
+      blocks.push({
+        id: draftBlockId(),
+        type: 'paragraph',
+        text: paragraph.join('\n'),
+      });
+    if (list) {
+      blocks.push({
+        id: draftBlockId(),
+        type: 'list',
+        ordered: list.ordered,
+        items: list.items.join('\n'),
+      });
+    }
+    paragraph = null;
+    list = null;
+  };
+  for (const raw of source.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    if (line.trim() === '') {
+      close();
+      continue;
+    }
+    const heading = HEADING_LINE.exec(line);
+    if (heading) {
+      close();
+      blocks.push({
+        id: draftBlockId(),
+        type: 'heading',
+        level: heading[1].length,
+        text: heading[2],
+      });
+      continue;
+    }
+    const item = LIST_LINE.exec(line);
+    if (item) {
+      const ordered = item[1] === undefined;
+      if (paragraph || (list && list.ordered !== ordered)) close();
+      list ??= { ordered, items: [] };
+      list.items.push(item[2]);
+      continue;
+    }
+    if (list) {
+      const last = list.items.length - 1;
+      list.items[last] = `${list.items[last]} ${line.trim()}`;
+      continue;
+    }
+    paragraph ??= [];
+    paragraph.push(line);
+  }
+  close();
+  return blocks;
+}
+
+function plainText(nodes: readonly NarrativeInline[]): string {
+  return nodes
+    .map((node) => (node.type === 'citation' ? '' : node.value))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const DERIVED_TITLE_MAX = 80;
+
+export function narrativeTitle(blocks: readonly NarrativeBlock[]): string {
+  const first = blocks.find((block) => block.type === 'heading') ?? blocks[0];
+  if (!first) return '';
+  const text = plainText(first.type === 'list' ? first.items[0] : first.content);
+  const chars = Array.from(text);
+  return chars.length > DERIVED_TITLE_MAX
+    ? `${chars
+        .slice(0, DERIVED_TITLE_MAX - 1)
+        .join('')
+        .trimEnd()}…`
+    : text;
 }
 
 /** The wire body a draft means, before the closed schema is asked whether it is legal. */
@@ -494,12 +605,14 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
         id,
         type: 'list',
         ordered: block.ordered,
-        items: block.items
-          .map((item) => inlineMarkup(item, citations, { lines: true }))
-          .join('\n'),
+        items: block.items.map((item) => inlineMarkup(item, citations, { lines: true })).join('\n'),
       };
     }
-    return { id, type: 'paragraph', text: inlineMarkup(block.content, citations) };
+    return {
+      id,
+      type: 'paragraph',
+      text: inlineMarkup(block.content, citations),
+    };
   });
   return { kind: spec.kind, title: spec.title, blocks, citations };
 }

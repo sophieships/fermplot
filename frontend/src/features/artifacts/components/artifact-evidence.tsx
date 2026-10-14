@@ -186,7 +186,10 @@ function EvidenceChart({ chart, render }: { chart: RenderChart; render: Evidence
     () =>
       hidden.size === 0
         ? chart
-        : { ...chart, series: chart.series.filter((series) => !hidden.has(series.seriesId)) },
+        : {
+            ...chart,
+            series: chart.series.filter((series) => !hidden.has(series.seriesId)),
+          },
     [chart, hidden]
   );
   const toggle = (seriesId: string) =>
@@ -206,7 +209,7 @@ function EvidenceChart({ chart, render }: { chart: RenderChart; render: Evidence
 }
 
 /** A citation without a label shows its position in the narrative's citation list. */
-type CitationNumbers = ReadonlyMap<string, number>;
+export type CitationNumbers = ReadonlyMap<string, number>;
 
 function InlineNodes({
   nodes,
@@ -221,7 +224,11 @@ function InlineNodes({
         const key = `${node.type}:${index}`;
         if (node.type === 'text') return <span key={key}>{node.value}</span>;
         if (node.type === 'emphasis') {
-          return node.strong ? <strong key={key}>{node.value}</strong> : <em key={key}>{node.value}</em>;
+          return node.strong ? (
+            <strong key={key}>{node.value}</strong>
+          ) : (
+            <em key={key}>{node.value}</em>
+          );
         }
         if (node.type === 'code') {
           return (
@@ -274,12 +281,26 @@ function NarrativeBlockView({
   );
 }
 
+export function NarrativeBlocks({
+  blocks,
+  numbers,
+}: {
+  blocks: readonly NarrativeBlock[];
+  numbers: CitationNumbers;
+}) {
+  return blocks.map((block, index) => (
+    <NarrativeBlockView key={`block:${index}`} block={block} numbers={numbers} />
+  ));
+}
+
 export function ArtifactEvidence({
   rendering,
   render,
+  reading = false,
 }: {
   rendering: ArtifactRendering;
   render: EvidenceRenderOptions;
+  reading?: boolean;
 }) {
   const citationNumbers = new Map(
     (rendering.narrative?.citations ?? []).map((citation, index) => [
@@ -320,9 +341,7 @@ export function ArtifactEvidence({
 
       {rendering.narrative ? (
         <section aria-label="Narrative" className="space-y-3 text-sm leading-relaxed">
-          {rendering.narrative.blocks.map((block, index) => (
-            <NarrativeBlockView key={`block:${index}`} block={block} numbers={citationNumbers} />
-          ))}
+          <NarrativeBlocks blocks={rendering.narrative.blocks} numbers={citationNumbers} />
           {rendering.narrative.citations.length > 0 ? (
             <div>
               <h3 className="text-muted-foreground text-xs">Cited artifacts</h3>
@@ -341,17 +360,19 @@ export function ArtifactEvidence({
         </section>
       ) : null}
 
-      <section aria-label="Provenance">
-        <h3 className="text-muted-foreground mb-1 text-xs">Provenance</h3>
-        <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-          {rendering.facts.map((fact) => (
-            <div key={fact.label} className="min-w-0">
-              <dt className="text-muted-foreground text-xs">{fact.label}</dt>
-              <dd className="break-all">{fact.value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      {reading ? null : (
+        <section aria-label="Provenance">
+          <h3 className="text-muted-foreground mb-1 text-xs">Provenance</h3>
+          <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+            {rendering.facts.map((fact) => (
+              <div key={fact.label} className="min-w-0">
+                <dt className="text-muted-foreground text-xs">{fact.label}</dt>
+                <dd className="break-all">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
     </div>
   );
 }

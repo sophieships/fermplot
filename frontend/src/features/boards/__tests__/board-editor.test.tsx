@@ -471,7 +471,7 @@ describe('board commands', () => {
       })
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add artifact' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Add narrative' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add text' })).toBeDisabled();
   });
 
   it('names the refusal a rejected arrangement reported', async () => {

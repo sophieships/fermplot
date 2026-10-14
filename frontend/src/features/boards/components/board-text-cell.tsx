@@ -1,0 +1,250 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
+import { NarrativeBlocks } from '@/features/artifacts/components/artifact-evidence';
+import {
+  buildArtifactSpec,
+  citedInOrder,
+  citeEvidence,
+  type CitedEvidence,
+  markdownDraftBlocks,
+  narrativeBlocks,
+  narrativeTitle,
+} from '@/features/artifacts/lib/artifact-drafts';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
+import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
+import { cn } from '@/lib/utils';
+import { BOARD_ITEM_LIMIT, type BoardCitationWrite } from '@/lib/validation/boards.schema';
+import { refusalMessage } from '../lib/board-display';
+import { type DraftItem, NARRATIVE_KIND, rebindCitations } from '../lib/board-document';
+
+export interface ComposedNarrative {
+  artifactId: string;
+  title: string;
+  materializationId: string;
+  citations: BoardCitationWrite[];
+}
+
+const UNTITLED = 'Text';
+const FULL = `The board holds ${BOARD_ITEM_LIMIT} items, the most it can take. Remove one before adding text.`;
+
+export function BoardTextCell({
+  items,
+  held,
+  onComposed,
+  onDiscard,
+  onSaving,
+}: {
+  items: readonly DraftItem[];
+  held: boolean;
+  onComposed: (narrative: ComposedNarrative) => void;
+  onDiscard: () => void;
+  onSaving: (saving: boolean) => void;
+}) {
+  const [source, setSource] = useState('');
+  const [citations, setCitations] = useState<CitedEvidence[]>([]);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const editor = useRef<HTMLTextAreaElement | null>(null);
+  const [caret, setCaret] = useState<{ at: number } | null>(null);
+  const latestItems = useRef(items);
+  const written = useRef<
+    | (Omit<ComposedNarrative, 'citations'> & {
+        source: string;
+        citations: CitedEvidence[];
+        frozen: Parameters<typeof rebindCitations>[0];
+      })
+    | null
+  >(null);
+
+  useEffect(() => {
+    latestItems.current = items;
+  }, [items]);
+
+  const evidence = items
+    .map((item, index) => ({ item, position: index + 1 }))
+    .filter(({ item }) => item.kind !== NARRATIVE_KIND);
+
+  const blocks = useMemo(
+    () => narrativeBlocks(markdownDraftBlocks(source), citations),
+    [citations, source]
+  );
+  const cited = useMemo(() => citedInOrder(blocks), [blocks]);
+  const numbers = useMemo(
+    () => new Map(cited.map(({ materializationId }, index) => [materializationId, index + 1])),
+    [cited]
+  );
+  const titles = new Map(citations.map((citation) => [citation.materializationId, citation.title]));
+
+  useEffect(() => {
+    editor.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (caret === null || !editor.current) return;
+    editor.current.focus();
+    editor.current.setSelectionRange(caret.at, caret.at);
+  }, [caret]);
+
+  const insertCitation = (itemKey: string) => {
+    const chosen = items.find((item) => item.itemKey === itemKey);
+    if (!chosen) return;
+    const next = citeEvidence(
+      citations,
+      { materializationId: chosen.shownMaterializationId, title: chosen.title },
+      ''
+    );
+    const start = editor.current?.selectionStart ?? source.length;
+    const end = editor.current?.selectionEnd ?? source.length;
+    setCaret({ at: start + next.markup.length });
+    setCitations(next.citations);
+    setSource(`${source.slice(0, start)}${next.markup}${source.slice(end)}`);
+  };
+
+  const save = useCallback(async () => {
+    if (blocks.length === 0) {
+      setErrors(['Write some text before adding it to the board.']);
+      return;
+    }
+    const built = buildArtifactSpec({
+      kind: 'markdown:v1',
+      title: narrativeTitle(blocks) || UNTITLED,
+      blocks: markdownDraftBlocks(source),
+      citations,
+    });
+    if (!built.valid) {
+      setErrors(built.errors);
+      return;
+    }
+    if (latestItems.current.length >= BOARD_ITEM_LIMIT) {
+      setErrors([FULL]);
+      return;
+    }
+    setErrors([]);
+    setFailure(null);
+    setSaving(true);
+    onSaving(true);
+    try {
+      let artifact =
+        written.current?.source === source && written.current.citations === citations
+          ? written.current
+          : null;
+      if (!artifact) {
+        const receipt = await artifactsAPI.create(built.spec, 'inline', newIdempotencyKey());
+        const saved = await artifactsAPI.get(receipt.result.id);
+        const head = saved.data.head_materialization;
+        const payload = ArtifactPayloadSchema.safeParse(head?.payload);
+        if (!head || !payload.success || payload.data.kind !== 'markdown:v1') {
+          setFailure(
+            'The text was saved, but this build cannot read its citations, so it was not placed on the board.'
+          );
+          return;
+        }
+        artifact = {
+          source,
+          citations,
+          artifactId: receipt.result.id,
+          title: saved.data.artifact.title,
+          materializationId: head.id,
+          frozen: payload.data.citations,
+        };
+        written.current = artifact;
+      }
+      if (latestItems.current.length >= BOARD_ITEM_LIMIT) {
+        setFailure(`The text was saved as an artifact, but it was not placed. ${FULL}`);
+        return;
+      }
+      const bound = rebindCitations(artifact.frozen, latestItems.current, '');
+      if (!bound.rebound) {
+        setFailure(bound.reason);
+        return;
+      }
+      onComposed({
+        artifactId: artifact.artifactId,
+        title: artifact.title,
+        materializationId: artifact.materializationId,
+        citations: bound.citations,
+      });
+    } catch (error) {
+      setFailure(refusalMessage(error, 'The text could not be saved. Nothing was written.'));
+    } finally {
+      setSaving(false);
+      onSaving(false);
+    }
+  }, [blocks, citations, onComposed, onSaving, source]);
+
+  return (
+    <section aria-label="New text" className="space-y-3">
+      <textarea
+        ref={editor}
+        aria-label="Text"
+        className={cn(designTextareaClass, 'min-h-40 font-mono')}
+        placeholder="Markdown: # heading, - list, **bold**, *italic*"
+        value={source}
+        readOnly={saving}
+        onChange={(event) => setSource(event.target.value)}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Insert citation"
+          className={cn(designSelectClass, 'w-auto')}
+          value=""
+          disabled={saving || evidence.length === 0}
+          title={evidence.length === 0 ? 'This board holds no evidence to cite yet' : undefined}
+          onChange={(event) => insertCitation(event.target.value)}
+        >
+          <option value="">Insert citation…</option>
+          {evidence.map(({ item, position }) => (
+            <option key={item.itemKey} value={item.itemKey}>
+              {position} · {item.title}
+            </option>
+          ))}
+        </select>
+        <Button onClick={() => void save()} disabled={saving || held}>
+          {saving ? 'Saving…' : 'Add to board'}
+        </Button>
+        <Button variant="ghost" disabled={saving} onClick={onDiscard}>
+          Discard
+        </Button>
+      </div>
+
+      {blocks.length > 0 ? (
+        <section aria-label="Preview" className="space-y-3 border-l-2 pl-4 text-sm leading-relaxed">
+          <NarrativeBlocks blocks={blocks} numbers={numbers} />
+          {cited.length > 0 ? (
+            <ol className="text-muted-foreground text-xs">
+              {cited.map(({ materializationId, label }, index) => (
+                <li key={materializationId}>
+                  [{label ?? index + 1}] {titles.get(materializationId)}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </section>
+      ) : null}
+
+      {errors.length > 0 ? (
+        <Alert variant="error">
+          <AlertDescription>
+            <ul className="list-disc pl-5">
+              {errors.map((error) => (
+                <li key={error}>{error}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {failure ? (
+        <Alert variant="error">
+          <AlertDescription>{failure}</AlertDescription>
+        </Alert>
+      ) : null}
+    </section>
+  );
+}

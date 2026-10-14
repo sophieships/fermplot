@@ -24,19 +24,26 @@ export function BoardItemEvidence({
   result,
   title,
   render,
+  reading = false,
 }: {
   result: MaterializationResult;
   title: string;
   render: EvidenceRenderOptions;
+  reading?: boolean;
 }) {
   const theme = useChartTheme();
   const materialization = result.data;
   const rendered = useMemo(() => {
     if (!materialization) return null;
-    return renderStoredPayload(materialization.payload, title, { ...render, theme }, {
-      profile: materialization.renderer_profile,
-      build: materialization.renderer_build,
-    });
+    return renderStoredPayload(
+      materialization.payload,
+      title,
+      { ...render, theme },
+      {
+        profile: materialization.renderer_profile,
+        build: materialization.renderer_build,
+      }
+    );
   }, [materialization, render, theme, title]);
 
   if (result.isPending) return <Skeleton className="h-40 w-full" />;
@@ -67,5 +74,5 @@ export function BoardItemEvidence({
     );
   }
 
-  return <ArtifactEvidence rendering={rendered.rendering} render={render} />;
+  return <ArtifactEvidence rendering={rendered.rendering} render={render} reading={reading} />;
 }
