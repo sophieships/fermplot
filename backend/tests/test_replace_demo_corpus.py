@@ -1,0 +1,187 @@
+"""Replacing a loaded corpus retires its workspace and loads into a fresh one under the same slug."""
+
+from __future__ import annotations
+
+import io
+import os
+from datetime import date
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from app.db.corpus.loader import load_corpus
+from app.db.load_demo_corpus import DemoCorpusLoadError, load_demo_corpus
+from app.models.domain import (
+    CorpusLoad,
+    Role,
+    Run,
+    User,
+    Workspace,
+    WorkspaceMembership,
+)
+from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
+
+REPLACED_ON = date(2026, 10, 14)
+
+
+@pytest.fixture()
+def session():
+    """Open one session on the guarded integration database."""
+    engine = create_engine(os.environ["DATABASE_URL"])
+    db = sessionmaker(bind=engine)()
+    try:
+        yield db
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def _loaded_workspace(db, tmp_path):
+    workspace = _seed_workspace(db, "example-studies")
+    workspace.name = "Example experiments"
+    viewer = User(id=uuid4(), email="tester@example.com", display_name="Tester", is_active=True)
+    db.add(viewer)
+    db.flush()
+    db.add(
+        WorkspaceMembership(
+            workspace_id=workspace.id,
+            user_id=viewer.id,
+            role_id=db.scalar(select(Role.id).where(Role.name == "viewer")),
+            is_active=True,
+        )
+    )
+    db.commit()
+    load_corpus(
+        db,
+        _one_entry_manifest(tmp_path / "old"),
+        workspace=workspace,
+        actor="first-load",
+        storage_root=tmp_path / "retained",
+    )
+    old_run_id = db.scalar(select(Run.id).where(Run.workspace_id == workspace.id))
+    return workspace.id, viewer.id, old_run_id
+
+
+def _replace(db, tmp_path, **options):
+    return load_demo_corpus(
+        db,
+        manifest_path=_one_entry_manifest(tmp_path / "new", mutate_csv=True),
+        workspace_selector="example-studies",
+        actor="replacement",
+        stream=io.StringIO(),
+        replace=True,
+        today=REPLACED_ON,
+        **options,
+    )
+
+
+@pytest.mark.integration
+def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(
+    session, tmp_path
+):
+    old_id, viewer_id, old_run_id = _loaded_workspace(session, tmp_path)
+    user_run = Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0)
+    session.add(user_run)
+    session.commit()
+
+    summary = _replace(session, tmp_path, retire_user_content=True)
+
+    assert (summary.created, summary.failed) == (1, 0)
+    session.expire_all()
+    current = session.scalar(select(Workspace).where(Workspace.slug == "example-studies"))
+    retired = session.get(Workspace, old_id)
+    assert current.id != old_id
+    assert (current.name, current.status) == ("Example experiments", "active")
+    assert (retired.slug, retired.name, retired.status) == (
+        "example-studies-retired-20261014",
+        "Example experiments (retired 2026-10-14)",
+        "archived",
+    )
+    new_runs = session.scalars(select(Run.id).where(Run.workspace_id == current.id)).all()
+    assert len(new_runs) == 1
+    assert old_run_id not in new_runs
+    assert set(session.scalars(select(Run.id).where(Run.workspace_id == old_id))) == {
+        old_run_id,
+        user_run.id,
+    }
+    assert session.scalar(
+        select(CorpusLoad.actor_label).where(CorpusLoad.workspace_id == old_id)
+    ) == "first-load"
+    memberships = {
+        (row.workspace_id, row.is_active)
+        for row in session.scalars(
+            select(WorkspaceMembership).where(WorkspaceMembership.user_id == viewer_id)
+        )
+    }
+    assert memberships == {(old_id, False), (current.id, True)}
+
+
+@pytest.mark.integration
+def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(
+    session, tmp_path
+):
+    old_id, _, old_run_id = _loaded_workspace(session, tmp_path)
+    session.add(Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0))
+    session.commit()
+
+    with pytest.raises(DemoCorpusLoadError, match="1 runs outside a corpus"):
+        _replace(session, tmp_path)
+
+    session.expire_all()
+    workspace = session.get(Workspace, old_id)
+    assert (workspace.slug, workspace.status) == ("example-studies", "active")
+    assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
+    assert session.get(Run, old_run_id) is not None
+
+
+@pytest.mark.integration
+def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(session, tmp_path):
+    old_id, _, _ = _loaded_workspace(session, tmp_path)
+    out = io.StringIO()
+
+    load_demo_corpus(
+        session,
+        manifest_path=_one_entry_manifest(tmp_path / "new", mutate_csv=True),
+        workspace_selector="example-studies",
+        actor="replacement",
+        stream=out,
+        replace=True,
+        dry_run=True,
+        today=REPLACED_ON,
+    )
+
+    assert "retired as:    example-studies-retired-20261014" in out.getvalue()
+    assert "members moved: 1" in out.getvalue()
+    session.expire_all()
+    assert session.get(Workspace, old_id).status == "active"
+    assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
+
+
+@pytest.mark.integration
+def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
+    workspace = _seed_workspace(session, "example-studies")
+    manifest = _one_entry_manifest(tmp_path / "same")
+    load_corpus(
+        session,
+        manifest,
+        workspace=workspace,
+        actor="first-load",
+        storage_root=tmp_path / "retained",
+    )
+
+    summary = load_demo_corpus(
+        session,
+        manifest_path=manifest,
+        workspace_selector="example-studies",
+        actor="again",
+        stream=io.StringIO(),
+        replace=True,
+        today=REPLACED_ON,
+    )
+
+    assert (summary.created, summary.skipped) == (0, 1)
+    assert session.scalar(select(Workspace.status).where(Workspace.id == workspace.id)) == (
+        "active"
+    )

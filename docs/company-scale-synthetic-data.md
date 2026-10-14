@@ -139,6 +139,34 @@ not admit fails at the preview step with the server's reason, before anything is
 The older retrospective mode (`--manifest` plus `--responses`) still works for the 72-run
 company-history subset built by `scripts.synth_data.select_demo_corpus`.
 
+### Replacing a loaded corpus
+
+A workspace holds one ledger per corpus name, and a load whose manifest fingerprint differs
+from the ledger's refuses with `already exists with a different fingerprint`. A regenerated
+corpus is loaded with `--replace`:
+
+```bash
+python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
+  --workspace alpha-studies --actor "Sophie" --replace --dry-run
+```
+
+Nothing is deleted. Response recomputes leave retained scientific evidence and artifacts
+leave dependency rows that the database refuses to delete, so the old corpus stays in the old
+workspace. In one transaction `--replace` renames that workspace to
+`<slug>-retired-<YYYYMMDD>`, appends `(retired YYYY-MM-DD)` to its name and archives it; creates
+an active workspace with the original slug and name; copies every active membership to it and
+deactivates the old ones; and grants the new workspace the default retained allowance
+(`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES`). The load then runs into the new workspace and
+resumes like any other load. The dry run prints the retirement plan and the counts the old
+workspace keeps, and writes nothing. When the ledger already has the manifest's fingerprint,
+`--replace` changes nothing and the load resumes in place.
+
+It refuses, writing nothing, when the workspace holds runs no corpus load created, boards or
+artifacts, because archiving hides them from members; `--retire-user-content` archives them
+with the rest. It also refuses a second replacement of the same workspace on the same day.
+After a replacement, author the studies again with a new journal file: the new
+workspace has none.
+
 ## Production Load
 
 The loading half of this toolchain ships in the backend image; the generating half does not.

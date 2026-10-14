@@ -1338,6 +1338,12 @@ nohup docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-c
 
 Watch `df -h /srv/fermplot` during the load.
 
+To reload a regenerated corpus into a workspace that already holds an older one, add
+`--replace` to both commands (dry run first). It archives the old workspace as
+`alpha-studies-retired-<YYYYMMDD>` and loads into a fresh `alpha-studies` that takes over the
+name and members (`docs/company-scale-synthetic-data.md`, "Replacing a loaded corpus"). Then
+run step 5 with a new journal file.
+
 ### 5. Studies
 
 From the Mac, against the public URL, with a credentials file holding the administrator
