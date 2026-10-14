@@ -118,3 +118,28 @@ class TestSeedMetrics:
 
         echo_calls = [str(c) for c in mock_echo.call_args_list]
         assert any("Summary" in c for c in echo_calls)
+
+    @patch("app.db.seeds.runner.get_metrics")
+    @patch("app.db.seeds.runner.click.echo")
+    def test_seed_metrics_fills_only_empty_quality_rules(self, mock_echo, mock_get_metrics):
+        default_rules = [{"rule": "impossible", "params": {"hard_min": 0}, "severity": "warn"}]
+        configured_rules = [{"rule": "range", "params": {}, "severity": "error"}]
+        mock_get_metrics.return_value = [
+            {"code": "empty_rules", "name": "Empty", "quality_rules": default_rules},
+            {"code": "configured_rules", "name": "Configured", "quality_rules": default_rules},
+        ]
+        empty = self._create_mock_metric("empty_rules", "Empty")
+        empty.quality_rules = []
+        configured = self._create_mock_metric("configured_rules", "Configured")
+        configured.quality_rules = configured_rules
+
+        mock_db = MagicMock()
+        mock_db.query.return_value.filter.return_value.first.side_effect = [empty, configured]
+
+        seed_metrics(mock_db, dry_run=False)
+
+        assert empty.quality_rules == [
+            {"rule": "impossible", "params": {"hard_min": 0}, "severity": "warn"}
+        ]
+        assert configured.quality_rules == [{"rule": "range", "params": {}, "severity": "error"}]
+

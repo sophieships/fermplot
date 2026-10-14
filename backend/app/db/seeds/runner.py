@@ -261,6 +261,9 @@ def seed_metrics(db: Session, dry_run: bool = False) -> None:
             action = "UPDATE"
             if not dry_run:
                 for key, value in metric_data.items():
+                    # Default quality rules fill an empty list only; configured rules stay.
+                    if key == "quality_rules" and existing.quality_rules:
+                        continue
                     setattr(existing, key, value)
         else:
             created += 1

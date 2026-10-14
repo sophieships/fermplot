@@ -95,6 +95,16 @@ def test_spike_rule_flags_single_outlier():
     ) == [25.0]
 
 
+def test_spike_rule_min_delta_ignores_small_jumps_on_a_smooth_trace():
+    metric = _metric()
+
+    assert _flagged_values(
+        [50.0, 50.1, 49.9, 50.0, 50.1, 52.0, 50.0, 50.1, 49.9, 50.0, 50.1, 80.0],
+        metric,
+        [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0, "min_delta": 15.0}}],
+    ) == [80.0]
+
+
 def test_flatline_rule_flags_consecutive_span():
     metric = _metric()
 
@@ -122,6 +132,14 @@ def test_warmup_rule_flags_initial_window():
     )
 
     assert flagged == [20.0, 30.0]
+
+
+def test_warmup_rule_min_deviation_flags_only_points_away_from_the_settled_value():
+    metric = _metric()
+    configs = [{"rule": "warmup", "params": {"duration_hours": 1.0, "min_deviation": 2.0}}]
+
+    assert _flagged_values([20.0, 36.5, 37.0, 37.1], metric, configs) == [20.0]
+    assert _flagged_values([37.0, 37.2, 37.0, 37.1], metric, configs) == []
 
 
 def test_impossible_rule_flags_hard_bounds():
@@ -233,6 +251,14 @@ def test_rule_config_validation_rejects_non_finite_params(config, message):
         (
             {"rule": "warmup", "params": {"duration_hours": -0.1}, "severity": "warn"},
             "warmup.duration_hours must be >= 0",
+        ),
+        (
+            {"rule": "spike", "params": {"min_delta": -1}, "severity": "warn"},
+            "spike.min_delta must be >= 0",
+        ),
+        (
+            {"rule": "warmup", "params": {"min_deviation": float("nan")}, "severity": "warn"},
+            "warmup.min_deviation must be >= 0",
         ),
         (
             {"rule": "range", "params": {"window": 5}, "severity": "warn"},
