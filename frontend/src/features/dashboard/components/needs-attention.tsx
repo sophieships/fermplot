@@ -15,13 +15,17 @@ interface AttentionRow {
   detail: string | null;
 }
 
+function pointCount(count: number, label: string): string {
+  return `${count.toLocaleString()} ${label} ${count === 1 ? 'point' : 'points'}`;
+}
+
 function flagSummary(quality: { suspect: number; bad: number } | null): string | null {
   if (!quality) return null;
   const parts = [
-    quality.suspect > 0 ? `${quality.suspect.toLocaleString()} suspect` : null,
-    quality.bad > 0 ? `${quality.bad.toLocaleString()} bad` : null,
+    quality.suspect > 0 ? pointCount(quality.suspect, 'suspect') : null,
+    quality.bad > 0 ? pointCount(quality.bad, 'bad') : null,
   ].filter((part): part is string => part !== null);
-  return parts.length > 0 ? `${parts.join(', ')} points` : null;
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 function AttentionSection({

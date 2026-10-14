@@ -86,15 +86,15 @@ describe('NeedsAttention', () => {
   it('lists flagged runs with their suspect and bad point counts', () => {
     mocks.attention.flaggedRuns = [
       { id: 'r1', name: 'Fed-batch A', quality: { good: 900, suspect: 12, bad: 1 } },
-      { id: 'r2', name: 'Fed-batch B', quality: { good: 10, suspect: 0, bad: 3 } },
+      { id: 'r2', name: 'Fed-batch B', quality: { good: 10, suspect: 1, bad: 3 } },
     ];
     mocks.attention.flaggedTotal = 2;
     render(<NeedsAttention />);
 
     const links = screen.getAllByRole('link');
     expect(links.map((link) => [link.getAttribute('href'), link.textContent])).toEqual([
-      ['/runs/r1', 'Fed-batch A12 suspect, 1 bad points'],
-      ['/runs/r2', 'Fed-batch B3 bad points'],
+      ['/runs/r1', 'Fed-batch A12 suspect points, 1 bad point'],
+      ['/runs/r2', 'Fed-batch B1 suspect point, 3 bad points'],
     ]);
   });
 });
