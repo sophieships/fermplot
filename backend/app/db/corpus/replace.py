@@ -110,9 +110,20 @@ def retire_for_replacement(
 
     Raises:
         CorpusReplacementRefused: If the workspace holds runs outside its corpus
-            ledgers, boards or artifacts and ``retire_user_content`` is not set.
+            ledgers, boards or artifacts and ``retire_user_content`` is not set, another
+            replacement already retired it, or its retired slug or name would not fit.
     """
-    locked = db.scalar(select(Workspace).where(Workspace.id == workspace.id).with_for_update())
+    locked = db.scalar(
+        select(Workspace)
+        .where(Workspace.id == workspace.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked.status != ACTIVE_STATUS:
+        db.rollback()
+        raise CorpusReplacementRefused(
+            f"Workspace {locked.slug!r} is {locked.status}; another replacement retired it."
+        )
     ledger = db.scalar(
         select(CorpusLoad).where(
             CorpusLoad.workspace_id == locked.id,
@@ -158,6 +169,14 @@ def retire_for_replacement(
         )
 
     retired_slug, retired_name = _free_retired_identity(db, locked, today)
+    if len(retired_slug) > Workspace.slug.type.length or (
+        len(retired_name) > Workspace.name.type.length
+    ):
+        db.rollback()
+        raise CorpusReplacementRefused(
+            f"The retired slug {retired_slug!r} or name {retired_name!r} is longer than a "
+            "workspace allows; shorten the workspace slug or name first."
+        )
     memberships = list(
         db.scalars(
             select(WorkspaceMembership)

@@ -219,6 +219,26 @@ def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(s
 
 
 @pytest.mark.integration
+def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path):
+    slug = "s" * 90
+    workspace = _seed_workspace(session, slug)
+    load_demo_corpus(
+        session,
+        manifest_path=_one_entry_manifest(tmp_path / "old"),
+        workspace_selector=slug,
+        actor="first-load",
+        stream=io.StringIO(),
+    )
+
+    with pytest.raises(DemoCorpusLoadError, match="longer than a workspace allows"):
+        _replace(session, tmp_path, selector=slug)
+
+    session.expire_all()
+    assert session.get(Workspace, workspace.id).status == "active"
+    assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
+
+
+@pytest.mark.integration
 def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(session, tmp_path):
     old_id, _, _ = _loaded_workspace(session, tmp_path)
     out = io.StringIO()
