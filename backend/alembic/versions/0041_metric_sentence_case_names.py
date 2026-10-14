@@ -1,9 +1,9 @@
 """Sentence-case the seeded metric names still stored under their Title Case seed name.
 
-A row is renamed only when its code and name both match the old seed entry, so a metric
-an operator renamed keeps its name. The version is left alone on purpose: historical
-readiness admits an observation only when its metric version equals the metric's current
-version, and a display-name change does not alter what an observation measured.
+A row is renamed only when its code and name both match the old seed entry. The version
+is left alone and no metric revision is written: historical readiness admits an
+observation only when its metric version equals the metric's current version, and a
+revision snapshot needs a version bump (metric_revisions is unique on metric and version).
 
 Revision ID: metric_sentence_case_20261014_01
 Revises: admin_audit_targets_20261011_01
