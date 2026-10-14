@@ -25,7 +25,7 @@ from app.db.corpus.manifest import (
 )
 
 SamplingProfile = Literal["standard", "company_history"]
-GENERATOR_REVISION = "v4-mechanistic-4"
+GENERATOR_REVISION = "v4-mechanistic-5"
 
 __all__ = [
     "GENERATOR_REVISION",
