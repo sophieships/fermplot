@@ -65,6 +65,11 @@ export interface MetricPanelProps {
   titleMeta?: React.ReactNode;
   titleDetail?: string;
   plotLabel?: string;
+  /**
+   * Series faded behind a highlighted run. Applied as a merge into the live chart, so a
+   * change keeps the panel's zoom; given at all, the panel keeps it applied.
+   */
+  dimmedSeriesKeys?: ReadonlySet<string>;
 }
 
 interface UpdateAxisPointerEvent {
@@ -87,6 +92,7 @@ export function MetricPanel({
   titleMeta,
   titleDetail,
   plotLabel,
+  dimmedSeriesKeys,
 }: MetricPanelProps) {
   const theme = useChartTheme();
   const headingId = useId();
@@ -114,6 +120,25 @@ export function MetricPanel({
     () => buildMetricPanelOption({ ...chart, theme, plotWidthPx }),
     [chart, plotWidthPx, theme]
   );
+
+  const chartRef = useRef<ReactEChartsCore>(null);
+  // A layout effect runs after the chart component has applied a rebuilt option in the same
+  // commit, so the fade is back before the frame is painted.
+  useLayoutEffect(() => {
+    if (!dimmedSeriesKeys) return;
+    const instance = chartRef.current?.getEchartsInstance();
+    if (!instance) return;
+    const faded = buildMetricPanelOption({
+      ...chart,
+      series: chart.series?.map((entry) => ({
+        ...entry,
+        dimmed: dimmedSeriesKeys.has(entry.key),
+      })),
+      theme,
+      plotWidthPx,
+    });
+    instance.setOption({ series: faded.series }, { notMerge: false });
+  }, [option, dimmedSeriesKeys, chart, theme, plotWidthPx]);
 
   const log = chart.yScale === 'log';
   const omissions = useMemo(() => (log ? metricPanelLogOmissions(chart) : null), [chart, log]);
@@ -233,6 +258,7 @@ export function MetricPanel({
           }}
         >
           <ReactEChartsCore
+            ref={chartRef}
             echarts={echarts}
             option={option}
             notMerge={true}

@@ -17,7 +17,7 @@ import type { Quality } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
 import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
-import { runSlotIsDashed } from './run-color-slots';
+import { runSlotReusesColor } from './run-color-slots';
 
 const MS_PER_HOUR = 3_600_000;
 
@@ -38,7 +38,8 @@ export interface CohortRunSeries {
   runId: string;
   runName: string;
   slot: number;
-  dashed: boolean;
+  /** Past the eighth colour slot: drawn with the heavier line. */
+  reusesColor: boolean;
   samples: CohortSample[];
   points: [number, number | null][];
   gapSpans: ChartGapSpan[];
@@ -222,7 +223,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
           runId: entry.run_id,
           runName,
           slot,
-          dashed: runSlotIsDashed(slot),
+          reusesColor: runSlotReusesColor(slot),
           samples,
           points: offline ? [] : chart.points,
           gapSpans: offline ? [] : chart.gapSpans,

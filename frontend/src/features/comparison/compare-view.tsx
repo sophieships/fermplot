@@ -35,6 +35,7 @@ import { FailedRunBanner } from './components/failed-run-banner';
 import { useCohortPanels } from './hooks/use-cohort-panels';
 import { useCompareExports } from './hooks/use-compare-exports';
 import { useComparisonParams } from './hooks/use-comparison-params';
+import { useRunHighlight } from './hooks/use-run-highlight';
 import { useRunColorSlots } from './hooks/use-run-color-slots';
 import { useRunLibrary } from './hooks/use-run-library';
 import { alignmentRequestFields } from './lib/compare-alignment';
@@ -79,6 +80,7 @@ export default function CompareView() {
 
   const runSlots = useRunColorSlots(selectedRunIds);
   const slotColor = useSlotColor();
+  const highlight = useRunHighlight(selectedRunIds);
 
   const cohortData = useCohortPanels({
     runIds: selectedRunIds,
@@ -267,6 +269,11 @@ export default function CompareView() {
             runs={cohort}
             cap={MAX_COMPARISON_RUNS}
             slotColor={slotColor}
+            highlightRunId={highlight.runId}
+            pinnedRunId={highlight.pinnedRunId}
+            onHover={highlight.hover}
+            onFocus={highlight.focus}
+            onTogglePin={highlight.togglePin}
             onRemove={params.removeRun}
             onAddRuns={() => setAddRunsOpen(true)}
           />
@@ -278,6 +285,8 @@ export default function CompareView() {
             slotColor={slotColor}
             open={cohortSheetOpen}
             onOpenChange={setCohortSheetOpen}
+            pinnedRunId={highlight.pinnedRunId}
+            onTogglePin={highlight.togglePin}
             onRemove={params.removeRun}
             onAddRuns={() => {
               setCohortSheetOpen(false);
@@ -400,6 +409,7 @@ export default function CompareView() {
               clockOriginMs={axisMode === 'clock' ? 0 : null}
               eventBands={eventBands}
               slotColor={slotColor}
+              highlightRunId={highlight.runId}
             />
           ) : (
             <CohortPanelGrid
@@ -412,6 +422,7 @@ export default function CompareView() {
               eventBands={eventBands}
               units={units}
               slotColor={slotColor}
+              highlightRunId={highlight.runId}
               onExportPanel={exportPanel}
               onExportCsv={exportCsv}
               onViewAsTable={setTableCode}

@@ -19,6 +19,7 @@ import {
   buildCompareOverlayOption,
   OVERLAY_CHART_HEIGHT_PX,
   overlayAxisGroup,
+  overlayMetricDash,
 } from '@/features/comparison/lib/compare-overlay-option';
 import {
   type HoverCardPosition,
@@ -57,6 +58,7 @@ interface CompareOverlayProps {
   clockOriginMs: number | null;
   eventBands: readonly MetricPanelEventBand[];
   slotColor: (slot: number) => string;
+  highlightRunId: string | null;
 }
 
 export function CompareOverlay({
@@ -67,6 +69,7 @@ export function CompareOverlay({
   clockOriginMs,
   eventBands,
   slotColor,
+  highlightRunId,
 }: CompareOverlayProps) {
   const theme = useChartTheme();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -104,6 +107,25 @@ export function CompareOverlay({
       }),
     [panels, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx]
   );
+
+  // The highlight merges into the live chart instead of rebuilding `option`, which would
+  // reset the zoom. A layout effect, so a rebuilt option is faded again before it is painted.
+  const chartRef = useRef<ReactEChartsCore>(null);
+  useLayoutEffect(() => {
+    const instance = chartRef.current?.getEchartsInstance();
+    if (!instance) return;
+    const faded = buildCompareOverlayOption({
+      panels,
+      xDomain,
+      xMode,
+      clockOriginMs,
+      eventBands,
+      theme,
+      plotWidthPx,
+      highlightRunId,
+    });
+    instance.setOption({ series: faded.series }, { notMerge: false });
+  }, [option, panels, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx, highlightRunId]);
 
   const cursorRef = useRef(setCursorHours);
   cursorRef.current = setCursorHours;
@@ -163,20 +185,13 @@ export function CompareOverlay({
         </span>
         <span className="flex-1" />
         {axes.map((group, index) => (
-          <span key={AXIS_SIDES[index]} className="flex items-center gap-1.5 text-xs">
-            <svg width="14" height="4" aria-hidden="true">
-              <line
-                x1="0"
-                y1="2"
-                x2="14"
-                y2="2"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                className="text-muted-foreground"
-                strokeDasharray={index > 0 ? '3 2.5' : undefined}
-              />
-            </svg>
-            {group.map((panel) => panel.name).join(', ')}
+          <span key={AXIS_SIDES[index]} className="flex items-center gap-2 text-xs">
+            {group.map((panel) => (
+              <span key={panel.code} className="flex items-center gap-1.5" data-testid="overlay-metric-key">
+                <MetricLineSample dash={overlayMetricDash(plotted.indexOf(panel))} />
+                {panel.name}
+              </span>
+            ))}
             {formatUnitSymbol(group[0]?.unit ?? null) && (
               <span className="font-mono text-muted-foreground">
                 {formatUnitSymbol(group[0].unit)}
@@ -194,6 +209,7 @@ export function CompareOverlay({
         style={{ height: OVERLAY_CHART_HEIGHT_PX }}
       >
         <ReactEChartsCore
+          ref={chartRef}
           echarts={echarts}
           option={option}
           notMerge={true}
@@ -219,5 +235,23 @@ export function CompareOverlay({
         />
       )}
     </section>
+  );
+}
+
+/** The legend's line sample, in the dash the chart draws that metric with. */
+function MetricLineSample({ dash }: { dash: readonly number[] | null }) {
+  return (
+    <svg width="14" height="4" aria-hidden="true">
+      <line
+        x1="0"
+        y1="2"
+        x2="14"
+        y2="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        className="text-muted-foreground"
+        strokeDasharray={dash?.join(' ')}
+      />
+    </svg>
   );
 }

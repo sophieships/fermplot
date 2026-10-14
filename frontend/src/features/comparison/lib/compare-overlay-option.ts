@@ -13,9 +13,11 @@ import type { MetricPanelEventBand } from '@/components/charts/metric-panel-opti
 import {
   assaySeries,
   AXIS_NAME_SIZE_PX,
+  dimSeries,
   panelSlotColor,
   panelXAxisLabel,
   panelXAxisName,
+  seriesLineWidth,
 } from '@/components/charts/metric-panel-option';
 import { runEventMarkLine } from '@/components/charts/run-event-markers';
 import {
@@ -60,8 +62,8 @@ export const OVERLAY_CHART_HEIGHT_PX =
 
 export const MAX_OVERLAY_METRICS = 2;
 
-const SECOND_METRIC_DASH: [number, number] = [3, 2.5];
-const REUSED_SLOT_DASH: [number, number] = [6, 3];
+/** The second plotted metric's line; the legend draws the same pattern. */
+export const SECOND_METRIC_DASH: [number, number] = [3, 2.5];
 
 function plottablePointCount(points: readonly [number, number | null][]): number {
   let count = 0;
@@ -80,11 +82,18 @@ export interface CompareOverlayInput {
   theme: ChartTheme;
   /** Measured canvas width, which the event labels are placed against. */
   plotWidthPx: number;
+  /** Every other run is faded behind this one. */
+  highlightRunId?: string | null;
 }
 
 export interface CompareOverlayAxes {
   axes: CohortPanel[][];
   leftBehind: CohortPanel[];
+}
+
+/** The dash pattern of a plotted metric: the first is solid, the second dashed. */
+export function overlayMetricDash(metricIndex: number): [number, number] | null {
+  return metricIndex > 0 ? SECOND_METRIC_DASH : null;
 }
 
 /** The first two metrics, on one axis when they share a unit; the rest are named in the footnote. */
@@ -189,20 +198,21 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
     fontSize: LABEL_SIZE_PX,
   } as const;
 
-  // Position among the plotted metrics, not on an axis: the dash means the metric.
+  // Position among the plotted metrics, not on an axis: the dash means the metric, and only the metric.
   const metricOrder = new Map(axes.flat().map((panel, index) => [panel.code, index]));
+  // Without `highlightRunId` the series are left as built; `null` restores every run to full opacity.
+  const dimmed = (runId: string) =>
+    input.highlightRunId === undefined
+      ? undefined
+      : input.highlightRunId !== null && runId !== input.highlightRunId;
 
   const series: LineSeriesOption[] = axes.flatMap((group, axisIndex) =>
     group.filter((panel) => !panel.offline).flatMap((panel) =>
       panel.series.map((entry): LineSeriesOption => {
         const color = panelSlotColor(entry.slot, theme);
-        // A run past the eighth slot keeps its own longer dash even on the first metric: a repeated colour is otherwise indistinguishable.
-        const dash = entry.dashed
-          ? REUSED_SLOT_DASH
-          : (metricOrder.get(panel.code) ?? 0) > 0
-            ? SECOND_METRIC_DASH
-            : null;
-        return {
+        const dash = overlayMetricDash(metricOrder.get(panel.code) ?? 0);
+        const width = seriesLineWidth(entry.reusesColor);
+        return dimSeries<LineSeriesOption>({
           ...baseSeries(),
           name: `${entry.seriesName} — ${panel.name}`,
           type: 'line',
@@ -213,14 +223,14 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
           showSymbol: plottablePointCount(entry.points) === 1,
           symbol: 'circle',
           symbolSize: 6,
-          lineStyle: dash ? { width: 1.5, type: dash } : { width: 1.5 },
+          lineStyle: dash ? { width, type: dash } : { width },
           itemStyle: { color },
           emphasis: {
             scale: false,
             itemStyle: { color, borderColor: theme.card, borderWidth: 1.5 },
           },
           ...gapMarkArea(entry.gapSpans, color),
-        };
+        }, dimmed(entry.runId));
       })
     )
   );
@@ -234,7 +244,9 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         const points = panel.offline
           ? assaySeries({ ...entry, name }, theme)
           : flaggedPointSeries(name, entry.flaggedPoints, panelSlotColor(entry.slot, theme));
-        return points.map((series) => ({ ...series, yAxisIndex: axisIndex }));
+        return points.map((series) =>
+          dimSeries({ ...series, yAxisIndex: axisIndex }, dimmed(entry.runId))
+        );
       })
     )
   );

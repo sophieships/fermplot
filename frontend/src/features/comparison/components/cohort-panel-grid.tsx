@@ -47,6 +47,8 @@ interface CohortPanelGridProps {
   eventBands: readonly MetricPanelEventBand[];
   units: UnitReconciliation;
   slotColor: (slot: number) => string;
+  /** Every other run is faded behind this one, in every panel. */
+  highlightRunId: string | null;
   onExportPanel: (code: string) => void;
   onExportCsv: (code: string) => void;
   onViewAsTable: (code: string) => void;
@@ -56,6 +58,11 @@ interface CohortPanelGridProps {
  * One panel per metric in one ECharts group. No virtualisation: a virtualised grid would
  * recycle the chart instances the group holds the cursor and the zoom in.
  */
+// A series id names the metric, so two runs on one panel share it; the run id tells them apart.
+function cohortSeriesKey(entry: { runId: string; seriesId: string }): string {
+  return `${entry.runId}/${entry.seriesId}`;
+}
+
 export function CohortPanelGrid({
   panels,
   cohortRunCount,
@@ -66,6 +73,7 @@ export function CohortPanelGrid({
   eventBands,
   units,
   slotColor,
+  highlightRunId,
   onExportPanel,
   onExportCsv,
   onViewAsTable,
@@ -86,10 +94,10 @@ export function CohortPanelGrid({
         metricName: panel.name,
         unit: panel.unit,
         series: panel.series.map((entry) => ({
-          key: entry.seriesId,
+          key: cohortSeriesKey(entry),
           name: entry.seriesName,
           slot: entry.slot,
-          dashed: entry.dashed,
+          heavy: entry.reusesColor,
           points: entry.points,
           gapSpans: entry.gapSpans,
           assayPoints: entry.assayPoints,
@@ -107,6 +115,21 @@ export function CohortPanelGrid({
         clockOriginMs,
       })),
     [panels, eventBands, xDomain, xMode, clockOriginMs]
+  );
+
+  // Apart from `charts`: a highlight change merges into the live panels and keeps their zoom.
+  const dimmedSeriesKeys = useMemo(
+    () =>
+      new Set(
+        highlightRunId === null
+          ? []
+          : panels.flatMap((panel) =>
+              panel.series
+                .filter((entry) => entry.runId !== highlightRunId)
+                .map(cohortSeriesKey)
+            )
+      ),
+    [panels, highlightRunId]
   );
 
   // The card is placed inside the hovered panel's own column: hanging it off the cursor alone
@@ -176,6 +199,7 @@ export function CohortPanelGrid({
                   <MetricPanel
                     groupId={`${groupId}-${panel.coordinateKey}`}
                     chart={charts[index]}
+                    dimmedSeriesKeys={dimmedSeriesKeys}
                     showSlotSwatch={false}
                     titleMeta={
                       runCount !== cohortRunCount && (

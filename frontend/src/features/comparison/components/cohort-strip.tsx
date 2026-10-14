@@ -2,7 +2,8 @@
 
 import { IconAlertTriangle, IconPlus, IconX } from '@tabler/icons-react';
 import { useId } from 'react';
-import { runSlotIsDashed } from '@/features/comparison/lib/run-color-slots';
+import { runSlotReusesColor } from '@/features/comparison/lib/run-color-slots';
+import { seriesLineWidth } from '@/components/charts/metric-panel-option';
 import { pluralize } from '@/lib/count-label';
 
 export interface CohortRun {
@@ -16,11 +17,28 @@ interface CohortStripProps {
   runs: readonly CohortRun[];
   cap: number;
   slotColor: (slot: number) => string;
+  /** The run the charts single out: the hovered or focused chip, else the pinned one. */
+  highlightRunId: string | null;
+  pinnedRunId: string | null;
+  onHover: (runId: string | null) => void;
+  onFocus: (runId: string | null) => void;
+  onTogglePin: (runId: string) => void;
   onRemove: (runId: string) => void;
   onAddRuns: () => void;
 }
 
-export function CohortStrip({ runs, cap, slotColor, onRemove, onAddRuns }: CohortStripProps) {
+export function CohortStrip({
+  runs,
+  cap,
+  slotColor,
+  highlightRunId,
+  pinnedRunId,
+  onHover,
+  onFocus,
+  onTogglePin,
+  onRemove,
+  onAddRuns,
+}: CohortStripProps) {
   const countId = useId();
   const full = runs.length >= cap;
   return (
@@ -30,6 +48,12 @@ export function CohortStrip({ runs, cap, slotColor, onRemove, onAddRuns }: Cohor
           key={run.id}
           run={run}
           color={slotColor(run.slot)}
+          highlighted={highlightRunId === run.id}
+          faded={highlightRunId !== null && highlightRunId !== run.id}
+          pinned={pinnedRunId === run.id}
+          onHover={(on) => onHover(on ? run.id : null)}
+          onFocus={(on) => onFocus(on ? run.id : null)}
+          onTogglePin={() => onTogglePin(run.id)}
           onRemove={() => onRemove(run.id)}
         />
       ))}
@@ -77,34 +101,54 @@ function AddRunsButton({
 function CohortChip({
   run,
   color,
+  highlighted,
+  faded,
+  pinned,
+  onHover,
+  onFocus,
+  onTogglePin,
   onRemove,
 }: {
   run: CohortRun;
   color: string;
+  highlighted: boolean;
+  faded: boolean;
+  pinned: boolean;
+  onHover: (on: boolean) => void;
+  onFocus: (on: boolean) => void;
+  onTogglePin: () => void;
   onRemove: () => void;
 }) {
-  const dashed = runSlotIsDashed(run.slot);
+  const heavy = runSlotReusesColor(run.slot);
   return (
     <span
-      className={`inline-flex h-[26px] shrink-0 items-center gap-[7px] rounded-sm border bg-card pr-1 pl-2 text-xs font-medium whitespace-nowrap ${
+      className={`inline-flex h-[26px] shrink-0 items-center gap-1 rounded-sm border bg-card pr-1 text-xs font-medium whitespace-nowrap transition-opacity ${
         run.failed ? 'border-dashed text-muted-foreground' : ''
-      }`}
+      } ${highlighted ? 'border-foreground/60' : ''} ${faded ? 'opacity-50' : ''}`}
       data-testid="cohort-chip"
       data-run-id={run.id}
       data-failed={run.failed ? 'true' : undefined}
+      data-highlighted={highlighted ? 'true' : undefined}
     >
-      <span
-        aria-hidden="true"
-        className="h-[3px] w-3 shrink-0 rounded-[2px]"
-        style={{
-          // A dashed run reuses a colour, so its swatch shows the dash too.
-          background: dashed
-            ? `repeating-linear-gradient(90deg, ${color} 0 4px, transparent 4px 7px)`
-            : color,
+      <button
+        type="button"
+        aria-pressed={pinned}
+        aria-label={`Highlight ${run.name} in every chart`}
+        onClick={(event) => {
+          // A pointer click hands the highlight to the pin, so clicking again to unpin is not
+          // overridden by the focus the click left behind. Enter and Space report a detail of 0.
+          if (event.detail > 0) onFocus(false);
+          onTogglePin();
         }}
-      />
-      <span className="max-w-56 truncate">{run.name}</span>
-      {dashed && <span className="font-normal text-muted-foreground">dashed</span>}
+        onMouseEnter={() => onHover(true)}
+        onMouseLeave={() => onHover(false)}
+        onFocus={() => onFocus(true)}
+        onBlur={() => onFocus(false)}
+        className="inline-flex h-full min-w-0 items-center gap-[7px] rounded-l-sm pl-2 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        <RunLineSample color={color} heavy={heavy} />
+        <span className="max-w-56 truncate">{run.name}</span>
+      </button>
       {run.failed && (
         <span className="inline-flex text-error">
           <IconAlertTriangle aria-hidden="true" className="size-3.5" />
@@ -120,5 +164,22 @@ function CohortChip({
         <IconX aria-hidden="true" className="size-3" />
       </button>
     </span>
+  );
+}
+
+/** The run's line as the charts draw it: runs past the eighth colour are heavier. */
+export function RunLineSample({ color, heavy }: { color: string; heavy: boolean }) {
+  return (
+    <svg width="14" height="6" aria-hidden="true" className="shrink-0">
+      <line
+        x1="0"
+        y1="3"
+        x2="14"
+        y2="3"
+        stroke={color}
+        strokeWidth={seriesLineWidth(heavy)}
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }

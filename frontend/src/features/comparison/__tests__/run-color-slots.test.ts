@@ -10,7 +10,7 @@ import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { cohortPanels } from '../lib/compare-cohort';
 import {
   assignRunColorSlots,
-  runSlotIsDashed,
+  runSlotReusesColor,
   sameRunColorSlots,
 } from '../lib/run-color-slots';
 
@@ -139,7 +139,7 @@ describe('comparison colours follow the run, not the panel', () => {
         key: entry.runId,
         name: entry.runName,
         slot: entry.slot,
-        dashed: entry.dashed,
+        heavy: entry.reusesColor,
         points: entry.points,
         gapSpans: entry.gapSpans,
         flaggedPoints: entry.flaggedPoints,
@@ -169,8 +169,8 @@ describe('comparison colours follow the run, not the panel', () => {
   });
 });
 
-describe('runSlotIsDashed', () => {
-  it('dashes only the runs past the eight palette slots, which reuse a colour', () => {
-    expect([0, 7, 8, 11].map(runSlotIsDashed)).toEqual([false, false, true, true]);
+describe('runSlotReusesColor', () => {
+  it('marks only the runs past the eight palette slots', () => {
+    expect([0, 7, 8, 11].map(runSlotReusesColor)).toEqual([false, false, true, true]);
   });
 });
