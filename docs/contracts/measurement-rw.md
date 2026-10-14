@@ -218,3 +218,18 @@ reprocess over one bad ledger row, so it records the action as an orphan as
 before, and the `curation_orphaned` audit event's `after` payload gains
 `rejected_identity`: the same message, or null when the orphan is an ordinary
 missing target.
+
+## Sample and assay immutability amendment (2026-10-14)
+
+Decided 2026-10-14 for issue #383. `Sample` and `AssayResult` rows are immutable
+after write. The write API and ingestion create them; no command edits or deletes an
+individual sample or assay row, and the curation path (`CurationAction`,
+`CorrectionService`) covers curated measurements only. The one exception is the
+derived run-relative `sample_time_hours`, which the run-origin projection recomputes
+from `sample_ts_utc` when a run's origin changes; the entered timestamp and values are
+unchanged.
+
+Reopen this decision when a user needs to correct an entered assay value. The
+correction then goes through the curation journal with before/after snapshots and
+reversal, which needs a new target type and taxonomy on `CurationAction` and an
+appended migration extending its `action_type` check.
