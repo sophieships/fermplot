@@ -16,10 +16,16 @@ from app.services.quality_rules.base import (
 
 
 class SpikeRule:
-    """Flag values far from the prior rolling window."""
+    """Flag values far from the prior rolling window.
+
+    ``min_delta`` (metric units, default 0) also requires the jump from the rolling mean
+    to reach an absolute size, so sensor ripple on a very smooth trace is not a spike.
+    ``require_return`` (default false) also requires the next point to fall back nearer
+    the rolling mean than the flagged value, so a level shift is not a spike.
+    """
 
     code = "spike"
-    _SUPPORTED_PARAMS = ("window", "threshold_sigma")
+    _SUPPORTED_PARAMS = ("window", "threshold_sigma", "min_delta", "require_return")
 
     def validate_config(self, params: Mapping[str, Any]) -> None:
         """Validate spike detection parameters."""
@@ -44,6 +50,17 @@ class SpikeRule:
         if threshold_sigma <= 0:
             raise ValueError("spike.threshold_sigma must be positive")
 
+        try:
+            min_delta = float(params.get("min_delta", 0.0))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("spike.min_delta must be >= 0") from exc
+        require_finite(min_delta, "spike.min_delta must be >= 0")
+        if min_delta < 0:
+            raise ValueError("spike.min_delta must be >= 0")
+
+        if not isinstance(params.get("require_return", False), bool):
+            raise ValueError("spike.require_return must be true or false")
+
     def evaluate(
         self,
         rows: Sequence[MeasurementNormalized],
@@ -55,6 +72,8 @@ class SpikeRule:
         self.validate_config(params)
         window = int(params.get("window", 5))
         threshold_sigma = float(params.get("threshold_sigma", 4.0))
+        min_delta = float(params.get("min_delta", 0.0))
+        require_return = params.get("require_return", False)
         numeric_rows = [row for row in rows if row.value_numeric is not None]
         results: list[RuleEvaluation] = []
         for idx, row in enumerate(numeric_rows):
@@ -66,23 +85,33 @@ class SpikeRule:
             if sigma == 0:
                 continue
             expected = mean(prior)
-            delta = abs(float(row.value_numeric) - expected)
-            if delta > threshold_sigma * sigma:
-                results.append(
-                    {
-                        "row": row,
-                        "flag": build_validation_flag(
-                            rule=self.code,
-                            severity=severity,
-                            message="Value deviates from the prior rolling window",
-                            params={
-                                "value": row.value_numeric,
-                                "rolling_mean": expected,
-                                "rolling_stddev": sigma,
-                                "window": window,
-                                "threshold_sigma": threshold_sigma,
-                            },
-                        ),
-                    }
-                )
+            value = float(row.value_numeric)
+            delta = abs(value - expected)
+            if delta <= threshold_sigma * sigma or delta < min_delta:
+                continue
+            if require_return:
+                if idx + 1 == len(numeric_rows):
+                    continue
+                following = float(numeric_rows[idx + 1].value_numeric)
+                if abs(following - expected) >= abs(following - value):
+                    continue
+            results.append(
+                {
+                    "row": row,
+                    "flag": build_validation_flag(
+                        rule=self.code,
+                        severity=severity,
+                        message="Value deviates from the prior rolling window",
+                        params={
+                            "value": row.value_numeric,
+                            "rolling_mean": expected,
+                            "rolling_stddev": sigma,
+                            "window": window,
+                            "threshold_sigma": threshold_sigma,
+                            "min_delta": min_delta,
+                            "require_return": require_return,
+                        },
+                    ),
+                }
+            )
         return results

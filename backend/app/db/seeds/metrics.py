@@ -1,5 +1,8 @@
 """Common bioprocess metrics with alternative names for CSV matching."""
 
+# A non-empty quality_rules list replaces the implicit range check, so lists name it.
+_RANGE_RULE = {"rule": "range", "params": {}, "severity": "warn"}
+
 BIOPROCESS_METRICS: list[dict] = [
     {
         "code": "amino_acids",
@@ -31,6 +34,15 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["pH", "ph", "PH", "Acidity"],
         "valid_range_min": 0,
         "valid_range_max": 14,
+        # 48 identical readings: a frozen probe, not a well-controlled pH.
+        "quality_rules": [
+            _RANGE_RULE,
+            {
+                "rule": "flatline",
+                "params": {"min_consecutive": 48, "epsilon": 0.0},
+                "severity": "warn",
+            },
+        ],
     },
     {
         # Sole owner of the resolver term "do".
@@ -43,6 +55,19 @@ BIOPROCESS_METRICS: list[dict] = [
         "valid_range_min": 0,
         "valid_range_max": 200,
         "analysis_role": "peak",
+        "quality_rules": [
+            _RANGE_RULE,
+            {
+                "rule": "spike",
+                "params": {
+                    "window": 13,
+                    "threshold_sigma": 4.0,
+                    "min_delta": 15.0,
+                    "require_return": True,
+                },
+                "severity": "warn",
+            },
+        ],
     },
     {
         "code": "temperature",
@@ -51,6 +76,17 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "process_variable",
         "is_timeseries": True,
         "alternative_names": ["Temp", "Temperature (C)", "Temp (C)"],
+        "valid_range_min": 10,
+        "valid_range_max": 40,
+        # A run that starts at its setpoint has no warm-up to flag.
+        "quality_rules": [
+            _RANGE_RULE,
+            {
+                "rule": "warmup",
+                "params": {"duration_hours": 0.25, "min_deviation": 2.0},
+                "severity": "warn",
+            },
+        ],
     },
     {
         "code": "agitation",
@@ -78,6 +114,10 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Glucose", "Glucose (g/L)", "Glc"],
         "analysis_role": "substrate",
+        # Below -0.05 g/L; smaller negatives are assay noise around zero.
+        "quality_rules": [
+            {"rule": "impossible", "params": {"hard_min": -0.05}, "severity": "warn"},
+        ],
     },
     {
         "code": "product",

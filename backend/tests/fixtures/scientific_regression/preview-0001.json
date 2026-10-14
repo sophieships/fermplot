@@ -459,17 +459,71 @@
   },
   "catalogue": {
     "seed": {
-      "glucose": {
-        "code": "glucose",
+      "do": {
+        "code": "do",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "temperature": {
+        "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
       "product_concentration": {
         "code": "product_concentration",
@@ -483,8 +537,8 @@
         "valid_range_max": null,
         "quality_rules": []
       },
-      "temperature": {
-        "code": "temperature",
+      "glucose": {
+        "code": "glucose",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -493,19 +547,18 @@
         "basis": null,
         "valid_range_min": null,
         "valid_range_max": null,
-        "quality_rules": []
-      },
-      "do": {
-        "code": "do",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": []
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       }
     },
     "fixture_approvals": {
@@ -1796,9 +1849,29 @@
         "code": "temperature",
         "default_unit_id": "unit:C",
         "data_type": "numeric",
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": [],
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
         "metadata_schema": null,
         "alternative_names": [
           "Temp",
@@ -2843,16 +2916,16 @@
       "candidate_count": 4,
       "eligible_count": 2,
       "exclusions": {
-        "uncomputed": 1,
-        "blank": 1
+        "blank": 1,
+        "uncomputed": 1
       },
       "blocks": [
         {
           "block_label": "A",
           "candidate_count": 4,
           "exclusions": {
-            "uncomputed": 1,
-            "blank": 1
+            "blank": 1,
+            "uncomputed": 1
           },
           "statistics": {
             "run_count": 2,

@@ -1661,7 +1661,14 @@
             }
           }
         }
-      ]
+      ],
+      "quality_setup": {
+        "temperature": {
+          "quality_rules": [],
+          "valid_range_min": null,
+          "valid_range_max": null
+        }
+      }
     },
     {
       "key": "rate-contracts",

@@ -285,6 +285,7 @@
             "rows_parsed": 2021,
             "origin_ts_utc": "2026-01-01T00:00:00+00:00",
             "origin_rebased": false,
+            "skipped_values": [],
             "original_columns": [
               "Time (h)",
               "OD 600",
@@ -311,7 +312,6 @@
             "origin_rows_rebased": 0,
             "skipped_non_numeric": 0,
             "skipped_time_parsing": 0,
-            "skipped_values": [],
             "origin_candidate_ts_utc": null,
             "relative_rows_projected": 0
           },
@@ -1241,8 +1241,74 @@
   },
   "catalogue": {
     "seed": {
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
       "temperature": {
         "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "product_concentration": {
+        "code": "product_concentration",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -1263,31 +1329,18 @@
         "basis": null,
         "valid_range_min": null,
         "valid_range_max": null,
-        "quality_rules": []
-      },
-      "product_concentration": {
-        "code": "product_concentration",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
-      "do": {
-        "code": "do",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": []
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       }
     },
     "fixture_approvals": {
@@ -1459,11 +1512,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
           "role": "original_upload",
           "sha256": "d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "byte_length": 20255
+          "byte_length": 20255,
+          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
+          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b"
         }
       ],
       "prepared_input_digest": "b5ba29e363b99019d356e04ff3c51c407e4ac7277c014720e9300c39cdede9b4",
@@ -1508,7 +1561,29 @@
         "data_type": "numeric",
         "valid_range_min": "0.000000",
         "valid_range_max": "200.000000",
-        "quality_rules": [],
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
         "metadata_schema": null,
         "alternative_names": [
           "DO",
@@ -1616,11 +1691,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
           "role": "original_upload",
           "sha256": "d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "byte_length": 20255
+          "byte_length": 20255,
+          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
+          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b"
         }
       ],
       "prepared_input_digest": "3c4b03eca1ab2b8226a0cb64e93b1ba7fc2c234faf9b7106e43d28f9ec4c90b0",
@@ -1666,7 +1741,29 @@
         "data_type": "numeric",
         "valid_range_min": "0.000000",
         "valid_range_max": "200.000000",
-        "quality_rules": [],
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
         "metadata_schema": null,
         "alternative_names": [
           "DO",
@@ -1774,11 +1871,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
           "role": "original_upload",
           "sha256": "d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "byte_length": 20255
+          "byte_length": 20255,
+          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
+          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b"
         }
       ],
       "prepared_input_digest": "3c4b03eca1ab2b8226a0cb64e93b1ba7fc2c234faf9b7106e43d28f9ec4c90b0",
@@ -1823,7 +1920,29 @@
         "data_type": "numeric",
         "valid_range_min": "0.000000",
         "valid_range_max": "200.000000",
-        "quality_rules": [],
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
         "metadata_schema": null,
         "alternative_names": [
           "DO",
@@ -1924,11 +2043,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
           "role": "original_upload",
           "sha256": "d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "byte_length": 20255
+          "byte_length": 20255,
+          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
+          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b"
         }
       ],
       "prepared_input_digest": "3c4b03eca1ab2b8226a0cb64e93b1ba7fc2c234faf9b7106e43d28f9ec4c90b0",
@@ -1974,7 +2093,29 @@
         "data_type": "numeric",
         "valid_range_min": "0.000000",
         "valid_range_max": "200.000000",
-        "quality_rules": [],
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
         "metadata_schema": null,
         "alternative_names": [
           "DO",
@@ -2075,11 +2216,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
           "role": "original_upload",
           "sha256": "d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
-          "byte_length": 20255
+          "byte_length": 20255,
+          "data_source_id": "source:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b",
+          "uploaded_file_id": "upload:quality-1001_clean:d9792da5ac0c85af8fc293ae75c11534a7ea9d597118912305f573be8ef6448b"
         }
       ],
       "prepared_input_digest": "3c4b03eca1ab2b8226a0cb64e93b1ba7fc2c234faf9b7106e43d28f9ec4c90b0",

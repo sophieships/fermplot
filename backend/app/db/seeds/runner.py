@@ -247,6 +247,9 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
         click.echo("(dry-run mode - no changes made)")
 
 
+_DEFAULT_ONLY_FIELDS = frozenset({"quality_rules", "valid_range_min", "valid_range_max"})
+
+
 def seed_metrics(db: Session, dry_run: bool = False) -> None:
     """Insert or update metrics with idempotent upsert."""
     created = 0
@@ -261,6 +264,9 @@ def seed_metrics(db: Session, dry_run: bool = False) -> None:
             action = "UPDATE"
             if not dry_run:
                 for key, value in metric_data.items():
+                    # Rule defaults fill unset fields only, so an operator's ranges and rules stay.
+                    if key in _DEFAULT_ONLY_FIELDS and getattr(existing, key) not in (None, []):
+                        continue
                     setattr(existing, key, value)
         else:
             created += 1

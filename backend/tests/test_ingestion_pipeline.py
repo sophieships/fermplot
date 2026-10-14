@@ -1,6 +1,5 @@
 """Unit tests for the staged ingestion pipeline steps."""
 
-import json
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
@@ -12,6 +11,7 @@ import pandas as pd
 import pytest
 
 from app.core.csv_processor import CSVProcessor
+from app.db.seeds.metrics import get_metrics
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     CurationAction,
@@ -74,6 +74,18 @@ def _load_fixture_normalized_rows(
         for record in raw_records
         if record["column_name"] == column_name
     ]
+
+
+def _seeded_metric(code: str) -> MeasurementType:
+    seed = next(metric for metric in get_metrics() if metric["code"] == code)
+    return MeasurementType(
+        id=uuid4(),
+        code=code,
+        name=seed["name"],
+        valid_range_min=seed.get("valid_range_min"),
+        valid_range_max=seed.get("valid_range_max"),
+        quality_rules=seed["quality_rules"],
+    )
 
 
 class TestStepIntake:
@@ -368,86 +380,34 @@ class TestStepValidate:
         assert job.step_details["validate"]["rows_flagged"] == 1
 
     @pytest.mark.parametrize(
-        (
-            "fixture_name",
-            "metric_name",
-            "rule_config",
-            "expected_rule_names",
-            "valid_range",
-        ),
+        ("fixture_name", "metric_name", "metric_code", "flagged"),
         [
-            (
-                "run_1002_do_probe_spike.csv",
-                "DO (%)",
-                {"rule": "spike", "params": {"window": 13, "threshold_sigma": 4.0}},
-                {"spike"},
-                None,
-            ),
+            ("run_1002_do_probe_spike.csv", "DO (%)", "do", {(12.5, "spike")}),
             (
                 "run_1003_ph_probe_flatline.csv",
                 "pH",
-                {"rule": "flatline", "params": {"min_consecutive": 10, "epsilon": 0.01}},
-                {"flatline"},
-                None,
+                "ph",
+                {(round(24.0 + index * 0.25, 2), "flatline") for index in range(97)},
             ),
-            (
-                "run_1004_temp_warmup.csv",
-                "Temperature (C)",
-                {"rule": "warmup", "params": {"duration_hours": 0.25}},
-                {"warmup"},
-                None,
-            ),
-            (
-                "run_1005_negative_glucose.csv",
-                "Glucose (g/L)",
-                {"rule": "impossible", "params": {"hard_min": -0.05}},
-                {"impossible"},
-                None,
-            ),
+            ("run_1004_temp_warmup.csv", "Temperature (C)", "temperature", {(0.0, "warmup")}),
+            ("run_1005_negative_glucose.csv", "Glucose (g/L)", "glucose", {(12.0, "impossible")}),
             (
                 "run_1006_range_excursion.csv",
                 "Temperature (C)",
-                {"rule": "range", "params": {}},
-                {"above_range", "below_range"},
-                (30.0, 39.0),
+                "temperature",
+                {(round(30.0 + index * 0.25, 2), "above_range") for index in range(21)},
             ),
         ],
     )
-    def test_validate_flags_expected_v2_pathology_fixture(
-        self,
-        fixture_name,
-        metric_name,
-        rule_config,
-        expected_rule_names,
-        valid_range,
+    def test_seeded_default_rules_flag_each_v2_pathology_fixture(
+        self, fixture_name, metric_name, metric_code, flagged
     ):
         data_source_id = uuid4()
         job_id = uuid4()
-        measurement_type_id = uuid4()
+        mt = _seeded_metric(metric_code)
         norm_rows = _load_fixture_normalized_rows(
-            fixture_name,
-            metric_name,
-            measurement_type_id,
-            data_source_id,
-            job_id,
+            fixture_name, metric_name, mt.id, data_source_id, job_id
         )
-        truth_path = (
-            Path(__file__).resolve().parents[1]
-            / "sample-data"
-            / "v2"
-            / "qa"
-            / fixture_name.replace(".csv", ".truth.json")
-        )
-        expected = json.loads(truth_path.read_text())["expected_validation_flags"][0]
-
-        mt = MeasurementType(
-            id=measurement_type_id,
-            code=metric_name.lower().replace(" ", "_"),
-            name=metric_name,
-            quality_rules=[rule_config | {"severity": "warn"}],
-        )
-        if valid_range is not None:
-            mt.valid_range_min, mt.valid_range_max = valid_range
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.side_effect = [
@@ -455,72 +415,38 @@ class TestStepValidate:
             [mt],
             [_make_data_source_for_id(data_source_id)],
         ]
-
-        pipeline = IngestionPipeline(db)
         job = IngestionJob(
-            id=job_id,
-            data_source_id=data_source_id,
-            status="running",
-            step_details={},
+            id=job_id, data_source_id=data_source_id, status="running", step_details={}
         )
 
-        pipeline._step_validate(job)
+        IngestionPipeline(db)._step_validate(job)
 
         flagged_rows = [row for row in norm_rows if row.validation_flags]
-        assert flagged_rows
+        assert {
+            (round(float(row.time_hours), 2), flag["rule"], flag["severity"])
+            for row in flagged_rows
+            for flag in row.validation_flags
+        } == {(time_hours, rule, "warn") for time_hours, rule in flagged}
         assert all(row.quality == "suspect" for row in flagged_rows)
-        flagged_rules = {
-            flag["rule"] for row in flagged_rows for flag in row.validation_flags or []
-        }
-        assert flagged_rules & expected_rule_names
+        assert job.step_details["validate"]["rows_flagged"] == len(flagged)
 
-        flagged_times = {round(float(row.time_hours), 2) for row in flagged_rows}
-        if expected["time_hours"] is not None:
-            assert expected["time_hours"] in flagged_times
-        else:
-            assert expected["start_h"] in flagged_times
-            assert expected["end_h"] in flagged_times
-        assert job.step_details["validate"]["rows_flagged"] == len(flagged_rows)
-
-    def test_validate_leaves_clean_v2_fixture_unflagged(self):
+    def test_seeded_default_rules_leave_clean_v2_fixture_unflagged(self):
         data_source_id = uuid4()
         job_id = uuid4()
-        metric_configs = {
-            "DO (%)": {
-                "rule": "spike",
-                "params": {"window": 13, "threshold_sigma": 4.0},
-            },
-            "pH": {
-                "rule": "flatline",
-                "params": {"min_consecutive": 10, "epsilon": 0.01},
-            },
-            "Temperature (C)": {
-                "rule": "range",
-                "params": {},
-            },
-        }
         norm_rows: list[MeasurementNormalized] = []
         metric_types: list[MeasurementType] = []
-        for metric_name, rule_config in metric_configs.items():
-            measurement_type_id = uuid4()
+        for metric_name, metric_code in (
+            ("DO (%)", "do"),
+            ("pH", "ph"),
+            ("Temperature (C)", "temperature"),
+            ("Glucose (g/L)", "glucose"),
+        ):
+            mt = _seeded_metric(metric_code)
             norm_rows.extend(
                 _load_fixture_normalized_rows(
-                    "run_1001_clean.csv",
-                    metric_name,
-                    measurement_type_id,
-                    data_source_id,
-                    job_id,
+                    "run_1001_clean.csv", metric_name, mt.id, data_source_id, job_id
                 )
             )
-            mt = MeasurementType(
-                id=measurement_type_id,
-                code=metric_name.lower().replace(" ", "_"),
-                name=metric_name,
-                quality_rules=[rule_config | {"severity": "warn"}],
-            )
-            if metric_name == "Temperature (C)":
-                mt.valid_range_min = 30.0
-                mt.valid_range_max = 39.0
             metric_types.append(mt)
 
         db = MagicMock()
@@ -529,17 +455,13 @@ class TestStepValidate:
             metric_types,
             [_make_data_source_for_id(data_source_id)],
         ]
-
-        pipeline = IngestionPipeline(db)
         job = IngestionJob(
-            id=job_id,
-            data_source_id=data_source_id,
-            status="running",
-            step_details={},
+            id=job_id, data_source_id=data_source_id, status="running", step_details={}
         )
 
-        pipeline._step_validate(job)
+        IngestionPipeline(db)._step_validate(job)
 
+        assert len(norm_rows) == 3 * 193 + 13
         assert all(row.validation_flags is None for row in norm_rows)
         assert all(row.quality == "good" for row in norm_rows)
         assert job.step_details["validate"]["rows_flagged"] == 0
