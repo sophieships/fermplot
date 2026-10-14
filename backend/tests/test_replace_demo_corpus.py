@@ -66,10 +66,12 @@ def _loaded_workspace(db, tmp_path):
     return workspace.id, viewer.id, old_run_id
 
 
-def _replace(db, tmp_path, selector="example-studies", **options):
+def _replace(db, tmp_path, selector="example-studies", revision=1, **options):
     return load_demo_corpus(
         db,
-        manifest_path=_one_entry_manifest(tmp_path / "new", mutate_csv=True),
+        manifest_path=_one_entry_manifest(
+            tmp_path / f"revision-{revision}", appended_newlines=revision
+        ),
         workspace_selector=selector,
         actor="replacement",
         stream=io.StringIO(),
@@ -122,6 +124,49 @@ def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(se
 
 
 @pytest.mark.integration
+def test_a_second_replace_on_the_same_day_archives_under_the_next_free_slug(session, tmp_path):
+    first_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
+    _replace(session, tmp_path, revision=1)
+    second_id = session.scalar(select(Workspace.id).where(Workspace.slug == "example-studies"))
+
+    summary = _replace(session, tmp_path, revision=2)
+
+    assert (summary.created, summary.failed) == (1, 0)
+    session.expire_all()
+    workspaces = {
+        row.id: (row.slug, row.name, row.status)
+        for row in session.scalars(select(Workspace).where(Workspace.slug.like("example-studies%")))
+    }
+    current_id = session.scalar(select(Workspace.id).where(Workspace.slug == "example-studies"))
+    assert len({first_id, second_id, current_id}) == 3
+    assert workspaces == {
+        first_id: (
+            "example-studies-retired-20261014",
+            "Example experiments (retired 2026-10-14)",
+            "archived",
+        ),
+        second_id: (
+            "example-studies-retired-20261014-2",
+            "Example experiments (retired 2026-10-14, 2)",
+            "archived",
+        ),
+        current_id: ("example-studies", "Example experiments", "active"),
+    }
+    assert (
+        session.scalar(select(func.count()).select_from(Run).where(Run.workspace_id == current_id))
+        == 1
+    )
+    active_memberships = set(
+        session.scalars(
+            select(WorkspaceMembership.workspace_id).where(
+                WorkspaceMembership.user_id == viewer_id, WorkspaceMembership.is_active.is_(True)
+            )
+        )
+    )
+    assert active_memberships == {current_id}
+
+
+@pytest.mark.integration
 def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path):
     old_id, _, _ = _loaded_workspace(session, tmp_path)
 
@@ -137,7 +182,7 @@ def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path):
 @pytest.mark.integration
 def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(session, tmp_path):
     old_id, _, _ = _loaded_workspace(session, tmp_path)
-    manifest = _one_entry_manifest(tmp_path / "new", mutate_csv=True)
+    manifest = _one_entry_manifest(tmp_path / "new", appended_newlines=1)
     csv_path = next((tmp_path / "new").glob("*.csv"))
     csv_path.write_bytes(csv_path.read_bytes() + b"tampered\n")
 
@@ -180,7 +225,7 @@ def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(session, 
 
     load_demo_corpus(
         session,
-        manifest_path=_one_entry_manifest(tmp_path / "new", mutate_csv=True),
+        manifest_path=_one_entry_manifest(tmp_path / "new", appended_newlines=1),
         workspace_selector="example-studies",
         actor="replacement",
         stream=out,

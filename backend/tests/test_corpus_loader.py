@@ -316,7 +316,7 @@ def test_changed_artifact_under_stable_key_is_rejected(requires_postgres, tmp_pa
         changed = _one_entry_manifest(
             tmp_path / "changed",
             corpus_name="changed",
-            mutate_csv=True,
+            appended_newlines=1,
         )
         load_corpus(
             db,
@@ -350,7 +350,7 @@ def test_same_corpus_name_rejects_changed_fingerprint(requires_postgres, tmp_pat
     try:
         workspace = _seed_workspace(db, "fingerprint-conflict")
         original = _one_entry_manifest(tmp_path / "original")
-        changed = _one_entry_manifest(tmp_path / "changed", mutate_csv=True)
+        changed = _one_entry_manifest(tmp_path / "changed", appended_newlines=1)
         load_corpus(
             db,
             original,
