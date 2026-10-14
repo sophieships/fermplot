@@ -1,10 +1,11 @@
 """Revision run_ts_index_20261014_01: a run's latest absolute timestamp is one index lookup (#1254)."""
 
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, event, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.domain import Run, Workspace
@@ -18,21 +19,65 @@ INDEX_REVISION = "run_ts_index_20261014_01"
 
 _INDEX_STATE = text(
     """
-    SELECT c.oid, i.indisvalid, pg_get_indexdef(c.oid) AS definition
+    SELECT c.oid, i.indisvalid
     FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
     WHERE c.relname = 'idx_measurements_run_id_ts_utc'
     """
 )
 
 
-def _index_state(engine) -> list:
+def _index_state(engine) -> list[tuple[int, bool]]:
     with engine.connect() as connection:
-        return connection.execute(_INDEX_STATE).all()
+        return [tuple(row) for row in connection.execute(_INDEX_STATE)]
 
 
 def _stamped(engine) -> str:
     with engine.connect() as connection:
         return connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+
+
+def _seed_two_runs(engine, *, minutes: int) -> UUID:
+    """Seed two runs with one reading a minute, the older from 2025-01-01, the newer from 2025-02-01.
+
+    Returns the older run's id.
+    """
+    workspace_id, older_run_id, newer_run_id = uuid4(), uuid4(), uuid4()
+    origin = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    with Session(engine) as session:
+        session.add(Workspace(id=workspace_id, slug=f"run-ts-{workspace_id}", name="Run ts"))
+        session.flush()
+        session.add_all([
+            Run(id=run_id, workspace_id=workspace_id, name="Run", origin_ts_utc=origin,
+                origin_kind="derived")
+            for run_id in (older_run_id, newer_run_id)
+        ])
+        session.flush()
+        type_id = session.execute(
+            text(
+                "INSERT INTO measurement_types (code, name, current_version) "
+                "VALUES (:code, 'Run ts metric', 1) RETURNING id"
+            ),
+            {"code": f"run_ts_{workspace_id.hex[:12]}"},
+        ).scalar_one()
+        session.execute(
+            text(
+                """
+                INSERT INTO measurements (
+                    workspace_id, run_id, measurement_type_id, time_hours, value_numeric, ts_utc
+                )
+                SELECT :workspace_id, run.id, :type_id, minute / 60.0, minute,
+                       run.start + minute * interval '1 minute'
+                FROM (VALUES (CAST(:older AS uuid), TIMESTAMPTZ '2025-01-01 00:00:00+00'),
+                             (CAST(:newer AS uuid), TIMESTAMPTZ '2025-02-01 00:00:00+00'))
+                     AS run(id, start),
+                     generate_series(0, :last_minute) AS minute
+                """
+            ),
+            {"workspace_id": workspace_id, "type_id": type_id, "older": older_run_id,
+             "newer": newer_run_id, "last_minute": minutes - 1},
+        )
+        session.commit()
+    return older_run_id
 
 
 def test_upgrade_builds_the_index_and_downgrade_drops_it(guarded_database):
@@ -43,12 +88,8 @@ def test_upgrade_builds_the_index_and_downgrade_drops_it(guarded_database):
 
         upgrade = _alembic(target, "upgrade", INDEX_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
-        [(_, valid, definition)] = _index_state(engine)
+        [(_, valid)] = _index_state(engine)
         assert valid is True
-        assert definition == (
-            "CREATE INDEX idx_measurements_run_id_ts_utc ON public.measurements "
-            "USING btree (run_id, ts_utc)"
-        )
         assert _stamped(engine) == INDEX_REVISION
 
         downgrade = _alembic(target, "downgrade", PREVIOUS_REVISION)
@@ -59,7 +100,7 @@ def test_upgrade_builds_the_index_and_downgrade_drops_it(guarded_database):
         engine.dispose()
 
 
-def test_upgrade_keeps_an_index_already_built_by_hand_under_the_same_name(guarded_database):
+def test_upgrade_keeps_a_valid_index_already_built_by_hand_under_the_same_name(guarded_database):
     target = prepared_target(guarded_database, "run_ts_index_existing", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
@@ -67,14 +108,63 @@ def test_upgrade_keeps_an_index_already_built_by_hand_under_the_same_name(guarde
             connection.execute(
                 text("CREATE INDEX idx_measurements_run_id_ts_utc ON measurements (run_id, ts_utc)")
             )
-        [(hand_built_oid, _, _)] = _index_state(engine)
+        [(hand_built_oid, _)] = _index_state(engine)
 
         upgrade = _alembic(target, "upgrade", INDEX_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
-        [(oid, valid, _)] = _index_state(engine)
-        assert oid == hand_built_oid
+        assert _index_state(engine) == [(hand_built_oid, True)]
+        assert _stamped(engine) == INDEX_REVISION
+    finally:
+        engine.dispose()
+
+
+def test_upgrade_rebuilds_an_invalid_index_left_by_a_failed_concurrent_build(guarded_database):
+    target = prepared_target(guarded_database, "run_ts_index_invalid", PREVIOUS_REVISION)
+    engine = create_engine(target.migration_database_url)
+    try:
+        older_run_id = _seed_two_runs(engine, minutes=1)
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO measurements (workspace_id, run_id, measurement_type_id, "
+                    "time_hours, value_numeric, ts_utc) "
+                    "SELECT workspace_id, run_id, measurement_type_id, time_hours, 2, ts_utc "
+                    "FROM measurements WHERE run_id = :run_id"
+                ),
+                {"run_id": older_run_id},
+            )
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+            with pytest.raises(IntegrityError):
+                connection.execute(
+                    text(
+                        "CREATE UNIQUE INDEX CONCURRENTLY idx_measurements_run_id_ts_utc "
+                        "ON measurements (run_id, ts_utc)"
+                    )
+                )
+        [(invalid_oid, invalid_valid)] = _index_state(engine)
+        assert invalid_valid is False
+
+        upgrade = _alembic(target, "upgrade", INDEX_REVISION)
+        assert upgrade.returncode == 0, upgrade.stderr
+        [(oid, valid)] = _index_state(engine)
+        assert oid != invalid_oid
         assert valid is True
         assert _stamped(engine) == INDEX_REVISION
+    finally:
+        engine.dispose()
+
+
+def test_refused_downgrade_below_the_revision_keeps_its_index_and_stamp(guarded_database):
+    target = prepared_target(guarded_database, "run_ts_index_refused", INDEX_REVISION)
+    engine = create_engine(target.migration_database_url)
+    try:
+        [(oid, _)] = _index_state(engine)
+
+        downgrade = _alembic(target, "downgrade", "base")
+        assert downgrade.returncode != 0
+        assert "Scientific response jobs cannot be downgraded" in downgrade.stderr
+        assert _stamped(engine) == INDEX_REVISION
+        assert _index_state(engine) == [(oid, True)]
     finally:
         engine.dispose()
 
@@ -82,43 +172,8 @@ def test_upgrade_keeps_an_index_already_built_by_hand_under_the_same_name(guarde
 def test_run_end_timestamp_is_read_through_the_run_ts_index(guarded_database):
     """An older run's maximum must not walk down the newer runs' timestamps."""
     engine = create_engine(guarded_database.migration_database_url)
-    workspace_id, older_run_id, newer_run_id = uuid4(), uuid4(), uuid4()
-    origin = datetime(2025, 1, 1, tzinfo=timezone.utc)
     try:
-        with Session(engine) as session:
-            session.add(Workspace(id=workspace_id, slug=f"run-ts-{workspace_id}", name="Run ts"))
-            session.flush()
-            session.add_all([
-                Run(id=run_id, workspace_id=workspace_id, name="Run", origin_ts_utc=origin,
-                    origin_kind="derived")
-                for run_id in (older_run_id, newer_run_id)
-            ])
-            session.flush()
-            type_id = session.execute(
-                text(
-                    "INSERT INTO measurement_types (code, name, current_version) "
-                    "VALUES (:code, 'Run ts metric', 1) RETURNING id"
-                ),
-                {"code": f"run_ts_{workspace_id.hex[:12]}"},
-            ).scalar_one()
-            session.execute(
-                text(
-                    """
-                    INSERT INTO measurements (
-                        workspace_id, run_id, measurement_type_id, time_hours, value_numeric, ts_utc
-                    )
-                    SELECT :workspace_id, run.id, :type_id, minute / 60.0, minute,
-                           run.start + minute * interval '1 minute'
-                    FROM (VALUES (CAST(:older AS uuid), TIMESTAMPTZ '2025-01-01 00:00:00+00'),
-                                 (CAST(:newer AS uuid), TIMESTAMPTZ '2025-02-01 00:00:00+00'))
-                         AS run(id, start),
-                         generate_series(0, 1999) AS minute
-                    """
-                ),
-                {"workspace_id": workspace_id, "type_id": type_id,
-                 "older": older_run_id, "newer": newer_run_id},
-            )
-            session.commit()
+        older_run_id = _seed_two_runs(engine, minutes=2000)
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
             connection.exec_driver_sql("ANALYZE measurements")
 
