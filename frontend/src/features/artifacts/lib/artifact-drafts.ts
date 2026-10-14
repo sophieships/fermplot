@@ -354,16 +354,22 @@ export function narrativeBlocks(
   }) as NarrativeBlock[];
 }
 
-export function citedInOrder(blocks: readonly NarrativeBlock[]): string[] {
-  const cited = new Set<string>();
+export function citedInOrder(
+  blocks: readonly NarrativeBlock[]
+): { materializationId: string; label: string | null }[] {
+  const cited = new Map<string, string | null>();
   const visit = (nodes: readonly NarrativeInline[]) => {
-    for (const node of nodes) if (node.type === 'citation') cited.add(node.materialization_id);
+    for (const node of nodes) {
+      if (node.type === 'citation' && !cited.has(node.materialization_id)) {
+        cited.set(node.materialization_id, node.label ?? null);
+      }
+    }
   };
   for (const block of blocks) {
     if (block.type === 'list') block.items.forEach(visit);
     else visit(block.content);
   }
-  return [...cited];
+  return [...cited].map(([materializationId, label]) => ({ materializationId, label }));
 }
 
 const HEADING_LINE = /^ {0,3}(#{1,4})[ \t]+(\S.*?)(?:[ \t]+#+)?$/;

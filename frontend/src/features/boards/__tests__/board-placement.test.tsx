@@ -427,10 +427,44 @@ describe('writing text in place on the board', () => {
     await userEvent.clear(title);
     await userEvent.type(title, 'Renamed review');
     expect(text).toHaveValue('Treated ran higher.');
+    expect(screen.getByRole('button', { name: 'Save board' })).toBeDisabled();
     finish(narrativeCreated());
 
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Renamed review');
+  });
+
+  it('places the already saved text on retry rather than writing it twice', async () => {
+    let finish: (receipt: ReturnType<typeof narrativeCreated>) => void = () => undefined;
+    vi.mocked(artifactsAPI.create).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    vi.mocked(artifactsAPI.get).mockResolvedValue(narrativeDetail(boardIds.chart));
+    const { cell, text } = await openTextCell();
+    await userEvent.type(text, 'Ran higher.');
+    await userEvent.selectOptions(
+      within(cell).getByRole('combobox', { name: 'Insert citation' }),
+      '1 · Synthetic titer'
+    );
+    await userEvent.click(within(cell).getByRole('button', { name: 'Add to board' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove from board' }));
+    finish(narrativeCreated());
+
+    expect(
+      await within(cell).findByText(
+        `This narrative cites artifact ${boardIds.chartArtifact}, which no item on this board shows. Place that evidence before rebinding.`
+      )
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add artifact' }));
+    const row = (await screen.findByText('Synthetic titer')).closest('li') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: 'Add' }));
+    await userEvent.click(within(cell).getByRole('button', { name: 'Add to board' }));
+
+    await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
+    expect(artifactsAPI.create).toHaveBeenCalledTimes(1);
   });
 
   it('holds archiving while text is open, until it is discarded', async () => {
@@ -489,6 +523,26 @@ describe('writing text in place on the board', () => {
     expect(text).toHaveValue('Ran higher[](cite:1).');
     expect(text).toHaveFocus();
     expect([text.selectionStart, text.selectionEnd]).toEqual([20, 20]);
+  });
+
+  it('lists a labelled citation under its label in the preview', async () => {
+    const { cell, text } = await openTextCell();
+    await userEvent.type(text, 'Ran higher.');
+    text.setSelectionRange(10, 10);
+    await userEvent.selectOptions(
+      within(cell).getByRole('combobox', { name: 'Insert citation' }),
+      '1 · Synthetic titer'
+    );
+    text.setSelectionRange(11, 11);
+    await userEvent.keyboard('Fig A');
+
+    expect(text).toHaveValue('Ran higher[Fig A](cite:1).');
+    const preview = within(cell).getByRole('region', { name: 'Preview' });
+    expect(
+      within(preview)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['[Fig A] Synthetic titer']);
   });
 
   it('numbers the preview citations in reading order and drops a deleted one', async () => {

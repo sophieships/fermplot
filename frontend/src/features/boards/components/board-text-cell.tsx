@@ -34,12 +34,16 @@ const FULL = `The board holds ${BOARD_ITEM_LIMIT} items, the most it can take. R
 
 export function BoardTextCell({
   items,
+  held,
   onComposed,
   onDiscard,
+  onSaving,
 }: {
   items: readonly DraftItem[];
+  held: boolean;
   onComposed: (narrative: ComposedNarrative) => void;
   onDiscard: () => void;
+  onSaving: (saving: boolean) => void;
 }) {
   const [source, setSource] = useState('');
   const [citations, setCitations] = useState<CitedEvidence[]>([]);
@@ -49,6 +53,14 @@ export function BoardTextCell({
   const editor = useRef<HTMLTextAreaElement | null>(null);
   const [caret, setCaret] = useState<{ at: number } | null>(null);
   const latestItems = useRef(items);
+  const written = useRef<
+    | (Omit<ComposedNarrative, 'citations'> & {
+        source: string;
+        citations: CitedEvidence[];
+        frozen: Parameters<typeof rebindCitations>[0];
+      })
+    | null
+  >(null);
 
   useEffect(() => {
     latestItems.current = items;
@@ -64,7 +76,7 @@ export function BoardTextCell({
   );
   const cited = useMemo(() => citedInOrder(blocks), [blocks]);
   const numbers = useMemo(
-    () => new Map(cited.map((materializationId, index) => [materializationId, index + 1])),
+    () => new Map(cited.map(({ materializationId }, index) => [materializationId, index + 1])),
     [cited]
   );
   const titles = new Map(citations.map((citation) => [citation.materializationId, citation.title]));
@@ -116,38 +128,55 @@ export function BoardTextCell({
     setErrors([]);
     setFailure(null);
     setSaving(true);
+    onSaving(true);
     try {
-      const receipt = await artifactsAPI.create(built.spec, 'inline', newIdempotencyKey());
-      const saved = await artifactsAPI.get(receipt.result.id);
-      const head = saved.data.head_materialization;
-      const payload = ArtifactPayloadSchema.safeParse(head?.payload);
-      if (!head || !payload.success || payload.data.kind !== 'markdown:v1') {
-        setFailure(
-          'The text was saved, but this build cannot read its citations, so it was not placed on the board.'
-        );
-        return;
+      let artifact =
+        written.current?.source === source && written.current.citations === citations
+          ? written.current
+          : null;
+      if (!artifact) {
+        const receipt = await artifactsAPI.create(built.spec, 'inline', newIdempotencyKey());
+        const saved = await artifactsAPI.get(receipt.result.id);
+        const head = saved.data.head_materialization;
+        const payload = ArtifactPayloadSchema.safeParse(head?.payload);
+        if (!head || !payload.success || payload.data.kind !== 'markdown:v1') {
+          setFailure(
+            'The text was saved, but this build cannot read its citations, so it was not placed on the board.'
+          );
+          return;
+        }
+        artifact = {
+          source,
+          citations,
+          artifactId: receipt.result.id,
+          title: saved.data.artifact.title,
+          materializationId: head.id,
+          frozen: payload.data.citations,
+        };
+        written.current = artifact;
       }
       if (latestItems.current.length >= BOARD_ITEM_LIMIT) {
         setFailure(`The text was saved as an artifact, but it was not placed. ${FULL}`);
         return;
       }
-      const bound = rebindCitations(payload.data.citations, latestItems.current, '');
+      const bound = rebindCitations(artifact.frozen, latestItems.current, '');
       if (!bound.rebound) {
         setFailure(bound.reason);
         return;
       }
       onComposed({
-        artifactId: receipt.result.id,
-        title: saved.data.artifact.title,
-        materializationId: head.id,
+        artifactId: artifact.artifactId,
+        title: artifact.title,
+        materializationId: artifact.materializationId,
         citations: bound.citations,
       });
     } catch (error) {
       setFailure(refusalMessage(error, 'The text could not be saved. Nothing was written.'));
     } finally {
       setSaving(false);
+      onSaving(false);
     }
-  }, [blocks, citations, onComposed, source]);
+  }, [blocks, citations, onComposed, onSaving, source]);
 
   return (
     <section aria-label="New text" className="space-y-3">
@@ -176,7 +205,7 @@ export function BoardTextCell({
             </option>
           ))}
         </select>
-        <Button onClick={() => void save()} disabled={saving}>
+        <Button onClick={() => void save()} disabled={saving || held}>
           {saving ? 'Saving…' : 'Add to board'}
         </Button>
         <Button variant="ghost" disabled={saving} onClick={onDiscard}>
@@ -189,9 +218,9 @@ export function BoardTextCell({
           <NarrativeBlocks blocks={blocks} numbers={numbers} />
           {cited.length > 0 ? (
             <ol className="text-muted-foreground text-xs">
-              {cited.map((materializationId, index) => (
+              {cited.map(({ materializationId, label }, index) => (
                 <li key={materializationId}>
-                  [{index + 1}] {titles.get(materializationId)}
+                  [{label ?? index + 1}] {titles.get(materializationId)}
                 </li>
               ))}
             </ol>

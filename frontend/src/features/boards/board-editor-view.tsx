@@ -56,6 +56,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
   const [invalid, setInvalid] = useState<string[]>([]);
   const [writing, setWriting] = useState(false);
+  const [textSaving, setTextSaving] = useState(false);
 
   const detail = query.data?.data ?? null;
   const etag = query.data?.etag ?? null;
@@ -208,10 +209,13 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 {dirty ? (
                   <>
                     <span className="text-muted-foreground text-xs">Unsaved changes</span>
-                    <Button disabled={moveOutOfDate || command.busy} onClick={() => void save()}>
+                    <Button
+                      disabled={moveOutOfDate || command.busy || textSaving}
+                      onClick={() => void save()}
+                    >
                       {command.busy ? 'Saving…' : 'Save board'}
                     </Button>
-                    <Button variant="ghost" disabled={command.busy} onClick={adopt}>
+                    <Button variant="ghost" disabled={command.busy || textSaving} onClick={adopt}>
                       Cancel
                     </Button>
                   </>
@@ -231,7 +235,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 />
                 <BoardAddItem
                   items={items}
-                  disabled={archived || full}
+                  disabled={archived || full || textSaving}
                   onPlace={(placed) =>
                     setItems([...items, placedItem({ ...placed, itemKey: nextItemKey(items) })])
                   }
@@ -416,7 +420,9 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               <div className={draft.mode === 'grid' ? 'lg:col-span-12' : undefined}>
                 <BoardTextCell
                   items={items}
+                  held={command.busy}
                   onDiscard={() => setWriting(false)}
+                  onSaving={setTextSaving}
                   onComposed={(narrative) => {
                     setWriting(false);
                     setDraft((current) =>
