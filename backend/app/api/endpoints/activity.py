@@ -1,65 +1,62 @@
-"""Workspace activity aggregates for the dashboard's daily charts."""
+"""Recent workspace activity for the dashboard, with bulk loads collapsed into one event."""
 
-from datetime import date, datetime, time, timedelta, timezone
+from collections.abc import Iterable
+from datetime import UTC, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import Date, cast, func
-from sqlalchemy.orm import Query as OrmQuery, Session
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.orm import Session
 
 from app.core.authorization import require_workspace_viewer, scope_workspace_query
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import DataSource, IngestionJob, Run
-from app.schemas.activity import ActivityDay, ActivityResponse
+from app.models.domain import AnalysisRun, Run
+from app.schemas.activity import ActivityEvent, ActivityResponse
 from app.schemas.auth import Principal
 from app.schemas.runs import ARCHIVED_RUN_STATUS
 
 router = APIRouter()
 
-DEFAULT_ACTIVITY_WINDOW_DAYS = 14
-MAX_ACTIVITY_WINDOW_DAYS = 366
+BURST_GAP = timedelta(minutes=5)
+SCAN_BATCH = 500
 
 
-def _as_utc(moment: datetime) -> datetime:
-    """Read a bound that arrived without an offset as UTC, matching the buckets."""
-    if moment.tzinfo is None:
-        return moment.replace(tzinfo=timezone.utc)
-    return moment.astimezone(timezone.utc)
+def _bursts(
+    kind: Literal["runs", "analyses"],
+    rows: Iterable,
+    limit: int,
+) -> list[ActivityEvent]:
+    """Group rows (newest first) whose neighbours are at most BURST_GAP apart.
 
-
-def _utc_day(column):
-    """The UTC calendar date a `timestamptz` column falls on."""
-    return cast(func.timezone("UTC", column), Date)
-
-
-def _counts_by_day(query: OrmQuery, column) -> dict[date, int]:
-    """Run one GROUP BY per source so a busy day is counted, never sampled."""
-    day = _utc_day(column)
-    rows = query.with_entities(day.label("day"), func.count().label("count")).group_by(day).all()
-    return {row.day: row.count for row in rows}
-
-
-def _resolve_window(
-    since: datetime | None,
-    until: datetime | None,
-) -> tuple[datetime, datetime]:
-    """Fill in the default window and reject one no response could hold."""
-    resolved_until = _as_utc(until) if until is not None else datetime.now(timezone.utc)
-    if since is None:
-        first_day = resolved_until.date() - timedelta(days=DEFAULT_ACTIVITY_WINDOW_DAYS - 1)
-        resolved_since = datetime.combine(first_day, time.min, tzinfo=timezone.utc)
-    else:
-        resolved_since = _as_utc(since)
-
-    if resolved_since > resolved_until:
-        raise HTTPException(status_code=422, detail="since must not be after until")
-    span_days = (resolved_until.date() - resolved_since.date()).days + 1
-    if span_days > MAX_ACTIVITY_WINDOW_DAYS:
-        raise HTTPException(
-            status_code=422,
-            detail=f"activity windows cannot exceed {MAX_ACTIVITY_WINDOW_DAYS} days",
+    Stops reading once `limit` bursts are closed, so an old history is never scanned.
+    Times are converted to UTC first: aware datetimes sharing a session zone subtract as
+    wall-clock times, which is wrong across a daylight-saving change.
+    """
+    events: list[ActivityEvent] = []
+    current: ActivityEvent | None = None
+    for row in rows:
+        created_at = row.created_at.astimezone(UTC)
+        if current is not None and current.earliest_at - created_at <= BURST_GAP:
+            current.count += 1
+            current.earliest_at = created_at
+            current.run_id = None
+            current.label = None
+            continue
+        if current is not None:
+            events.append(current)
+            if len(events) == limit:
+                return events
+        current = ActivityEvent(
+            kind=kind,
+            count=1,
+            latest_at=created_at,
+            earliest_at=created_at,
+            run_id=str(row.run_id) if row.run_id is not None else None,
+            label=row.label,
         )
-    return resolved_since, resolved_until
+    if current is not None:
+        events.append(current)
+    return events
 
 
 @router.get(
@@ -70,52 +67,41 @@ def _resolve_window(
 @limiter.limit(DATA_LIMIT)
 def get_activity(
     request: Request,
-    since: datetime | None = Query(None),
-    until: datetime | None = Query(None),
+    limit: int = Query(6, ge=1, le=20),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """Count runs created and ingestion jobs started per day for the workspace.
+    """List the newest runs added and analyses run, one event per burst.
 
-    Days are UTC calendar days, matching the dashboard chart's axis; a bound without an
-    offset is read as UTC. Both bounds are inclusive and the response carries a
-    zero-filled row for every day between them. Counts come from a GROUP BY per source,
-    not a page of rows (#534). Archived runs are excluded, matching `GET /api/runs`.
+    Rows of one kind created at most five minutes after the previous one belong to the
+    same event, so a corpus load of 180 runs is one event with `count` 180. An event of
+    one row carries its run and a label (the run name, or the analysis type). Archived
+    runs are excluded, matching `GET /api/runs`.
     """
-    resolved_since, resolved_until = _resolve_window(since, until)
-
-    runs_by_day = _counts_by_day(
-        scope_workspace_query(db.query(Run), Run.workspace_id, actor).filter(
-            Run.status != ARCHIVED_RUN_STATUS,
-            Run.created_at >= resolved_since,
-            Run.created_at <= resolved_until,
-        ),
-        Run.created_at,
-    )
-    # Ingestion jobs carry no workspace; scoped through the data source like /api/ingestions.
-    ingestions_by_day = _counts_by_day(
+    runs = (
         scope_workspace_query(
-            db.query(IngestionJob).join(DataSource, IngestionJob.data_source_id == DataSource.id),
-            DataSource.workspace_id,
+            db.query(Run.id.label("run_id"), Run.name.label("label"), Run.created_at),
+            Run.workspace_id,
             actor,
-        ).filter(
-            IngestionJob.created_at >= resolved_since,
-            IngestionJob.created_at <= resolved_until,
-        ),
-        IngestionJob.created_at,
-    )
-
-    days: list[ActivityDay] = []
-    current = resolved_since.date()
-    last = resolved_until.date()
-    while current <= last:
-        days.append(
-            ActivityDay(
-                day=current,
-                runs=runs_by_day.get(current, 0),
-                ingestions=ingestions_by_day.get(current, 0),
-            )
         )
-        current += timedelta(days=1)
+        .filter(Run.status != ARCHIVED_RUN_STATUS)
+        .order_by(Run.created_at.desc(), Run.id.desc())
+        .yield_per(SCAN_BATCH)
+    )
+    analyses = (
+        scope_workspace_query(
+            db.query(
+                AnalysisRun.run_id.label("run_id"),
+                AnalysisRun.analysis_type.label("label"),
+                AnalysisRun.created_at,
+            ),
+            AnalysisRun.workspace_id,
+            actor,
+        )
+        .order_by(AnalysisRun.created_at.desc(), AnalysisRun.id.desc())
+        .yield_per(SCAN_BATCH)
+    )
+    events = _bursts("runs", runs, limit) + _bursts("analyses", analyses, limit)
+    events.sort(key=lambda event: event.latest_at, reverse=True)
+    return ActivityResponse(events=events[:limit])
 
-    return ActivityResponse(since=resolved_since, until=resolved_until, days=days)

@@ -1,4 +1,4 @@
-"""Coverage for the workspace daily activity aggregate endpoint."""
+"""Recent activity collapses bulk loads into one event and stays workspace-local."""
 
 from __future__ import annotations
 
@@ -7,27 +7,17 @@ from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
-from app.api.endpoints.activity import (
-    MAX_ACTIVITY_WINDOW_DAYS,
-    _resolve_window,
-    get_activity,
-)
-from app.db.seeds.runner import seed_development
-from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
-from app.models.domain import DataSource, IngestionJob, Run, Workspace
+from app.api.endpoints.activity import get_activity
+from app.models.domain import AnalysisRun, Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 
-BUSY_DAY = datetime(2026, 5, 14, tzinfo=timezone.utc)
-QUIET_DAY = BUSY_DAY + timedelta(days=1)
-BUSY_DAY_RUNS = 205
-BUSY_DAY_JOBS = 203
-# A different figure for the neighbouring workspace, so a leak shows as a wrong number.
-COMPANY_BUSY_RUNS = 17
+LOAD_START = datetime(2026, 5, 14, 9, 0, tzinfo=timezone.utc)
+SANDBOX_ID = uuid4()
+OTHER_ID = uuid4()
 
 
 def _actor(workspace_id: UUID, slug: str) -> Principal:
@@ -42,181 +32,154 @@ def _actor(workspace_id: UUID, slug: str) -> Principal:
     )
 
 
-def test_default_window_ends_on_now_and_starts_at_midnight():
-    until = datetime(2026, 8, 24, 17, 30, tzinfo=timezone.utc)
-    since, resolved_until = _resolve_window(None, until)
-
-    assert resolved_until == until
-    assert since == datetime(2026, 8, 11, tzinfo=timezone.utc)
-
-
-def test_offsetless_bounds_are_read_as_utc():
-    since, until = _resolve_window(
-        datetime(2026, 8, 10, 6, 0),
-        datetime(2026, 8, 12, 6, 0),
+def _analysis(workspace_id: UUID, created_at: datetime, run_id: UUID | None = None) -> AnalysisRun:
+    return AnalysisRun(
+        id=uuid4(),
+        workspace_id=workspace_id,
+        run_id=run_id,
+        analysis_type="kinetics",
+        method_version="1",
+        status="completed",
+        created_at=created_at,
     )
 
-    assert since == datetime(2026, 8, 10, 6, 0, tzinfo=timezone.utc)
-    assert until == datetime(2026, 8, 12, 6, 0, tzinfo=timezone.utc)
 
-
-def test_offset_bounds_are_converted_rather_than_relabelled():
-    since, _ = _resolve_window(
-        datetime(2026, 8, 10, 1, 0, tzinfo=timezone(timedelta(hours=2))),
-        datetime(2026, 8, 12, tzinfo=timezone.utc),
-    )
-
-    # 01:00+02:00 is the previous UTC day, and the buckets are UTC days.
-    assert since == datetime(2026, 8, 9, 23, 0, tzinfo=timezone.utc)
-
-
-def test_inverted_window_is_rejected():
-    with pytest.raises(HTTPException) as error:
-        _resolve_window(
-            datetime(2026, 8, 12, tzinfo=timezone.utc),
-            datetime(2026, 8, 10, tzinfo=timezone.utc),
-        )
-
-    assert error.value.status_code == 422
-
-
-def test_window_wider_than_the_cap_is_rejected():
-    until = datetime(2026, 8, 24, tzinfo=timezone.utc)
-    since = until - timedelta(days=MAX_ACTIVITY_WINDOW_DAYS)
-
-    with pytest.raises(HTTPException) as error:
-        _resolve_window(since, until)
-
-    assert error.value.status_code == 422
-    assert _resolve_window(since + timedelta(days=1), until)[1] == until
-
-
-def _seed_activity_rows(database_url: str) -> None:
-    """Two workspaces, one busy day each, both larger than a single API page."""
-    engine = create_engine(database_url)
+@pytest.fixture
+def db(guarded_database):
+    engine = create_engine(guarded_database.database_url)
     try:
-        with Session(engine) as db:
-            seed_development(db)
-            for workspace_id, prefix, busy_runs in (
-                (DEVELOPMENT_SANDBOX_ID, "Sandbox", BUSY_DAY_RUNS),
-                (COMPANY_HISTORY_ID, "Company", COMPANY_BUSY_RUNS),
-            ):
-                assert db.get(Workspace, workspace_id) is not None
-                runs = [
-                    Run(
-                        id=uuid4(),
-                        workspace_id=workspace_id,
-                        name=f"{prefix} busy {index}",
-                        status="completed",
-                        created_at=BUSY_DAY + timedelta(minutes=index),
-                    )
-                    for index in range(busy_runs)
-                ]
-                runs.append(
-                    Run(
-                        id=uuid4(),
-                        workspace_id=workspace_id,
-                        name=f"{prefix} quiet",
-                        status="completed",
-                        created_at=QUIET_DAY + timedelta(hours=1),
-                    )
-                )
-                runs.append(
-                    Run(
-                        id=uuid4(),
-                        workspace_id=workspace_id,
-                        name=f"{prefix} archived",
-                        status="archived",
-                        created_at=BUSY_DAY + timedelta(hours=2),
-                    )
-                )
-                db.add_all(runs)
-                db.flush()
-
-                source = DataSource(
-                    id=uuid4(),
-                    workspace_id=workspace_id,
-                    run_id=runs[0].id,
-                    source_type="csv_upload",
-                    source_name=f"{prefix}.csv",
-                )
-                db.add(source)
-                db.flush()
-                db.add_all(
-                    IngestionJob(
-                        id=uuid4(),
-                        data_source_id=source.id,
-                        status="completed",
-                        completed_at=BUSY_DAY + timedelta(minutes=index),
-                        created_at=BUSY_DAY + timedelta(minutes=index),
-                    )
-                    for index in range(BUSY_DAY_JOBS)
-                )
-            db.commit()
+        with Session(engine) as session:
+            session.add_all([
+                Workspace(id=SANDBOX_ID, slug=str(SANDBOX_ID), name="Activity fixture"),
+                Workspace(id=OTHER_ID, slug=str(OTHER_ID), name="Other activity fixture"),
+            ])
+            session.flush()
+            yield session
+            session.rollback()
     finally:
         engine.dispose()
 
 
 @pytest.mark.integration
-def test_activity_counts_a_whole_day_server_side_and_stays_workspace_local(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    _seed_activity_rows(guarded_database.database_url)
+def test_a_bulk_load_is_one_event_and_single_rows_keep_their_run(db: Session):
+    late_run_id = uuid4()
+    db.add_all(
+        Run(
+            id=uuid4(),
+            workspace_id=SANDBOX_ID,
+            name=f"corpus {index}",
+            status="completed",
+            created_at=LOAD_START + timedelta(seconds=10 * index),
+        )
+        for index in range(180)
+    )
+    db.add_all([
+        Run(
+            id=late_run_id,
+            workspace_id=SANDBOX_ID,
+            name="Late run",
+            status="completed",
+            created_at=LOAD_START + timedelta(hours=2),
+        ),
+        Run(
+            id=uuid4(),
+            workspace_id=SANDBOX_ID,
+            name="Archived run",
+            status="archived",
+            created_at=LOAD_START + timedelta(hours=3),
+        ),
+        Run(
+            id=uuid4(),
+            workspace_id=OTHER_ID,
+            name="Other workspace run",
+            status="completed",
+            created_at=LOAD_START + timedelta(hours=6),
+        ),
+    ])
+    db.flush()
+    db.add_all([
+        _analysis(SANDBOX_ID, LOAD_START + timedelta(hours=1)),
+        _analysis(SANDBOX_ID, LOAD_START + timedelta(hours=1, minutes=5)),
+        _analysis(SANDBOX_ID, LOAD_START + timedelta(hours=5), late_run_id),
+    ])
+    db.flush()
 
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            response = get_activity(
-                request=MagicMock(spec=Request),
-                since=BUSY_DAY,
-                until=QUIET_DAY + timedelta(hours=23),
-                actor=_actor(DEVELOPMENT_SANDBOX_ID, "development-sandbox"),
-                db=db,
-            )
+    response = get_activity(
+        request=MagicMock(spec=Request),
+        limit=6,
+        actor=_actor(SANDBOX_ID, "sandbox"),
+        db=db,
+    )
 
-            assert [day.day.isoformat() for day in response.days] == [
-                BUSY_DAY.date().isoformat(),
-                QUIET_DAY.date().isoformat(),
-            ]
-            assert response.days[0].runs == BUSY_DAY_RUNS
-            assert response.days[0].ingestions == BUSY_DAY_JOBS
-            assert response.days[1].runs == 1
-            assert response.days[1].ingestions == 0
+    assert [
+        (event.kind, event.count, event.latest_at, event.earliest_at, event.run_id, event.label)
+        for event in response.events
+    ] == [
+        (
+            "analyses", 1,
+            datetime(2026, 5, 14, 14, 0, tzinfo=timezone.utc),
+            datetime(2026, 5, 14, 14, 0, tzinfo=timezone.utc),
+            str(late_run_id), "kinetics",
+        ),
+        (
+            "runs", 1,
+            datetime(2026, 5, 14, 11, 0, tzinfo=timezone.utc),
+            datetime(2026, 5, 14, 11, 0, tzinfo=timezone.utc),
+            str(late_run_id), "Late run",
+        ),
+        (
+            "analyses", 2,
+            datetime(2026, 5, 14, 10, 5, tzinfo=timezone.utc),
+            datetime(2026, 5, 14, 10, 0, tzinfo=timezone.utc),
+            None, None,
+        ),
+        (
+            "runs", 180,
+            datetime(2026, 5, 14, 9, 29, 50, tzinfo=timezone.utc),
+            datetime(2026, 5, 14, 9, 0, tzinfo=timezone.utc),
+            None, None,
+        ),
+    ]
 
-            empty = get_activity(
-                request=MagicMock(spec=Request),
-                since=BUSY_DAY - timedelta(days=3),
-                until=BUSY_DAY - timedelta(days=1),
-                actor=_actor(DEVELOPMENT_SANDBOX_ID, "development-sandbox"),
-                db=db,
-            )
-            assert [(day.runs, day.ingestions) for day in empty.days] == [(0, 0)] * 3
+    newest_two = get_activity(
+        request=MagicMock(spec=Request),
+        limit=2,
+        actor=_actor(SANDBOX_ID, "sandbox"),
+        db=db,
+    )
+    assert [(event.kind, event.label) for event in newest_two.events] == [
+        ("analyses", "kinetics"),
+        ("runs", "Late run"),
+    ]
 
-            company = get_activity(
-                request=MagicMock(spec=Request),
-                since=BUSY_DAY,
-                until=QUIET_DAY + timedelta(hours=23),
-                actor=_actor(COMPANY_HISTORY_ID, "company-history"),
-                db=db,
-            )
-            assert company.days[0].runs == COMPANY_BUSY_RUNS
 
-            db.execute(text("SET TIME ZONE 'America/Los_Angeles'"))
-            shifted = get_activity(
-                request=MagicMock(spec=Request),
-                since=BUSY_DAY,
-                until=QUIET_DAY + timedelta(hours=23),
-                actor=_actor(DEVELOPMENT_SANDBOX_ID, "development-sandbox"),
-                db=db,
-            )
-            assert [day.day.isoformat() for day in shifted.days] == [
-                BUSY_DAY.date().isoformat(),
-                QUIET_DAY.date().isoformat(),
-            ]
-            assert shifted.days[0].runs == BUSY_DAY_RUNS
-            assert shifted.days[0].ingestions == BUSY_DAY_JOBS
-            assert shifted.days[1].runs == 1
-    finally:
-        engine.dispose()
+@pytest.mark.integration
+def test_runs_an_hour_apart_across_the_autumn_clock_change_are_two_events(db: Session):
+    # 01:30 PDT and 01:30 PST on 1 Nov 2026 share a wall-clock time but are an hour apart.
+    db.execute(text("SET TIME ZONE 'America/Los_Angeles'"))
+    db.add_all([
+        Run(
+            id=uuid4(),
+            workspace_id=SANDBOX_ID,
+            name=name,
+            status="completed",
+            created_at=created_at,
+        )
+        for name, created_at in [
+            ("Before the change", datetime(2026, 11, 1, 8, 30, tzinfo=timezone.utc)),
+            ("After the change", datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc)),
+        ]
+    ])
+    db.flush()
+
+    response = get_activity(
+        request=MagicMock(spec=Request),
+        limit=6,
+        actor=_actor(SANDBOX_ID, "sandbox"),
+        db=db,
+    )
+
+    assert [(event.label, event.count, event.latest_at) for event in response.events] == [
+        ("After the change", 1, datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc)),
+        ("Before the change", 1, datetime(2026, 11, 1, 8, 30, tzinfo=timezone.utc)),
+    ]

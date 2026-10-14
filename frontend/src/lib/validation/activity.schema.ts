@@ -1,19 +1,17 @@
 import { z } from 'zod';
 
-const UtcDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected a YYYY-MM-DD UTC day');
-
-const ActivityDaySchema = z.object({
-  day: UtcDaySchema,
-  runs: z.number().int().nonnegative(),
-  ingestions: z.number().int().nonnegative(),
+const ActivityEventSchema = z.object({
+  kind: z.enum(['runs', 'analyses']),
+  count: z.number().int().positive(),
+  latest_at: z.string(),
+  earliest_at: z.string(),
+  run_id: z.string().min(1).nullable(),
+  label: z.string().nullable(),
 });
 
 export const ActivityResponseSchema = z.object({
-  since: z.string(),
-  until: z.string(),
-  // Dense and zero-filled: one row per UTC day between the bounds.
-  days: z.array(ActivityDaySchema),
+  events: z.array(ActivityEventSchema),
 });
 
-export type ActivityDay = z.infer<typeof ActivityDaySchema>;
+export type ActivityEvent = z.infer<typeof ActivityEventSchema>;
 export type ActivityResponse = z.infer<typeof ActivityResponseSchema>;

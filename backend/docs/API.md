@@ -157,7 +157,7 @@ frontend client.
 
 ### Ingestion
 
-`GET /api/ingestions` (workspace-wide, paginated, `since` and `status` filters),
+`GET /api/ingestions` (workspace-wide, paginated, `since` and repeatable `status` filters),
 `GET /api/runs/{run_id}/ingestions`, `GET /api/ingestions/{job_id}` (per-step timings and
 counts, attempt and last-error fields), `POST /api/ingestions/{job_id}/retry`, and
 `POST /api/ingestions/{data_source_id}/reprocess`. Reprocessing creates a new job and new
@@ -169,7 +169,7 @@ Lease, retry and replay rules: `docs/contracts/ingestion-worker.md`.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| `GET` | `/api/runs`, `/api/runs/facets`, `/api/runs/summary` | List with filters and pagination; facet counts; per-run quality counts, headline trend and metric columns for one page of runs |
+| `GET` | `/api/runs`, `/api/runs/facets`, `/api/runs/summary` | List with filters and pagination (`flagged=true` keeps runs with a `suspect` or `bad` measurement); facet counts; per-run quality counts, headline trend and metric columns for one page of runs |
 | `POST` | `/api/runs/compare` | Sparse multi-run comparison, `docs/contracts/run-comparison.md` |
 | `GET` | `/api/runs/{run_id}` | Detail |
 | `PATCH` | `/api/runs/{run_id}` | Scientist: `name`, `description`, `status` (`draft`, `running`, `completed`; never `archived`) |
@@ -301,10 +301,11 @@ comparison never read derived metrics.
 
 ### Activity
 
-`GET /api/activity?since=&until=` returns `{since, until, days: [{day, runs, ingestions}]}`,
-one zero-filled row per UTC day, `since` defaulting to 14 days back and a window over 366
-days `422`. Counts come from `GROUP BY` queries, not from a page of rows; archived runs are
-excluded.
+`GET /api/activity?limit=` (1–20, default 6) returns `{events: [{kind, count, latest_at,
+earliest_at, run_id, label}]}`, newest first. `kind` is `runs` (runs created; archived runs
+excluded) or `analyses` (analysis runs). Rows of one kind created at most five minutes after
+the previous one form one event, so a bulk load is one event with its full `count`; an event
+of one row carries its `run_id` and a `label` (the run name or the analysis type).
 
 ### Settings, audit, docs
 

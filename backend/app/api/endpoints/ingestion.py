@@ -254,7 +254,7 @@ def list_ingestions(
     limit: int = Query(20, ge=1, le=200),
     offset: int = Query(0, ge=0),
     since: datetime | None = Query(None),
-    status: str | None = Query(None),
+    status: list[str] | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
@@ -276,8 +276,8 @@ def list_ingestions(
     )
     if since is not None:
         query = query.filter(IngestionJob.created_at >= since)
-    if status is not None:
-        query = query.filter(IngestionJob.status == status)
+    if status:
+        query = query.filter(IngestionJob.status.in_(status))
 
     total = query.count()
     rows = (

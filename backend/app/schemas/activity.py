@@ -1,21 +1,23 @@
-"""Pydantic schemas for workspace activity aggregates."""
+"""Pydantic schemas for recent workspace activity."""
 
-from datetime import date, datetime
+from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 
-class ActivityDay(BaseModel):
-    """Runs created and ingestion jobs started on one UTC calendar day."""
+class ActivityEvent(BaseModel):
+    """Runs added or analyses run in one burst; a single row carries its run and label."""
 
-    day: date
-    runs: int = Field(ge=0)
-    ingestions: int = Field(ge=0)
+    kind: Literal["runs", "analyses"]
+    count: int = Field(ge=1)
+    latest_at: datetime
+    earliest_at: datetime
+    run_id: str | None
+    label: str | None
 
 
 class ActivityResponse(BaseModel):
-    """Dense per-day counts covering the whole requested window."""
+    """Newest events first."""
 
-    since: datetime
-    until: datetime
-    days: list[ActivityDay]
+    events: list[ActivityEvent]
