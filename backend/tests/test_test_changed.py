@@ -345,9 +345,14 @@ def test_a_backend_change_skips_the_frontend_static_checks():
     assert "ci-frontend-static" not in lanes
 
 
-@pytest.mark.parametrize("path", ["backend/uv.lock", "backend/pyproject.toml", "frontend/bun.lock", "frontend/package.json"])
-def test_a_dependency_change_audits_dependencies_in_the_gate(path):
+@pytest.mark.parametrize("path", ["backend/uv.lock", "backend/pyproject.toml"])
+def test_a_backend_dependency_change_audits_dependencies_in_the_gate(path):
     assert "ci-security" in test_changed.gate_plan([path], GRAPH, FRONTEND_GRAPH)[0]
+
+
+@pytest.mark.parametrize("path", ["frontend/bun.lock", "frontend/package.json"])
+def test_a_frontend_dependency_change_skips_the_backend_audit(path):
+    assert "ci-security" not in test_changed.gate_plan([path], GRAPH, FRONTEND_GRAPH)[0]
 
 
 def test_an_ordinary_change_does_not_audit_dependencies():

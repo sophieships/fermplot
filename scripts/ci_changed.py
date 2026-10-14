@@ -64,8 +64,6 @@ def is_inert(path: str) -> bool:
 DEPENDENCY_FILES = (
     "backend/pyproject.toml",
     "backend/uv.lock",
-    "frontend/package.json",
-    "frontend/bun.lock",
 )
 SCIENTIFIC_INPUTS = (
     "backend/app/core/calculations.py",

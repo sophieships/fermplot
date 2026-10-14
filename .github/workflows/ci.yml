@@ -89,9 +89,9 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
 
-      # The audit runs where a pull request changes what is installed, and weekly in
+      # The backend audit runs where a pull request changes what is installed, and weekly in
       # dependency-audit.yml, so a newly published advisory never reddens unrelated work.
-      - name: Check for dependency changes
+      - name: Check for backend dependency changes
         id: dependencies
         if: steps.live.outputs.active == 'true'
         env:
@@ -235,7 +235,7 @@ jobs:
       # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed path
       # would let concurrent backend jobs audit each other's export.
       # !cancelled(): a failed install or ruff check must not skip the audit.
-      - name: Dependency audit
+      - name: Backend dependency audit
         id: audit
         background: true
         if: ${{ !cancelled() && needs.detect-changes.outputs.dependencies == 'true' }}
@@ -365,7 +365,7 @@ jobs:
           retention-days: 1
 
       # A wait step always runs, so a failing test cannot hide a vulnerable dependency.
-      - name: Wait for the dependency audit
+      - name: Wait for the backend dependency audit
         wait: audit
 
   frontend:

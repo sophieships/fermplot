@@ -99,10 +99,12 @@ scripts), which runs every lane. Other root scripts run the lane holding their t
 and paths no lane reads (agent configuration, prose outside `backend/docs/`, `infra/`,
 untested operations scripts) run none. When the diff can change a scientific result,
 full execution selects the backend lane, whose integration run executes the scientific
-profile and verifies it complete. The dependency audit runs on pull requests that change
-a dependency file and weekly on main (`.github/workflows/dependency-audit.yml`), never
-on other runs. The synthetic-data tests run on pull requests that change them and
-nightly (`.github/workflows/synth-tests.yml`). The containment jobs run on pushes to main and manual dispatch.
+profile and verifies it complete. The backend dependency audit runs on pull requests
+that change `backend/pyproject.toml` or `backend/uv.lock`, and weekly on main
+(`.github/workflows/dependency-audit.yml`), never on other runs. The synthetic-data
+tests run on pull requests that change them and nightly
+(`.github/workflows/synth-tests.yml`). The containment jobs run on pushes to main and
+manual dispatch.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every manual dispatch runs every lane. The
