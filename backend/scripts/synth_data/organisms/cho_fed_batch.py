@@ -285,7 +285,7 @@ class ChoFamily:
             self.next_glucose_h = self.feed_start_h
         if state.time_h < self.next_bolus_h - 1e-9 or self.next_bolus_h > _last_bolus_h(
             ctx.recipe.duration_h, self.bolus_interval_h
-        ):
+        ) + 1e-9:
             # Glucose is trimmed three times a day even though nutrients go in once.
             if state.time_h >= self.next_glucose_h - 1e-9:
                 self.next_glucose_h += GLUCOSE_TRIM_INTERVAL_H

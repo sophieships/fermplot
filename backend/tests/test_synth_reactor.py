@@ -237,3 +237,20 @@ def test_enriched_do_spike_at_substrate_exhaustion_ends_within_fifteen_minutes(
     rows = get_simulator(model_key)(recipe).rows
     assert max(row["Inlet O2 Fraction"] for row in rows) > 0.28
     assert _longest_do_excursion_h(rows, above_percent=105.0) < 0.25
+
+
+def test_cho_bolus_due_exactly_half_an_interval_before_harvest_goes_in():
+    from scripts.synth_data.organisms.cho_fed_batch import DEFAULTS, FEED, ChoFamily
+
+    # 116.2 h is exactly 12 h before a 128.2 h harvest, but 128.2 - 24 / 2 rounds to
+    # 116.19999999999999 in floating point.
+    family = ChoFamily(DEFAULTS, 0.03, 20.0, 1.0, 92.2)
+    state = core.State(92.2, 1.0, {"glucose": 0.5}, 0.0, 1.2, 50.0, 36.5, 36.5, 7.0)
+    ctx = core.Context(
+        RunRecipe(duration_h=128.2), DEFAULTS, {"feed_pump_factor": 1.0}, 0.01, 1.0, 1.0
+    )
+    first = family.boluses(state, ctx)
+    state.time_h = 116.2
+    second = family.boluses(state, ctx)
+    assert FEED.name in first
+    assert FEED.name in second
