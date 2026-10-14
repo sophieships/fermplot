@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 from app.db.seeds.runner import seed_metrics
+from app.models.domain import MeasurementType
 
 
 class TestSeedMetrics:
@@ -143,3 +144,28 @@ class TestSeedMetrics:
         ]
         assert configured.quality_rules == [{"rule": "range", "params": {}, "severity": "error"}]
 
+    @patch("app.db.seeds.runner.get_metrics")
+    @patch("app.db.seeds.runner.click.echo")
+    def test_seed_metrics_keeps_configured_range_and_fills_unset_bound(
+        self, mock_echo, mock_get_metrics
+    ):
+        mock_get_metrics.return_value = [
+            {
+                "code": "temperature",
+                "name": "Temperature",
+                "valid_range_min": 10.0,
+                "valid_range_max": 40.0,
+            }
+        ]
+        existing = MeasurementType(
+            code="temperature", name="Old", valid_range_min=None, valid_range_max=55.0
+        )
+
+        mock_db = MagicMock()
+        mock_db.query.return_value.filter.return_value.first.return_value = existing
+
+        seed_metrics(mock_db, dry_run=False)
+
+        assert existing.name == "Temperature"
+        assert existing.valid_range_min == 10.0
+        assert existing.valid_range_max == 55.0
