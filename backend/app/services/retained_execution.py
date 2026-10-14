@@ -103,6 +103,7 @@ from app.services.scientific_methods import (
     RunEvaluationInput,
     Unresolved,
     evaluate,
+    version_digest,
 )
 
 
@@ -254,39 +255,8 @@ class _ChunkWriter:
         self.count = 0
 
 
-def _resolver_digest() -> str:
-    from importlib.metadata import version
-
-    paths = (
-        Path(__file__),
-        Path(__file__).with_name("retained_snapshot.py"),
-        Path(__file__).with_name("unit_conversion.py"),
-        Path(__file__).with_name("scientific_eligibility.py"),
-        Path(__file__).with_name("scientific_catalog.py"),
-        Path(__file__).with_name("catalogue_readiness.py"),
-        Path(__file__).with_name("scientific_rate_units.py"),
-        Path(__file__).with_name("pilot_catalogue_plans.py"),
-        Path(__file__).with_name("catalogue_json.py"),
-        Path(__file__).with_name("unit_resolution.py"),
-        Path(__file__).parent.parent / "models" / "core.py",
-        Path(__file__).parent.parent / "core" / "exact_ratio.py",
-        Path(__file__).parent.parent / "schemas" / "series.py",
-        Path(__file__).parent.parent / "schemas" / "catalogue_readiness.py",
-        Path(__file__).parent.parent / "schemas" / "retained_inputs.py",
-        Path(__file__).parent.parent / "schemas" / "common.py",
-    )
-    return hashlib.sha256(
-        b"\0".join(
-            [
-                *(path.read_bytes() for path in paths),
-                version("pydantic").encode(),
-                version("sqlalchemy").encode(),
-            ]
-        )
-    ).hexdigest()
-
-
-RESOLVER_IMPLEMENTATION_DIGEST = _resolver_digest()
+RESOLVER_VERSION = 1
+RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
 def _root_digest(context, chunks, sources) -> str:

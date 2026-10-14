@@ -72,6 +72,10 @@ study and revision names, and timestamp column defaults.
   head that keeps existing rows valid. Never edit `backend/alembic/baseline/`, a merged
   revision, or `alembic_version` on a durable database
   (`docs/pre-v0-1-migration-policy.md`).
+- Bump the version when a scientific-regression baseline changes: `EVALUATOR_VERSION`
+  (`services/scientific_methods.py`) for evaluation, `RESOLVER_VERSION`
+  (`services/retained_execution.py`) for input resolution. The version is what marks
+  stored results stale (`docs/contracts/scientific-specifications.md`).
 - `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are both required and never
   fall back to `DATABASE_URL`; the Makefile defaults both to the checkout's database on the compose test server.
   Never point them at a development or product database.

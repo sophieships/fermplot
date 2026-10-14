@@ -13,11 +13,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from fractions import Fraction
-from pathlib import Path
 from typing import Literal, Protocol, get_args
 from uuid import UUID
 
-from app.schemas import common, scientific_specs
 from app.schemas.scientific_specs import (
     EmptyParameters,
     EventSelection,
@@ -34,15 +32,17 @@ from app.schemas.scientific_specs import (
 
 EVALUATOR_VERSION = 1
 ORIGIN_SAMPLE_LIMIT = 8
-IMPLEMENTATION_DIGEST = hashlib.sha256(
-    b"\0".join(
-        (
-            Path(__file__).read_bytes(),
-            Path(scientific_specs.__file__).read_bytes(),
-            Path(common.__file__).read_bytes(),
-        )
-    )
-).hexdigest()
+
+
+def version_digest(component: str, version: int) -> str:
+    """Return the stored identity of a hand-bumped implementation version.
+
+    Job, pointer and manifest columns accept only 64 hex characters.
+    """
+    return hashlib.sha256(f"{component}:{version}".encode()).hexdigest()
+
+
+IMPLEMENTATION_DIGEST = version_digest("evaluator", EVALUATOR_VERSION)
 
 ObservationQuality = Literal["good", "suspect", "bad"]
 _QUALITIES = frozenset(get_args(ObservationQuality))

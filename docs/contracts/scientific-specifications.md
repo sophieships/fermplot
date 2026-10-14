@@ -167,3 +167,20 @@ n equals included; bounds are the included min/max and are null for n=0. Unavail
 fits retain consumed n/bounds and null R² with `fit_unavailable`; successful nonconstant
 fits have finite R² and null reason. Requested/resolved bounds remain in the separate
 retained window. Preview, durable execution and retained replay use this same reducer.
+
+## Hand-bumped implementation versions (2026-10-14)
+
+The evaluator `implementation_digest` is the SHA-256 of `evaluator:<EVALUATOR_VERSION>`
+(`services/scientific_methods.py`), and the resolver implementation digest is the SHA-256
+of `resolver:<RESOLVER_VERSION>` (`services/retained_execution.py`). Neither reads source
+files or installed dependency versions, so a comment edit or a dependency upgrade keeps
+stored results fresh and queued jobs runnable. A version is bumped by hand when
+evaluation or input-resolution semantics change; a changed scientific-regression
+baseline is the signal. An evaluator bump also widens the accepted `evaluator_version`
+in `schemas/retained_inputs.py` and `frontend/src/lib/validation/prepared-study.schema.ts`.
+
+Stored digests are opaque identities. Rows recorded before this amendment hold
+source-file digests, are not rewritten, and compare unequal to the version digests, so
+those results read as stale once and refresh through the existing path. Any digest unequal
+to the running one marks a result stale and refuses a queued job with
+`implementation_changed`, as before.
