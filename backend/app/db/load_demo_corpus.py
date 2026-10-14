@@ -3,7 +3,9 @@
 Operator entrypoint for :mod:`app.db.corpus.loader`; ``app.db.seed_demo_corpus
 --profile company-full`` calls it over ``ssh``. Requires an active target
 workspace and a seeded metric catalog. Re-running resumes from the
-``corpus_loads`` ledger; ``--dry-run`` validates without writing.
+``corpus_loads`` ledger; ``--dry-run`` validates without writing. ``--replace``
+loads a regenerated corpus over a different one through
+:mod:`app.db.corpus.replace`.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import TextIO
 from uuid import UUID
@@ -25,6 +28,7 @@ from app.db.corpus.loader import (
     load_corpus,
     read_manifest,
 )
+from app.db.corpus.replace import CorpusReplacementRefused, retire_for_replacement
 from app.db.corpus.workspace import resolve_workspace
 from app.models.domain import CorpusLoad, CorpusLoadItem, Workspace
 
@@ -207,6 +211,35 @@ def _progress_printer(
     return report
 
 
+def _validate_before_retiring(
+    db: Session,
+    manifest_path: Path,
+    workspace: Workspace,
+    actor: str,
+    timezone_name: str,
+    limit: int | None,
+) -> None:
+    """Check the manifest, its artifacts and the metric catalog before a workspace is retired.
+
+    Raises:
+        DemoCorpusLoadError: If the corpus could not load; nothing has been written.
+    """
+    try:
+        load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor=actor,
+            timezone_name=timezone_name,
+            dry_run=True,
+            limit=limit,
+        )
+    except MetricCatalogNotReadyError as exc:
+        raise DemoCorpusLoadError(f"{exc}\nRun `{METRIC_SEED_COMMAND}` first.") from None
+    except (ValueError, RuntimeError) as exc:
+        raise DemoCorpusLoadError(str(exc)) from None
+
+
 def load_demo_corpus(
     db: Session,
     *,
@@ -218,6 +251,9 @@ def load_demo_corpus(
     limit: int | None = None,
     progress_every: int = DEFAULT_PROGRESS_EVERY,
     stream: TextIO | None = None,
+    replace: bool = False,
+    retire_user_content: bool = False,
+    today: date | None = None,
 ) -> CorpusLoadSummary:
     """Print the inventory, then load or validate the corpus; the loader commits once per entry.
 
@@ -234,6 +270,30 @@ def load_demo_corpus(
         raise DemoCorpusLoadError("--actor must be a non-blank label.")
     workspace = _require_active_workspace(db, workspace_selector)
     inventory = build_inventory(db, manifest_path, workspace, limit=limit)
+    if replace:
+        if not dry_run:
+            _validate_before_retiring(db, manifest_path, workspace, actor, timezone_name, limit)
+        try:
+            retirement = retire_for_replacement(
+                db,
+                workspace,
+                corpus_name=inventory.corpus_name,
+                corpus_fingerprint=inventory.corpus_fingerprint,
+                actor=actor,
+                today=today or date.today(),
+                dry_run=dry_run,
+                retire_user_content=retire_user_content,
+            )
+        except CorpusReplacementRefused as exc:
+            raise DemoCorpusLoadError(str(exc)) from None
+        if retirement is not None:
+            print("Replacing the workspace's corpus:", file=out)
+            for line in retirement.lines():
+                print(f"  {line}", file=out)
+            print(file=out, flush=True)
+            if not dry_run:
+                workspace = _require_active_workspace(db, str(retirement.replacement_workspace_id))
+                inventory = build_inventory(db, manifest_path, workspace, limit=limit)
     verb = "Validating" if dry_run else ("Resuming" if inventory.is_resume else "Loading")
     print(f"{verb} demo corpus:", file=out)
     for line in inventory.lines():
@@ -310,6 +370,20 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="Validate the manifest, the artifacts, and the metric catalog; write nothing",
     )
+    parser.add_argument(
+        "--replace",
+        action="store_true",
+        help=(
+            "When the workspace holds this corpus with a different fingerprint, archive the "
+            "workspace as <slug>-retired-<date> and load into a fresh workspace that takes "
+            "its slug, name and members"
+        ),
+    )
+    parser.add_argument(
+        "--retire-user-content",
+        action="store_true",
+        help="With --replace, archive runs, boards and artifacts no corpus load created too",
+    )
     return parser.parse_args(argv)
 
 
@@ -335,6 +409,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             dry_run=args.dry_run,
             limit=args.limit,
             progress_every=args.progress_every,
+            replace=args.replace,
+            retire_user_content=args.retire_user_content,
         )
     except DemoCorpusLoadError as exc:
         db.rollback()

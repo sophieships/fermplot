@@ -429,7 +429,8 @@ def _initialize_load_ledger(
         )
     elif ledger.corpus_fingerprint != first["corpus_fingerprint"]:
         raise RuntimeError(
-            f"corpus {first['corpus_name']!r} already exists with a different fingerprint"
+            f"corpus {first['corpus_name']!r} already exists with a different fingerprint; "
+            "load_demo_corpus --replace loads it into a fresh workspace"
         )
     elif ledger.expected_run_count != first["expected_run_count"]:
         raise RuntimeError("existing corpus ledger has a different expected run count")
