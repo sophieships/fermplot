@@ -28,11 +28,12 @@ REVIEWED_AT = datetime(2026, 10, 14, 9, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture
-def engine(guarded_database):
+def engine(guarded_database, request):
     engine = create_engine(guarded_database.migration_database_url)
     with Session(engine) as db:
         seed_metrics(db)
-        targets = {"glucose": GRAMS_PER_LITRE, "od_600": None, "temperature": CELSIUS}
+        targets = getattr(request, "param", None) or {
+            "glucose": GRAMS_PER_LITRE, "od_600": None, "temperature": CELSIUS}
         metrics = db.scalars(select(MeasurementType)
                              .where(MeasurementType.code.in_(targets))).all()
         for metric in metrics:
@@ -153,3 +154,30 @@ def test_the_cli_without_apply_previews_and_rolls_back(engine, guarded_database,
     assert after["inverse_hour"] is None
     assert (after["units"], after["pins"], after["registrations"], after["active_plan"]) == (
         before["units"], {}, before["registrations"], before["active_plan"])
+
+
+@pytest.mark.parametrize("engine", [{"glucose": GRAMS_PER_LITRE, "temperature": CELSIUS}],
+                         indirect=True)
+def test_a_plan_without_biomass_metrics_pins_only_the_volumetric_rate(engine):
+    report = _apply(engine)
+
+    after = _state(engine)
+    assert report["rate_approvals"] == {"glucose": "linear"}
+    assert after["active_plan"]["rate_units"] == [
+        {"output_unit_id": GRAMS_PER_LITRE_HOUR, "numerator_unit_id": GRAMS_PER_LITRE}]
+    assert after["pins"] == {GRAMS_PER_LITRE_HOUR: GRAMS_PER_LITRE,
+                             str(after["inverse_hour"].id): None}
+
+
+def test_a_unit_whose_symbol_normalizes_to_1_per_hour_blocks_creation(engine):
+    with Session(engine) as db:
+        db.add(Unit(symbol=" 1/h ", name="padded per hour", unit_type="inverse_time"))
+        db.commit()
+    before = _state(engine)
+
+    with pytest.raises(rate_activation.RateActivationError, match="already claims"):
+        _apply(engine)
+
+    after = _state(engine)
+    assert (after["units"], after["pins"], after["registrations"]) == (
+        before["units"], {}, before["registrations"])

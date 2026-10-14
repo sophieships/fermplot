@@ -76,16 +76,16 @@ def _root_unit(db: Session, symbol: str) -> Unit:
 
 def _inverse_hour(db: Session, actor: str) -> tuple[Unit, bool]:
     """Return the 1/h root unit, creating and auditing it when absent."""
-    existing = db.scalar(select(Unit).where(Unit.symbol == INVERSE_HOUR))
-    if existing is not None:
-        if existing.base_unit_id is not None:
-            raise RateActivationError("The existing 1/h unit is not a root unit")
-        return existing, False
     key = symbol_lookup_key(INVERSE_HOUR)
-    claimed = [alias.alias for alias in db.scalars(select(UnitAlias))
+    units = [unit for unit in db.scalars(select(Unit)) if symbol_lookup_key(unit.symbol) == key]
+    aliases = [alias.alias for alias in db.scalars(select(UnitAlias))
                if symbol_lookup_key(alias.alias) == key]
-    if claimed:
-        raise RateActivationError(f"Unit alias {claimed[0]!r} already claims the 1/h symbol")
+    if aliases or len(units) > 1 or any(unit.symbol != INVERSE_HOUR for unit in units):
+        raise RateActivationError("Another unit or alias already claims the 1/h symbol")
+    if units:
+        if units[0].base_unit_id is not None:
+            raise RateActivationError("The existing 1/h unit is not a root unit")
+        return units[0], False
     unit = Unit(id=uuid4(), symbol=INVERSE_HOUR, name="per hour", unit_type="inverse_time")
     db.add(unit)
     db.flush()
@@ -99,7 +99,8 @@ def _inverse_hour(db: Session, actor: str) -> tuple[Unit, bool]:
 
 
 def _active_plan(db: Session) -> tuple[PilotCatalogueRegistration, PilotCataloguePlan]:
-    control = db.get(ActivePilotCataloguePlan, 1)
+    control = db.execute(select(ActivePilotCataloguePlan).where(ActivePilotCataloguePlan.id == 1)
+                         .with_for_update()).scalar_one_or_none()
     if control is None or control.registration_id is None:
         raise RateActivationError("No pilot plan is active; activate a reviewed plan first")
     registration = db.get(PilotCatalogueRegistration, control.registration_id)
@@ -136,8 +137,8 @@ def activate_rates(db: Session, *, actor: str, reviewer: str,
     """
     if not actor.strip() or not reviewer.strip():
         raise RateActivationError("An operator actor and a reviewer are required")
-    lock_rate_catalogue_write(db)
     previous, plan = _active_plan(db)
+    lock_rate_catalogue_write(db)
     fingerprints_before = unit_evidence_fingerprints(db)
     stale_before = stale_normalized_count(db)
     concentration = _root_unit(db, CONCENTRATION)
@@ -174,15 +175,16 @@ def activate_rates(db: Session, *, actor: str, reviewer: str,
             approval = approval.model_copy(update={"rate_approvals": [rate]})
             approved[code] = rate.fit
         approvals.append(approval)
+    outputs = {rate.output_unit_id for approval in approvals
+               for rate in approval.rate_approvals or ()}
     new_plan = PilotCataloguePlan(
         schema_version=1,
         expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
-        reviewer=reviewer, reviewed_at=reviewed_at, metrics=approvals, rate_units=pins,
+        reviewer=reviewer, reviewed_at=reviewed_at, metrics=approvals,
+        rate_units=[pin for pin in pins if pin.output_unit_id in outputs],
     )
-    control = db.execute(select(ActivePilotCataloguePlan)
-                         .where(ActivePilotCataloguePlan.id == 1).with_for_update()).scalar_one()
-    if control.registration_id != previous.id:
-        raise RateActivationError("The active plan changed during activation; run it again")
+    if not approved:
+        raise RateActivationError("The active plan approves none of the reviewed rate metrics")
     registration, report = register_pilot_plan(db, plan=new_plan, operator=actor, activate=True)
 
     return {
