@@ -68,3 +68,23 @@ reports `metric_unavailable` or `canonical_target_mismatch` otherwise. Keep the 
 other approvals, set `reviewer` and `reviewed_at` for this review, validate, then
 register and activate it with the commands above. Activation replaces the previously
 active registration.
+
+## Activating rate results
+
+`rate:v1` responses need a reviewed rate-unit pin and a rate approval in the active plan.
+`python -m app.db.rate_activation --actor "Operator" --reviewer "Reviewer"` stages all of it
+in one transaction and prints a report; it commits only with `--apply`:
+
+- creates the root unit `1/h` when absent (audited);
+- pins `g/L/h` as the slope of `g/L` per native hour and `1/h` as a log-linear slope per
+  native hour, through the guarded relation writer;
+- registers and activates a copy of the active plan that adds linear `g/L` to `g/L/h`
+  approvals for product_concentration, penicillin_conc, glucose, glycerol_conc,
+  lactose_conc and methanol_conc, and log-linear to `1/h` approvals for dry_cell_weight,
+  viable_cell_density and od_600. The rationales record that fed-batch rates are apparent
+  rates (dC/dt includes feed dilution) and that a log fit holds only over the exponential
+  window with positive values.
+
+It refuses when no plan is active, when the active plan already carries rate approvals,
+when a linear metric is approved at a unit other than `g/L`, or when any metric's unit
+evidence fingerprint would change. Earlier registrations and stored values are kept.

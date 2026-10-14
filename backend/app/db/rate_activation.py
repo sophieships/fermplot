@@ -155,6 +155,13 @@ def activate_rates(db: Session, *, actor: str, reviewer: str,
                           rationale=PIN_RATIONALE[symbols[pin.output_unit_id]])
             pinned.append(symbols[pin.output_unit_id])
 
+    fingerprints_after = unit_evidence_fingerprints(db)
+    changed = sorted(metric_id for metric_id, digest in fingerprints_before.items()
+                     if fingerprints_after.get(metric_id) != digest)
+    if changed:
+        raise RateActivationError(f"Unit evidence would go stale for metrics {changed}")
+    stale_after = stale_normalized_count(db)
+
     metrics, units, aliases = load_bounded_catalogue(db)
     codes = {metric.id: metric.code for metric in metrics}
     approved: dict[str, str] = {}
@@ -172,13 +179,12 @@ def activate_rates(db: Session, *, actor: str, reviewer: str,
         expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
         reviewer=reviewer, reviewed_at=reviewed_at, metrics=approvals, rate_units=pins,
     )
+    control = db.execute(select(ActivePilotCataloguePlan)
+                         .where(ActivePilotCataloguePlan.id == 1).with_for_update()).scalar_one()
+    if control.registration_id != previous.id:
+        raise RateActivationError("The active plan changed during activation; run it again")
     registration, report = register_pilot_plan(db, plan=new_plan, operator=actor, activate=True)
 
-    fingerprints_after = unit_evidence_fingerprints(db)
-    changed = sorted(metric_id for metric_id, digest in fingerprints_before.items()
-                     if fingerprints_after.get(metric_id) != digest)
-    if changed:
-        raise RateActivationError(f"Unit evidence would go stale for metrics {changed}")
     return {
         "inverse_hour_unit_id": str(inverse_hour.id),
         "inverse_hour_created": created,
@@ -192,7 +198,7 @@ def activate_rates(db: Session, *, actor: str, reviewer: str,
         "plan_digest": report["plan_digest"],
         "approved_metric_count": len(report["approved_metric_ids"]),
         "stale_normalized_before": stale_before,
-        "stale_normalized_after": stale_normalized_count(db),
+        "stale_normalized_after": stale_after,
     }
 
 
@@ -209,8 +215,8 @@ def main() -> int:
     engine = create_engine(database_url)
     try:
         with Session(engine) as db:
-            with transaction_budget(db.connection(), timeout_ms=120_000,
-                                    statement_timeout_ms=60_000, lock_timeout_ms=2_000):
+            with transaction_budget(db.connection(), timeout_ms=900_000,
+                                    statement_timeout_ms=300_000, lock_timeout_ms=2_000):
                 report = activate_rates(db, actor=args.actor, reviewer=args.reviewer,
                                         reviewed_at=datetime.now(timezone.utc))
                 if args.apply:
