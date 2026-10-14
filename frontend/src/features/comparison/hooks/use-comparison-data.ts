@@ -65,8 +65,8 @@ export function useComparisonData(
   const generationRef = useRef(0);
   const observedRef = useRef(new Map<string, DataRevision>());
   const pendingSnapshotRef = useRef(params.snapshot);
-  // Set when a fallback hands the alignment back to the URL: the load that change triggers keeps the notice.
-  const keepNoticeRef = useRef(false);
+  // The request a fallback handed back to the URL: the load of exactly that request keeps the notice.
+  const keepNoticeForRef = useRef<string | null>(null);
   const onFallbackRef = useRef(onAlignmentFallback);
   onFallbackRef.current = onAlignmentFallback;
 
@@ -98,8 +98,8 @@ export function useComparisonData(
     const pinned = pendingSnapshotRef.current;
     pendingSnapshotRef.current = undefined;
     setError(null);
-    if (keepNoticeRef.current) keepNoticeRef.current = false;
-    else setFallbackNotice(null);
+    if (keepNoticeForRef.current !== `${runKey}|${metricKey}|${alignment}`) setFallbackNotice(null);
+    keepNoticeForRef.current = null;
     setLoading(true);
 
     try {
@@ -161,7 +161,7 @@ export function useComparisonData(
         response = await fetchFor('inoculation');
         if (superseded()) return;
         setFallbackNotice(clockNotice);
-        keepNoticeRef.current = true;
+        keepNoticeForRef.current = `${runKey}|${metricKey}|inoculation`;
         onFallbackRef.current('inoculation');
       }
       // Inputs older than a revision already seen mean a newer load is under way; keep the chart it will replace.

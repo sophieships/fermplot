@@ -345,6 +345,30 @@ describe('the clock-time fallback', () => {
     );
   });
 
+  it('clears the notice when other runs are loaded before the fallback reload', async () => {
+    vi.mocked(runsAPI.compare)
+      .mockResolvedValueOnce(
+        clockResponse({
+          [RUN_A]: ['2026-01-10T00:00:00Z', '2026-01-12T00:00:00Z'],
+          [RUN_B]: ['2026-01-28T00:00:00Z', '2026-01-30T00:00:00Z'],
+        }) as never
+      )
+      .mockResolvedValue(response() as never);
+
+    const { result, rerender } = renderHook(
+      ({ runIds, alignment }: { runIds: string[]; alignment: CompareAlignment }) =>
+        useComparisonData({ runIds, metrics: ['ph'], alignment }, vi.fn()),
+      { initialProps: { runIds: [RUN_A, RUN_B], alignment: 'clock' } }
+    );
+    await waitFor(() => expect(result.current.fallbackNotice).not.toBeNull());
+
+    rerender({ runIds: [RUN_A], alignment: 'clock' });
+
+    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(3), { timeout: 3000 });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.fallbackNotice).toBeNull();
+  });
+
   it('leaves a clock response that plots alone', async () => {
     const onFallback = vi.fn();
     vi.mocked(runsAPI.compare).mockResolvedValue(
