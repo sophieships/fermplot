@@ -206,16 +206,14 @@ function ItemControls({ item, items, index, disabled, callbacks, registerControl
   );
 }
 
-/**
- * A document board reads as one column of text and figures: the evidence, then its
- * caption, with status, citations and arrangement controls folded under "Item options".
- */
 function DocumentItem(props: ItemProps) {
   const { item, index, result } = props;
   const narrative = item.kind === NARRATIVE_KIND;
   return (
     <article aria-label={`Board item ${index + 1}: ${item.title}`} className="space-y-3">
-      {narrative ? null : (
+      {narrative ? (
+        <h3 className="sr-only">{item.title}</h3>
+      ) : (
         <h3 className="font-medium">
           <Link href={`/artifacts/${item.artifactId}`} className="hover:underline">
             {item.title}
@@ -229,7 +227,14 @@ function DocumentItem(props: ItemProps) {
         <div className="mt-3 space-y-3 border-l-2 pl-4">
           <ItemBadges item={item} />
           <ItemCitations {...props} />
-          {narrative ? <CaptionField {...props} /> : null}
+          {narrative ? (
+            <>
+              <Link href={`/artifacts/${item.artifactId}`} className="block hover:underline">
+                Open {item.title}
+              </Link>
+              <CaptionField {...props} />
+            </>
+          ) : null}
           <ItemControls {...props} />
         </div>
       </details>

@@ -57,6 +57,14 @@ describe('Markdown source read as narrative blocks', () => {
     ]);
   });
 
+  it('reads headings and list items indented up to three spaces, and drops closing hashes', () => {
+    expect(read('   ## Results ##\n\n  - one\n 2. two')).toEqual([
+      { type: 'heading', level: 2, content: [text('Results')] },
+      { type: 'list', ordered: false, items: [[text('one')]] },
+      { type: 'list', ordered: true, items: [[text('two')]] },
+    ]);
+  });
+
   it('continues a list item with a plain line and splits lists at a blank line', () => {
     expect(read('- first\n  wrapped\n- second\n\n- apart')).toEqual([
       {
@@ -104,6 +112,10 @@ describe('the title of text written without one', () => {
     expect(narrativeTitle(read(long))).toBe(
       'word word word word word word word word word word word word word word word word…'
     );
+  });
+
+  it('shortens between characters, never inside an emoji', () => {
+    expect(narrativeTitle(read(`${'a'.repeat(78)}😀tail`))).toBe(`${'a'.repeat(78)}😀…`);
   });
 
   it('is the first list item of a narrative that opens with a list', () => {

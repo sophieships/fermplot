@@ -167,6 +167,8 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const template = board.template ? templateTitle(board.template.key) : null;
   const archived = board.state === 'archived';
   const dirty = saved !== null && draftChanged(saved, draft);
+  const composing = writing && !archived;
+  const pending = dirty || composing;
   const full = items.length >= BOARD_ITEM_LIMIT;
   const publishable = draft.mode === 'document';
   const notes = [
@@ -176,6 +178,13 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           publishable
             ? 'Save or cancel the changes before publishing or archiving.'
             : 'Save or cancel the changes before archiving.',
+        ]
+      : []),
+    ...(composing
+      ? [
+          publishable
+            ? 'Add or discard the text before publishing or archiving.'
+            : 'Add or discard the text before archiving.',
         ]
       : []),
   ];
@@ -213,7 +222,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                   disabled={
                     !publishable ||
                     archived ||
-                    dirty ||
+                    pending ||
                     moveOutOfDate ||
                     command.busy ||
                     etag === null
@@ -238,8 +247,8 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                   <AlertDialogTrigger asChild>
                     <Button
                       variant="outline"
-                      disabled={archived || dirty || etag === null || command.busy}
-                      aria-describedby={dirty ? notesId : undefined}
+                      disabled={archived || pending || etag === null || command.busy}
+                      aria-describedby={pending ? notesId : undefined}
                     >
                       Archive
                     </Button>
@@ -357,7 +366,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           </label>
         </div>
 
-        {items.length === 0 && !writing ? (
+        {items.length === 0 && !composing ? (
           <p className="text-muted-foreground text-sm">
             This board holds nothing yet. Add an artifact or text.
           </p>
@@ -403,21 +412,28 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 }}
               />
             ))}
-            {writing ? (
+            {composing ? (
               <div className={draft.mode === 'grid' ? 'lg:col-span-12' : undefined}>
                 <BoardTextCell
                   items={items}
                   onDiscard={() => setWriting(false)}
                   onComposed={(narrative) => {
                     setWriting(false);
-                    setItems([
-                      ...items,
-                      placedItem({
-                        ...narrative,
-                        kind: 'markdown:v1',
-                        itemKey: nextItemKey(items),
-                      }),
-                    ]);
+                    setDraft((current) =>
+                      current
+                        ? {
+                            ...current,
+                            items: [
+                              ...current.items,
+                              placedItem({
+                                ...narrative,
+                                kind: 'markdown:v1',
+                                itemKey: nextItemKey(current.items),
+                              }),
+                            ],
+                          }
+                        : current
+                    );
                   }}
                 />
               </div>

@@ -293,7 +293,6 @@ export function NarrativeBlocks({
   ));
 }
 
-/** `reading` leaves out the provenance facts, for evidence shown as a document figure. */
 export function ArtifactEvidence({
   rendering,
   render,

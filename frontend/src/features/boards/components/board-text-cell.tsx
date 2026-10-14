@@ -7,6 +7,7 @@ import { designSelectClass, designTextareaClass } from '@/features/experiments/l
 import { NarrativeBlocks } from '@/features/artifacts/components/artifact-evidence';
 import {
   buildArtifactSpec,
+  citedInOrder,
   citeEvidence,
   type CitedEvidence,
   markdownDraftBlocks,
@@ -16,7 +17,8 @@ import {
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
-import type { BoardCitationWrite } from '@/lib/validation/boards.schema';
+import { cn } from '@/lib/utils';
+import { BOARD_ITEM_LIMIT, type BoardCitationWrite } from '@/lib/validation/boards.schema';
 import { refusalMessage } from '../lib/board-display';
 import { type DraftItem, NARRATIVE_KIND, rebindCitations } from '../lib/board-document';
 
@@ -28,12 +30,8 @@ export interface ComposedNarrative {
 }
 
 const UNTITLED = 'Text';
+const FULL = `The board holds ${BOARD_ITEM_LIMIT} items, the most it can take. Remove one before adding text.`;
 
-/**
- * A Markdown cell written in place on the board. On "Add to board" the source is read into
- * markdown:v1 blocks and saved as a narrative artifact; the pins the board records are read
- * back from the saved narrative rather than assumed from the cell.
- */
 export function BoardTextCell({
   items,
   onComposed,
@@ -49,7 +47,12 @@ export function BoardTextCell({
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const editor = useRef<HTMLTextAreaElement | null>(null);
-  const caret = useRef<number | null>(null);
+  const [caret, setCaret] = useState<{ at: number } | null>(null);
+  const latestItems = useRef(items);
+
+  useEffect(() => {
+    latestItems.current = items;
+  }, [items]);
 
   const evidence = items
     .map((item, index) => ({ item, position: index + 1 }))
@@ -59,36 +62,36 @@ export function BoardTextCell({
     () => narrativeBlocks(markdownDraftBlocks(source), citations),
     [citations, source]
   );
+  const cited = useMemo(() => citedInOrder(blocks), [blocks]);
   const numbers = useMemo(
-    () => new Map(citations.map((citation, index) => [citation.materializationId, index + 1])),
-    [citations]
+    () => new Map(cited.map((materializationId, index) => [materializationId, index + 1])),
+    [cited]
   );
+  const titles = new Map(citations.map((citation) => [citation.materializationId, citation.title]));
 
   useEffect(() => {
     editor.current?.focus();
   }, []);
 
   useEffect(() => {
-    const at = caret.current;
-    if (at === null || !editor.current) return;
-    caret.current = null;
+    if (caret === null || !editor.current) return;
     editor.current.focus();
-    editor.current.setSelectionRange(at, at);
-  }, [source]);
+    editor.current.setSelectionRange(caret.at, caret.at);
+  }, [caret]);
 
   const insertCitation = (itemKey: string) => {
     const chosen = items.find((item) => item.itemKey === itemKey);
     if (!chosen) return;
-    const cited = citeEvidence(
+    const next = citeEvidence(
       citations,
       { materializationId: chosen.shownMaterializationId, title: chosen.title },
       ''
     );
     const start = editor.current?.selectionStart ?? source.length;
     const end = editor.current?.selectionEnd ?? source.length;
-    caret.current = start + cited.markup.length;
-    setCitations(cited.citations);
-    setSource(`${source.slice(0, start)}${cited.markup}${source.slice(end)}`);
+    setCaret({ at: start + next.markup.length });
+    setCitations(next.citations);
+    setSource(`${source.slice(0, start)}${next.markup}${source.slice(end)}`);
   };
 
   const save = useCallback(async () => {
@@ -106,6 +109,10 @@ export function BoardTextCell({
       setErrors(built.errors);
       return;
     }
+    if (latestItems.current.length >= BOARD_ITEM_LIMIT) {
+      setErrors([FULL]);
+      return;
+    }
     setErrors([]);
     setFailure(null);
     setSaving(true);
@@ -120,7 +127,11 @@ export function BoardTextCell({
         );
         return;
       }
-      const bound = rebindCitations(payload.data.citations, items, '');
+      if (latestItems.current.length >= BOARD_ITEM_LIMIT) {
+        setFailure(`The text was saved as an artifact, but it was not placed. ${FULL}`);
+        return;
+      }
+      const bound = rebindCitations(payload.data.citations, latestItems.current, '');
       if (!bound.rebound) {
         setFailure(bound.reason);
         return;
@@ -136,24 +147,25 @@ export function BoardTextCell({
     } finally {
       setSaving(false);
     }
-  }, [blocks, citations, items, onComposed, source]);
+  }, [blocks, citations, onComposed, source]);
 
   return (
     <section aria-label="New text" className="space-y-3">
       <textarea
         ref={editor}
         aria-label="Text"
-        className={`${designTextareaClass} min-h-40 font-mono text-sm`}
+        className={cn(designTextareaClass, 'min-h-40 font-mono')}
         placeholder="Markdown: # heading, - list, **bold**, *italic*"
         value={source}
+        readOnly={saving}
         onChange={(event) => setSource(event.target.value)}
       />
       <div className="flex flex-wrap items-center gap-2">
         <select
           aria-label="Insert citation"
-          className={`${designSelectClass} w-auto`}
+          className={cn(designSelectClass, 'w-auto')}
           value=""
-          disabled={evidence.length === 0}
+          disabled={saving || evidence.length === 0}
           title={evidence.length === 0 ? 'This board holds no evidence to cite yet' : undefined}
           onChange={(event) => insertCitation(event.target.value)}
         >
@@ -175,11 +187,11 @@ export function BoardTextCell({
       {blocks.length > 0 ? (
         <section aria-label="Preview" className="space-y-3 border-l-2 pl-4 text-sm leading-relaxed">
           <NarrativeBlocks blocks={blocks} numbers={numbers} />
-          {numbers.size > 0 ? (
+          {cited.length > 0 ? (
             <ol className="text-muted-foreground text-xs">
-              {citations.map((citation, index) => (
-                <li key={citation.materializationId}>
-                  [{index + 1}] {citation.title}
+              {cited.map((materializationId, index) => (
+                <li key={materializationId}>
+                  [{index + 1}] {titles.get(materializationId)}
                 </li>
               ))}
             </ol>

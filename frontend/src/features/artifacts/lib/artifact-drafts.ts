@@ -354,15 +354,21 @@ export function narrativeBlocks(
   }) as NarrativeBlock[];
 }
 
-const HEADING_LINE = /^(#{1,4})[ \t]+(\S.*)$/;
-const LIST_LINE = /^(?:([-*+])|[0-9]{1,9}[.)])[ \t]+(\S.*)$/;
+export function citedInOrder(blocks: readonly NarrativeBlock[]): string[] {
+  const cited = new Set<string>();
+  const visit = (nodes: readonly NarrativeInline[]) => {
+    for (const node of nodes) if (node.type === 'citation') cited.add(node.materialization_id);
+  };
+  for (const block of blocks) {
+    if (block.type === 'list') block.items.forEach(visit);
+    else visit(block.content);
+  }
+  return [...cited];
+}
 
-/**
- * Read Markdown source as the blocks markdown:v1 stores: `#` to `####` headings, `-`, `*`,
- * `+` or `1.` list items, and paragraphs. A blank line ends a paragraph or a list, so two
- * lists written apart stay two lists; a plain line under a list item continues that item.
- * Inline markup is left for `inlineNodes`.
- */
+const HEADING_LINE = /^ {0,3}(#{1,4})[ \t]+(\S.*?)(?:[ \t]+#+)?$/;
+const LIST_LINE = /^ {0,3}(?:([-*+])|[0-9]{1,9}[.)])[ \t]+(\S.*)$/;
+
 export function markdownDraftBlocks(source: string): NarrativeDraftBlock[] {
   const blocks: NarrativeDraftBlock[] = [];
   let paragraph: string[] | null = null;
@@ -432,13 +438,16 @@ function plainText(nodes: readonly NarrativeInline[]): string {
 
 const DERIVED_TITLE_MAX = 80;
 
-/** A narrative written without a title is named by its first heading, else its first words. */
 export function narrativeTitle(blocks: readonly NarrativeBlock[]): string {
   const first = blocks.find((block) => block.type === 'heading') ?? blocks[0];
   if (!first) return '';
   const text = plainText(first.type === 'list' ? first.items[0] : first.content);
-  return text.length > DERIVED_TITLE_MAX
-    ? `${text.slice(0, DERIVED_TITLE_MAX - 1).trimEnd()}…`
+  const chars = Array.from(text);
+  return chars.length > DERIVED_TITLE_MAX
+    ? `${chars
+        .slice(0, DERIVED_TITLE_MAX - 1)
+        .join('')
+        .trimEnd()}…`
     : text;
 }
 

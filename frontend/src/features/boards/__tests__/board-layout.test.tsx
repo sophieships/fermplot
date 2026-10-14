@@ -73,6 +73,18 @@ describe('board editor layout', () => {
     expect(screen.getByRole('region', { name: 'Citations of Interpretation' })).toBeInTheDocument();
   });
 
+  it('names a document narrative and links to its artifact from its options', async () => {
+    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    const narrative = await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
+
+    expect(within(narrative).getByRole('heading', { name: 'Interpretation' })).toBeInTheDocument();
+    const options = within(narrative).getByText('Item options').closest('details') as HTMLElement;
+    expect(within(options).getByRole('link', { name: 'Open Interpretation' })).toHaveAttribute(
+      'href',
+      `/artifacts/${boardIds.narrativeArtifact}`
+    );
+  });
+
   it("reads as a document: no provenance, and status folded under each item's options", async () => {
     renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     const chart = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
