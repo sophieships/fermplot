@@ -6,7 +6,7 @@ observation only when its metric version equals the metric's current version, an
 revision snapshot needs a version bump (metric_revisions is unique on metric and version).
 
 Revision ID: metric_sentence_case_20261014_01
-Revises: admin_audit_targets_20261011_01
+Revises: set_based_inputs_20261014_01
 Create Date: 2026-10-14
 """
 
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "metric_sentence_case_20261014_01"
-down_revision = "admin_audit_targets_20261011_01"
+down_revision = "set_based_inputs_20261014_01"
 branch_labels = None
 depends_on = None
 

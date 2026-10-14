@@ -5,7 +5,7 @@ from sqlalchemy import create_engine, text
 
 from tests.migration_fixtures import _alembic, prepared_target
 
-PREVIOUS_REVISION = "admin_audit_targets_20261011_01"
+PREVIOUS_REVISION = "set_based_inputs_20261014_01"
 RENAME_REVISION = "metric_sentence_case_20261014_01"
 
 
