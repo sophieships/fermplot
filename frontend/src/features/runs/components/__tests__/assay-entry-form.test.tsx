@@ -96,14 +96,50 @@ describe('AssayEntryForm', () => {
     } as never);
   });
 
-  it('renders only offline, active analytes from the metrics registry', async () => {
+  it('offers every active metric, offline and time-series, sorted by name', async () => {
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
     await openAnalytes();
 
     expect(metricsAPI.list).toHaveBeenCalledWith({ limit: 200 });
-    expect(screen.queryByRole('option', { name: 'Dissolved Oxygen' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Legacy Assay' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Dissolved Oxygen',
+      'Glucose',
+    ]);
+  });
+
+  it('posts a time-series metric code when one is chosen', async () => {
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Sample code'), 'S-002');
+    await userEvent.type(screen.getByLabelText('Sample time (h)'), '6');
+    await openAnalytes();
+    await chooseAnalyte('Dissolved Oxygen');
+    await userEvent.type(screen.getByLabelText('Value'), '41');
+    await userEvent.type(screen.getByLabelText('Unit'), '%');
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
+    expect(assayResultsAPI.create).toHaveBeenCalledWith(SAMPLE_ID, {
+      measurement_type_code: 'do_percent',
+      unit_symbol: '%',
+      value_numeric: 41,
+      quality: 'good',
+    });
+  });
+
+  it('explains where to add a metric when none is active', async () => {
+    vi.mocked(metricsAPI.list).mockResolvedValue({
+      total: 1,
+      metrics: [metricsResponse.metrics[2]],
+    } as never);
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    expect(
+      await screen.findByText(
+        'No active metrics. Add one on the Metrics page.'
+      )
+    ).toBeInTheDocument();
   });
 
   it('creates a sample then posts the assay result and refreshes', async () => {
