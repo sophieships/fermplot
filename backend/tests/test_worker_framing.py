@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import select
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.workers import artifact_supervisor, response_supervisor
+from app.workers import artifact_supervisor, child_process, response_supervisor
 from app.workers.child_process import FramedReader
 
 
@@ -131,21 +132,34 @@ def test_partial_frames_keep_sql_and_heartbeat_checks_active(worker, child_pipe,
     module, supervisor, claim = worker
     process, handle, output_write = child_pipe
     os.write(output_write, b"partial")
+    clock = [1000.0]
+
+    def wait(readers, writers, errors, timeout):
+        clock[0] += timeout
+        return select.select(readers, writers, errors, 0)
+
+    monkeypatch.setattr(response_supervisor, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(child_process, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(child_process, "select", SimpleNamespace(select=wait))
     claim.sql_deadline_at = supervisor._now()
-    monkeypatch.setattr(response_supervisor, "TERMINATE_GRACE_SECONDS", 0.03)
-    supervisor._heartbeat_seconds = 0.01
+    monkeypatch.setattr(response_supervisor, "TERMINATE_GRACE_SECONDS", 0.5)
+    supervisor._heartbeat_seconds = 0.125
     stops, heartbeats = [], []
-    monkeypatch.setattr(supervisor, "_stop_backend", lambda _, *, terminate: stops.append(terminate) or terminate)
-    monkeypatch.setattr(module, "heartbeat_attempt", lambda *_, **__: heartbeats.append(1) or True)
+    monkeypatch.setattr(
+        supervisor, "_stop_backend",
+        lambda _, *, terminate: stops.append((clock[0], terminate)) or terminate,
+    )
+    monkeypatch.setattr(
+        module, "heartbeat_attempt", lambda *_, **__: heartbeats.append(clock[0]) or True
+    )
     if module is artifact_supervisor:
         monkeypatch.setattr(module, "attempt_refused", lambda *_: None)
-    deadline = monotonic() + 0.12
     assert supervisor._monitor(
-        FramedReader(process.stdout.fileno()), handle, deadline=deadline,
-        poll=supervisor._control_poll(claim, deadline),
+        FramedReader(process.stdout.fileno()), handle, deadline=1001.0,
+        poll=supervisor._control_poll(claim, 1001.0),
     ) == (None, "deadline_exceeded")
-    assert stops == [False, True]
-    assert len(heartbeats) >= 2
+    assert stops == [(1000.0, False), (1000.5, True)]
+    assert heartbeats == [1000.0, 1000.125, 1000.25, 1000.375, 1000.5, 1000.625, 1000.75, 1000.875]
 
 
 @pytest.mark.parametrize(("remaining", "expected"), [(0.0, "deadline_exceeded"), (60.0, "internal_error")])
