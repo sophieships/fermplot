@@ -272,3 +272,26 @@ def test_cascade_retains_transfer_across_nutrient_bolus(monkeypatch):
     recipe = next(run for run in study_runs(CHO_FEED_DOE) if run.seed == 502003)
     simulate_clean(RunRecipe.model_validate(recipe.overrides))
     assert min(physical_do) >= 20.0
+
+
+@pytest.mark.parametrize(
+    ("study_name", "expected_boluses"),
+    [
+        # 336 h harvest: boluses at 72, 96, ..., 312 h; the 336 h one is never due.
+        ("CHO_FEED_DOE", 11),
+        # 312 h harvest: boluses at 72, 96, ..., 288 h; the 312 h one falls after 300 h.
+        ("CHO_CAMPAIGN", 10),
+    ],
+)
+def test_every_run_in_a_cho_study_gets_the_same_bolus_count(study_name, expected_boluses):
+    from scripts.synth_data.studies import definitions
+    from scripts.synth_data.studies.recipes import study_runs
+
+    runs = study_runs(getattr(definitions, study_name))
+    counts = {
+        recipe.overrides["name"]: simulate_clean(
+            RunRecipe.model_validate(recipe.overrides)
+        ).signatures["bolus_count"]
+        for recipe in runs
+    }
+    assert set(counts.values()) == {expected_boluses}, counts

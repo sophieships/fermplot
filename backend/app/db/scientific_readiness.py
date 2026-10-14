@@ -1,9 +1,10 @@
-"""Inventory a workspace's historical units or apply one reviewed bounded manifest."""
+"""Inventory a workspace's historical units, apply one reviewed manifest or restamp evidence."""
 
 import argparse
 import json
 import os
 import tempfile
+from collections import Counter
 from pathlib import Path
 from time import monotonic
 from uuid import UUID
@@ -21,6 +22,8 @@ from app.services.scientific_readiness import (
     apply_readiness_batch,
     readiness_counts,
     readiness_digest,
+    restamp_superseded_evidence,
+    stale_rows_outside_runs,
 )
 
 DOCUMENT_BYTE_LIMIT = 4 * 1024 * 1024
@@ -85,6 +88,55 @@ def write_inventory(
     }
 
 
+def restamp_workspace(
+    engine, workspace_id: UUID, plan: PilotCataloguePlan, *, ctx: AuditContext | None,
+    reason: str | None,
+) -> dict:
+    """Restamp superseded evidence one committed run page at a time and total the pages."""
+    totals: Counter = Counter()
+    pages = examined = restamped = 0
+    after = None
+    while True:
+        with engine.connect() as connection:
+            connection = connection.execution_options(
+                isolation_level="REPEATABLE READ", postgresql_readonly=ctx is None,
+            )
+            with Session(bind=connection, autoflush=False) as db:
+                with transaction_budget(
+                    db.connection(), timeout_ms=10_000, statement_timeout_ms=5000,
+                    lock_timeout_ms=250,
+                ):
+                    page = restamp_superseded_evidence(
+                        db, workspace_id, plan, after=after, ctx=ctx, reason=reason,
+                        deadline=monotonic() + 10,
+                    )
+                    db.commit()
+        if page["last_key"] is None:
+            break
+        pages += 1
+        examined += page["examined"]
+        restamped += page["restamped"]
+        totals.update(page["reasons"])
+        after = tuple(UUID(value) for value in page["last_key"])
+    with engine.connect() as connection:
+        connection = connection.execution_options(postgresql_readonly=True)
+        with Session(bind=connection, autoflush=False) as db:
+            with transaction_budget(
+                db.connection(), timeout_ms=60_000, statement_timeout_ms=30_000,
+                lock_timeout_ms=250,
+            ):
+                totals.update(stale_rows_outside_runs(db, workspace_id))
+                db.commit()
+    return {
+        "applied": ctx is not None,
+        "workspace_id": str(workspace_id),
+        "pages": pages,
+        "examined": examined,
+        "restamped": restamped,
+        "still_stale": dict(sorted(totals.items())),
+    }
+
+
 def main() -> int:
     """Require an explicit database, workspace, approval and review digest for every apply."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -93,6 +145,14 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Read-only inventory (default)")
     mode.add_argument("--apply", type=Path, help="One reviewed manifest, at most 1000 observations")
+    mode.add_argument(
+        "--restamp-dry-run", action="store_true",
+        help="Count stale normalized evidence that still holds under the current catalogue",
+    )
+    mode.add_argument(
+        "--restamp-apply", action="store_true",
+        help="Stamp the current per-metric fingerprint on stale evidence that still holds",
+    )
     parser.add_argument("--output", type=Path, help="New directory for the read-only inventory")
     parser.add_argument("--expected-digest")
     parser.add_argument("--actor")
@@ -102,10 +162,31 @@ def main() -> int:
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
     if not database_url:
         parser.error("MIGRATION_DATABASE_URL is required")
+    restamp = args.restamp_dry_run or args.restamp_apply
+    if restamp and any((args.output, args.expected_digest, args.enqueue_repair)):
+        parser.error("Restamping takes only --workspace, --plan, --actor and --reason")
+    if args.restamp_apply and not all((args.actor, args.reason)):
+        parser.error("Applying a restamp requires --actor and --reason")
+    if args.restamp_dry_run and any((args.actor, args.reason)):
+        parser.error("A restamp dry run takes no --actor or --reason")
     if args.apply and not all((args.expected_digest, args.actor, args.reason)):
         parser.error("Applying requires --expected-digest, --actor and --reason")
     if args.apply and args.output:
         parser.error("--output is only available for a read-only inventory")
+    if restamp:
+        plan = PilotCataloguePlan.model_validate_json(_read(args.plan))
+        engine = create_engine(database_url)
+        try:
+            report = restamp_workspace(
+                engine, args.workspace, plan,
+                ctx=AuditContext(actor_name=args.actor.strip(), source="system")
+                if args.restamp_apply else None,
+                reason=args.reason,
+            )
+        finally:
+            engine.dispose()
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0
     if not args.apply and args.output is None:
         parser.error("Read-only inventory requires --output with a new directory")
     if not args.apply and any((args.expected_digest, args.actor, args.reason, args.enqueue_repair)):

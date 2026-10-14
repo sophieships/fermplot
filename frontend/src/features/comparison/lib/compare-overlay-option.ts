@@ -34,6 +34,7 @@ import { alignedNiceExtent, type NiceAxisExtent, niceExtent, numericExtent } fro
 import { formatUnitSymbol } from '@/lib/units';
 import { cohortPanelXAxisName } from './compare-alignment';
 import { cohortXDomain, type CohortPanel } from './compare-cohort';
+import { bandsNarrowerThanHalf } from './compare-events';
 
 export type CompareOverlayOption = ComposeOption<
   | DataZoomComponentOption
@@ -86,32 +87,116 @@ export interface CompareOverlayInput {
   highlightRunId?: string | null;
 }
 
-export interface CompareOverlayAxes {
-  axes: CohortPanel[][];
-  leftBehind: CohortPanel[];
-}
-
 /** The dash pattern of a plotted metric: the first is solid, the second dashed. */
 export function overlayMetricDash(metricIndex: number): [number, number] | null {
   return metricIndex > 0 ? SECOND_METRIC_DASH : null;
 }
 
-/** The first two metrics, on one axis when they share a unit; the rest are named in the footnote. */
-export function overlayAxisGroup(panels: readonly CohortPanel[]): CompareOverlayAxes {
+/**
+ * The first two metrics on the first metric's x axis, on one y axis when they share a unit.
+ * Given the user's chosen metrics, that is all of them.
+ */
+export function overlayAxisGroup(panels: readonly CohortPanel[]): CohortPanel[][] {
   const origin = panels[0]?.coordinateKey;
   const plotted = panels
     .filter((panel) => panel.coordinateKey === origin)
     .slice(0, MAX_OVERLAY_METRICS);
-  const leftBehind = panels.filter((panel) => !plotted.includes(panel));
-  if (plotted.length === 0) return { axes: [], leftBehind };
+  if (plotted.length === 0) return [];
   if (
     plotted.length === 2 &&
     plotted[0].series[0]?.descriptor.unit_id === plotted[1].series[0]?.descriptor.unit_id &&
     (formatUnitSymbol(plotted[0].unit) ?? '') === (formatUnitSymbol(plotted[1].unit) ?? '')
   ) {
-    return { axes: [plotted], leftBehind };
+    return [plotted];
   }
-  return { axes: plotted.map((panel) => [panel]), leftBehind };
+  return plotted.map((panel) => [panel]);
+}
+
+/**
+ * The metrics Overlay draws, in panel order: the user's choice where it still names metrics
+ * on one x axis, otherwise the first two on the first metric's x axis.
+ */
+export function overlayChosenPanels(
+  panels: readonly CohortPanel[],
+  chosenCodes: readonly string[] | null
+): CohortPanel[] {
+  const chosen = panels.filter((panel) => chosenCodes?.includes(panel.code));
+  const kept = chosen
+    .filter((panel) => panel.coordinateKey === chosen[0].coordinateKey)
+    .slice(0, MAX_OVERLAY_METRICS);
+  return kept.length > 0 ? kept : overlayAxisGroup(panels).flat();
+}
+
+export interface OverlayMetricChoice {
+  panel: CohortPanel;
+  chosen: boolean;
+  /**
+   * Why the toggle cannot change: the last chosen metric, the limit reached, or a metric on
+   * another x axis. Null when it can.
+   */
+  locked: 'last' | 'limit' | 'axis' | null;
+}
+
+/** One toggle per metric in the Overlay picker. */
+export function overlayMetricChoices(
+  panels: readonly CohortPanel[],
+  chosen: readonly CohortPanel[]
+): OverlayMetricChoice[] {
+  const axis = chosen[0]?.coordinateKey;
+  return panels.map((panel) => {
+    if (chosen.includes(panel)) {
+      return { panel, chosen: true, locked: chosen.length === 1 ? 'last' : null };
+    }
+    if (panel.coordinateKey !== axis) return { panel, chosen: false, locked: 'axis' };
+    return {
+      panel,
+      chosen: false,
+      locked: chosen.length >= MAX_OVERLAY_METRICS ? 'limit' : null,
+    };
+  });
+}
+
+function nameList(names: readonly string[]): string {
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+}
+
+/** The sentence under the picker naming each metric left out and why; null when none is. */
+export function overlayPickerNote(choices: readonly OverlayMetricChoice[]): string | null {
+  const labels = overlayChoiceLabels(choices);
+  const limited = labels.filter((_, index) => choices[index].locked === 'limit');
+  const axisLabel = choices.find((choice) => choice.chosen)?.panel.coordinateLabel;
+  const sentences = [
+    limited.length > 0 ? `Clear a metric to overlay ${nameList(limited)}.` : null,
+    ...choices.flatMap((choice, index) =>
+      choice.locked === 'axis'
+        ? [
+            `${labels[index]} is plotted against ${choice.panel.coordinateLabel}, not ${axisLabel}, so it stays in Grid view.`,
+          ]
+        : []
+    ),
+  ].filter((sentence) => sentence !== null);
+  return sentences.length > 0 ? sentences.join(' ') : null;
+}
+
+/** Each toggle's label: the metric name, with its unit where split panels repeat a name. */
+export function overlayChoiceLabels(choices: readonly OverlayMetricChoice[]): string[] {
+  return choices.map(({ panel }) => {
+    const repeated = choices.some(
+      (other) => other.panel !== panel && other.panel.name === panel.name
+    );
+    const unit = formatUnitSymbol(panel.unit);
+    return repeated && unit ? `${panel.name} (${unit})` : panel.name;
+  });
+}
+
+/** The tooltip on a locked toggle. */
+export function overlayLockedReason(choice: OverlayMetricChoice): string | null {
+  if (choice.locked === 'last') return 'Overlay needs at least one metric.';
+  if (choice.locked === 'limit') return `Overlay plots ${MAX_OVERLAY_METRICS} metrics at most.`;
+  if (choice.locked === 'axis') return `Plotted against ${choice.panel.coordinateLabel}.`;
+  return null;
 }
 
 function overlayEventSeries(
@@ -119,8 +204,11 @@ function overlayEventSeries(
   xDomain: readonly [number, number],
   rightPx: number
 ): (LineSeriesOption & { id: string }) | undefined {
+  // The overlay's x domain covers only its chosen metrics, so the clock-mode width test runs again here.
+  const bands =
+    input.xMode === 'clock' ? bandsNarrowerThanHalf(input.eventBands, xDomain) : input.eventBands;
   const markLine = runEventMarkLine(
-    input.eventBands.map((band) => ({ hours: band.from, label: band.label })),
+    bands.map((band) => ({ hours: band.from, label: band.label })),
     input.theme,
     {
       xDomain,
@@ -129,7 +217,7 @@ function overlayEventSeries(
     }
   );
   if (!markLine) return undefined;
-  const areas: MarkAreaDatum[] = input.eventBands
+  const areas: MarkAreaDatum[] = bands
     .filter((band) => band.to > band.from)
     .map((band) => [
       { xAxis: band.from, itemStyle: { color: withAlpha(input.theme.event, EVENT_BAND_ALPHA) } },
@@ -191,7 +279,7 @@ function alignedAxisExtents(axes: readonly CohortPanel[][]): (NiceAxisExtent | n
 
 export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOverlayOption {
   const { theme } = input;
-  const { axes } = overlayAxisGroup(input.panels);
+  const axes = overlayAxisGroup(input.panels);
   const labelStyle = {
     color: theme.axis,
     fontFamily: theme.mono,

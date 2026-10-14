@@ -16,7 +16,12 @@ import {
   type CompareAlignment,
 } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
-import { bandsInDomain, cohortEventBands, runsMissingAnchor } from '../lib/compare-events';
+import {
+  bandsInDomain,
+  bandsNarrowerThanHalf,
+  cohortEventBands,
+  runsMissingAnchor,
+} from '../lib/compare-events';
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
 import {
   type ComparisonExclusionGroup,
@@ -199,7 +204,8 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
         originMs: originMs !== null && Number.isFinite(originMs) ? originMs : null,
       };
     });
-    return bandsInDomain(cohortEventBands(runs, axisMode), xDomain);
+    const bands = bandsInDomain(cohortEventBands(runs, axisMode), xDomain);
+    return axisMode === 'clock' ? bandsNarrowerThanHalf(bands, xDomain) : bands;
   }, [
     comparison,
     cohortRunEvents,

@@ -3,7 +3,7 @@
 import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 
 import { useCallback, useState } from 'react';
-import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
+import type { MetricPanelEventBand, YAxisScale } from '@/components/charts/metric-panel-option';
 import { logError } from '@/lib/error-utils';
 import {
   alignmentAxisMode,
@@ -27,7 +27,7 @@ export interface CompareExportsInput {
 }
 
 export interface CompareExports {
-  exportPanel: (code: string) => void;
+  exportPanel: (code: string, yScale: YAxisScale) => void;
   exportCsv: (code: string) => void;
   exportBundle: () => void;
   exportLongCsv: () => void;
@@ -46,7 +46,7 @@ export function useCompareExports({
   const axisMode = alignmentAxisMode(alignment);
 
   const exportPanel = useCallback(
-    (code: string) => {
+    (code: string, yScale: YAxisScale) => {
       const panel = panels.find((entry) => entry.code === code);
       if (!panel || !xDomain) return;
       void (async () => {
@@ -80,6 +80,7 @@ export function useCompareExports({
               productionBand: null,
               xDomain,
               yDomain: panel.yDomain,
+              yScale,
               xMode: axisMode,
               xAxisName: cohortPanelXAxisName(panel),
               // Clock mode already plots hours since the epoch, so its origin is zero.

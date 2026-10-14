@@ -49,11 +49,12 @@ Table groups, by name in `schema.sql`:
 Workspace-owned tables carry a NOT NULL `workspace_id`; same-workspace lineage is enforced
 by composite foreign keys and deferrable constraint triggers (`docs/contracts/workspace-ownership.md`).
 
-Read-path indexes on `measurements` (`idx_measurements_*` in `schema.sql`):
+Read-path indexes on `measurements` (`idx_measurements_*` in `schema.sql` and later revisions):
 `(run_id, measurement_type_id, time_hours DESC)` for run data and comparison,
 `(file_id, measurement_type_id, time_hours DESC)` for file reads, `(run_id, quality) INCLUDE
 (workspace_id)` for per-run quality counts, `(normalized_measurement_id)` for lineage
-joins. On `measurements_raw`: `(data_source_id, column_name, row_index)` and
+joins, `(run_id, ts_utc)` (revision 0044) for a run's latest absolute timestamp. On
+`measurements_raw`: `(data_source_id, column_name, row_index)` and
 `(data_source_id, column_name, time_hours)`.
 
 ## Changing the schema

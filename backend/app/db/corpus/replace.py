@@ -74,6 +74,19 @@ def _count(db: Session, statement) -> int:
     return db.scalar(select(func.count()).select_from(statement.subquery())) or 0
 
 
+def _free_retired_identity(db: Session, workspace: Workspace, today: date) -> tuple[str, str]:
+    """Return the first free dated slug for retiring ``workspace`` and its matching name."""
+    base_slug = f"{workspace.slug}-retired-{today:%Y%m%d}"
+    base_name = f"{workspace.name} (retired {today.isoformat()}"
+    taken = set(db.scalars(select(Workspace.slug).where(Workspace.slug.startswith(base_slug))))
+    if base_slug not in taken:
+        return base_slug, f"{base_name})"
+    ordinal = 2
+    while f"{base_slug}-{ordinal}" in taken:
+        ordinal += 1
+    return f"{base_slug}-{ordinal}", f"{base_name}, {ordinal})"
+
+
 def retire_for_replacement(
     db: Session,
     workspace: Workspace,
@@ -90,16 +103,27 @@ def retire_for_replacement(
     Returns ``None``, writing nothing, when the workspace has no ledger for
     ``corpus_name`` or the ledger already has ``corpus_fingerprint``: a plain load or
     resume applies. Otherwise, in one transaction, the workspace is renamed to
-    ``<slug>-retired-<YYYYMMDD>`` and archived, a new active workspace takes its slug
+    ``<slug>-retired-<YYYYMMDD>`` (``-2``, ``-3`` and so on for a later replacement the
+    same day) and archived, a new active workspace takes its slug
     and name, every active membership is copied to it and deactivated on the old one,
     and the deployment's default retained allowance is granted to it.
 
     Raises:
         CorpusReplacementRefused: If the workspace holds runs outside its corpus
-            ledgers, boards or artifacts and ``retire_user_content`` is not set, or the
-            dated slug is taken.
+            ledgers, boards or artifacts and ``retire_user_content`` is not set, another
+            replacement already retired it, or its retired slug or name would not fit.
     """
-    locked = db.scalar(select(Workspace).where(Workspace.id == workspace.id).with_for_update())
+    locked = db.scalar(
+        select(Workspace)
+        .where(Workspace.id == workspace.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked.status != ACTIVE_STATUS:
+        db.rollback()
+        raise CorpusReplacementRefused(
+            f"Workspace {locked.slug!r} is {locked.status}; another replacement retired it."
+        )
     ledger = db.scalar(
         select(CorpusLoad).where(
             CorpusLoad.workspace_id == locked.id,
@@ -144,12 +168,14 @@ def retire_for_replacement(
             "longer see it. Pass --retire-user-content to archive it anyway."
         )
 
-    retired_slug = f"{locked.slug}-retired-{today:%Y%m%d}"
-    if db.scalar(select(Workspace.id).where(Workspace.slug == retired_slug)) is not None:
+    retired_slug, retired_name = _free_retired_identity(db, locked, today)
+    if len(retired_slug) > Workspace.slug.type.length or (
+        len(retired_name) > Workspace.name.type.length
+    ):
         db.rollback()
         raise CorpusReplacementRefused(
-            f"A workspace already has the slug {retired_slug!r}; one corpus replacement "
-            "per workspace per day."
+            f"The retired slug {retired_slug!r} or name {retired_name!r} is longer than a "
+            "workspace allows; shorten the workspace slug or name first."
         )
     memberships = list(
         db.scalars(
@@ -166,7 +192,7 @@ def retire_for_replacement(
         name=locked.name,
         retired_workspace_id=locked.id,
         retired_slug=retired_slug,
-        retired_name=f"{locked.name} (retired {today.isoformat()})",
+        retired_name=retired_name,
         old_fingerprint=ledger.corpus_fingerprint,
         counts=counts,
         memberships=len(memberships),

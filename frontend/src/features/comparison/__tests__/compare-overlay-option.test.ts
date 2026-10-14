@@ -12,8 +12,11 @@ import { withAlpha } from '@/lib/chart-theme';
 import type { CohortPanel, CohortRunSeries } from '../lib/compare-cohort';
 import {
   buildCompareOverlayOption,
-  MAX_OVERLAY_METRICS,
   overlayAxisGroup,
+  overlayChoiceLabels,
+  overlayChosenPanels,
+  overlayMetricChoices,
+  overlayPickerNote,
 } from '../lib/compare-overlay-option';
 import { seriesOf } from '@/__tests__/chart-series';
 
@@ -104,38 +107,121 @@ function flaggedSeriesOf(option: ReturnType<typeof optionFor>) {
 
 describe('overlayAxisGroup', () => {
   it('puts two metrics of one unit on one axis', () => {
-    const { axes, leftBehind } = overlayAxisGroup([
-      panel(),
-      panel({ code: 'dcw', name: 'Dry Cell Weight', unit: 'g/L' }),
-    ]);
+    const axes = overlayAxisGroup([panel(), panel({ code: 'dcw', name: 'Dry Cell Weight', unit: 'g/L' })]);
 
-    expect(axes).toHaveLength(1);
-    expect(axes[0].map((entry) => entry.code)).toEqual(['titer', 'dcw']);
-    expect(leftBehind).toEqual([]);
+    expect(axes.map((group) => group.map((entry) => entry.code))).toEqual([['titer', 'dcw']]);
   });
 
   it('gives two metrics of different units one side each', () => {
-    const { axes } = overlayAxisGroup([
-      panel(),
-      panel({ code: 'ph', name: 'Acidity', unit: null }),
-    ]);
+    const axes = overlayAxisGroup([panel(), panel({ code: 'ph', name: 'Acidity', unit: null })]);
 
     expect(axes.map((group) => group.map((entry) => entry.code))).toEqual([['titer'], ['ph']]);
   });
 
-  it('takes the first two metrics and leaves the rest to the footnote', () => {
-    const { axes, leftBehind } = overlayAxisGroup([
-      panel(),
-      panel({ code: 'ph', unit: null }),
-      panel({ code: 'do', name: 'Dissolved Oxygen', unit: '%' }),
-    ]);
+  it('has no axes at all for no panels', () => {
+    expect(overlayAxisGroup([])).toEqual([]);
+  });
+});
 
-    expect(axes.flat()).toHaveLength(MAX_OVERLAY_METRICS);
-    expect(leftBehind.map((entry) => entry.code)).toEqual(['do']);
+const TITER = panel();
+const PH = panel({ code: 'ph', name: 'pH', unit: null });
+const DO = panel({ code: 'do', name: 'DO', unit: '%' });
+const WEIGHT = panel({ code: 'weight', name: 'Vessel Weight', unit: 'kg' });
+const SAMPLE = panel({
+  code: 'glucose',
+  name: 'Glucose',
+  coordinateKey: 'sample',
+  coordinateLabel: 'Sample-relative hours',
+});
+
+describe('overlayChosenPanels (#895)', () => {
+  it('takes the first two metrics until the user picks', () => {
+    expect(overlayChosenPanels([TITER, PH, DO], null).map((entry) => entry.code)).toEqual([
+      'titer',
+      'ph',
+    ]);
   });
 
-  it('has no axes at all for no panels', () => {
-    expect(overlayAxisGroup([])).toEqual({ axes: [], leftBehind: [] });
+  it('draws the metrics the user chose, in panel order', () => {
+    expect(
+      overlayChosenPanels([TITER, PH, DO, WEIGHT], ['weight', 'ph']).map((entry) => entry.code)
+    ).toEqual(['ph', 'weight']);
+  });
+
+  it('falls back to the first two when every chosen metric has left the cohort', () => {
+    expect(overlayChosenPanels([TITER, PH, DO], ['weight']).map((entry) => entry.code)).toEqual([
+      'titer',
+      'ph',
+    ]);
+  });
+
+  it('keeps only the chosen metrics on the first chosen metric’s x axis', () => {
+    expect(
+      overlayChosenPanels([TITER, SAMPLE, PH], ['titer', 'glucose']).map((entry) => entry.code)
+    ).toEqual(['titer']);
+  });
+});
+
+describe('overlayMetricChoices (#895)', () => {
+  function locks(panels: CohortPanel[], chosen: CohortPanel[]) {
+    return overlayMetricChoices(panels, chosen).map((choice) => [
+      choice.panel.code,
+      choice.chosen,
+      choice.locked,
+    ]);
+  }
+
+  it('locks the unchosen metrics once two are chosen', () => {
+    expect(locks([TITER, PH, DO, WEIGHT], [TITER, PH])).toEqual([
+      ['titer', true, null],
+      ['ph', true, null],
+      ['do', false, 'limit'],
+      ['weight', false, 'limit'],
+    ]);
+  });
+
+  it('keeps the only chosen metric and leaves the others free', () => {
+    expect(locks([TITER, PH, DO], [PH])).toEqual([
+      ['titer', false, null],
+      ['ph', true, 'last'],
+      ['do', false, null],
+    ]);
+  });
+
+  it('locks a metric on another x axis', () => {
+    expect(locks([TITER, SAMPLE], [TITER])).toEqual([
+      ['titer', true, 'last'],
+      ['glucose', false, 'axis'],
+    ]);
+  });
+});
+
+describe('overlayChoiceLabels (#895)', () => {
+  it('adds the unit only where split panels repeat a metric name', () => {
+    const grams = panel({ code: 'titer:g', name: 'Titer', unit: 'g/L' });
+    const milligrams = panel({ code: 'titer:mg', name: 'Titer', unit: 'mg/L' });
+
+    expect(
+      overlayChoiceLabels(overlayMetricChoices([grams, milligrams, PH], [grams, milligrams]))
+    ).toEqual(['Titer (g/L)', 'Titer (mg/L)', 'pH']);
+  });
+});
+
+describe('overlayPickerNote (#895)', () => {
+  it('names the metrics left out by the limit', () => {
+    expect(overlayPickerNote(overlayMetricChoices([TITER, PH, DO, WEIGHT], [TITER, PH]))).toBe(
+      'Clear a metric to overlay DO or Vessel Weight.'
+    );
+  });
+
+  it('says why a metric on another x axis stays in Grid view', () => {
+    expect(overlayPickerNote(overlayMetricChoices([TITER, SAMPLE], [TITER]))).toBe(
+      'Glucose is plotted against Sample-relative hours, not Hours from the persisted run origin, so it stays in Grid view.'
+    );
+  });
+
+  it('says nothing when every metric can be toggled', () => {
+    expect(overlayPickerNote(overlayMetricChoices([TITER, PH, DO], [TITER]))).toBeNull();
   });
 });
 
@@ -424,6 +510,24 @@ describe('overlay event bands', () => {
     const option = optionFor([panel({ canUseRunAnnotations: false })], TEST_CHART_THEME, induction);
 
     expect(eventMarkLinesOf(option)).toEqual([]);
+  });
+
+  it('drops a clock-mode band that covers most of the overlay’s own axis', () => {
+    // The cohort axis is 240 h wide; the overlay plots only 0–12 h, where a 0–11 h band is a tint.
+    const option = buildCompareOverlayOption({
+      panels: [panel()],
+      xDomain: [0, 240],
+      xMode: 'clock',
+      clockOriginMs: 0,
+      eventBands: [
+        { label: 'Inoculation', from: 0, to: 11 },
+        { label: 'Induction', from: 5, to: 6 },
+      ],
+      theme: TEST_CHART_THEME,
+      plotWidthPx: 900,
+    });
+
+    expect(eventMarkLinesOf(option)).toMatchObject([{ xAxis: 5, name: 'Induction' }]);
   });
 });
 

@@ -320,7 +320,7 @@ class MeasurementType(Base):
     Attributes:
         id: Primary key UUID, auto-generated.
         code: Unique internal code (e.g., 'do_percent', 'ph', 'temperature_c').
-        name: Human-readable name (e.g., 'Dissolved Oxygen', 'pH', 'Temperature').
+        name: Human-readable name (e.g., 'Dissolved oxygen', 'pH', 'Temperature').
         description: Detailed description of measurement and methodology.
         default_unit_id: Reference to default unit for this measurement type.
         data_type: Expected data type ('numeric', 'text', 'json', 'binary').
@@ -959,6 +959,7 @@ class Measurement(Base):
         Index("idx_measurements_metadata_gin", "metadata", postgresql_using="gin"),
         Index("idx_measurements_run_time", "run_id", text("time_hours DESC")),
         Index("idx_measurements_ts_utc", "ts_utc"),
+        Index("idx_measurements_run_id_ts_utc", "run_id", "ts_utc"),
         Index(
             "idx_measurements_type_time",
             "measurement_type_id",

@@ -83,5 +83,32 @@ Unit evidence and applied reviews hash the metric fields `id`, `code`,
 `conversion_offset_numerator`, `conversion_offset_denominator`, and `base_unit_id`
 for all units in its default unit's conversion tree, ordered by id. Unrelated
 metrics, other conversion trees, names, and quality rules preserve admission.
-Inventory manifests still pin the full catalogue for apply validation. Existing
-stale evidence requires the reviewed repair path above.
+Inventory manifests still pin the full catalogue for apply validation.
+
+## Superseded evidence restamp
+
+Normalized evidence recorded under a superseded fingerprint (a global catalogue digest
+from before the per-metric fingerprint, or a metric's earlier digest) is stale even
+when its unit meaning still holds. Count it, then restamp it, per workspace:
+
+```sh
+make scientific-readiness READINESS_ARGS='--workspace WORKSPACE_UUID --plan /private/pilot.json --restamp-dry-run'
+make scientific-readiness READINESS_ARGS='--workspace WORKSPACE_UUID --plan /private/pilot.json --restamp-apply --actor "Operator name" --reason "Superseded catalogue digest"'
+```
+
+A row is restamped with its metric's current fingerprint only when its metric is in
+the approved plan, its recorded evidence (metric and version, source, effective and
+canonical unit, resolution) matches the row and the metric's current default unit, and
+its retained raw value re-resolves through current aliases and re-converts to the
+stored value under the current units. Every other row keeps its fingerprint, stays
+stale, and is counted under `still_stale` by reason; stale rows without a run
+(`run_lineage_missing`) or without a curated measurement (`uncurated`) are counted
+there too. Both modes walk the workspace's stale rows one run at a time, at most 1,000
+rows per page, one transaction each with the apply budget above; apply locks the page's
+sources and run, refuses a page with active ingestion, advances the run's revision and
+audits it. Values, quality, reviews and mappings are not
+changed. Rows that stay stale need the reviewed apply and repair path above.
+
+The total that `seed metrics` prints leaves out archived workspaces: no principal can
+open them, so their stale rows withhold nothing anyone can read. Restoring an archived
+workspace brings its rows back into the total.

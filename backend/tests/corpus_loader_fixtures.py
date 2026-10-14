@@ -33,7 +33,7 @@ def _one_entry_manifest(
     tmp_path: Path,
     *,
     corpus_name: str = "acceptance-corpus",
-    mutate_csv: bool = False,
+    appended_newlines: int = 0,
 ) -> Path:
     tmp_path.mkdir(parents=True, exist_ok=True)
     source_entry = json.loads((PREVIEW_DIR / "manifest.jsonl").read_text().splitlines()[0])
@@ -43,8 +43,8 @@ def _one_entry_manifest(
     truth_path = tmp_path / truth_source.name
     csv_path.write_bytes(csv_source.read_bytes())
     truth_path.write_bytes(truth_source.read_bytes())
-    if mutate_csv:
-        csv_path.write_bytes(csv_path.read_bytes() + b"\n")
+    if appended_newlines:
+        csv_path.write_bytes(csv_path.read_bytes() + b"\n" * appended_newlines)
 
     entry = dict(source_entry)
     entry.update(

@@ -9,10 +9,10 @@ from tests.scientific_regression.profile import BACKEND
 
 SENTINELS = {
     "preview-0001": (12, "0x1.9b020c49ba5e3p+1", "0x1.af72015d867c4p+0", "0x1.999999999999ap+1"),
-    "preview-0003": (15, "0x1.0e76c8b439581p+2", "0x1.b4df5e5833563p+0", "0x1.0e76c8b439581p+2"),
+    "preview-0003": (15, "0x1.1645a1cac0831p+2", "0x1.b6f46508dfea3p+0", "0x1.1645a1cac0831p+2"),
     "preview-0005": (16, "0x1.33f7ced916873p+1", "0x1.454fdf3b645a2p+0", "0x1.33f7ced916873p+1"),
     "preview-0007": (23, "0x1.1e51eb851eb85p+6", "0x1.156c30155ed4dp+5", "0x1.1e51eb851eb85p+6"),
-    "preview-0009": (20, "0x1.1a1cac083126fp+2", "0x1.a1ab9f559b3d1p+1", "0x1.b26e978d4fdf4p+1"),
+    "preview-0009": (20, "0x1.17ced916872b0p+2", "0x1.9a3bcd35a8587p+1", "0x1.af3b645a1cac1p+1"),
     "preview-0011": (25, "0x1.9d22d0e560419p+4", "0x1.b0a38327674d1p+3", "0x1.6ffbe76c8b439p+4"),
 }
 

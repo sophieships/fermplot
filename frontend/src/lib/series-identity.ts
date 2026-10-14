@@ -57,7 +57,7 @@ export function seriesCoordinateKey(descriptor: SeriesDescriptor): string {
 
 export function seriesCoordinateLabel(descriptor: SeriesDescriptor): string {
   const { view, acquisition } = descriptor;
-  if (view.frame === 'absolute') return 'UTC clock';
+  if (view.frame === 'absolute') return 'Clock time';
   if (view.frame === 'anchor_relative') return `Hours from ${view.anchor_event_type}`;
   if (view.run_origin_ts_utc !== null) return 'Hours from the persisted run origin';
   const origin = acquisition.native_origin;

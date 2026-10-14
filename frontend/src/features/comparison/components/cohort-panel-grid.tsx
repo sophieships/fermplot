@@ -2,9 +2,11 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { MetricPanel } from '@/components/charts/metric-panel';
-import type {
-  MetricPanelEventBand,
-  RunTimeAxisMode,
+import {
+  type MetricPanelEventBand,
+  metricPanelLogOmissions,
+  type RunTimeAxisMode,
+  type YAxisScale,
 } from '@/components/charts/metric-panel-option';
 import type { UnitReconciliation } from '@/features/comparison/hooks/use-comparison-params';
 import {
@@ -31,7 +33,9 @@ import { formatUnitSymbol } from '@/lib/units';
 
 // Container query, not viewport. The stop is under the design's 920px content width
 // because the container is measured before the grid's own gutter comes out of it.
-export const COHORT_GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2';
+// In two columns an odd last panel spans both, so 1 and 3 panels leave no empty cell.
+export const COHORT_GRID_CLASS =
+  'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[700px]:[&>*:last-child:nth-child(odd)]:col-span-2';
 
 // Wider than a run panel's card: a cohort row carries a run name as well as a value.
 const COHORT_HOVER_CARD_WIDTH_PX = 360;
@@ -49,7 +53,8 @@ interface CohortPanelGridProps {
   slotColor: (slot: number) => string;
   /** Every other run is faded behind this one, in every panel. */
   highlightRunId: string | null;
-  onExportPanel: (code: string) => void;
+  /** The panel's y scale too, so the PNG shows the axis on screen. */
+  onExportPanel: (code: string, yScale: YAxisScale) => void;
   onExportCsv: (code: string) => void;
   onViewAsTable: (code: string) => void;
 }
@@ -83,12 +88,13 @@ export function CohortPanelGrid({
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
+  const [logCodes, setLogCodes] = useState<ReadonlySet<string>>(() => new Set());
 
   const { failedCount, markFailed, retryFailed, boundaryKey } = usePanelFailures(panels);
 
   // Rebuilt only when the figure changes: a fresh `chart` prop on every cursor move rebuilds
   // every panel's ECharts option and, through `onEvents`, the instance.
-  const charts = useMemo(
+  const linearCharts = useMemo(
     () =>
       panels.map((panel) => ({
         metricName: panel.name,
@@ -116,6 +122,37 @@ export function CohortPanelGrid({
       })),
     [panels, eventBands, xDomain, xMode, clockOriginMs]
   );
+  // Built once per figure, so switching one panel's scale leaves every other panel's chart
+  // object, and with it that panel's zoom, as it was.
+  const logCharts = useMemo(
+    () => linearCharts.map((chart) => ({ ...chart, yScale: 'log' as YAxisScale })),
+    [linearCharts]
+  );
+  // A log axis cannot draw a value at or below zero, so such a panel stays linear.
+  const logUnavailableReasons = useMemo(
+    () =>
+      linearCharts.map((chart) => {
+        const { omitted } = metricPanelLogOmissions(chart);
+        return omitted === 0
+          ? null
+          : `Log needs values above 0; ${omitted.toLocaleString()} ${pluralize(omitted, 'point')} ${pluralize(omitted, 'is', 'are')} 0 or below.`;
+      }),
+    [linearCharts]
+  );
+  const scales: YAxisScale[] = panels.map((panel, index) =>
+    logCodes.has(panel.code) && logUnavailableReasons[index] === null ? 'log' : 'linear'
+  );
+  const charts = scales.map((scale, index) =>
+    scale === 'log' ? logCharts[index] : linearCharts[index]
+  );
+  const setPanelScale = useCallback((code: string, scale: YAxisScale) => {
+    setLogCodes((current) => {
+      const next = new Set(current);
+      if (scale === 'log') next.add(code);
+      else next.delete(code);
+      return next;
+    });
+  }, []);
 
   // Apart from `charts`: a highlight change merges into the live panels and keeps their zoom.
   const dimmedSeriesKeys = useMemo(
@@ -213,10 +250,12 @@ export function CohortPanelGrid({
                     plotLabel={`${panel.name}: ${panel.series.length} independent series in ${countLabel(runCount, 'run')} against ${panel.coordinateLabel}`}
                     footnote={footnote}
                     onCursorChange={setCursorHours}
-                    onExportPng={() => onExportPanel(panel.code)}
+                    onExportPng={() => onExportPanel(panel.code, scales[index])}
                     onExportCsv={() => onExportCsv(panel.code)}
                     exportCsvLabel={`Export CSV, ${countLabel(runCount, 'run')}`}
                     onViewAsTable={() => onViewAsTable(panel.code)}
+                    onYScaleChange={(scale) => setPanelScale(panel.code, scale)}
+                    logUnavailableReason={logUnavailableReasons[index]}
                   />
                 </div>
               </MetricPanelBoundary>
