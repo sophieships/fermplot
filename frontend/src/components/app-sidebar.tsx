@@ -29,6 +29,7 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
+  SidebarGroup,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -175,13 +176,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
         {groups.map((group) => (
           <NavGroup key={group.key} label={group.label} items={group.items} activeUrl={activeUrl} />
         ))}
-        <SidebarMenu className="mt-auto">
-          {navSecondary.map((item) => (
-            <SidebarMenuItem key={item.title}>
-              <NavSecondaryItemButton item={item} openModal={openModal} />
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
+        <SidebarGroup className="mt-auto">
+          <SidebarMenu>
+            {navSecondary.map((item) => (
+              <SidebarMenuItem key={item.title}>
+                <NavSecondaryItemButton item={item} openModal={openModal} />
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
         <NavUser />
