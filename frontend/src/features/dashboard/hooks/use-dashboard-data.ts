@@ -157,7 +157,12 @@ export function useNeedsAttention() {
     isError: failed.isError || flagged.isError || quality.isError,
     error: failed.error ?? flagged.error ?? quality.error,
     refetch: () => {
-      void Promise.all([failed.refetch(), flagged.refetch(), quality.refetch()]);
+      // The quality query has no run ids to ask about until flagged runs exist.
+      void Promise.all([
+        failed.refetch(),
+        flagged.refetch(),
+        ...(flaggedIds.length > 0 ? [quality.refetch()] : []),
+      ]);
     },
   };
 }

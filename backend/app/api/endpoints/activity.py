@@ -1,7 +1,7 @@
 """Recent workspace activity for the dashboard, with bulk loads collapsed into one event."""
 
 from collections.abc import Iterable
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -29,13 +29,16 @@ def _bursts(
     """Group rows (newest first) whose neighbours are at most BURST_GAP apart.
 
     Stops reading once `limit` bursts are closed, so an old history is never scanned.
+    Times are converted to UTC first: aware datetimes sharing a session zone subtract as
+    wall-clock times, which is wrong across a daylight-saving change.
     """
     events: list[ActivityEvent] = []
     current: ActivityEvent | None = None
     for row in rows:
-        if current is not None and current.earliest_at - row.created_at <= BURST_GAP:
+        created_at = row.created_at.astimezone(UTC)
+        if current is not None and current.earliest_at - created_at <= BURST_GAP:
             current.count += 1
-            current.earliest_at = row.created_at
+            current.earliest_at = created_at
             current.run_id = None
             current.label = None
             continue
@@ -46,8 +49,8 @@ def _bursts(
         current = ActivityEvent(
             kind=kind,
             count=1,
-            latest_at=row.created_at,
-            earliest_at=row.created_at,
+            latest_at=created_at,
+            earliest_at=created_at,
             run_id=str(row.run_id) if row.run_id is not None else None,
             label=row.label,
         )

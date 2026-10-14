@@ -146,7 +146,7 @@ describe('useNeedsAttention', () => {
     expect(result.current.flaggedTotal).toBe(1);
   });
 
-  it('skips the point-count request when no run is flagged', async () => {
+  it('skips the point-count request when no run is flagged, also on retry', async () => {
     vi.mocked(ingestionsAPI.list).mockResolvedValue({
       jobs: [],
       total: 0,
@@ -163,6 +163,9 @@ describe('useNeedsAttention', () => {
 
     const { result } = renderHook(() => useNeedsAttention(), { wrapper: withQueryClient() });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    result.current.refetch();
+    await waitFor(() => expect(ingestionsAPI.list).toHaveBeenCalledTimes(2));
 
     expect(runsAPI.summary).not.toHaveBeenCalled();
     expect(result.current.isError).toBe(false);

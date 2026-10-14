@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
@@ -150,4 +150,36 @@ def test_a_bulk_load_is_one_event_and_single_rows_keep_their_run(db: Session):
     assert [(event.kind, event.label) for event in newest_two.events] == [
         ("analyses", "kinetics"),
         ("runs", "Late run"),
+    ]
+
+
+@pytest.mark.integration
+def test_runs_an_hour_apart_across_the_autumn_clock_change_are_two_events(db: Session):
+    # 01:30 PDT and 01:30 PST on 1 Nov 2026 share a wall-clock time but are an hour apart.
+    db.execute(text("SET TIME ZONE 'America/Los_Angeles'"))
+    db.add_all([
+        Run(
+            id=uuid4(),
+            workspace_id=SANDBOX_ID,
+            name=name,
+            status="completed",
+            created_at=created_at,
+        )
+        for name, created_at in [
+            ("Before the change", datetime(2026, 11, 1, 8, 30, tzinfo=timezone.utc)),
+            ("After the change", datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc)),
+        ]
+    ])
+    db.flush()
+
+    response = get_activity(
+        request=MagicMock(spec=Request),
+        limit=6,
+        actor=_actor(SANDBOX_ID, "sandbox"),
+        db=db,
+    )
+
+    assert [(event.label, event.count, event.latest_at) for event in response.events] == [
+        ("After the change", 1, datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc)),
+        ("Before the change", 1, datetime(2026, 11, 1, 8, 30, tzinfo=timezone.utc)),
     ]
