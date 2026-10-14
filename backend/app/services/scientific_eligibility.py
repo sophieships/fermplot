@@ -45,10 +45,11 @@ def record_assay_unit_evidence(
     result.result_metadata = metadata
 
 
-def assay_ineligibility_reason(result, *, catalogue_fingerprint: str):
+def assay_ineligibility_reason(result, *, unit_fingerprints: dict[str, str]):
     """Return SQL unit exclusion independently of assay numeric availability or quality."""
     evidence = result.result_metadata[EVIDENCE_KEY]
     review = result.result_metadata[REVIEW_KEY]
+    fingerprints = literal(unit_fingerprints, type_=JSONB)
     one = cast(literal("1"), JSONB)
     target_matches = and_(
         review["schema_version"] == one,
@@ -64,7 +65,8 @@ def assay_ineligibility_reason(result, *, catalogue_fingerprint: str):
     )
     recorded = and_(
         evidence["schema_version"] == one,
-        evidence["catalogue_fingerprint"].astext == catalogue_fingerprint,
+        evidence["catalogue_fingerprint"].astext
+        == fingerprints[cast(result.measurement_type_id, String)].astext,
         evidence["assay_result_id"].astext == cast(result.id, String),
         evidence["metric_id"].astext == cast(result.measurement_type_id, String),
         evidence["metric_version"].astext == cast(result.measurement_type_version, String),
@@ -77,7 +79,8 @@ def assay_ineligibility_reason(result, *, catalogue_fingerprint: str):
     reviewed = and_(
         target_matches,
         review["decision"].astext == "safe",
-        review["catalogue_fingerprint"].astext == catalogue_fingerprint,
+        review["catalogue_fingerprint"].astext
+        == fingerprints[cast(result.measurement_type_id, String)].astext,
         review["manifest_digest"].astext.op("~")("^[0-9a-f]{64}$"),
         review["declared_canonical_unit_id"].astext.is_not(None),
     )
@@ -121,7 +124,7 @@ def record_normalization_unit_evidence(
     normalized.norm_metadata = {**(normalized.norm_metadata or {}), EVIDENCE_KEY: evidence}
 
 
-def measurement_ineligibility_reason(measurement, normalized, *, catalogue_fingerprint: str):
+def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprints: dict[str, str]):
     """Return a SQL primary unit-ineligibility reason, or NULL for admitted evidence.
 
     Callers must outer-join the normalized row and count exclusions before reduction.
@@ -131,6 +134,7 @@ def measurement_ineligibility_reason(measurement, normalized, *, catalogue_finge
     """
     evidence = normalized.norm_metadata[EVIDENCE_KEY]
     review = measurement.measurement_metadata[REVIEW_KEY]
+    fingerprints = literal(unit_fingerprints, type_=JSONB)
     one = cast(literal("1"), JSONB)
     same_review_target = and_(
         review["schema_version"] == one,
@@ -143,7 +147,8 @@ def measurement_ineligibility_reason(measurement, normalized, *, catalogue_finge
     )
     recorded = and_(
         evidence["schema_version"] == one,
-        evidence["catalogue_fingerprint"].astext == catalogue_fingerprint,
+        evidence["catalogue_fingerprint"].astext
+        == fingerprints[cast(normalized.measurement_type_id, String)].astext,
         evidence["metric_id"].astext == cast(normalized.measurement_type_id, String),
         evidence["metric_version"].astext == cast(normalized.measurement_type_version, String),
         evidence["source_unit_id"].astext == cast(normalized.original_unit_id, String),
@@ -154,7 +159,8 @@ def measurement_ineligibility_reason(measurement, normalized, *, catalogue_finge
     reviewed = and_(
         same_review_target,
         review["decision"].astext == "safe",
-        review["catalogue_fingerprint"].astext == catalogue_fingerprint,
+        review["catalogue_fingerprint"].astext
+        == fingerprints[cast(measurement.measurement_type_id, String)].astext,
         review["manifest_digest"].astext.op("~")("^[0-9a-f]{64}$"),
     )
     reviewed_dimensionless = and_(

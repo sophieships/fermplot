@@ -123,3 +123,27 @@ audit. The review metadata and the audit row name the admin, and the audit row c
 the HTTP request identity. Values, quality, mappings and global catalogue approvals
 remain unchanged. Reprocessing creates a new generation that requires its own
 evidence. Stale previews must be reviewed again.
+
+## Per-metric unit fingerprints (2026-10-14)
+
+Creation evidence and operator reviews store a per-metric `catalogue_fingerprint`.
+The digest hashes the metric fields `id`, `code`, `default_unit_id`, `data_type`,
+`molar_mass`, `method`, `basis`, `wavelength`, and `assay_type`. For every unit in the
+conversion tree rooted at its default unit's root, ordered by unit id, it hashes
+`id`, `symbol`, `unit_type`, `conversion_factor_numerator`,
+`conversion_factor_denominator`, `conversion_offset_numerator`,
+`conversion_offset_denominator`, and `base_unit_id`. A metric without a default
+unit includes an empty unit list. Cyclic or dangling conversion chains refuse
+fingerprint calculation.
+
+Readers compare evidence and reviews with the current fingerprint for their own
+metric. Adding another metric or changing another conversion tree preserves admission.
+Changing a hashed field of the metric or any unit in its tree requires fresh evidence
+or review. Names, quality rules, and other fields outside these lists preserve admission.
+Global catalogue fingerprints still identify descriptors, cache keys, artifact and
+retained manifests, exports, backups and report publication inputs.
+
+The migration rewrites evidence and reviews that match the current global digest
+to their recorded metric's fingerprint. Already stale records retain their existing
+repair path. Catalogue stale counts and workspace notices identify non-null evidence
+fingerprints outside the set of current metric fingerprints.

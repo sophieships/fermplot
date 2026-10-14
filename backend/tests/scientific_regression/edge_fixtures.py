@@ -17,7 +17,7 @@ from app.models.domain import (
 )
 from app.services.audit_context import AuditContext
 from app.services.sample_writes import create_assay_result, create_sample
-from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
 
@@ -59,7 +59,7 @@ def create_manual_edges(db, run, metric):
         sample_time_hours=definition["sample"]["time_hours"],
     )
     unit = db.get(Unit, metric.default_unit_id)
-    fingerprint = scientific_catalog_fingerprint(db)
+    fingerprint = unit_evidence_fingerprints(db)[str(metric.id)]
     resolver = load_unit_resolver(db)
     for result in definition["manual_results"]:
         create_assay_result(

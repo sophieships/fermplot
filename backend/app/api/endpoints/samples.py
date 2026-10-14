@@ -42,7 +42,7 @@ from app.services.sample_writes import (
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
     read_catalog_epoch,
-    scientific_catalog_fingerprint,
+    unit_evidence_fingerprints,
 )
 from app.services.unit_resolution import (
     AssayUnitIncompatibleError,
@@ -373,7 +373,7 @@ def create_assay_result(
             metric=metric,
             unit=unit,
             resolver=resolver,
-            catalogue_fingerprint=scientific_catalog_fingerprint(db),
+            catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
             measurement_type_version=payload.measurement_type_version,
             value_numeric=payload.value_numeric,
             value_text=payload.value_text,

@@ -99,14 +99,16 @@ def retained_units(units: dict[UUID, Unit]) -> tuple[RetainedUnit, ...]:
     )
 
 
-def observation_query(workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1, fingerprint: str):
+def observation_query(
+    workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1, unit_fingerprints: dict[str, str]
+):
     """Select the full candidate domain independently of quality and numeric availability."""
     if spec.input.source_kind == "measurements":
         model, normalized = Measurement, MeasurementNormalized
         evidence = normalized.norm_metadata["scientific_unit_evidence"]
         review = model.measurement_metadata["scientific_unit_review"]
         reason = measurement_ineligibility_reason(
-            model, normalized, catalogue_fingerprint=fingerprint
+            model, normalized, unit_fingerprints=unit_fingerprints
         )
         source = normalized.data_source_id
         canonical, source_unit = model.unit_id, normalized.original_unit_id
@@ -131,7 +133,7 @@ def observation_query(workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1, 
         model = AssayResult
         evidence = model.result_metadata["scientific_unit_evidence"]
         review = model.result_metadata["scientific_unit_review"]
-        reason = assay_ineligibility_reason(model, catalogue_fingerprint=fingerprint)
+        reason = assay_ineligibility_reason(model, unit_fingerprints=unit_fingerprints)
         source = model.data_source_id
         canonical = func.coalesce(
             model.canonical_unit_id,

@@ -21,6 +21,7 @@ from app.core.http import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
     scientific_catalog_fingerprint,
+    unit_evidence_fingerprints,
     scientific_metric_definitions,
 )
 from app.core.authorization import (
@@ -563,13 +564,13 @@ def get_run_summaries(
     if not visible:
         return RunSummaryResponse()
 
-    catalog_fingerprint = scientific_catalog_fingerprint(db)
+    unit_fingerprints = unit_evidence_fingerprints(db)
     quality = summary_quality_counts(db, actor, visible)
     mappings = summary_mappings_to_review(db, actor, visible)
     codes = sorted({code for code, _ in requested} | set(candidates))
     type_ids, names = summary_metric_reference(db, codes)
     aggregates = summary_metric_aggregates(
-        db, actor, visible, codes, type_ids.values(), catalog_fingerprint
+        db, actor, visible, codes, type_ids.values(), unit_fingerprints
     )
     present_codes = {
         code
@@ -585,7 +586,7 @@ def get_run_summaries(
     ]
     sparklines = (
         summary_sparklines(
-            db, actor, eligible_headline_runs, headline, headline_type_ids, catalog_fingerprint
+            db, actor, eligible_headline_runs, headline, headline_type_ids, unit_fingerprints
         )
         if headline and eligible_headline_runs
         else {}

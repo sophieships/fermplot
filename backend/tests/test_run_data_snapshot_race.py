@@ -20,7 +20,7 @@ from app.db import database as database_module
 from app.db.database import ScientificReadUnavailable, scientific_read_session
 from app.schemas.runs import RunComparisonRequest
 from app.models.domain import Sample, RunEvent, ProcessPhase, Measurement, MeasurementType, Run, Unit, Workspace
-from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.audit_context import AuditContext
@@ -375,7 +375,7 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
                 create_assay_result(
                     writer, ctx=AuditContext(actor_name="Snapshot race fixture", source="test"),
                     workspace_id=workspace_id, sample=sample, metric=metric, unit=unit,
-                    resolver=UnitResolver([unit]), catalogue_fingerprint=scientific_catalog_fingerprint(writer),
+                    resolver=UnitResolver([unit]), catalogue_fingerprint=unit_evidence_fingerprints(writer)[str(metric.id)],
                     value_numeric=2, quality="good",
                 )
                 writer.add_all([

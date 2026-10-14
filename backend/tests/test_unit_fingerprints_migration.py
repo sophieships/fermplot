@@ -1,0 +1,114 @@
+"""Current evidence migrates to metric scope while stale evidence stays excluded."""
+
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+
+from app.models.domain import AssayResult, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Sample, Unit, Workspace
+from app.services.acquisitions import create_manual_acquisition
+from app.services.scientific_catalog import scientific_catalog_fingerprint, stale_normalized_count, unit_evidence_fingerprints, workspace_has_stale_catalogue
+from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, assay_ineligibility_reason, measurement_ineligibility_reason, record_assay_unit_evidence, record_normalization_unit_evidence
+from tests.migration_fixtures import _alembic, prepared_target
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
+
+pytestmark = pytest.mark.integration
+PREVIOUS = "set_based_inputs_20261014_01"
+REVISION = "unit_fingerprints_20261014_01"
+
+
+def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
+    target = prepared_target(guarded_database, "unit_fingerprints", PREVIOUS)
+    engine = create_engine(target.migration_database_url)
+    try:
+        with Session(engine) as db:
+            workspace_id = db.scalar(select(Workspace.id).order_by(Workspace.id))
+            unit = db.scalar(select(Unit).where(Unit.symbol == "g/L"))
+            metric = MeasurementType(id=uuid4(), code="migration_metric", name="Migration metric",
+                                     default_unit_id=unit.id)
+            run = Run(id=uuid4(), workspace_id=workspace_id, name="Fingerprint migration")
+            db.add_all([metric, run])
+            db.flush()
+            for ordinal in range(4):
+                db.add(Measurement(run_id=run.id, workspace_id=workspace_id,
+                                   measurement_type_id=metric.id, measurement_type_version=1,
+                                   unit_id=unit.id, time_hours=ordinal, value_numeric=ordinal + 1,
+                                   quality="good"))
+            db.flush()
+            establish_scientific_read_fixture(db, run_ids=[run.id])
+            global_digest = scientific_catalog_fingerprint(db)
+            observations = db.scalars(select(Measurement).where(Measurement.run_id == run.id)
+                                     .order_by(Measurement.time_hours)).all()
+            for ordinal, row in enumerate(observations):
+                fingerprint = global_digest if ordinal % 2 == 0 else "old-catalogue"
+                if ordinal < 2:
+                    row.measurement_metadata = {"note": "preserved"}
+                    normalized = db.get(MeasurementNormalized, row.normalized_measurement_id)
+                    record_normalization_unit_evidence(
+                        normalized, MetricMapping(id=uuid4(), is_confirmed=True), metric,
+                        catalogue_fingerprint=fingerprint,
+                    )
+                else:
+                    review = dict(row.measurement_metadata[REVIEW_KEY])
+                    review["catalogue_fingerprint"] = fingerprint
+                    row.measurement_metadata = {REVIEW_KEY: review, "note": "preserved"}
+            sample = Sample(id=uuid4(), run_id=run.id, sample_code="migration")
+            db.add(sample)
+            db.flush()
+            for ordinal in range(4):
+                identity = uuid4()
+                acquisition = create_manual_acquisition(db, run=run, entry_id=identity)
+                result = AssayResult(
+                    id=identity, sample_id=sample.id, run_id=run.id, acquisition_id=acquisition.id,
+                    observation_origin={"kind": "manual_entry", "entry_id": str(identity)},
+                    measurement_type_id=metric.id, measurement_type_version=1, unit_id=unit.id,
+                    canonical_unit_id=unit.id, value_numeric=ordinal + 1,
+                    canonical_value_numeric=ordinal + 1, method=str(ordinal),
+                )
+                record_assay_unit_evidence(result, metric, unit, unit,
+                                          catalogue_fingerprint=global_digest if ordinal % 2 == 0 else "old-catalogue")
+                if ordinal >= 2:
+                    review = {**result.result_metadata[EVIDENCE_KEY], "decision": "safe",
+                              "manifest_digest": "a" * 64, "declared_canonical_unit_id": str(unit.id)}
+                    result.result_metadata = {REVIEW_KEY: review}
+                db.add(result)
+            db.commit()
+            run_id = run.id
+
+        upgraded = _alembic(target, "upgrade", REVISION)
+        assert upgraded.returncode == 0, upgraded.stderr
+        with Session(engine) as db:
+            fingerprints = unit_evidence_fingerprints(db)
+            reason = measurement_ineligibility_reason(Measurement, MeasurementNormalized,
+                                                       unit_fingerprints=fingerprints)
+            rows = db.execute(select(Measurement.value_numeric, reason, Measurement.measurement_metadata)
+                              .join(MeasurementNormalized, Measurement.normalized_measurement_id == MeasurementNormalized.id)
+                              .where(Measurement.run_id == run_id).order_by(Measurement.time_hours)).all()
+            assert [(row[0], row[1]) for row in rows] == [
+                (1, None), (2, "unit_evidence_unreviewed"), (3, None), (4, "unit_evidence_unreviewed")]
+            assert [row[2]["note"] for row in rows] == ["preserved"] * 4
+            assay_reason = assay_ineligibility_reason(AssayResult, unit_fingerprints=fingerprints)
+            assert db.scalars(select(assay_reason).where(AssayResult.run_id == run_id)
+                              .order_by(AssayResult.method)).all() == [
+                                  None, "unit_evidence_unreviewed", None, "unit_evidence_unreviewed"]
+            assert stale_normalized_count(db) == 1
+            assert workspace_has_stale_catalogue(db, workspace_id)
+            db.add(MeasurementType(code="added_after_upgrade", name="New metric"))
+            db.commit()
+
+        downgraded = _alembic(target, "downgrade", PREVIOUS)
+        assert downgraded.returncode == 0, downgraded.stderr
+        with Session(engine) as db:
+            global_digest = scientific_catalog_fingerprint(db)
+            legacy = {str(metric_id): global_digest for metric_id in db.scalars(select(MeasurementType.id))}
+            reason = measurement_ineligibility_reason(Measurement, MeasurementNormalized, unit_fingerprints=legacy)
+            assert db.scalars(select(reason).select_from(Measurement)
+                              .join(MeasurementNormalized, Measurement.normalized_measurement_id == MeasurementNormalized.id)
+                              .where(Measurement.run_id == run_id).order_by(Measurement.time_hours)).all() == [
+                                  None, "unit_evidence_unreviewed", None, "unit_evidence_unreviewed"]
+            assert db.scalars(select(assay_ineligibility_reason(AssayResult, unit_fingerprints=legacy))
+                              .where(AssayResult.run_id == run_id).order_by(AssayResult.method)).all() == [
+                                  None, "unit_evidence_unreviewed", None, "unit_evidence_unreviewed"]
+    finally:
+        engine.dispose()

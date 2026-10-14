@@ -6,7 +6,7 @@ from sqlalchemy import select, text
 from app.db.database import SessionLocal
 from app.models.domain import AssayResult, IngestionJob, Measurement, Sample
 from app.services.ingestion_pipeline import AssayRowResolutionError
-from app.services.scientific_catalog import CatalogueEpochChanged, scientific_catalog_fingerprint
+from app.services.scientific_catalog import CatalogueEpochChanged, unit_evidence_fingerprints
 from app.services.scientific_eligibility import assay_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
@@ -48,7 +48,7 @@ def test_assay_csv_stores_the_canonical_value_exactly(ingest_env, client):
         stored = db.query(AssayResult).filter(AssayResult.run_id == run_id).one()
         assert stored.canonical_value_numeric == 1.0
         reason = assay_ineligibility_reason(
-            AssayResult, catalogue_fingerprint=scientific_catalog_fingerprint(db)
+            AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
         )
         assert db.scalar(select(reason).where(AssayResult.id == stored.id)) is None
 
@@ -151,16 +151,16 @@ def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client,
     assert response.status_code == 201, response.text
     with SessionLocal() as db:
         result = db.query(AssayResult).filter(AssayResult.run_id == run_id).one()
-        fingerprint = scientific_catalog_fingerprint(db)
+        fingerprint = unit_evidence_fingerprints(db)
         if change == "catalogue":
-            fingerprint = "0" * 64
+            fingerprint = {}
         elif change == "identity":
             result.measurement_type_version += 1
         elif change == "legacy":
             result.result_metadata = {}
         db.flush()
         reason = db.scalar(select(assay_ineligibility_reason(
-            AssayResult, catalogue_fingerprint=fingerprint
+            AssayResult, unit_fingerprints=fingerprint
         )).where(AssayResult.id == result.id))
         assert reason == (None if change in {"text", "bad_quality"} else "unit_evidence_unreviewed")
         if change == "text":

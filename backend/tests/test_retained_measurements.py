@@ -9,7 +9,6 @@ from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
-from app.services.scientific_catalog import scientific_catalog_fingerprint
 
 import pytest
 from fastapi.testclient import TestClient
@@ -53,7 +52,7 @@ def _actor(workspace_id: UUID = DEVELOPMENT_SANDBOX_ID) -> Principal:
 def _compiled_retained_sql(*, with_cadence: bool) -> str:
     from app.services.retained_measurements import measurement_series_statement
 
-    filtered = measurement_series_statement([], catalog_fingerprint="a" * 64).cte(
+    filtered = measurement_series_statement([], unit_fingerprints={}).cte(
         "filtered_measurements"
     )
     statement = select(retained_cte(filtered, 40, with_cadence=with_cadence))
@@ -149,7 +148,6 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
                 result = select_retained_measurements(
                     db,
                     _actor(),
-                    catalog_fingerprint=scientific_catalog_fingerprint(db),
                     run_ids=[run.id],
                     max_points=case["max_points"],
                     metric_codes=[metric.code],
@@ -215,7 +213,6 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
             result = select_retained_measurements(
                 db,
                 _actor(),
-                catalog_fingerprint=scientific_catalog_fingerprint(db),
                 run_ids=[run.id],
                 metric_codes=[metric.code],
                 max_points=max_points,
@@ -234,7 +231,7 @@ def test_selector_rejects_max_points_below_two_before_query():
 
     with pytest.raises(ValueError, match="max_points must be at least 2"):
         select_retained_measurements(
-            db, _actor(), run_ids=[], max_points=1, catalog_fingerprint="a" * 64
+            db, _actor(), run_ids=[], max_points=1
         )
 
     db.execute.assert_not_called()
@@ -314,7 +311,6 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
             result = select_retained_measurements(
                 db,
                 _actor(),
-                catalog_fingerprint=scientific_catalog_fingerprint(db),
                 run_ids=[run_id],
                 max_points=100,
             )
@@ -617,7 +613,6 @@ def test_burst_cadence_series_stays_within_the_point_budget(
             result = select_retained_measurements(
                 db,
                 _actor(),
-                catalog_fingerprint=scientific_catalog_fingerprint(db),
                 run_ids=[run_id],
                 max_points=40,
             )
@@ -682,7 +677,6 @@ def test_comparison_phase_filters_before_selection(
             result = select_retained_measurements(
                 db,
                 _actor(),
-                catalog_fingerprint=scientific_catalog_fingerprint(db),
                 run_ids=[run.id],
                 metric_codes=[metric.code],
                 max_points=10,
@@ -898,7 +892,6 @@ def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
             result = select_retained_measurements(
                 db,
                 _actor(),
-                catalog_fingerprint=scientific_catalog_fingerprint(db),
                 run_ids=[run.id],
                 metric_codes=["bounded_legacy_metric"],
                 max_points=10,

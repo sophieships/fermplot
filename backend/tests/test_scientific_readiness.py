@@ -14,6 +14,7 @@ from app.models.domain import AssayResult, DataSource, IngestionJob, UploadedFil
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, measurement_ineligibility_reason
 from app.services.scientific_readiness import ReadinessInventory, apply_readiness_batch, readiness_digest, readiness_counts
 from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
@@ -101,7 +102,7 @@ def test_inventory_reconciles_and_contains_without_rewriting_values(historical, 
         assert db.get(Measurement, ids[1]).value_numeric == 2000
         assert db.get(Measurement, ids[0]).measurement_metadata[REVIEW_KEY]["decision"] == "safe"
         reason = measurement_ineligibility_reason(
-            Measurement, MeasurementNormalized, catalogue_fingerprint=batch.catalogue_fingerprint,
+            Measurement, MeasurementNormalized, unit_fingerprints=unit_evidence_fingerprints(db),
         )
         reasons = dict(db.execute(select(Measurement.id, reason).join(
             MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
@@ -213,7 +214,7 @@ def test_retained_assay_evidence_is_admitted_without_inventing_a_value(historica
         assay = db.get(AssayResult, assay.id)
         assert assay.canonical_value_numeric == (None if text_result else 1)
         reason = db.scalar(select(assay_ineligibility_reason(
-            AssayResult, catalogue_fingerprint=batch.catalogue_fingerprint
+            AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
         )).where(AssayResult.id == assay.id))
         assert reason is None
 
@@ -329,7 +330,7 @@ def test_historical_metric_version_disagreement_remains_excluded(historical):
         row = next(row for row in batch.observations if row.observation_id == ids[0])
         assert (row.status, row.action) == ("repairable", "reprocess")
         reason = measurement_ineligibility_reason(
-            Measurement, MeasurementNormalized, catalogue_fingerprint=batch.catalogue_fingerprint,
+            Measurement, MeasurementNormalized, unit_fingerprints=unit_evidence_fingerprints(db),
         )
         assert db.scalar(select(reason).select_from(Measurement).join(
             MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
@@ -344,7 +345,6 @@ def test_auth_me_reports_stale_catalogue_until_evidence_is_current(
     historical, client, api_client, principal_factory,
 ):
     from app.core.auth import get_principal_context
-    from app.services.scientific_catalog import scientific_catalog_fingerprint
 
     _, workspace_id, _, ids = historical
     principal = principal_factory("viewer", workspace_id=workspace_id)
@@ -360,7 +360,7 @@ def test_auth_me_reports_stale_catalogue_until_evidence_is_current(
         assert response.json()["catalogue_stale"] is True
         normalized.norm_metadata = {
             **normalized.norm_metadata,
-            EVIDENCE_KEY: {"catalogue_fingerprint": scientific_catalog_fingerprint(db)},
+            EVIDENCE_KEY: {"catalogue_fingerprint": unit_evidence_fingerprints(db)[str(measurement.measurement_type_id)]},
         }
         db.commit()
         response = client.get("/api/auth/me")

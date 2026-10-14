@@ -70,7 +70,7 @@ from app.services.screening_imports import (
 from app.services.scientific_catalog import (
     fence_catalog_epoch,
     read_catalog_epoch,
-    scientific_catalog_fingerprint,
+    unit_evidence_fingerprints,
 )
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
@@ -326,7 +326,7 @@ def _write_observations(
     segment: AcquisitionSourceSegment,
     mapping: ScreeningMapping,
     resolver: UnitResolver,
-    catalogue_fingerprint: str,
+    unit_fingerprints: dict[str, str],
     metrics: dict[UUID, MeasurementType],
 ) -> None:
     for observation in row.observations:
@@ -338,7 +338,7 @@ def _write_observations(
             metric=metrics[observation.measurement_type_id],
             unit=resolver.by_id(observation.unit_id),
             resolver=resolver,
-            catalogue_fingerprint=catalogue_fingerprint,
+            catalogue_fingerprint=unit_fingerprints[str(observation.measurement_type_id)],
             value_numeric=observation.value,
             method=mapping.method,
             quality=mapping.quality,
@@ -362,7 +362,7 @@ def _publish_culture(
     inputs: PublicationInputs,
     ctx: AuditContext,
     resolver: UnitResolver,
-    catalogue_fingerprint: str,
+    unit_fingerprints: dict[str, str],
     metrics: dict[UUID, MeasurementType],
 ) -> tuple[dict[int, dict], set[UUID], dict]:
     runs = {
@@ -454,7 +454,7 @@ def _publish_culture(
             segment=segment,
             mapping=inputs.mapping,
             resolver=resolver,
-            catalogue_fingerprint=catalogue_fingerprint,
+            unit_fingerprints=unit_fingerprints,
             metrics=metrics,
         )
         published[row.row_number] = {
@@ -503,7 +503,7 @@ def _publish_sample_assay(
     inputs: PublicationInputs,
     ctx: AuditContext,
     resolver: UnitResolver,
-    catalogue_fingerprint: str,
+    unit_fingerprints: dict[str, str],
     metrics: dict[UUID, MeasurementType],
 ) -> tuple[dict[int, dict], set[UUID], dict]:
     sources: dict[UUID, DataSource] = {}
@@ -537,7 +537,7 @@ def _publish_sample_assay(
             segment=segment,
             mapping=inputs.mapping,
             resolver=resolver,
-            catalogue_fingerprint=catalogue_fingerprint,
+            unit_fingerprints=unit_fingerprints,
             metrics=metrics,
         )
         published[row.row_number] = {
@@ -583,7 +583,7 @@ def publish_batch(
     ctx = AuditContext.from_worker(batch.actor_name, job_id=batch.id)
     resolver = load_unit_resolver(db)
     catalogue_epoch = read_catalog_epoch(db)
-    catalogue_fingerprint = scientific_catalog_fingerprint(db)
+    unit_fingerprints = unit_evidence_fingerprints(db)
     metrics = _metrics(db, inputs.mapping)
     publish = (
         _publish_culture
@@ -591,7 +591,7 @@ def publish_batch(
         else _publish_sample_assay
     )
     published, run_ids, study = publish(
-        db, batch, inputs, ctx, resolver, catalogue_fingerprint, metrics
+        db, batch, inputs, ctx, resolver, unit_fingerprints, metrics
     )
     for row_number, identities in published.items():
         item = inputs.items[row_number]

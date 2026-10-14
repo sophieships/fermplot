@@ -14,6 +14,7 @@ from app.models.domain import (
 )
 from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.audit_context import AuditContext
+from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.sample_writes import create_assay_result
 from app.services.unit_resolution import UnitResolver
 
@@ -149,6 +150,7 @@ def test_source_segments_require_explicit_coordinate_declarations_to_share(obser
 
 def test_one_sample_can_have_independent_imports_and_manual_assay_origins(observations):
     db, rows = observations
+    fingerprint = unit_evidence_fingerprints(db)[str(rows["metric"].id)]
     results = []
     for _ in range(2):
         source = DataSource(
@@ -165,14 +167,14 @@ def test_one_sample_can_have_independent_imports_and_manual_assay_origins(observ
             db, ctx=AuditContext(actor_name="Acquisition test", source="test"),
             workspace_id=rows["workspace"].id, sample=rows["sample"], metric=rows["metric"],
             unit=None, resolver=UnitResolver([]), value_numeric=3,
-            catalogue_fingerprint="a" * 64,
+            catalogue_fingerprint=fingerprint,
             data_source_id=source.id, acquisition_source_segment=segment,
         ))
     manual = create_assay_result(
         db, ctx=AuditContext(actor_name="Acquisition test", source="test"),
         workspace_id=rows["workspace"].id, sample=rows["sample"], metric=rows["metric"],
         unit=None, resolver=UnitResolver([]), value_numeric=4,
-        catalogue_fingerprint="a" * 64,
+        catalogue_fingerprint=fingerprint,
     )
     db.commit()
     assert len({result.acquisition_id for result in [*results, manual]}) == 3

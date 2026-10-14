@@ -43,7 +43,7 @@ from app.services.analysis_methods import (
 )
 from app.services.analysis_errors import AnalysisValidationError
 from app.services.retained_measurements import measurement_series_statement
-from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_catalog import unit_evidence_fingerprints
 
 METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V2
 ANALYSIS_TYPE = "growth_yield_productivity_peak"
@@ -207,7 +207,7 @@ class AnalysisService:
             filters.append(Measurement.run_id == run_id)
         # Quality stays out of SQL: it must not decide how many eligible series a metric has.
         domain = measurement_series_statement(
-            filters, catalog_fingerprint=scientific_catalog_fingerprint(db)
+            filters, unit_fingerprints=unit_evidence_fingerprints(db)
         ).subquery()
         return (
             db.query(Measurement, MeasurementType, domain.c.ineligibility_reason)

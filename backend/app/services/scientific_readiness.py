@@ -45,6 +45,7 @@ from app.services.scientific_catalog import (
     fence_catalog_epoch,
     read_catalog_epoch,
     scientific_catalog_fingerprint,
+    unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import (
     REVIEW_KEY,
@@ -141,6 +142,7 @@ class ReadinessInventory:
             )
         self.plan_digest = report["plan_digest"]
         self.catalogue_fingerprint = scientific_catalog_fingerprint(db)
+        self.unit_fingerprints = unit_evidence_fingerprints(db)
         self.approvals = {approved.metric_id: approved for approved in plan.metrics}
         self.metrics = {metric.id: metric for metric in metrics}
         self.units = {unit.id: unit for unit in units}
@@ -212,7 +214,7 @@ class ReadinessInventory:
                 measurement_ineligibility_reason(
                     Measurement,
                     MeasurementNormalized,
-                    catalogue_fingerprint=self.catalogue_fingerprint,
+                    unit_fingerprints=self.unit_fingerprints,
                 ).label("unit_reason"),
             )
             .outerjoin(Run, Run.id == Measurement.run_id)
@@ -240,7 +242,7 @@ class ReadinessInventory:
                 UploadedFile,
                 Acquisition,
                 assay_ineligibility_reason(
-                    AssayResult, catalogue_fingerprint=self.catalogue_fingerprint
+                    AssayResult, unit_fingerprints=self.unit_fingerprints
                 ),
             )
             .join(Run, Run.id == AssayResult.run_id)
@@ -594,7 +596,7 @@ def apply_readiness_batch(
             "schema_version": 1,
             "decision": decision,
             "metric_id": str(row.metric_id),
-            "catalogue_fingerprint": batch.catalogue_fingerprint,
+            "catalogue_fingerprint": inventory.unit_fingerprints[str(row.metric_id)],
             "manifest_digest": digest,
             "reason": reason.strip(),
             "actor": ctx.actor_name.strip(),

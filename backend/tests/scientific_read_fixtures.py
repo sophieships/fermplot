@@ -18,7 +18,7 @@ from app.models.domain import (
     MeasurementRaw,
 )
 from app.services.acquisitions import ensure_source_segment, source_cell_origin
-from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_catalog import unit_evidence_fingerprints
 
 
 def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
@@ -46,7 +46,7 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
     grouped = defaultdict(list)
     for row in rows:
         grouped[(row.run_id, row.measurement_type_id)].append(row)
-    catalogue = scientific_catalog_fingerprint(db)
+    catalogue = unit_evidence_fingerprints(db)
     for (run_id, _metric_id), observations in grouped.items():
         previous = (
             []
@@ -154,7 +154,7 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     "metric_id": str(row.measurement_type_id),
                     "metric_version": row.measurement_type_version,
                     "unit_id": str(row.unit_id) if row.unit_id is not None else None,
-                    "catalogue_fingerprint": catalogue,
+                    "catalogue_fingerprint": catalogue[str(row.measurement_type_id)],
                     "manifest_digest": "f" * 64,
                     "dimensionless": row.unit_id is None,
                 },

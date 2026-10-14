@@ -47,7 +47,9 @@ from app.services.retained_measurements import (
     select_retained_measurements,
 )
 from app.services.run_data_revisions import RunDataRevision
-from app.services.scientific_catalog import read_catalog_epoch, scientific_catalog_fingerprint
+from app.services.scientific_catalog import (
+    read_catalog_epoch, scientific_catalog_fingerprint, unit_evidence_fingerprints,
+)
 from app.services.scientific_eligibility import assay_ineligibility_reason
 
 logger = logging.getLogger(__name__)
@@ -604,7 +606,6 @@ def prepare_series(
     result = select_retained_measurements(
         db,
         actor,
-        catalog_fingerprint=scope.catalog_fingerprint,
         run_ids=list(selection.run_ids),
         max_points=selection.point_budget,
         metric_codes=list(selection.metric_codes) if selection.metric_codes is not None else None,
@@ -882,7 +883,9 @@ def read_run_companions(
     samples = db.query(Sample).filter(Sample.run_id == run_id)
     reason = case(
         (AssayResult.acquisition_id.is_(None), "acquisition_unresolved"),
-        else_=assay_ineligibility_reason(AssayResult, catalogue_fingerprint=catalog_fingerprint),
+        else_=assay_ineligibility_reason(
+            AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
+        ),
     )
     projection = or_(
         AssayResult.measurement_id.isnot(None),

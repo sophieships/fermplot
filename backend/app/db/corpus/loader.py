@@ -56,7 +56,7 @@ from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
     read_catalog_epoch,
-    scientific_catalog_fingerprint,
+    unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import assay_canonical_value, load_unit_resolver
@@ -1177,7 +1177,7 @@ def _create_samples_and_assays(
         for column_name in sorted(assay_metrics)
     }
     unit_resolver = load_unit_resolver(db)
-    catalogue_fingerprint = scientific_catalog_fingerprint(db)
+    unit_fingerprints = unit_evidence_fingerprints(db)
     sample_by_time: dict[float, Sample] = {}
     segments = {}
     assay_results: list[AssayResult] = []
@@ -1239,7 +1239,8 @@ def _create_samples_and_assays(
             },
         )
         record_assay_unit_evidence(
-            result, metric, unit, canonical_unit, catalogue_fingerprint=catalogue_fingerprint
+            result, metric, unit, canonical_unit,
+            catalogue_fingerprint=unit_fingerprints[str(metric.id)]
         )
         assay_results.append(result)
     if read_catalog_epoch(db) != catalogue_epoch:

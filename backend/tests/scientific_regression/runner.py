@@ -442,6 +442,10 @@ def identities_for(fixture, case):
 
 
 def collect_case(fixture, case):
+    from app.services.scientific_catalog import unit_evidence_fingerprints
+
+    with Session(fixture.engine) as db:
+        fingerprints = unit_evidence_fingerprints(db)
     identities = identities_for(fixture, case)
     responses, inputs, publications = {}, {}, {}
     started = monotonic()
@@ -456,7 +460,7 @@ def collect_case(fixture, case):
                     record = observation.model_dump(mode="json", exclude={"ingestion_job_id"})
                     if record["unit_evidence"] is not None:
                         record["unit_evidence"] = canonical_unit_evidence(
-                            record["unit_evidence"], context
+                            record["unit_evidence"], fingerprints
                         )
                     records.append(identities.canonical(record))
         records.sort(key=lambda record: record["observation_id"])
@@ -533,9 +537,9 @@ def collect_case(fixture, case):
     )
 
 
-def canonical_unit_evidence(evidence, context):
+def canonical_unit_evidence(evidence, fingerprints):
     evidence = dict(evidence)
     if "catalogue_fingerprint" in evidence:
-        assert evidence["catalogue_fingerprint"] == context["catalogue_fingerprint"]
+        assert evidence["catalogue_fingerprint"] == fingerprints[evidence["metric_id"]]
         evidence["catalogue_fingerprint"] = "current-catalogue:captured-in-context"
     return evidence

@@ -42,6 +42,7 @@ from app.models.domain import (
 )
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.schemas.auth import Principal
+from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import measurement_ineligibility_reason
 
 GAP_FACTOR = 4
@@ -312,7 +313,7 @@ def _origin_columns():
     )
 
 
-def measurement_series_statement(filters, *, catalog_fingerprint: str):
+def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
     """Keep native partition and origin-order columns in the shared filtered relation."""
     variable_name = metric_code_expression()
     return (
@@ -336,7 +337,7 @@ def measurement_series_statement(filters, *, catalog_fingerprint: str):
                 (Measurement.acquisition_id.is_(None), literal("acquisition_unresolved")),
                 (MeasurementType.id.is_(None), literal("metric_identity_unresolved")),
                 else_=measurement_ineligibility_reason(
-                    Measurement, MeasurementNormalized, catalogue_fingerprint=catalog_fingerprint
+                    Measurement, MeasurementNormalized, unit_fingerprints=unit_fingerprints
                 ),
             ).label("ineligibility_reason"),
             *_origin_columns(),
@@ -607,9 +608,9 @@ METADATA_RESULT_KIND = 0
 ROW_RESULT_KIND = 1
 
 
-def _run_data_statement(filters, max_points: int, *, catalog_fingerprint: str):
+def _run_data_statement(filters, max_points: int, *, unit_fingerprints: dict[str, str]):
     """Return retained observations and bounded metadata from one filtered scan."""
-    filtered = measurement_series_statement(filters, catalog_fingerprint=catalog_fingerprint).cte(
+    filtered = measurement_series_statement(filters, unit_fingerprints=unit_fingerprints).cte(
         "filtered_measurements"
     )
     metadata = _series_metadata_statement(filtered).cte("series_metadata")
@@ -769,7 +770,6 @@ def count_discovered_series(
     actor: Principal,
     *,
     run_ids: Sequence[str | UUID],
-    catalog_fingerprint: str,
     observation_ceiling: int,
     series_ceiling: int,
     point_budget: int,
@@ -792,6 +792,7 @@ def count_discovered_series(
     """
     if observation_ceiling < 1 or series_ceiling < 1 or point_budget < 1:
         raise ValueError("Discovery ceilings and the point budget must be positive")
+    unit_fingerprints = unit_evidence_fingerprints(db)
     domain = measurement_series_statement(
         _domain_filters(
             db,
@@ -804,7 +805,7 @@ def count_discovered_series(
             phase_type=phase_type,
             acquisition_ids=acquisition_ids,
         ),
-        catalog_fingerprint=catalog_fingerprint,
+        unit_fingerprints=unit_fingerprints,
     ).subquery("discovery_domain")
     plottable = and_(
         domain.c.ineligibility_reason.is_(None),
@@ -853,7 +854,6 @@ def select_retained_measurements(
     *,
     run_ids: Sequence[str | UUID],
     max_points: int,
-    catalog_fingerprint: str,
     metric_codes: Sequence[str] | None = None,
     acquisition_ids: Sequence[UUID] | None = None,
     qualities: Sequence[str] | None = None,
@@ -889,7 +889,8 @@ def select_retained_measurements(
     )
     excluded = []
     eligibility_exclusions = []
-    domain = measurement_series_statement(unfiltered, catalog_fingerprint=catalog_fingerprint).cte(
+    unit_fingerprints = unit_evidence_fingerprints(db)
+    domain = measurement_series_statement(unfiltered, unit_fingerprints=unit_fingerprints).cte(
         "unfiltered_plot_domain"
     )
     if qualities is not None:
@@ -959,7 +960,7 @@ def select_retained_measurements(
     metadata_incomplete_counts: dict[str, int] = {}
     acquisitions: dict[str, AcquisitionRead] = {}
     for row in db.execute(
-        _run_data_statement(filters, max_points, catalog_fingerprint=catalog_fingerprint)
+        _run_data_statement(filters, max_points, unit_fingerprints=unit_fingerprints)
     ).mappings():
         if row["result_kind"] == ROW_RESULT_KIND:
             rows.append(

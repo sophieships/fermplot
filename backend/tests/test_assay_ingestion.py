@@ -3,6 +3,7 @@
 import builtins
 import hashlib
 import io
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -103,6 +104,10 @@ def _fake_creators(monkeypatch):
         created_results.append((sample.sample_code, metric.code, unit.symbol, kwargs))
         return SimpleNamespace(id=uuid4())
 
+    monkeypatch.setattr(
+        ingestion_pipeline, "unit_evidence_fingerprints",
+        lambda _db: defaultdict(lambda: "0" * 64),
+    )
     monkeypatch.setattr(ingestion_pipeline, "create_sample", fake_create_sample)
     monkeypatch.setattr(ingestion_pipeline, "create_assay_result", fake_create_assay_result)
     monkeypatch.setattr(
