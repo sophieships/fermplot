@@ -35,7 +35,7 @@ interface AssayEntryFormProps {
 }
 
 export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntryFormProps) {
-  const [analytes, setAnalytes] = useState<MetricListItem[]>([]);
+  const [analytes, setAnalytes] = useState<MetricListItem[] | null>(null);
   const [analytesError, setAnalytesError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,12 +56,12 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     try {
       setAnalytesError(null);
       const response = await metricsAPI.list({ limit: METRICS_PAGE_LIMIT });
-      // Offline assays are non-timeseries metrics, so manual entries are table-only: the chart
-      // scatter overlay fires only for results whose metric matches a continuous run variable.
-      const offline = response.metrics
-        .filter((metric) => metric.is_timeseries === false && metric.is_active)
+      // Every active metric is offered: an entry whose metric matches a plotted series also
+      // overlays on the run chart.
+      const active = response.metrics
+        .filter((metric) => metric.is_active)
         .sort((a, b) => a.display_name.localeCompare(b.display_name));
-      setAnalytes(offline);
+      setAnalytes(active);
     } catch (err) {
       logError(err, { operation: 'loadAnalytes' });
       setAnalytesError(getApiErrorMessage(err));
@@ -184,7 +184,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
                 <SelectValue placeholder="e.g. Glucose" />
               </SelectTrigger>
               <SelectContent>
-                {analytes.map((analyte) => (
+                {(analytes ?? []).map((analyte) => (
                   <SelectItem key={analyte.code} value={analyte.code}>
                     {analyte.display_name}
                   </SelectItem>
@@ -192,6 +192,11 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
               </SelectContent>
             </Select>
             {analytesError && <p className="text-sm text-destructive">{analytesError}</p>}
+            {analytes?.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                No active metrics. Add one on the Metrics page.
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-value">Value</Label>
