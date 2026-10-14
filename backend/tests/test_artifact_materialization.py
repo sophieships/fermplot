@@ -1,12 +1,13 @@
 """Durable asynchronous materialization: claims, reauthorization and publication fences."""
 
 from contextlib import contextmanager, suppress
+from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -32,10 +33,12 @@ from app.workers.artifact_control import (
     claim_next_request,
     finalize_attempt,
 )
+from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import control_engine
+from app.workers.response_control import AttemptRefused, control_engine
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.database_synchronization import wait_for_blocked_session
+from tests.export_control_fixtures import _lapse_lease
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
@@ -688,3 +691,83 @@ def test_a_second_request_for_one_version_is_refused_not_a_server_error(series_s
             .count()
             == 1
         )
+
+
+def _claimed_refresh(series_study):
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    _async_refresh(series_study, artifact_id)
+    claim = _claim(series_study.engine)
+    assert claim is not None
+    return claim
+
+
+def test_a_supervisor_whose_attempt_was_finished_elsewhere_stops_on_its_next_heartbeat(
+    series_study,
+):
+    claim = _claimed_refresh(series_study)
+    with Session(series_study.engine) as db:
+        finalize_attempt(
+            db,
+            request_id=claim.request_id,
+            attempt_id=claim.attempt_id,
+            token=claim.token,
+            code="supervisor_lost",
+            exit_confirmed=True,
+            backend_confirmed=True,
+        )
+        db.commit()
+    assert _request(series_study.engine, claim.request_id).state == "queued"
+
+    assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 120) == "lease_expired"
+    guard = ArtifactAttemptGuard(
+        series_study.engine, claim, stop=Event(), wall_deadline_monotonic=monotonic() + 60
+    )
+    with pytest.raises(AttemptRefused) as refused:
+        guard.check_active()
+    assert refused.value.code == "lease_expired"
+
+
+def test_an_attempt_whose_lease_lapsed_is_refused_and_not_renewed(series_study):
+    claim = _claimed_refresh(series_study)
+    with Session(series_study.engine) as db:
+        expiry = _lapse_lease(db, claim.attempt_id, table="artifact_materialization_attempts")
+
+    assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 120) == "lease_expired"
+    with Session(series_study.engine) as db:
+        assert db.get(ArtifactMaterializationAttempt, claim.attempt_id).lease_expires_at == expiry
+
+
+def test_an_attempt_whose_request_failed_is_a_lost_lease_not_a_cancellation(series_study):
+    claim = _claimed_refresh(series_study)
+    with Session(series_study.engine) as db:
+        finalize_attempt(
+            db,
+            request_id=claim.request_id,
+            attempt_id=claim.attempt_id,
+            token=claim.token,
+            code="internal_error",
+            exit_confirmed=False,
+            backend_confirmed=True,
+        )
+        db.commit()
+    request = _request(series_study.engine, claim.request_id)
+    assert (request.state, request.cancel_requested_at) == ("failed", None)
+
+    assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 120) == "lease_expired"
+
+
+def test_a_heartbeat_renews_the_lease_from_database_time(series_study, monkeypatch):
+    claim = _claimed_refresh(series_study)
+    monkeypatch.setattr(
+        "app.workers.artifact_control.utc_now",
+        lambda: datetime(2099, 1, 1, tzinfo=timezone.utc),
+    )
+
+    assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 60) is None
+    with Session(series_study.engine) as db:
+        remaining = db.scalar(
+            select(ArtifactMaterializationAttempt.lease_expires_at - func.clock_timestamp()).where(
+                ArtifactMaterializationAttempt.id == claim.attempt_id
+            )
+        )
+    assert timedelta(0) < remaining <= timedelta(seconds=60)

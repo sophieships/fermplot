@@ -37,11 +37,11 @@ def _claim(db, **overrides) -> ExportClaim | None:
     )
 
 
-def _lapse_lease(db, attempt_id: UUID) -> datetime:
+def _lapse_lease(db, attempt_id: UUID, *, table: str = "report_export_attempts") -> datetime:
     """Lapse an attempt's lease, commit once the database clock has passed it, return it."""
     expiry = db.scalar(
         text(
-            "UPDATE report_export_attempts SET lease_expires_at = GREATEST(clock_timestamp(),"
+            f"UPDATE {table} SET lease_expires_at = GREATEST(clock_timestamp(),"
             " claimed_at + interval '1 millisecond') WHERE id = :attempt"
             " RETURNING lease_expires_at"
         ),

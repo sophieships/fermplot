@@ -31,9 +31,12 @@ CHILD_MODULE = "app.workers.artifact_child"
 
 def _heartbeat(engine: Engine, claim: ArtifactClaim, lease_seconds: int) -> str | None:
     with Session(engine) as db:
-        heartbeat_attempt(db, claim, lease_seconds=lease_seconds)
+        renewed = heartbeat_attempt(db, claim, lease_seconds=lease_seconds)
         bound_control_session(db)
-        return attempt_refused(db, claim)
+        reason = attempt_refused(db, claim)
+    if not renewed:
+        return reason or "lease_expired"
+    return reason
 
 
 def _stop_backend(engine: Engine, claim: ArtifactClaim, terminate: bool) -> bool:
