@@ -13,7 +13,7 @@ from datetime import datetime
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -728,7 +728,7 @@ def restamp_superseded_evidence(
     workspace_id: UUID,
     plan: PilotCataloguePlan,
     *,
-    after: UUID | None,
+    after: tuple[UUID, UUID] | None,
     ctx: AuditContext | None,
     reason: str | None,
     deadline: float,
@@ -738,7 +738,10 @@ def restamp_superseded_evidence(
     Rows recorded under a superseded fingerprint (an older global catalogue digest or an
     earlier per-metric digest) get their metric's current fingerprint when the recorded
     unit decision still matches the row, the current catalogue and the retained raw
-    value. Other rows keep their fingerprint and stay stale. Without ``ctx`` the page is
+    value. Other rows keep their fingerprint and stay stale. A page holds one run's rows,
+    keyed by ``(run_id, measurement_id)``, so it needs one revision and one audit. Rows
+    without a run or a curated measurement are left to ``stale_rows_outside_runs``.
+    Without ``ctx`` the page is
     read-only. With it, the caller commits the restamp, the run revisions and their audit
     together. Values, quality, reviews and mappings are not changed.
     """
@@ -751,18 +754,19 @@ def restamp_superseded_evidence(
             MeasurementNormalized,
             MeasurementNormalized.id == Measurement.normalized_measurement_id,
         )
-        .where(Measurement.workspace_id == workspace_id, stale)
-        .order_by(Measurement.id)
+        .where(Measurement.workspace_id == workspace_id, Measurement.run_id.is_not(None), stale)
+        .order_by(Measurement.run_id, Measurement.id)
         .limit(BATCH_SIZE)
     )
     if after is not None:
-        page = page.where(Measurement.id > after)
+        page = page.where(tuple_(Measurement.run_id, Measurement.id) > tuple_(*after))
     candidates = db.execute(page).all()
     if not candidates:
         return {
             "applied": ctx is not None, "examined": 0, "restamped": 0, "reasons": {},
-            "last_id": None,
+            "last_key": None,
         }
+    candidates = [row for row in candidates if row.run_id == candidates[0].run_id]
     if ctx is not None:
         if db.scalar(
             select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(read=True)
@@ -780,9 +784,8 @@ def restamp_superseded_evidence(
             ).limit(1)
         ) is not None:
             raise ValueError("Drain active source ingestion before restamping evidence")
-        run_ids = sorted({row.run_id for row in candidates if row.run_id is not None})
         db.scalars(
-            select(Run.id).where(Run.id.in_(run_ids)).order_by(Run.id).with_for_update()
+            select(Run.id).where(Run.id == candidates[0].run_id).with_for_update()
         ).all()
     epoch = read_catalog_epoch(db)
     inventory = ReadinessInventory(db, workspace_id, plan, deadline=deadline)
@@ -821,7 +824,7 @@ def restamp_superseded_evidence(
         "examined": len(rows),
         "restamped": sum(restamped.values()),
         "reasons": dict(sorted(reasons.items())),
-        "last_id": str(candidates[-1].id),
+        "last_key": [str(candidates[-1].run_id), str(candidates[-1].id)],
     }
     if ctx is None or not restamped:
         return report
@@ -851,3 +854,29 @@ def restamp_superseded_evidence(
             raise RuntimeError("Scientific unit evidence restamp audit was not staged")
     inventory.check_budget()
     return report
+
+
+def stale_rows_outside_runs(db: Session, workspace_id: UUID) -> dict[str, int]:
+    """Count a workspace's stale normalized rows that the run-scoped restamp cannot reach."""
+    stale = stale_normalized_condition(unit_evidence_fingerprints(db))
+    curated = select(Measurement.id).where(
+        Measurement.normalized_measurement_id == MeasurementNormalized.id
+    ).exists()
+    uncurated = db.scalar(
+        select(func.count()).select_from(MeasurementNormalized)
+        .join(DataSource, DataSource.id == MeasurementNormalized.data_source_id)
+        .where(DataSource.workspace_id == workspace_id, stale, ~curated)
+    )
+    orphaned = db.scalar(
+        select(func.count()).select_from(Measurement)
+        .join(
+            MeasurementNormalized,
+            MeasurementNormalized.id == Measurement.normalized_measurement_id,
+        )
+        .where(Measurement.workspace_id == workspace_id, Measurement.run_id.is_(None), stale)
+    )
+    return {
+        key: value
+        for key, value in (("run_lineage_missing", orphaned), ("uncurated", uncurated))
+        if value
+    }

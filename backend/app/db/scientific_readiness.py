@@ -23,6 +23,7 @@ from app.services.scientific_readiness import (
     readiness_counts,
     readiness_digest,
     restamp_superseded_evidence,
+    stale_rows_outside_runs,
 )
 
 DOCUMENT_BYTE_LIMIT = 4 * 1024 * 1024
@@ -91,7 +92,7 @@ def restamp_workspace(
     engine, workspace_id: UUID, plan: PilotCataloguePlan, *, ctx: AuditContext | None,
     reason: str | None,
 ) -> dict:
-    """Restamp superseded evidence one committed page at a time and total the pages."""
+    """Restamp superseded evidence one committed run page at a time and total the pages."""
     totals: Counter = Counter()
     pages = examined = restamped = 0
     after = None
@@ -110,13 +111,22 @@ def restamp_workspace(
                         deadline=monotonic() + 10,
                     )
                     db.commit()
-        if page["last_id"] is None:
+        if page["last_key"] is None:
             break
         pages += 1
         examined += page["examined"]
         restamped += page["restamped"]
         totals.update(page["reasons"])
-        after = UUID(page["last_id"])
+        after = tuple(UUID(value) for value in page["last_key"])
+    with engine.connect() as connection:
+        connection = connection.execution_options(postgresql_readonly=True)
+        with Session(bind=connection, autoflush=False) as db:
+            with transaction_budget(
+                db.connection(), timeout_ms=60_000, statement_timeout_ms=30_000,
+                lock_timeout_ms=250,
+            ):
+                totals.update(stale_rows_outside_runs(db, workspace_id))
+                db.commit()
     return {
         "applied": ctx is not None,
         "workspace_id": str(workspace_id),

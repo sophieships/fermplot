@@ -480,3 +480,15 @@ def test_stale_total_leaves_out_archived_workspaces(superseded):
         db.get(Workspace, workspace_id).status = "archived"
         db.commit()
         assert stale_normalized_count(db) == 0
+
+
+def test_restamp_counts_stale_rows_without_a_curated_measurement(superseded):
+    run_id, workspace_id, normalized_ids = superseded
+    with SessionLocal() as db:
+        db.execute(text("DELETE FROM measurements WHERE normalized_measurement_id = :id"),
+                   {"id": normalized_ids[1]})
+        db.commit()
+        plan = _glucose_plan(db)
+    report = _restamp(workspace_id, plan, apply=True)
+    assert (report["examined"], report["restamped"]) == (1, 1)
+    assert report["still_stale"] == {"uncurated": 1}

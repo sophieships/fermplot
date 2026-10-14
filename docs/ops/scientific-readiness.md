@@ -101,10 +101,12 @@ the approved plan, its recorded evidence (metric and version, source, effective 
 canonical unit, resolution) matches the row and the metric's current default unit, and
 its retained raw value re-resolves through current aliases and re-converts to the
 stored value under the current units. Every other row keeps its fingerprint, stays
-stale, and is counted under `still_stale` by reason. Both modes walk the workspace's
-stale rows in pages of 1,000, one transaction each with the apply budget above; apply
-locks each page's sources and runs, refuses pages with active ingestion, advances each
-changed run's revision and audits it. Values, quality, reviews and mappings are not
+stale, and is counted under `still_stale` by reason; stale rows without a run
+(`run_lineage_missing`) or without a curated measurement (`uncurated`) are counted
+there too. Both modes walk the workspace's stale rows one run at a time, at most 1,000
+rows per page, one transaction each with the apply budget above; apply locks the page's
+sources and run, refuses a page with active ingestion, advances the run's revision and
+audits it. Values, quality, reviews and mappings are not
 changed. Rows that stay stale need the reviewed apply and repair path above.
 
 The total that `seed metrics` prints leaves out archived workspaces: no principal can
