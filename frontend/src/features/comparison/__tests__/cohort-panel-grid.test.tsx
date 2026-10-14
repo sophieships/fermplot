@@ -15,20 +15,36 @@ vi.mock('@/components/charts/metric-panel', () => ({
   MetricPanel: ({
     chart,
     onCursorChange,
+    onYScaleChange,
+    logUnavailableReason,
   }: {
-    chart: { series?: { flaggedPoints?: { quality: string }[] }[]; xAxisName?: string };
+    chart: {
+      metricName: string;
+      series?: { flaggedPoints?: { quality: string }[] }[];
+      xAxisName?: string;
+      yScale?: 'linear' | 'log';
+    };
     onCursorChange?: (hours: number | null) => void;
+    onYScaleChange?: (scale: 'linear' | 'log') => void;
+    logUnavailableReason?: string | null;
   }) => (
-    <button
-      type="button"
-      data-testid="metric-panel"
-      data-x-axis-name={chart.xAxisName}
-      data-flagged={(chart.series ?? [])
-        .flatMap((entry) => entry.flaggedPoints ?? [])
-        .map((point) => point.quality)
-        .join(',')}
-      onClick={() => onCursorChange?.(70)}
-    />
+    <>
+      <button
+        type="button"
+        data-testid="metric-panel"
+        data-x-axis-name={chart.xAxisName}
+        data-y-scale={chart.yScale ?? 'linear'}
+        data-log-reason={logUnavailableReason ?? ''}
+        data-flagged={(chart.series ?? [])
+          .flatMap((entry) => entry.flaggedPoints ?? [])
+          .map((point) => point.quality)
+          .join(',')}
+        onClick={() => onCursorChange?.(70)}
+      />
+      <button type="button" onClick={() => onYScaleChange?.('log')}>
+        {`${chart.metricName} log`}
+      </button>
+    </>
   ),
 }));
 
@@ -262,6 +278,56 @@ describe('CohortPanelGrid clock-time hover', () => {
 function widthClasses(element: HTMLElement): string[] {
   return [...element.classList].filter((name) => /w-|max-w-/.test(name));
 }
+
+describe('CohortPanelGrid y scale (#895)', () => {
+  function withPoints(code: string, name: string, points: [number, number][]): CohortPanel {
+    return {
+      ...PANEL,
+      code,
+      metricCode: code,
+      name,
+      series: [{ ...PANEL.series[0], points }],
+    };
+  }
+
+  it('switches only the chosen panel to a log axis', () => {
+    renderGrid([
+      withPoints('titer', 'Titer', [
+        [0, 1],
+        [12, 1500],
+      ]),
+      withPoints('dcw', 'Dry Cell Weight', [
+        [0, 2],
+        [12, 40],
+      ]),
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Titer log' }));
+
+    expect(
+      screen.getAllByTestId('metric-panel').map((panel) => panel.getAttribute('data-y-scale'))
+    ).toEqual(['log', 'linear']);
+  });
+
+  it('keeps a panel with a value at or below zero linear and says why', () => {
+    renderGrid([
+      withPoints('weight', 'Vessel Weight', [
+        [0, 0],
+        [6, -0.5],
+        [12, 1500],
+      ]),
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Vessel Weight log' }));
+
+    const [panel] = screen.getAllByTestId('metric-panel');
+    expect(panel).toHaveAttribute('data-y-scale', 'linear');
+    expect(panel).toHaveAttribute(
+      'data-log-reason',
+      'Log needs values above 0; 2 points are 0 or below.'
+    );
+  });
+});
 
 describe('sheet widths survive tailwind-merge', () => {
   it('gives the 375 cohort sheet the design’s 343, not the base 3/4', () => {

@@ -60,6 +60,8 @@ export interface MetricPanelProps {
   onExportCsv?: () => void;
   /** Given, the panel menu offers the y axis scale; omitted, there is no such control. */
   onYScaleChange?: (scale: YAxisScale) => void;
+  /** Given, the Log scale is offered but disabled, and the menu states this reason. */
+  logUnavailableReason?: string | null;
   exportCsvLabel?: string;
   showSlotSwatch?: boolean;
   titleMeta?: React.ReactNode;
@@ -87,6 +89,7 @@ export function MetricPanel({
   onViewAsTable,
   onExportCsv,
   onYScaleChange,
+  logUnavailableReason = null,
   exportCsvLabel = 'Export CSV',
   showSlotSwatch = true,
   titleMeta,
@@ -96,6 +99,7 @@ export function MetricPanel({
 }: MetricPanelProps) {
   const theme = useChartTheme();
   const headingId = useId();
+  const logReasonId = useId();
   const unit = formatUnitSymbol(chart.unit);
   const plotRef = useRef<HTMLDivElement>(null);
   const [plotWidthPx, setPlotWidthPx] = useState(PANEL_WIDTH);
@@ -235,8 +239,22 @@ export function MetricPanel({
                   onValueChange={(value) => onYScaleChange(value as YAxisScale)}
                 >
                   <DropdownMenuRadioItem value="linear">Linear</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="log">Log₁₀</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem
+                    value="log"
+                    disabled={logUnavailableReason !== null}
+                    aria-describedby={logUnavailableReason !== null ? logReasonId : undefined}
+                  >
+                    Log₁₀
+                  </DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
+                {logUnavailableReason !== null && (
+                  <p
+                    id={logReasonId}
+                    className="max-w-56 px-2 pb-1.5 text-xs text-muted-foreground"
+                  >
+                    {logUnavailableReason}
+                  </p>
+                )}
               </>
             )}
           </DropdownMenuContent>

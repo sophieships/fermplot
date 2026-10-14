@@ -21,8 +21,8 @@ import {
 import { type MetricPresetId, offeredPresets } from '@/features/runs/lib/metric-presets';
 
 // Restated from `data-tab-controls.tsx` rather than imported, so one surface cannot restyle the other.
-const SEGMENTED_CLASS = 'h-[30px] gap-0.5 rounded-md border bg-card p-0.5';
-const SEGMENTED_ITEM_CLASS = [
+export const SEGMENTED_CLASS = 'h-[30px] gap-0.5 rounded-md border bg-card p-0.5';
+export const SEGMENTED_ITEM_CLASS = [
   'h-6 min-w-0 flex-none rounded-[4px] px-2 text-xs font-medium',
   'first:rounded-l-[4px] last:rounded-r-[4px]',
   'text-muted-foreground hover:text-foreground',

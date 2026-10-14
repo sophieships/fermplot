@@ -68,6 +68,21 @@ describe('MetricPanel y axis scale (#803)', () => {
     expect(onYScaleChange).toHaveBeenCalledWith('log');
   });
 
+  it('offers Log disabled, with the reason, when the page says it cannot draw it (#895)', async () => {
+    const onYScaleChange = vi.fn();
+    renderPanel({
+      onYScaleChange,
+      logUnavailableReason: 'Log needs values above 0; 3 points are 0 or below.',
+    });
+    await openMenu();
+
+    const log = screen.getByRole('menuitemradio', { name: 'Log₁₀' });
+    expect(log).toHaveAttribute('aria-disabled', 'true');
+    expect(log).toHaveAccessibleDescription('Log needs values above 0; 3 points are 0 or below.');
+    await userEvent.setup().click(log);
+    expect(onYScaleChange).not.toHaveBeenCalled();
+  });
+
   it('tags the header while the axis is logarithmic', () => {
     const { rerender } = renderPanel();
     expect(screen.queryByTitle('Logarithmic y axis, base 10')).not.toBeInTheDocument();
