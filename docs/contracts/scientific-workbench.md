@@ -224,5 +224,9 @@ alpha host (t4g.medium, launched 2026-09-20): $14.04 measured for 2026-09-20..30
 $16.44 measured for 2026-10-01..13, a flat rate of about $1.27 a day. The ceiling is
 1.5 times the full-month rate (about $39.40, so $59.10), rounded up to the next $5: $60.
 
+The owner has not yet named the pilot question, the permitted dataset, or the normal
+and largest workloads. Those inputs still gate real-pilot scientific acceptance and
+production capacity settings on #934.
+
 Adding users, widening the allowlist, raising the ceiling, or a deployment other than
 alpha needs new owner answers.
