@@ -56,8 +56,8 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     try {
       setAnalytesError(null);
       const response = await metricsAPI.list({ limit: METRICS_PAGE_LIMIT });
-      // Every active metric is offered: an entry whose metric matches a plotted series also
-      // overlays on the run chart.
+      // No is_timeseries filter: the catalogue flags offline analytes such as OD600 and
+      // glucose as time-series, so filtering on it leaves nothing to choose.
       const active = response.metrics
         .filter((metric) => metric.is_active)
         .sort((a, b) => a.display_name.localeCompare(b.display_name));
@@ -192,7 +192,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
               </SelectContent>
             </Select>
             {analytesError && <p className="text-sm text-destructive">{analytesError}</p>}
-            {analytes?.length === 0 && (
+            {!analytesError && analytes?.length === 0 && (
               <p className="text-sm text-muted-foreground">
                 No active metrics. Add one on the Metrics page.
               </p>
