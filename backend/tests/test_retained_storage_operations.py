@@ -803,14 +803,35 @@ def test_reconciler_leaves_reservations_younger_than_the_cutoff(upload_capacity)
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
 
 
+def _tree(root):
+    return sorted(str(path.relative_to(root)) for path in root.rglob("*"))
+
+
+def _failed_cleanup(fixture, request_id, path):
+    engine, workspace_id, _ = fixture
+    with Session(engine) as db:
+        log_event(
+            db, ctx=AuditContext.system(), action=AuditAction.DELETE,
+            target_type=TargetType.UPLOAD, target_id=str(request_id),
+            workspace_id=workspace_id, strict=True,
+            after={"outcome": "cleanup_failed", "path": path},
+        )
+        db.commit()
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize(
     ("leftover", "reason"),
     [
-        pytest.param("staged", "writer_files_present", id="upload-temp-file"),
-        pytest.param("source", "writer_files_present", id="corpus-source-directory"),
-        pytest.param("screening", "writer_files_present", id="screening-directory"),
-        pytest.param("failed_cleanup", "writer_files_present", id="durable-file-cleanup-failed"),
+        pytest.param("sidecar", "writer_files_present", id="corpus-identity-marker"),
+        pytest.param("dotfile", "writer_files_present", id="other-dotfile"),
+        pytest.param("nested", "writer_files_present", id="nested-directory"),
+        pytest.param("symlink", "writer_files_present", id="symlinked-file"),
+        pytest.param("failed_cleanup", "writer_files_present", id="failed-cleanup-elsewhere"),
+        pytest.param("referenced", "retained_cleanup_referenced", id="file-another-row-names"),
+        pytest.param(
+            "absolute", "retained_cleanup_referenced", id="file-a-legacy-absolute-row-names"
+        ),
         pytest.param("missing", "retained_file_missing", id="committed-row-without-file"),
         pytest.param("oversized", "retained_reservation_exceeded", id="file-over-ceiling"),
     ],
@@ -821,33 +842,141 @@ def test_reconciler_lists_what_it_cannot_prove_and_keeps_the_charge(
     engine, workspace_id, root = upload_capacity
     request_id = uuid4()
     reservation = _reserve_upload(upload_capacity, request_id=request_id)
-    if leftover == "staged":
-        (root / f"{request_id}_upload.csv.tmp").write_bytes(b"partial")
-    elif leftover == "source":
-        (root / str(request_id)).mkdir()
-        (root / str(request_id) / "data.csv").write_bytes(b"corpus")
-    elif leftover == "screening":
-        (root / "screening-imports" / str(request_id)).mkdir(parents=True)
+    owner = root / str(request_id)
+    if leftover != "missing":
+        owner.mkdir()
+        (owner / "data.csv").write_bytes(b"x" * 201 if leftover == "oversized" else b"rows")
+    if leftover == "sidecar":
+        (owner / ".fermplot-source.json").write_text('{"data_source_id": "x"}')
+    elif leftover == "dotfile":
+        (owner / ".data.csv").write_bytes(b"hidden")
+    elif leftover == "nested":
+        (owner / "inner").mkdir()
+    elif leftover == "symlink":
+        (root / "kept.csv").write_bytes(b"kept")
+        (owner / "link.csv").symlink_to(root / "kept.csv")
     elif leftover == "failed_cleanup":
         (root / "other-source").mkdir()
         (root / "other-source" / "data.csv").write_bytes(b"orphan")
+        _failed_cleanup(upload_capacity, request_id, "other-source/data.csv")
+    elif leftover in {"referenced", "absolute"}:
+        recorded = f"{request_id}/data.csv"
+        if leftover == "absolute":
+            recorded = f"/app/storage/uploads/{request_id}/data.csv"
         with Session(engine) as db:
-            log_event(
-                db, ctx=AuditContext.system(), action=AuditAction.DELETE,
-                target_type=TargetType.UPLOAD, target_id=str(request_id),
-                workspace_id=workspace_id, strict=True,
-                after={"outcome": "cleanup_failed", "path": "other-source/data.csv"},
-            )
+            db.add(UploadedFile(
+                id=uuid4(), workspace_id=workspace_id, filename="data.csv", file_size=4,
+                file_path=recorded, status="completed",
+            ))
             db.commit()
-    elif leftover == "missing":
-        _committed_upload(upload_capacity, request_id)
-    else:
-        (root / "source").mkdir()
-        (root / "source" / "data.csv").write_bytes(b"x" * 201)
-        _committed_upload(upload_capacity, request_id)
+    elif leftover in {"missing", "oversized"}:
+        _committed_upload(upload_capacity, request_id, file_path=f"{request_id}/data.csv")
+    before = _tree(root)
 
     assert _reconcile(upload_capacity, apply=True) == [("needs_operator", reason)]
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    assert _tree(root) == before
+
+
+@pytest.mark.integration
+def test_reconciler_removes_only_a_row_less_writers_own_files_before_abandoning(
+    upload_capacity,
+):
+    engine, _, root = upload_capacity
+    request_id = uuid4()
+    reservation = _reserve_upload(upload_capacity, request_id=request_id)
+    (root / str(request_id)).mkdir()
+    (root / str(request_id) / "data.csv").write_bytes(b"rows")
+    (root / f"{request_id}_k3j.csv.tmp").write_bytes(b"partial")
+    (root / "screening-imports" / str(request_id)).mkdir(parents=True)
+    (root / "screening-imports" / str(request_id) / "plate.csv").write_bytes(b"plate")
+    _failed_cleanup(upload_capacity, request_id, f"{request_id}/data.csv")
+    (root / "neighbour").mkdir()
+    (root / "neighbour" / "data.csv").write_bytes(b"rows")
+    other = uuid4()
+    (root / f"{other}_other.csv.tmp").write_bytes(b"someone else")
+    expected_removal = (
+        f"{request_id}/data.csv",
+        f"screening-imports/{request_id}/plate.csv",
+        f"{request_id}_k3j.csv.tmp",
+        f"{request_id}",
+        f"screening-imports/{request_id}",
+    )
+    before = _tree(root)
+
+    dry_run = storage.reconcile_upload_reservations(
+        engine, storage_root=root, older_than=timedelta(0), apply=False
+    )
+    assert [(r.outcome, r.reason, r.removed_paths) for r in dry_run] == [
+        ("abandoned", None, expected_removal)
+    ]
+    assert _tree(root) == before
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+
+    applied = storage.reconcile_upload_reservations(
+        engine, storage_root=root, older_than=timedelta(0), apply=True
+    )
+    assert [(r.outcome, r.reason, r.removed_paths) for r in applied] == [
+        ("abandoned", None, expected_removal)
+    ]
+    assert _tree(root) == sorted(
+        ["neighbour", "neighbour/data.csv", "screening-imports", f"{other}_other.csv.tmp"]
+    )
+    assert _upload_state(upload_capacity, reservation) == (0, 0, "abandoned")
+
+
+@pytest.mark.integration
+def test_concurrent_identical_uploads_keep_the_committed_blob(upload_capacity):
+    _, _, root = upload_capacity
+    committed, crashed = uuid4(), uuid4()
+    committed_reservation = _reserve_upload(upload_capacity, request_id=committed)
+    crashed_reservation = _reserve_upload(upload_capacity, request_id=crashed)
+    for request_id in (committed, crashed):
+        (root / str(request_id)).mkdir()
+        (root / str(request_id) / "data.csv").write_bytes(b"identical rows")
+    _committed_upload(upload_capacity, committed, file_path=f"{committed}/data.csv")
+
+    assert sorted(_reconcile(upload_capacity, apply=True)) == [
+        ("abandoned", None), ("published", None)
+    ]
+    assert (root / str(committed) / "data.csv").read_bytes() == b"identical rows"
+    assert not (root / str(crashed)).exists()
+    assert _upload_state(upload_capacity, committed_reservation)[2] == "published"
+    assert _upload_state(upload_capacity, crashed_reservation)[2] == "abandoned"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("meanwhile", "reason"),
+    [
+        pytest.param("row", "retained_cleanup_referenced", id="writer-row-committed"),
+        pytest.param("file", "retained_cleanup_incomplete", id="new-file-in-directory"),
+    ],
+)
+def test_reconciler_rechecks_ownership_before_removing(
+    upload_capacity, monkeypatch, meanwhile, reason
+):
+    _, _, root = upload_capacity
+    request_id = uuid4()
+    reservation = _reserve_upload(upload_capacity, request_id=request_id)
+    (root / str(request_id)).mkdir()
+    (root / str(request_id) / "data.csv").write_bytes(b"rows")
+    plan = storage._plan_upload_reconciliation
+
+    def change_after_planning(db, planned, storage_root):
+        outcome = plan(db, planned, storage_root)
+        if meanwhile == "row":
+            _committed_upload(upload_capacity, request_id, file_path=f"{request_id}/data.csv")
+        else:
+            (root / str(request_id) / "late.csv").write_bytes(b"late")
+        return outcome
+
+    monkeypatch.setattr(storage, "_plan_upload_reconciliation", change_after_planning)
+
+    assert _reconcile(upload_capacity, apply=True) == [("needs_operator", reason)]
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    if meanwhile == "row":
+        assert (root / str(request_id) / "data.csv").read_bytes() == b"rows"
 
 
 GIB = 1024**3

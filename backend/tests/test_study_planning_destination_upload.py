@@ -530,7 +530,7 @@ def test_reconciler_abandons_an_upload_whose_abandon_failed(planning, monkeypatc
     assert _reservation_ledger(engine) == ([("abandoned", 0)], 0)
 
 
-def test_reconciler_keeps_the_charge_of_an_upload_that_died_after_publishing_its_file(
+def test_reconciler_removes_the_file_of_an_upload_that_died_after_publishing_it(
     planning, monkeypatch, tmp_path
 ):
     client, engine, _, _, _ = _destination_fixture(planning, monkeypatch, tmp_path)
@@ -546,9 +546,11 @@ def test_reconciler_keeps_the_charge_of_an_upload_that_died_after_publishing_its
     with Session(engine) as db:
         request_id = db.query(ScientificStorageReservation).one().request_id
     assert [
-        (result.request_id, result.outcome, result.reason)
+        (result.request_id, result.outcome, result.removed_paths)
         for result in reconcile_upload_reservations(
             engine, storage_root=tmp_path, older_than=timedelta(0), apply=True
         )
-    ] == [(request_id, "needs_operator", "writer_files_present")]
-    assert _reservation_ledger(engine) == ([("active", len(PLAIN_CSV))], len(PLAIN_CSV))
+    ] == [(request_id, "abandoned", (f"{request_id}/plain.csv", f"{request_id}"))]
+    assert not list(tmp_path.rglob("*.csv"))
+    assert not (tmp_path / str(request_id)).exists()
+    assert _reservation_ledger(engine) == ([("abandoned", 0)], 0)

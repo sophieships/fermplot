@@ -113,20 +113,28 @@ Each reservation is traced through the id it reserved with:
 - `published`: an uploaded-file row with that id exists in the reservation's workspace
   and every file it names is on the volume. The release runs the writer's own finish,
   which re-checks durability, device and the byte ceiling.
-- `abandoned`: no such row exists, and nothing the writer could have left remains: no
-  `<id>_*` staging file at the root, no `<id>` source directory (an upload names its data
-  source, and so its durable directory, with the same id), no
-  `screening-imports/<id>` directory and no file named by a `cleanup_failed` upload
-  audit event for `<id>`. The release runs the writer's own abandon, which re-checks
-  those paths under the file exclusion.
-- `needs_operator`, with a `reason`: `writer_files_present` (files remain),
+- `abandoned`: no such row exists, and everything the writer left is its own:
+  regular files directly inside the `<id>` source directory (an upload names its data
+  source, and so its durable directory, with the same id) or `screening-imports/<id>`,
+  and `<id>_*` staging files at the root. `removed_paths` lists those files and the two
+  directories, relative to the root. With `--apply` they are deleted first, under the
+  file exclusion and after re-checking that no uploaded-file row has the id or names
+  any of the paths (relative, or absolute under any mount point) and no data source has
+  the id; then the writer's own abandon re-checks that every path, and any file named
+  by a `cleanup_failed` upload audit event for `<id>`, is gone.
+- `needs_operator`, with a `reason`: `writer_files_present` (something there is not
+  plainly the writer's: a dotfile such as the corpus loader's `.fermplot-source.json`,
+  a symlink, a nested directory, or a `cleanup_failed` file outside those paths),
+  `retained_cleanup_referenced` (a row or data source owns the files),
   `retained_file_missing` (the row exists but a file it names does not), or the refusal
-  code from the finish or abandon. The reservation keeps its charge.
+  code from the removal, finish or abandon. Nothing is deleted and the reservation
+  keeps its charge.
 
-A corpus-loader entry reserves with its source id, so `<id>` is its source directory. A
-committed entry is always `writer_files_present`: the reservation does not record which
-of the directory's files it admitted, so the command cannot prove the publish and lists
-it instead. For any other `writer_files_present`, remove the files no uploaded-file row
+A corpus-loader entry reserves with its source id, so `<id>` is its source directory,
+and the loader writes its `.fermplot-source.json` marker first. A corpus entry is
+therefore always `writer_files_present`: the reservation does not record which of the
+directory's files it admitted, so the command cannot prove the publish and lists it
+instead. For any other `writer_files_present`, remove the files no uploaded-file row
 references and run the command again.
 
 ## Backup bundle
