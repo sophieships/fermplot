@@ -12,6 +12,8 @@ import pytest
 
 from tests.value_fidelity_oracle import FILE_SPECS, FIXTURE_DIR, observe_file
 
+pytestmark = pytest.mark.core
+
 EXPECTED = json.loads((FIXTURE_DIR / "expected.json").read_text(encoding="utf-8"))["files"]
 
 
