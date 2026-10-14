@@ -1,15 +1,25 @@
 'use client';
 
 import { IconAlertTriangle, IconExternalLink } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
 import { useId } from 'react';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { catalogueStatusAPI } from '@/lib/api/endpoints/catalogue-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function StaleCatalogueBanner(): React.ReactElement | null {
-  const { principal, isLoading, isSwitching, error, isWorkspaceReady } = useCurrentUser();
+  const { principal, scopeKey, isLoading, isSwitching, error, isWorkspaceReady } = useCurrentUser();
   const titleId = useId();
-  if (isLoading || isSwitching || error || !isWorkspaceReady || principal?.catalogue_stale !== true) {
+  const workspaceId = principal?.active_workspace?.id ?? null;
+  const ready = !isLoading && !isSwitching && !error && isWorkspaceReady && workspaceId !== null;
+  const status = useQuery({
+    queryKey: ['catalogue-status', scopeKey, workspaceId],
+    queryFn: ({ signal }) => catalogueStatusAPI.get({ signal, workspaceId }),
+    enabled: ready,
+    retry: false,
+  });
+  if (!ready || status.data?.stale !== true) {
     return null;
   }
   return (

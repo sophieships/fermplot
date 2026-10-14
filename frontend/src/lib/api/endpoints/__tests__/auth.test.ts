@@ -31,7 +31,6 @@ const principal = {
   platform_roles: [],
   workspaces: [workspace],
   active_workspace: workspace,
-  catalogue_stale: false,
   demo: false,
   example_workspace_id: null,
   context_required: false,

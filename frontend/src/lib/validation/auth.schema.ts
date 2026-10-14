@@ -18,7 +18,6 @@ export const PrincipalSchema = z.object({
   active_workspace: WorkspaceAccessSchema.nullable(),
   example_workspace_id: z.string().uuid().nullable(),
   context_required: z.boolean(),
-  catalogue_stale: z.boolean(),
   demo: z.boolean(),
 });
 

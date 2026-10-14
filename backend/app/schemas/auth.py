@@ -61,7 +61,6 @@ class Principal(BaseModel):
     active_workspace: WorkspaceAccess | None = None
     example_workspace_id: UUID | None = None
     context_required: bool = False
-    catalogue_stale: bool = False
     demo: bool = False
     registered: bool = Field(default=True, exclude=True)
     credential_type: Literal["session", "api_key", "delegated"] | None = Field(

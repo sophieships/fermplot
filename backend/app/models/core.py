@@ -2219,6 +2219,15 @@ class MeasurementNormalized(Base):
                 "IS NOT NULL"
             ),
         ),
+        Index(
+            "idx_norm_source_catalogue_fingerprint",
+            "data_source_id",
+            text("((norm_metadata -> 'scientific_unit_evidence') ->> 'catalogue_fingerprint')"),
+            postgresql_where=text(
+                "((norm_metadata -> 'scientific_unit_evidence') ->> 'catalogue_fingerprint') "
+                "IS NOT NULL"
+            ),
+        ),
         Index("idx_norm_job_id", "job_id"),
         Index("idx_norm_data_source_id", "data_source_id"),
         Index("idx_norm_raw_id", "raw_measurement_id"),

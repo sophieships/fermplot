@@ -51,6 +51,7 @@
   "GET /api/experiments": "workspace_viewer",
   "GET /api/experiments/{experiment_id}": "workspace_viewer",
   "GET /api/activity": "workspace_viewer",
+  "GET /api/catalogue-status": "workspace_viewer",
   "GET /api/runs": "workspace_viewer",
   "GET /api/runs/facets": "workspace_viewer",
   "GET /api/runs/summary": "workspace_viewer",

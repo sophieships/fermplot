@@ -10,7 +10,6 @@ export function principalFixture(overrides: Partial<Principal> = {}): Principal 
     platform_roles: [],
     workspaces: [],
     active_workspace: null,
-    catalogue_stale: false,
     demo: false,
     example_workspace_id: null,
     context_required: false,

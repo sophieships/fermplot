@@ -341,32 +341,6 @@ def test_historical_metric_version_disagreement_remains_excluded(historical):
         assert db.get(Measurement, ids[0]).measurement_metadata[REVIEW_KEY]["decision"] == "withheld"
 
 
-def test_auth_me_reports_stale_catalogue_until_evidence_is_current(
-    historical, client, api_client, principal_factory,
-):
-    from app.core.auth import get_principal_context
-
-    _, workspace_id, _, ids = historical
-    principal = principal_factory("viewer", workspace_id=workspace_id)
-    api_client(client=client, overrides={get_principal_context: lambda: principal})
-    with SessionLocal() as db:
-        measurement = db.get(Measurement, ids[0])
-        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
-        normalized.norm_metadata = {
-            **normalized.norm_metadata, EVIDENCE_KEY: {"catalogue_fingerprint": "old-catalogue"},
-        }
-        db.commit()
-        response = client.get("/api/auth/me")
-        assert response.json()["catalogue_stale"] is True
-        normalized.norm_metadata = {
-            **normalized.norm_metadata,
-            EVIDENCE_KEY: {"catalogue_fingerprint": unit_evidence_fingerprints(db)[str(measurement.measurement_type_id)]},
-        }
-        db.commit()
-        response = client.get("/api/auth/me")
-        assert response.json()["catalogue_stale"] is False
-
-
 SUPERSEDED_GLOBAL_DIGEST = "77ee26e3" + "0" * 56
 
 
@@ -446,6 +420,38 @@ def test_superseded_evidence_that_still_holds_is_restamped_after_a_dry_run(super
             MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
         ).where(Measurement.run_id == run_id)).scalars().all() == [None, None]
     assert _restamp(workspace_id, plan, apply=True)["examined"] == 0
+
+
+def test_catalogue_status_reports_only_the_selected_workspace(superseded, client):
+    from app.models.domain import Role, Workspace, WorkspaceMembership
+
+    _, workspace_id, _ = superseded
+    other_id = uuid4()
+    with SessionLocal() as db:
+        member = db.scalars(select(WorkspaceMembership.service_principal_id).where(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.service_principal_id.is_not(None),
+        )).one()
+        db.add(Workspace(id=other_id, slug="catalogue-status-other", name="Other lab"))
+        db.flush()
+        db.add(WorkspaceMembership(
+            id=uuid4(), workspace_id=other_id, service_principal_id=member,
+            role_id=db.scalar(select(Role.id).where(Role.name == "viewer")),
+        ))
+        db.commit()
+    key = {"X-Api-Key": "test-unit-resolution-key"}
+
+    def status(selected):
+        return client.get("/api/catalogue-status", headers={**key, "X-Workspace-ID": str(selected)})
+
+    assert status(workspace_id).json() == {"stale": True}
+    assert status(other_id).json() == {"stale": False}
+    with SessionLocal() as db:
+        plan = _glucose_plan(db)
+    _restamp(workspace_id, plan, apply=True)
+    assert status(workspace_id).json() == {"stale": False}
+    hidden = status(uuid4())
+    assert (hidden.status_code, hidden.json()["detail"]) == (404, {"code": "workspace_not_found"})
 
 
 def test_superseded_evidence_stays_stale_when_its_unit_chain_changed(superseded):
