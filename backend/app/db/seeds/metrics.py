@@ -6,7 +6,7 @@ _RANGE_RULE = {"rule": "range", "params": {}, "severity": "warn"}
 BIOPROCESS_METRICS: list[dict] = [
     {
         "code": "amino_acids",
-        "name": "Amino Acids Concentration",
+        "name": "Amino acids concentration",
         "description": "Lumped amino-acid concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -16,7 +16,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "amino_acids_delivered",
-        "name": "Amino Acids Delivered",
+        "name": "Amino acids delivered",
         "description": "Cumulative amino-acid mass delivered to the vessel",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -47,7 +47,7 @@ BIOPROCESS_METRICS: list[dict] = [
     {
         # Sole owner of the resolver term "do".
         "code": "do",
-        "name": "Dissolved Oxygen",
+        "name": "Dissolved oxygen",
         "description": "Dissolved oxygen saturation percentage",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -90,7 +90,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "agitation",
-        "name": "Agitation Rate",
+        "name": "Agitation rate",
         "description": "Impeller speed in RPM",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -98,7 +98,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "od_600",
-        "name": "Optical Density (600nm)",
+        "name": "Optical density (600nm)",
         "description": "Optical density at 600nm wavelength",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -108,7 +108,7 @@ BIOPROCESS_METRICS: list[dict] = [
     {
         # Sole owner of the resolver term "glucose".
         "code": "glucose",
-        "name": "Glucose Concentration",
+        "name": "Glucose concentration",
         "description": "Glucose concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -121,7 +121,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "product",
-        "name": "Cumulative Product Mass",
+        "name": "Cumulative product mass",
         "description": "Cumulative product mass",
         "measurement_category": "calculated",
         "is_timeseries": True,
@@ -130,7 +130,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "glucose_delivered",
-        "name": "Glucose Delivered",
+        "name": "Glucose delivered",
         "description": "Cumulative glucose mass delivered to the vessel",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -139,7 +139,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "base_weight",
-        "name": "Base Weight",
+        "name": "Base weight",
         "description": "Cumulative base solution mass delivered",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -148,7 +148,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "vessel_weight",
-        "name": "Vessel Weight",
+        "name": "Vessel weight",
         "description": "Total measured vessel mass",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -157,7 +157,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "sampled_volume",
-        "name": "Sampled Volume",
+        "name": "Sampled volume",
         "description": "Cumulative liquid volume withdrawn for sampling; withdrawal ledger",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -166,7 +166,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "vessel_volume",
-        "name": "Vessel Volume",
+        "name": "Vessel volume",
         "description": "Working liquid volume in the vessel",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -175,7 +175,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "airflow_lpm",
-        "name": "Air Flow Rate",
+        "name": "Air flow rate",
         "description": "Air flow rate in liters per minute",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -184,7 +184,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "co2_percent",
-        "name": "CO2 Off-gas",
+        "name": "CO2 off-gas",
         "description": "Carbon dioxide percentage in off-gas",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -195,7 +195,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "o2_percent",
-        "name": "O2 Off-gas",
+        "name": "O2 off-gas",
         "description": "Oxygen percentage in off-gas",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -205,7 +205,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "viable_cell_density",
-        "name": "Viable Cell Density",
+        "name": "Viable cell density",
         "description": "Concentration of viable cells per mL",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -215,7 +215,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "viability_percent",
-        "name": "Cell Viability",
+        "name": "Cell viability",
         "description": "Percentage of viable cells in culture",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -225,7 +225,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "lactate_conc",
-        "name": "Lactate Concentration",
+        "name": "Lactate concentration",
         "description": "Lactate concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -233,7 +233,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "ammonia_conc",
-        "name": "Ammonia Concentration",
+        "name": "Ammonia concentration",
         "description": "Ammonia concentration in mM",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -241,7 +241,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "glutamine_conc",
-        "name": "Glutamine Concentration",
+        "name": "Glutamine concentration",
         "description": "Glutamine concentration in mM",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -249,7 +249,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "glutamate_conc",
-        "name": "Glutamate Concentration",
+        "name": "Glutamate concentration",
         "description": "Glutamate concentration in mM",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -257,7 +257,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "acetate_conc",
-        "name": "Acetate Concentration",
+        "name": "Acetate concentration",
         "description": "Acetate concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -265,7 +265,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "methanol_conc",
-        "name": "Methanol Concentration",
+        "name": "Methanol concentration",
         "description": "Methanol concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -273,7 +273,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "glycerol_conc",
-        "name": "Glycerol Concentration",
+        "name": "Glycerol concentration",
         "description": "Glycerol concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -281,7 +281,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "ethanol_conc",
-        "name": "Ethanol Concentration",
+        "name": "Ethanol concentration",
         "description": "Ethanol concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -290,7 +290,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "penicillin_conc",
-        "name": "Penicillin Concentration",
+        "name": "Penicillin concentration",
         "description": "Penicillin concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -300,7 +300,7 @@ BIOPROCESS_METRICS: list[dict] = [
     {
         # Sole owner of the resolver term "product concentration".
         "code": "product_concentration",
-        "name": "Product Concentration",
+        "name": "Product concentration",
         "description": "Product concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -317,7 +317,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "ivcd",
-        "name": "Integrated Viable Cell Density",
+        "name": "Integrated viable cell density",
         "description": "Integrated viable cell density",
         "measurement_category": "calculated",
         "is_timeseries": True,
@@ -325,7 +325,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "cell_specific_productivity",
-        "name": "Cell Specific Productivity",
+        "name": "Cell specific productivity",
         "description": "Cell specific productivity in pg/cell/day",
         "measurement_category": "calculated",
         "is_timeseries": True,
@@ -337,7 +337,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "cell_diameter",
-        "name": "Cell Diameter",
+        "name": "Cell diameter",
         "description": "Average cell diameter in micrometers",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -345,7 +345,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "feed_delivered",
-        "name": "Feed Delivered",
+        "name": "Feed delivered",
         "description": "Cumulative feed delivered in kg",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -353,7 +353,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "glycerol_delivered",
-        "name": "Glycerol Delivered",
+        "name": "Glycerol delivered",
         "description": "Cumulative glycerol feed delivered in kg",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -361,7 +361,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "methanol_delivered",
-        "name": "Methanol Delivered",
+        "name": "Methanol delivered",
         "description": "Cumulative methanol feed delivered in kg",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -369,7 +369,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "our",
-        "name": "Oxygen Uptake Rate",
+        "name": "Oxygen uptake rate",
         "description": "Oxygen uptake rate in mmol/L/hr",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -378,7 +378,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "cer",
-        "name": "Carbon Evolution Rate",
+        "name": "Carbon evolution rate",
         "description": "Carbon evolution rate in mmol/L/hr",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -387,7 +387,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "foam_proxy",
-        "name": "Foam Proxy",
+        "name": "Foam proxy",
         "description": "Synthetic relative foam burden indicator",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -395,7 +395,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "broth_viscosity",
-        "name": "Broth Viscosity",
+        "name": "Broth viscosity",
         "description": "Broth viscosity in cP",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -403,7 +403,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "dry_cell_weight",
-        "name": "Dry Cell Weight",
+        "name": "Dry cell weight",
         "description": "Dry cell weight (biomass) in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -433,7 +433,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "total_nitrogen",
-        "name": "Total Nitrogen",
+        "name": "Total nitrogen",
         "description": "Total nitrogen concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -443,7 +443,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "protease_activity",
-        "name": "Protease Activity",
+        "name": "Protease activity",
         "description": "Protease activity in arbitrary units per mL",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
@@ -452,7 +452,7 @@ BIOPROCESS_METRICS: list[dict] = [
     },
     {
         "code": "lactose_conc",
-        "name": "Lactose Concentration",
+        "name": "Lactose concentration",
         "description": "Lactose concentration in g/L",
         "measurement_category": "offline_assay",
         "is_timeseries": True,

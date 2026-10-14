@@ -320,7 +320,7 @@ class MeasurementType(Base):
     Attributes:
         id: Primary key UUID, auto-generated.
         code: Unique internal code (e.g., 'do_percent', 'ph', 'temperature_c').
-        name: Human-readable name (e.g., 'Dissolved Oxygen', 'pH', 'Temperature').
+        name: Human-readable name (e.g., 'Dissolved oxygen', 'pH', 'Temperature').
         description: Detailed description of measurement and methodology.
         default_unit_id: Reference to default unit for this measurement type.
         data_type: Expected data type ('numeric', 'text', 'json', 'binary').

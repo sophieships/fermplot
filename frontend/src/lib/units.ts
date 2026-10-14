@@ -57,7 +57,7 @@ export function formatMetricLabel(
 }
 
 // Only an exact trailing unit is dropped, compared after `formatUnitSymbol` so `(C)` and
-// `°C` match; `Optical Density (600nm)` keeps its parenthesis.
+// `°C` match; `Optical density (600nm)` keeps its parenthesis.
 export function metricNameWithoutUnit(name: string, unit: string | null): string {
   const symbol = formatUnitSymbol(unit);
   if (!symbol) return name;

@@ -175,7 +175,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="e.g., Glucose Concentration"
+              placeholder="e.g., Glucose concentration"
               className={errors.displayName ? 'border-destructive' : ''}
             />
             {errors.displayName && <p className="text-sm text-destructive">{errors.displayName}</p>}
