@@ -88,3 +88,7 @@ in one transaction and prints a report; it commits only with `--apply`:
 It refuses when no plan is active, when the active plan already carries rate approvals,
 when a linear metric is approved at a unit other than `g/L`, or when any metric's unit
 evidence fingerprint would change. Earlier registrations and stored values are kept.
+The run holds the active-plan row and the unit tables locked until it ends, so response
+admissions and publications wait for it. Activation advances the catalogue epoch and
+replaces the active plan, so retained response results report `catalogue_changed` and
+`plan_changed` until their responses are recomputed.
