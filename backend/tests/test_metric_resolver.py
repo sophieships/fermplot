@@ -4,6 +4,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from app.db.seeds.metrics import get_metrics
+from app.models.domain import MeasurementType
 from app.services.metric_resolver import MetricResolver
 
 
@@ -149,3 +151,25 @@ class TestResolveWithMockedDB:
             "glucose_method_enzymatic",
             "glucose_method_hplc",
         ]
+
+    @pytest.mark.parametrize(
+        ("column_name", "expected_code"),
+        [
+            ("Dissolved Oxygen (%)", "do"),
+            ("Glucose Concentration (g/L)", "glucose"),
+            ("Viable Cell Density", "viable_cell_density"),
+            ("Cumulative Product Mass (kg)", "product"),
+        ],
+    )
+    def test_title_case_header_resolves_to_its_sentence_case_seed_metric(
+        self, column_name, expected_code
+    ):
+        mock_db = MagicMock()
+        catalog = [MeasurementType(is_active=True, **metric) for metric in get_metrics()]
+        mock_db.query.return_value.filter.return_value.all.return_value = catalog
+
+        result = MetricResolver(mock_db).resolve(column_name)
+
+        assert result.metric.code == expected_code
+        assert result.confidence == 100.0
+        assert len(result.candidates) == 1

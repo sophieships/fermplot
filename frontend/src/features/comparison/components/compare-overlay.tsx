@@ -12,14 +12,23 @@ import type { ECharts } from 'echarts/core';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { type CohortPanel, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { SEGMENTED_CLASS, SEGMENTED_ITEM_CLASS } from '@/features/comparison/components/compare-controls';
 import {
   buildCompareOverlayOption,
+  MAX_OVERLAY_METRICS,
   OVERLAY_CHART_HEIGHT_PX,
   overlayAxisGroup,
+  overlayChoiceLabels,
+  overlayChosenPanels,
+  overlayLockedReason,
+  type OverlayMetricChoice,
+  overlayMetricChoices,
   overlayMetricDash,
+  overlayPickerNote,
 } from '@/features/comparison/lib/compare-overlay-option';
 import {
   type HoverCardPosition,
@@ -93,11 +102,15 @@ export function CompareOverlay({
     return () => observer.disconnect();
   }, []);
 
-  const { axes, leftBehind } = useMemo(() => overlayAxisGroup(panels), [panels]);
+  // Null until the user picks: the default then follows the cohort's metrics as they change.
+  const [chosenCodes, setChosenCodes] = useState<readonly string[] | null>(null);
+  const chosen = useMemo(() => overlayChosenPanels(panels, chosenCodes), [panels, chosenCodes]);
+  const choices = overlayMetricChoices(panels, chosen);
+  const axes = useMemo(() => overlayAxisGroup(chosen), [chosen]);
   const option = useMemo(
     () =>
       buildCompareOverlayOption({
-        panels,
+        panels: chosen,
         xDomain,
         xMode,
         clockOriginMs,
@@ -105,7 +118,7 @@ export function CompareOverlay({
         theme,
         plotWidthPx,
       }),
-    [panels, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx]
+    [chosen, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx]
   );
 
   // The highlight merges into the live chart instead of rebuilding `option`, which would
@@ -115,7 +128,7 @@ export function CompareOverlay({
     const instance = chartRef.current?.getEchartsInstance();
     if (!instance) return;
     const faded = buildCompareOverlayOption({
-      panels,
+      panels: chosen,
       xDomain,
       xMode,
       clockOriginMs,
@@ -125,7 +138,7 @@ export function CompareOverlay({
       highlightRunId,
     });
     instance.setOption({ series: faded.series }, { notMerge: false });
-  }, [option, panels, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx, highlightRunId]);
+  }, [option, chosen, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx, highlightRunId]);
 
   const cursorRef = useRef(setCursorHours);
   cursorRef.current = setCursorHours;
@@ -201,6 +214,9 @@ export function CompareOverlay({
           </span>
         ))}
       </header>
+      {panels.length > 1 && (
+        <OverlayMetricPicker choices={choices} onChange={setChosenCodes} />
+      )}
       <div
         ref={plotRef}
         className="mt-1"
@@ -218,12 +234,6 @@ export function CompareOverlay({
           style={{ height: '100%', width: '100%' }}
         />
       </div>
-      {leftBehind.length > 0 && (
-        <p className="mt-1.5 text-xs text-muted-foreground">
-          {leftBehind.map((panel) => panel.name).join(', ')}{' '}
-          {pluralize(leftBehind.length, 'stays', 'stay')} in Grid view.
-        </p>
-      )}
       {cursorHours !== null && pointer && rows.length > 0 && (
         <MetricHoverCard
           hours={cursorHours}
@@ -253,5 +263,50 @@ function MetricLineSample({ dash }: { dash: readonly number[] | null }) {
         strokeDasharray={dash?.join(' ')}
       />
     </svg>
+  );
+}
+
+interface OverlayMetricPickerProps {
+  choices: readonly OverlayMetricChoice[];
+  onChange: (codes: string[]) => void;
+}
+
+/** One toggle per selected metric; the label states the limit and the note names what is left out. */
+function OverlayMetricPicker({ choices, onChange }: OverlayMetricPickerProps) {
+  const labelId = useId();
+  const noteId = useId();
+  const note = overlayPickerNote(choices);
+  const labels = overlayChoiceLabels(choices);
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+      <span id={labelId} className="text-xs text-muted-foreground">
+        Overlay {MAX_OVERLAY_METRICS} metrics at most
+      </span>
+      <ToggleGroup
+        type="multiple"
+        aria-labelledby={labelId}
+        aria-describedby={note ? noteId : undefined}
+        value={choices.filter((choice) => choice.chosen).map((choice) => choice.panel.code)}
+        onValueChange={onChange}
+        className={`${SEGMENTED_CLASS} h-auto flex-wrap`}
+      >
+        {choices.map((choice, index) => (
+          <ToggleGroupItem
+            key={choice.panel.code}
+            value={choice.panel.code}
+            disabled={choice.locked !== null}
+            title={overlayLockedReason(choice) ?? undefined}
+            className={SEGMENTED_ITEM_CLASS}
+          >
+            {labels[index]}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {note && (
+        <p id={noteId} className="basis-full text-xs text-muted-foreground">
+          {note}
+        </p>
+      )}
+    </div>
   );
 }

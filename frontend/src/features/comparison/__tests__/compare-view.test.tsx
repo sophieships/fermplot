@@ -36,6 +36,9 @@ vi.mock('echarts-for-react/lib/core', async () => {
       useImperativeHandle(ref, () => ({
         getEchartsInstance: () => ({
           setOption: (patch: unknown) => charted.patches.push(patch),
+          isDisposed: () => false,
+          getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] }),
+          dispatchAction: () => undefined,
         }),
       }));
       return <div data-testid="echarts" />;

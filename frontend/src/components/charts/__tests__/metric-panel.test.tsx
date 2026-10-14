@@ -5,15 +5,31 @@ import { describe, expect, it, vi } from 'vitest';
 type ChartEvents = Record<string, (event?: unknown) => void>;
 
 const chartEvents = vi.hoisted(() => ({ latest: null as ChartEvents | null }));
+// The live instance: its zoom as ECharts reports it, and the actions the panel dispatches.
+const instance = vi.hoisted(() => ({
+  zoom: { start: 0, end: 100 },
+  dispatched: [] as unknown[],
+}));
 
 // Mocked: happy-dom cannot paint a canvas, and these tests read the panel chrome and play
 // the instance's events by hand.
-vi.mock('echarts-for-react/lib/core', () => ({
-  default: ({ onEvents }: { onEvents: ChartEvents }) => {
-    chartEvents.latest = onEvents;
-    return <div data-testid="metric-panel-chart" />;
-  },
-}));
+vi.mock('echarts-for-react/lib/core', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
+  return {
+    default: forwardRef(function Chart({ onEvents }: { onEvents: ChartEvents }, ref) {
+      chartEvents.latest = onEvents;
+      useImperativeHandle(ref, () => ({
+        getEchartsInstance: () => ({
+          isDisposed: () => false,
+          getOption: () => ({ dataZoom: [instance.zoom] }),
+          setOption: () => undefined,
+          dispatchAction: (action: unknown) => instance.dispatched.push(action),
+        }),
+      }));
+      return <div data-testid="metric-panel-chart" />;
+    }),
+  };
+});
 
 import { MetricPanel, type MetricPanelProps } from '../metric-panel';
 
@@ -66,6 +82,57 @@ describe('MetricPanel y axis scale (#803)', () => {
     await userEvent.setup().click(screen.getByRole('menuitemradio', { name: 'Log₁₀' }));
 
     expect(onYScaleChange).toHaveBeenCalledWith('log');
+  });
+
+  it('offers Log disabled, with the reason, when the page says it cannot draw it (#895)', async () => {
+    const onYScaleChange = vi.fn();
+    renderPanel({
+      onYScaleChange,
+      logUnavailableReason: 'Log needs values above 0; 3 points are 0 or below.',
+    });
+    await openMenu();
+
+    const log = screen.getByRole('menuitemradio', { name: 'Log₁₀' });
+    expect(log).toHaveAttribute('aria-disabled', 'true');
+    expect(log).toHaveAccessibleDescription('Log needs values above 0; 3 points are 0 or below.');
+    await userEvent.setup().click(log);
+    expect(onYScaleChange).not.toHaveBeenCalled();
+  });
+
+  it('lets the keyboard reach the disabled Log item, so its reason is read (#895)', async () => {
+    renderPanel({
+      onYScaleChange: vi.fn(),
+      logUnavailableReason: 'Log needs values above 0; 3 points are 0 or below.',
+    });
+    await openMenu();
+
+    await userEvent.setup().keyboard('{End}');
+
+    expect(screen.getByRole('menuitemradio', { name: 'Log₁₀' })).toHaveFocus();
+  });
+
+  it('keeps the zoomed window when the scale changes (#895)', () => {
+    instance.dispatched.length = 0;
+    instance.zoom = { start: 25, end: 75 };
+    const { rerender } = renderPanel();
+
+    rerender(
+      <MetricPanel chart={chart({ yScale: 'log' })} groupId="panels" footnote="showing 2 points" />
+    );
+
+    expect(instance.dispatched).toEqual([{ type: 'dataZoom', start: 25, end: 75 }]);
+  });
+
+  it('starts unzoomed when the x domain changes (#895)', () => {
+    instance.dispatched.length = 0;
+    instance.zoom = { start: 25, end: 75 };
+    const { rerender } = renderPanel();
+
+    rerender(
+      <MetricPanel chart={chart({ xDomain: [0, 24] })} groupId="panels" footnote="showing 2 points" />
+    );
+
+    expect(instance.dispatched).toEqual([]);
   });
 
   it('tags the header while the axis is logarithmic', () => {
