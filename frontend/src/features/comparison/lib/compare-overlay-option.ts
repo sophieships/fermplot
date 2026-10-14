@@ -34,6 +34,7 @@ import { alignedNiceExtent, type NiceAxisExtent, niceExtent, numericExtent } fro
 import { formatUnitSymbol } from '@/lib/units';
 import { cohortPanelXAxisName } from './compare-alignment';
 import { cohortXDomain, type CohortPanel } from './compare-cohort';
+import { bandsNarrowerThanHalf } from './compare-events';
 
 export type CompareOverlayOption = ComposeOption<
   | DataZoomComponentOption
@@ -203,8 +204,11 @@ function overlayEventSeries(
   xDomain: readonly [number, number],
   rightPx: number
 ): (LineSeriesOption & { id: string }) | undefined {
+  // The overlay's x domain covers only its chosen metrics, so the clock-mode width test runs again here.
+  const bands =
+    input.xMode === 'clock' ? bandsNarrowerThanHalf(input.eventBands, xDomain) : input.eventBands;
   const markLine = runEventMarkLine(
-    input.eventBands.map((band) => ({ hours: band.from, label: band.label })),
+    bands.map((band) => ({ hours: band.from, label: band.label })),
     input.theme,
     {
       xDomain,
@@ -213,7 +217,7 @@ function overlayEventSeries(
     }
   );
   if (!markLine) return undefined;
-  const areas: MarkAreaDatum[] = input.eventBands
+  const areas: MarkAreaDatum[] = bands
     .filter((band) => band.to > band.from)
     .map((band) => [
       { xAxis: band.from, itemStyle: { color: withAlpha(input.theme.event, EVENT_BAND_ALPHA) } },

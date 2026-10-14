@@ -67,3 +67,17 @@ export function bandsInDomain(
   if (!domain) return [];
   return bands.filter((band) => band.to >= domain[0] && band.from <= domain[1]);
 }
+
+/**
+ * Clock-mode bands without the ones covering more than half the axis. A band runs from an event's
+ * first to its last occurrence across the cohort, so for runs started weeks apart it tints the whole
+ * plot and marks nothing.
+ */
+export function bandsNarrowerThanHalf(
+  bands: readonly MetricPanelEventBand[],
+  domain: readonly [number, number] | null
+): MetricPanelEventBand[] {
+  if (!domain) return [];
+  const half = (domain[1] - domain[0]) / 2;
+  return bands.filter((band) => band.to - band.from <= half);
+}

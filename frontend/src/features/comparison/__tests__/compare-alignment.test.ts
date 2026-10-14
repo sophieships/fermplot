@@ -6,7 +6,12 @@ import {
   alignmentWindowLabel,
   parseCompareAlignment,
 } from '../lib/compare-alignment';
-import { bandsInDomain, cohortEventBands, runsMissingAnchor } from '../lib/compare-events';
+import {
+  bandsInDomain,
+  bandsNarrowerThanHalf,
+  cohortEventBands,
+  runsMissingAnchor,
+} from '../lib/compare-events';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
@@ -103,6 +108,24 @@ describe('cohortEventBands', () => {
     );
 
     expect(band.from).toBe((ORIGIN + 8 * 3_600_000) / 3_600_000);
+  });
+});
+
+describe('bandsNarrowerThanHalf', () => {
+  it('drops a band wider than half the axis and keeps the rest', () => {
+    expect(
+      bandsNarrowerThanHalf(
+        [
+          { label: 'Inoculation', from: 0, to: 70 },
+          { label: 'Induction', from: 10, to: 60 },
+          { label: 'Harvest', from: 90, to: 92 },
+        ],
+        [0, 100]
+      )
+    ).toEqual([
+      { label: 'Induction', from: 10, to: 60 },
+      { label: 'Harvest', from: 90, to: 92 },
+    ]);
   });
 });
 

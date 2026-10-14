@@ -19,7 +19,10 @@ import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import { alignmentRequestFields } from '../lib/compare-alignment';
-import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-options';
+import {
+  clockSpanFallbackNotice,
+  shouldFallbackToRelativeAlignment,
+} from '../lib/comparison-chart-options';
 
 // Rapid add/remove walks intermediate selections that can exhaust the comparison rate limit (#549).
 const COMPARISON_FETCH_DEBOUNCE_MS = 300;
@@ -62,6 +65,8 @@ export function useComparisonData(
   const generationRef = useRef(0);
   const observedRef = useRef(new Map<string, DataRevision>());
   const pendingSnapshotRef = useRef(params.snapshot);
+  // The request a fallback handed back to the URL: the load of exactly that request keeps the notice.
+  const keepNoticeForRef = useRef<string | null>(null);
   const onFallbackRef = useRef(onAlignmentFallback);
   onFallbackRef.current = onAlignmentFallback;
 
@@ -93,7 +98,8 @@ export function useComparisonData(
     const pinned = pendingSnapshotRef.current;
     pendingSnapshotRef.current = undefined;
     setError(null);
-    setFallbackNotice(null);
+    if (keepNoticeForRef.current !== `${runKey}|${metricKey}|${showInvalidated}|${alignment}`) setFallbackNotice(null);
+    keepNoticeForRef.current = null;
     setLoading(true);
 
     try {
@@ -146,10 +152,16 @@ export function useComparisonData(
         throw new Error('This shared comparison no longer matches its saved parameters. Refresh to load the current comparison.');
       }
 
-      if (alignment === 'clock' && shouldFallbackToRelativeAlignment(response)) {
+      const clockNotice = alignment !== 'clock'
+        ? null
+        : shouldFallbackToRelativeAlignment(response)
+          ? CLOCK_ALIGNMENT_FALLBACK_NOTICE
+          : clockSpanFallbackNotice(response);
+      if (clockNotice) {
         response = await fetchFor('inoculation');
         if (superseded()) return;
-        setFallbackNotice(CLOCK_ALIGNMENT_FALLBACK_NOTICE);
+        setFallbackNotice(clockNotice);
+        keepNoticeForRef.current = `${runKey}|${metricKey}|${showInvalidated}|inoculation`;
         onFallbackRef.current('inoculation');
       }
       // Inputs older than a revision already seen mean a newer load is under way; keep the chart it will replace.

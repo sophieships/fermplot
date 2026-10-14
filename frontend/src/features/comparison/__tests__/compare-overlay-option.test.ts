@@ -511,6 +511,24 @@ describe('overlay event bands', () => {
 
     expect(eventMarkLinesOf(option)).toEqual([]);
   });
+
+  it('drops a clock-mode band that covers most of the overlay’s own axis', () => {
+    // The cohort axis is 240 h wide; the overlay plots only 0–12 h, where a 0–11 h band is a tint.
+    const option = buildCompareOverlayOption({
+      panels: [panel()],
+      xDomain: [0, 240],
+      xMode: 'clock',
+      clockOriginMs: 0,
+      eventBands: [
+        { label: 'Inoculation', from: 0, to: 11 },
+        { label: 'Induction', from: 5, to: 6 },
+      ],
+      theme: TEST_CHART_THEME,
+      plotWidthPx: 900,
+    });
+
+    expect(eventMarkLinesOf(option)).toMatchObject([{ xAxis: 5, name: 'Induction' }]);
+  });
 });
 
 describe('offline overlay quality', () => {
