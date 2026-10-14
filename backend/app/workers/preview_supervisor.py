@@ -13,7 +13,8 @@ import os
 import subprocess
 import sys
 import threading
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from time import monotonic
 
@@ -22,6 +23,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.schemas.response_preview import (
     PREVIEW_PAYLOAD_BYTES,
     PreviewChildIdentity,
@@ -64,9 +66,9 @@ def _framing_refusal(reason: str | None) -> str | None:
     }.get(reason, reason)
 
 
-def _unreported(claim: PreviewClaim) -> str:
+def _unreported(claim: PreviewClaim, now: datetime) -> str:
     """Classify a child that exited without a report; its own wall timer ends it at the deadline."""
-    if datetime.now(timezone.utc) >= claim.deadline_at:
+    if now >= claim.deadline_at:
         return "preview_deadline_exceeded"
     return "preview_internal_error"
 
@@ -84,6 +86,7 @@ class PreviewSupervisor:
         python: str = sys.executable,
         child_module: str = CHILD_MODULE,
         handshake_seconds: float = HANDSHAKE_TIMEOUT_SECONDS,
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         self._engine = engine
         self._host = host
@@ -92,6 +95,7 @@ class PreviewSupervisor:
         self._python = python
         self._child_module = child_module
         self._handshake_seconds = handshake_seconds
+        self._now = now
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
             raise RuntimeError("preview supervisor process identity is unavailable")
@@ -166,7 +170,7 @@ class PreviewSupervisor:
         reader = FramedReader(process.stdout.fileno(), chunk_bytes=READ_CHUNK_BYTES)
         process.stdin.write(descriptor.model_dump_json().encode() + b"\n")
         process.stdin.flush()
-        remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
+        remaining = (claim.deadline_at - self._now()).total_seconds()
         line, refusal = self._read_line(
             reader,
             handle,
@@ -175,7 +179,7 @@ class PreviewSupervisor:
             claim=claim,
         )
         if line is None:
-            return None, refusal or _unreported(claim)
+            return None, refusal or _unreported(claim, self._now())
         try:
             identity = PreviewChildIdentity.model_validate_json(line)
         except ValidationError:
@@ -218,7 +222,7 @@ class PreviewSupervisor:
     def _monitor(
         self, reader: FramedReader, handle: ChildHandle, claim: PreviewClaim
     ) -> tuple[PreviewChildSuccess | None, str | None]:
-        remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
+        remaining = (claim.deadline_at - self._now()).total_seconds()
         line, refusal = self._read_line(
             reader,
             handle,
@@ -227,7 +231,7 @@ class PreviewSupervisor:
             claim=claim,
         )
         if line is None:
-            return None, refusal or _unreported(claim)
+            return None, refusal or _unreported(claim, self._now())
         try:
             report = _REPORTS.validate_json(line)
         except ValidationError:

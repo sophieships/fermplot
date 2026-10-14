@@ -92,7 +92,10 @@ DOMAIN_TABLES = (
 )
 
 
-def _claim(seconds: float = 10) -> PreviewClaim:
+FROZEN_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def _claim(seconds: float = 10, *, now: datetime | None = None) -> PreviewClaim:
     return PreviewClaim(
         preview_id=uuid4(),
         admission_id=uuid4(),
@@ -100,7 +103,7 @@ def _claim(seconds: float = 10) -> PreviewClaim:
         workspace_id=uuid4(),
         experiment_id=uuid4(),
         run_id=uuid4(),
-        deadline_at=datetime.now(timezone.utc) + timedelta(seconds=seconds),
+        deadline_at=(now or datetime.now(timezone.utc)) + timedelta(seconds=seconds),
     )
 
 
@@ -427,14 +430,18 @@ def test_the_child_timer_never_grants_time_past_the_deadline(monkeypatch):
         preview_child, "process_start_ticks", lambda _pid: 11
     )
     descriptor = PreviewDescriptor(
-        claim=_claim(seconds=0.25), storage_root="/srv", address_space_bytes=1024**3
+        claim=_claim(seconds=0.25, now=FROZEN_NOW),
+        storage_root="/srv",
+        address_space_bytes=1024**3,
     )
     monkeypatch.setattr(
         preview_child.sys, "stdin", _script(descriptor.model_dump_json() + "\n")
     )
     monkeypatch.setattr(preview_child.sys, "stdout", _sink())
-    assert preview_child.main(run=lambda *_a, **_k: pytest.fail("GO was never sent")) == 3
-    assert armed and 0 < armed[0] <= 0.25
+    assert preview_child.main(
+        run=lambda *_a, **_k: pytest.fail("GO was never sent"), now=lambda: FROZEN_NOW
+    ) == 3
+    assert armed == [0.25]
 
 
 def _script(text_value: str) -> SimpleNamespace:
@@ -910,21 +917,23 @@ def test_a_successful_preview_reaches_its_caller_exactly_once(
 
 
 @pytest.mark.parametrize(
-    ("remaining", "expected"), [(60.0, 5.0), (1.5, 1.5), (0.0, 0.0)]
+    ("remaining", "expected"), [(60.0, 1005.0), (1.5, 1001.5), (0.0, 1000.0)]
 )
 def test_the_handshake_wait_is_taken_from_the_original_deadline(
     monkeypatch, remaining, expected
 ):
     """A cold start may spend the caller's budget; it may never extend it."""
 
-    waits = []
+    deadlines = []
 
     def record(_reader, *, deadline, **kwargs):
-        waits.append(deadline - monotonic())
+        deadlines.append(deadline)
         return None, "frame_deadline_exceeded"
 
     monkeypatch.setattr(child_process.FramedReader, "read", record)
+    monkeypatch.setattr(preview_supervisor, "monotonic", lambda: 1000.0)
     supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
+    supervisor._now = lambda: FROZEN_NOW
     supervisor._handshake_seconds = 5.0
     supervisor._storage_root = "/srv"
     supervisor._address_space_bytes = 1024**3
@@ -934,10 +943,12 @@ def test_the_handshake_wait_is_taken_from_the_original_deadline(
         stdin=SimpleNamespace(write=written.append, flush=lambda: None),
     )
     report, refusal = supervisor._gate_and_monitor(
-        process, SimpleNamespace(fd=1, pid=1, start_ticks=1), _claim(seconds=remaining)
+        process,
+        SimpleNamespace(fd=1, pid=1, start_ticks=1),
+        _claim(seconds=remaining, now=FROZEN_NOW),
     )
     assert (report, refusal) == (None, "preview_deadline_exceeded")
-    assert waits == [pytest.approx(expected, abs=0.2)]
+    assert deadlines == [expected]
     assert written, "the descriptor is sent before the child is waited on"
 
 
@@ -952,8 +963,11 @@ def test_a_child_that_exits_without_a_report_is_classified_by_the_original_deadl
 
     monkeypatch.setattr(child_process.FramedReader, "read", lambda *_a, **_k: (None, None))
     supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
+    supervisor._now = lambda: FROZEN_NOW
     outcome = supervisor._monitor(
-        child_process.FramedReader(0), SimpleNamespace(fd=1), _claim(seconds=remaining)
+        child_process.FramedReader(0),
+        SimpleNamespace(fd=1),
+        _claim(seconds=remaining, now=FROZEN_NOW),
     )
     assert outcome == (None, expected)
 
