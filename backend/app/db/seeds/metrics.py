@@ -59,7 +59,12 @@ BIOPROCESS_METRICS: list[dict] = [
             _RANGE_RULE,
             {
                 "rule": "spike",
-                "params": {"window": 13, "threshold_sigma": 4.0, "min_delta": 15.0},
+                "params": {
+                    "window": 13,
+                    "threshold_sigma": 4.0,
+                    "min_delta": 15.0,
+                    "require_return": True,
+                },
                 "severity": "warn",
             },
         ],

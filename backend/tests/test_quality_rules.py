@@ -105,6 +105,21 @@ def test_spike_rule_min_delta_ignores_small_jumps_on_a_smooth_trace():
     ) == [80.0]
 
 
+def test_spike_rule_require_return_ignores_a_level_shift():
+    metric = _metric()
+    configs = [
+        {"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0, "require_return": True}}
+    ]
+
+    assert (
+        _flagged_values([10.0, 10.1, 9.9, 10.0, 10.1, 40.0, 40.1, 39.9, 40.0], metric, configs)
+        == []
+    )
+    assert _flagged_values(
+        [10.0, 10.1, 9.9, 10.0, 10.1, 40.0, 10.1, 9.9, 10.0], metric, configs
+    ) == [40.0]
+
+
 def test_flatline_rule_flags_consecutive_span():
     metric = _metric()
 
@@ -255,6 +270,10 @@ def test_rule_config_validation_rejects_non_finite_params(config, message):
         (
             {"rule": "spike", "params": {"min_delta": -1}, "severity": "warn"},
             "spike.min_delta must be >= 0",
+        ),
+        (
+            {"rule": "spike", "params": {"require_return": "yes"}, "severity": "warn"},
+            "spike.require_return must be true or false",
         ),
         (
             {"rule": "warmup", "params": {"min_deviation": float("nan")}, "severity": "warn"},
