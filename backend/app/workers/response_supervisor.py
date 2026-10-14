@@ -26,6 +26,7 @@ from sqlalchemy import Engine, select as sql_select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.models.domain import ResponseJobAttempt
 from app.workers.attempt_updates import bound_control_session
 from app.workers.child_process import FramedReader, ensure_child_exit
@@ -103,6 +104,7 @@ class ResponseSupervisor:
         sql_deadline_seconds: int = SQL_DEADLINE_SECONDS,
         wall_deadline_seconds: int = WALL_DEADLINE_SECONDS,
         address_space_bytes: int | None = None,
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         self._engine = engine
         self._host = host
@@ -114,6 +116,7 @@ class ResponseSupervisor:
         self._sql_deadline_seconds = sql_deadline_seconds
         self._wall_deadline_seconds = wall_deadline_seconds
         self._address_space_bytes = address_space_bytes or consumer.address_space_bytes
+        self._now = now
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
             raise RuntimeError("supervisor process identity is unavailable")
@@ -182,8 +185,9 @@ class ResponseSupervisor:
             **self._consumer.descriptor(claimed),
             "address_space_bytes": self._address_space_bytes,
         }
-        now = datetime.now(timezone.utc)
-        deadline = monotonic() + max((claimed.wall_deadline_at - now).total_seconds(), 0)
+        deadline = monotonic() + max(
+            (claimed.wall_deadline_at - self._now()).total_seconds(), 0
+        )
         poll = self._control_poll(claimed, deadline)
         reader = FramedReader(process.stdout.fileno())
         process.stdin.write(json.dumps(descriptor).encode() + b"\n")
@@ -261,8 +265,7 @@ class ResponseSupervisor:
         return report, None
 
     def _control_poll(self, claimed: Any, deadline: float) -> Callable[[], str | None]:
-        now = datetime.now(timezone.utc)
-        sql_deadline = monotonic() + (claimed.sql_deadline_at - now).total_seconds()
+        sql_deadline = monotonic() + (claimed.sql_deadline_at - self._now()).total_seconds()
         next_heartbeat = monotonic()
         published = False
         backend_cancelled = backend_settled = False

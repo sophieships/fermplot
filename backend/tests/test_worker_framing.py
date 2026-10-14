@@ -30,6 +30,7 @@ def worker(request, monkeypatch):
     supervisor._python = "python"
     supervisor._child_module = "unused"
     now = datetime.now(timezone.utc)
+    supervisor._now = lambda: now
     claim = SimpleNamespace(
         as_dict=lambda: {}, wall_deadline_at=now + timedelta(seconds=10),
         sql_deadline_at=now + timedelta(seconds=5),
@@ -109,27 +110,28 @@ def test_startup_refusal_never_sends_go(worker, child_pipe, monkeypatch, identit
     assert not process.stdin.getvalue().endswith(b"GO\n")
 
 
-@pytest.mark.parametrize("seconds,expected", [(100,30), (1.5,1.5), (-1,0)])
+@pytest.mark.parametrize("seconds,expected", [(100,1030.0), (1.5,1001.5), (-1,1000.0)])
 def test_startup_wait_never_renews_the_original_budget(worker, child_pipe, monkeypatch, seconds, expected):
     _, supervisor, claim = worker
     process, handle, _ = child_pipe
-    claim.wall_deadline_at = datetime.now(timezone.utc) + timedelta(seconds=seconds)
-    waits = []
+    claim.wall_deadline_at = supervisor._now() + timedelta(seconds=seconds)
+    monkeypatch.setattr(response_supervisor, "monotonic", lambda: 1000.0)
+    deadlines = []
 
     def read(_reader, *, deadline, **kwargs):
-        waits.append(deadline - monotonic())
+        deadlines.append(deadline)
         return None, "frame_deadline_exceeded"
 
     monkeypatch.setattr(FramedReader, "read", read)
     supervisor._gate_and_monitor(process, handle, claim)
-    assert waits == [pytest.approx(expected, abs=0.1)]
+    assert deadlines == [expected]
 
 
 def test_partial_frames_keep_sql_and_heartbeat_checks_active(worker, child_pipe, monkeypatch):
     module, supervisor, claim = worker
     process, handle, output_write = child_pipe
     os.write(output_write, b"partial")
-    claim.sql_deadline_at = datetime.now(timezone.utc)
+    claim.sql_deadline_at = supervisor._now()
     monkeypatch.setattr(response_supervisor, "TERMINATE_GRACE_SECONDS", 0.03)
     supervisor._heartbeat_seconds = 0.01
     stops, heartbeats = [], []
@@ -203,7 +205,9 @@ def test_artifact_cancel_read_has_a_new_transaction_bound(monkeypatch):
     supervisor._engine = object()
     supervisor._heartbeat_seconds = 0.1
     supervisor._lease_seconds = 3
-    claim = SimpleNamespace(sql_deadline_at=datetime.now(timezone.utc) + timedelta(seconds=5))
+    now = datetime.now(timezone.utc)
+    supervisor._now = lambda: now
+    claim = SimpleNamespace(sql_deadline_at=now + timedelta(seconds=5))
     monkeypatch.setattr(module, "Session", lambda *_: nullcontext(object()))
     calls = []
     monkeypatch.setattr(module, "heartbeat_attempt", lambda *_, **__: calls.append("heartbeat") or True)
