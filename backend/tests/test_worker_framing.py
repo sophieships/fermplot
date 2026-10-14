@@ -178,9 +178,12 @@ def test_finished_attempt_heartbeat_keeps_domain_refusal_semantics(worker, monke
         monkeypatch.setattr(module, "attempt_refused", lambda *_: None)
     supervisor._heartbeat_seconds = 0
     poll = supervisor._control_poll(claim, monotonic() + 1)
-    assert poll() is None
-    assert poll() is None
-    assert len(heartbeats) == (1 if module is response_supervisor else 2)
+    if module is response_supervisor:
+        assert poll() is None
+        assert poll() is None
+    else:
+        assert poll() == "lease_expired"
+    assert len(heartbeats) == 1
 
 
 def test_coalesced_identity_and_valid_report_share_one_reader(worker, child_pipe, monkeypatch):
