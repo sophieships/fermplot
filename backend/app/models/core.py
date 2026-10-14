@@ -959,6 +959,7 @@ class Measurement(Base):
         Index("idx_measurements_metadata_gin", "metadata", postgresql_using="gin"),
         Index("idx_measurements_run_time", "run_id", text("time_hours DESC")),
         Index("idx_measurements_ts_utc", "ts_utc"),
+        Index("idx_measurements_run_id_ts_utc", "run_id", "ts_utc"),
         Index(
             "idx_measurements_type_time",
             "measurement_type_id",
