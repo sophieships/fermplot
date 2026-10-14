@@ -98,7 +98,7 @@ export function useComparisonData(
     const pinned = pendingSnapshotRef.current;
     pendingSnapshotRef.current = undefined;
     setError(null);
-    if (keepNoticeForRef.current !== `${runKey}|${metricKey}|${alignment}`) setFallbackNotice(null);
+    if (keepNoticeForRef.current !== `${runKey}|${metricKey}|${showInvalidated}|${alignment}`) setFallbackNotice(null);
     keepNoticeForRef.current = null;
     setLoading(true);
 
@@ -161,7 +161,7 @@ export function useComparisonData(
         response = await fetchFor('inoculation');
         if (superseded()) return;
         setFallbackNotice(clockNotice);
-        keepNoticeForRef.current = `${runKey}|${metricKey}|inoculation`;
+        keepNoticeForRef.current = `${runKey}|${metricKey}|${showInvalidated}|inoculation`;
         onFallbackRef.current('inoculation');
       }
       // Inputs older than a revision already seen mean a newer load is under way; keep the chart it will replace.
