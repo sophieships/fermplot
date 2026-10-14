@@ -111,7 +111,7 @@ _DELETE = "DELETE FROM measurements WHERE id = :id"
 
 
 @pytest.mark.integration
-def test_set_based_checks_keep_every_refusal_and_stop_blocking_curation(guarded_database):
+def test_set_based_checks_keep_every_refusal_and_let_input_rows_be_updated(guarded_database):
     target = prepared_target(guarded_database, "set_inputs", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
@@ -166,15 +166,12 @@ def test_set_based_checks_keep_every_refusal_and_stop_blocking_curation(guarded_
             "lineage_hash": "disagrees", "inputs": _inputs(ids["first"]),
         }) == ("23514", "derived metric inputs disagree with analysis run")
 
-        # A metric derived later from the committed analysis run reuses its checked list.
-        with engine.connect() as deriving:
-            deriving.begin()
-            deriving.execute(text(_INSERT_DERIVED), {
-                "id": uuid4(), "run_id": ids["run_a"], "analysis_id": analysis["id"],
-                "lineage_hash": "rederived", "inputs": valid_inputs,
-            })
-            assert not _blocked(engine, _DELETE, {"id": ids["second"]})
-            deriving.rollback()
+        with engine.begin() as connection:
+            connection.execute(text(_DELETE), {"id": ids["second"]})
+        assert _refusal(engine, _INSERT_DERIVED, {
+            "id": uuid4(), "run_id": ids["run_a"], "analysis_id": analysis["id"],
+            "lineage_hash": "deleted-input", "inputs": valid_inputs,
+        }) == derived_crosses
 
         with engine.connect() as connection:
             stored = connection.execute(
@@ -187,7 +184,7 @@ def test_set_based_checks_keep_every_refusal_and_stop_blocking_curation(guarded_
         assert downgrade.returncode == 0, downgrade.stderr
         with engine.connect() as recomputing:
             recomputing.begin()
-            recomputing.execute(text(_INSERT_ANALYSIS), _analysis(ids, valid_inputs))
+            recomputing.execute(text(_INSERT_ANALYSIS), _analysis(ids, _inputs(ids["first"])))
             assert _blocked(engine, _CURATE, {"id": ids["first"]})
             recomputing.rollback()
         assert _refusal(

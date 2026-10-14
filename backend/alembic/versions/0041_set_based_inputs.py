@@ -14,9 +14,12 @@ Both functions now join the whole id list to ``measurements`` in one statement a
 any id is missing or crosses workspace, run or file. The error messages and SQLSTATE
 ``23514`` are unchanged.
 
-The join takes ``FOR KEY SHARE`` instead of ``FOR SHARE``, so a curation ``UPDATE`` of a
-non-key column (quality, value) no longer waits; a ``DELETE`` still does. That is safe for
-each column the check reads:
+The join takes ``FOR KEY SHARE`` instead of ``FOR SHARE``, so an ``UPDATE`` of a non-key
+column of an input measurement (quality, value) no longer waits for the recompute; a
+``DELETE`` still does. The ``FOR SHARE`` that both derived-metric triggers take on the
+``runs`` row is unchanged, so a curation that also bumps the run's data revision still
+waits once the recompute has written a derived metric. ``FOR KEY SHARE`` is safe for each
+column the check reads:
 
 - ``workspace_id`` is a key column (``uq_measurements_id_workspace`` is a plain unique
   constraint on ``(id, workspace_id)``), so changing it would conflict with the lock, and
@@ -24,20 +27,13 @@ each column the check reads:
 - ``run_id`` may only go from NULL to a value (the same trigger, argument ``+run_id``). The
   check accepts a measurement for a run-scoped analysis only when its ``run_id`` already
   equals the analysis run's, and after that it cannot change.
-- ``file_id`` has no immutability trigger and is not a key column. No application code
-  updates it (only ``tests/test_workspace_invariants.py`` sets it to NULL before deleting
-  a file). Under ``FOR SHARE`` a concurrent change waited for the analysis transaction and
-  then committed; nothing re-checks ``analysis_runs`` when a measurement changes, so the
-  committed result was the same as it is under ``FOR KEY SHARE`` now.
-
-``fermplot_check_derived_metric_inputs`` no longer re-checks the ids when the derived
-metric names an analysis run of the same run: it already requires the list to equal that
-analysis run's list, which ``fermplot_check_analysis_inputs`` checked against that run
-when the analysis run was written, and it keeps ``FOR SHARE`` on the analysis run row so
-neither the list nor the run can change before this transaction ends. A derived metric
-without an analysis run, or whose analysis run has another or no ``run_id`` (a file-scoped
-analysis run is checked only against its workspace and file), still gets the full
-set-based check.
+- ``file_id`` has no immutability trigger and is not a key column, so an uncommitted
+  ``UPDATE`` of it no longer makes the check wait and re-read: the check sees the last
+  committed file. The committed state this allows (an analysis run whose input has since
+  moved to another file) was already reachable, because nothing re-checks
+  ``analysis_runs`` when a measurement changes after the analysis commits. No application
+  code updates ``file_id``; only ``tests/test_workspace_invariants.py`` sets it to NULL
+  before deleting a file.
 
 The id list itself is unchanged: ``analysis_runs.input_measurement_ids`` and its copy in
 each ``derived_metrics`` row stay as they are. Only the two functions are replaced; the
@@ -160,7 +156,6 @@ CREATE OR REPLACE FUNCTION public.fermplot_check_derived_metric_inputs() RETURNS
         DECLARE
             expected_workspace uuid;
             analysis_inputs jsonb;
-            analysis_run uuid;
             input_ids uuid[];
             has_null_input boolean;
             found_count bigint;
@@ -173,8 +168,8 @@ CREATE OR REPLACE FUNCTION public.fermplot_check_derived_metric_inputs() RETURNS
             FOR SHARE;
 
             IF NEW.analysis_run_id IS NOT NULL THEN
-                SELECT run_id, input_measurement_ids
-                INTO analysis_run, analysis_inputs
+                SELECT input_measurement_ids
+                INTO analysis_inputs
                 FROM public.analysis_runs
                 WHERE id = NEW.analysis_run_id
                 FOR SHARE;
@@ -182,11 +177,6 @@ CREATE OR REPLACE FUNCTION public.fermplot_check_derived_metric_inputs() RETURNS
                     RAISE EXCEPTION
                         'derived metric inputs disagree with analysis run'
                         USING ERRCODE = '23514';
-                END IF;
-                -- fermplot_check_analysis_inputs checked this same list against this
-                -- run, and the FOR SHARE above holds both until this transaction ends.
-                IF analysis_run = NEW.run_id THEN
-                    RETURN NEW;
                 END IF;
             END IF;
 
