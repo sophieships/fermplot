@@ -485,6 +485,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      issues: write
     steps:
       - name: Fail if change detection did not succeed
         if: needs.detect-changes.result != 'success'
@@ -499,3 +500,36 @@ jobs:
         run: |
           echo "::error::One or more CI jobs failed or were cancelled."
           exit 1
+
+      # ci-recovery.yml opens a main-red issue when a main run fails twice. Closing it is
+      # bookkeeping, so an API error here must not turn a green main red.
+      - name: Close the main-red issue
+        if: github.event_name == 'push'
+        continue-on-error: true
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: 'open',
+              labels: 'main-red',
+            });
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            for (const issue of issues) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: `CI run [${context.runId}](${runUrl}) passed on main at \`${context.sha}\`.`,
+              });
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: issue.number,
+                state: 'closed',
+                state_reason: 'completed',
+              });
+              core.notice(`Main is green; closed #${issue.number}.`);
+            }

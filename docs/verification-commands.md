@@ -114,8 +114,10 @@ Every job runs on the self-hosted runners on the runner host. The full lanes run
 is always free of full-lane work. While the runners are down, jobs queue instead of moving
 to GitHub-hosted runners. `.github/workflows/ci-recovery.yml` reruns the failed jobs of
 a pull-request run's first attempt once when the only failures are jobs no runner
-acquired, and of a main run's first attempt once whatever failed; it skips a run
-cancelled by hand and a run whose pull request or branch has a newer head. Only Sophie sets the `CI_HOSTED`
+acquired, and of a failed main run's first attempt once whatever failed; it skips a run
+cancelled by hand and a run whose pull request or branch has a newer head. When the rerun
+fails too, it opens a `main-red` issue, which the `CI success` job of the next green main
+run closes. Only Sophie sets the `CI_HOSTED`
 repository variable to `true`, which moves every job to GitHub-hosted runners until she
 deletes it.
 

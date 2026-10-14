@@ -11,9 +11,11 @@ permissions:
 jobs:
   recover:
     name: Rerun or report failed CI
+    # A cancelled main run was replaced by a newer push or cancelled by hand, and a green
+    # main run closes the main-red issue in its own `CI success` job, so neither starts this job.
     if: >-
       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
-      && contains(fromJSON('["success", "failure", "cancelled"]'), github.event.workflow_run.conclusion))
+      && github.event.workflow_run.conclusion == 'failure')
       || (github.event.workflow_run.event != 'push' && github.event.workflow_run.run_attempt == 1
       && contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion))
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
@@ -140,29 +142,10 @@ jobs:
                   body,
                   '',
                   'A fix-forward pull request is the top priority; independent pull requests keep merging.',
-                  'This issue closes when a main CI run passes.',
+                  'The next green main CI run closes this issue.',
                 ].join('\n'),
               });
               core.notice(`Main is red; opened #${issue.number}.`);
-            }
-
-            async function closeRedIssue() {
-              const open = await openRedIssue();
-              if (!open) return;
-              await github.rest.issues.createComment({
-                owner,
-                repo,
-                issue_number: open.number,
-                body: `CI run [${run.id}](${attemptUrl}) passed on main at \`${run.head_sha}\`.`,
-              });
-              await github.rest.issues.update({
-                owner,
-                repo,
-                issue_number: open.number,
-                state: 'closed',
-                state_reason: 'completed',
-              });
-              core.notice(`Main is green; closed #${open.number}.`);
             }
 
             async function recoverMain(failed) {
@@ -185,10 +168,6 @@ jobs:
             }
 
             const onMain = run.event === 'push' && run.head_branch === 'main';
-            if (onMain && run.conclusion === 'success') {
-              await closeRedIssue();
-              return;
-            }
             const failed = await failedJobs();
             if (failed.length === 0) return;
             if (failed.some(isCancelledByHand)) {
