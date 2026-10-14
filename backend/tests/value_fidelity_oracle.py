@@ -93,9 +93,15 @@ def _configure_catalog() -> None:
         fahrenheit.base_unit_id = celsius.id
         temperature = db.query(MeasurementType).filter(MeasurementType.code == "temperature").one()
         temperature.default_unit_id = celsius.id
+        # The oracle pins value round-trips, so it runs without the seeded default
+        # quality rules (#1029); those have their own tests in test_ingestion_pipeline.py.
+        temperature.quality_rules = []
+        temperature.valid_range_min = None
+        temperature.valid_range_max = None
         for code, symbol in (("glucose", "g/L"), ("product", "kg")):
             metric = db.query(MeasurementType).filter(MeasurementType.code == code).one()
             metric.default_unit_id = db.query(Unit).filter(Unit.symbol == symbol).one().id
+            metric.quality_rules = []
         db.commit()
 
 
