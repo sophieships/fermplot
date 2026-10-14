@@ -42,6 +42,7 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 
 export interface RunsListParams {
   unassigned?: boolean;
+  flagged?: boolean;
   ids?: readonly string[];
   experiment_id?: string;
   status?: readonly string[];

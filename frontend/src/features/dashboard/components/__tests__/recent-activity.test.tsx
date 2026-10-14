@@ -1,72 +1,24 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/lib/run-status';
-import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
-import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { ActivityEvent } from '@/lib/validation/activity.schema';
 import { RecentActivity } from '../recent-activity';
 
-function run(id: string, name: string, createdAt: string): RunSummary {
+function event(overrides: Partial<ActivityEvent>): ActivityEvent {
   return {
-    id,
-    name,
-    status: RunStatus.COMPLETED,
-    data_revision: '0',
-    created_at: createdAt,
-    program: null,
-    site: null,
-    scale_l: null,
-    organism: null,
-    product: null,
-    model_key: null,
-    operation_mode: null,
-    anomaly_profile: null,
-    campaign: null,
-    seed: null,
-    tags: null,
-  };
-}
-
-function ingestion(
-  id: string,
-  createdAt: string,
-  overrides: Partial<IngestionJobListItem> = {}
-): IngestionJobListItem {
-  return {
-    id,
-    data_source_id: `ds-${id}`,
-    status: 'completed',
-    created_at: createdAt,
-    run_id: `run-${id}`,
-    run_name: `Run ${id}`,
-    filename: `${id}.csv`,
-    ...overrides,
-  };
-}
-
-function analysisRun(
-  id: string,
-  createdAt: string,
-  overrides: Partial<AnalysisRunListItem> = {}
-): AnalysisRunListItem {
-  return {
-    id,
-    run_id: `run-${id}`,
-    analysis_type: 'growth_rate',
-    method_version: 'v1',
-    status: 'completed',
-    created_at: createdAt,
-    created_by: null,
+    kind: 'runs',
+    count: 1,
+    latest_at: '2026-08-14T09:00:00Z',
+    earliest_at: '2026-08-14T09:00:00Z',
+    run_id: null,
+    label: null,
     ...overrides,
   };
 }
 
 const mocks = vi.hoisted(() => ({
   activity: {
-    runs: [] as RunSummary[],
-    ingestions: [] as IngestionJobListItem[],
-    analysisRuns: [] as AnalysisRunListItem[],
+    events: [] as ActivityEvent[],
     isLoading: false,
     isError: false,
     error: null as unknown,
@@ -85,9 +37,7 @@ function rowTexts(): string[] {
 
 beforeEach(() => {
   mocks.activity = {
-    runs: [],
-    ingestions: [],
-    analysisRuns: [],
+    events: [],
     isLoading: false,
     isError: false,
     error: null,
@@ -96,106 +46,61 @@ beforeEach(() => {
 });
 
 describe('RecentActivity', () => {
-  it('interleaves the three sources newest first and links each to its run', () => {
-    mocks.activity.runs = [run('r1', 'Fed-batch A', '2026-08-14T09:00:00Z')];
-    mocks.activity.ingestions = [ingestion('i1', '2026-08-15T12:00:00Z')];
-    mocks.activity.analysisRuns = [
-      analysisRun('a1', '2026-08-13T08:00:00Z', { created_by: 'scientist@fermplot.local' }),
+  it('shows a bulk load as one line and single events with their run', () => {
+    mocks.activity.events = [
+      event({
+        kind: 'analyses',
+        latest_at: '2026-08-15T12:00:00Z',
+        run_id: 'r1',
+        label: 'growth_rate',
+      }),
+      event({ latest_at: '2026-08-15T11:00:00Z', run_id: 'r1', label: 'Fed-batch A' }),
+      event({ kind: 'analyses', count: 24, latest_at: '2026-08-15T10:00:00Z' }),
+      event({ count: 180, latest_at: '2026-08-14T09:29:50Z' }),
     ];
     render(<RecentActivity />);
 
     const texts = rowTexts();
-    expect(texts[0]).toContain('Ingestion completed');
-    expect(texts[0]).toContain('i1.csv');
-    expect(texts[1]).toContain('Run created');
-    expect(texts[1]).toContain('Fed-batch A');
-    expect(texts[2]).toContain('Analysis completed');
-    expect(texts[2]).toContain('scientist@fermplot.local');
-
+    expect(texts[0]).toContain('Analysis run · Growth rate');
+    expect(texts[1]).toContain('Run added · Fed-batch A');
+    expect(texts[2]).toContain('24 analyses run');
+    expect(texts[3]).toContain('180 runs added');
     expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
-      '/runs/run-i1',
       '/runs/r1',
-      '/runs/run-a1',
+      '/runs/r1',
+      '/runs',
     ]);
   });
 
-  it.each([
-    [null],
-    [''],
-  ])('falls back to the run name when the job has no filename (%p)', (filename) => {
-    mocks.activity.ingestions = [
-      ingestion('i2', '2026-08-15T12:00:00Z', { filename, run_name: 'Fed-batch B' }),
+  it('prints times without a zone and names the local zone once in the heading', () => {
+    mocks.activity.events = [
+      event({ latest_at: '2025-02-19T12:00:00Z', run_id: 'r1', label: 'A' }),
+      event({ latest_at: '2025-02-18T12:00:00Z', run_id: 'r2', label: 'B' }),
     ];
     render(<RecentActivity />);
 
-    expect(screen.getByText('Fed-batch B')).toBeInTheDocument();
+    const times = screen.getAllByRole('listitem').map((item) => item.querySelector('time')?.textContent);
+    expect(times[0]).toMatch(/^19 Feb 2025, \d{2}:\d{2}$/);
+    expect(times[1]).toMatch(/^18 Feb 2025, \d{2}:\d{2}$/);
+    expect(screen.getAllByText(/^Local time \(.+\)$/)).toHaveLength(1);
   });
 
-  it('keeps the ten newest across sources rather than the first ten it merged', () => {
-    mocks.activity.runs = Array.from({ length: 10 }, (_, index) =>
-      run(`r${index}`, `Run ${index}`, `2026-08-${String(index + 1).padStart(2, '0')}T00:00:00Z`)
-    );
-    mocks.activity.ingestions = Array.from({ length: 10 }, (_, index) =>
-      ingestion(`i${index}`, `2026-08-${String(index + 11).padStart(2, '0')}T00:00:00Z`)
-    );
-    render(<RecentActivity />);
-
-    const timestamps = screen
-      .getAllByRole('listitem')
-      .map((item) => item.querySelector('time')?.getAttribute('datetime') ?? '');
-
-    expect(timestamps).toHaveLength(10);
-    expect(timestamps).toEqual([...timestamps].sort().reverse());
-    expect(timestamps.every((timestamp) => timestamp >= '2026-08-11')).toBe(true);
-  });
-
-  it('prints each timestamp in the en-GB form and an unparseable one as a dash', () => {
-    mocks.activity.runs = [
-      run('r1', 'Fed-batch A', '2025-02-19T12:00:00Z'),
-      run('r2', 'Fed-batch B', 'not-a-date'),
-    ];
-    render(<RecentActivity />);
-
-    const timeOf = (name: string) =>
-      screen
-        .getAllByRole('listitem')
-        .find((item) => item.textContent?.includes(name))
-        ?.querySelector('time')?.textContent;
-    expect(timeOf('Fed-batch A')).toMatch(/^19 Feb 2025, \d{2}:\d{2} .+$/);
-    expect(timeOf('Fed-batch B')).toBe('--');
-  });
-
-  it('renders an analysis run with no run to link to as plain text', () => {
-    mocks.activity.analysisRuns = [analysisRun('a1', '2026-08-13T08:00:00Z', { run_id: null })];
-    render(<RecentActivity />);
-
-    expect(screen.getByRole('listitem')).toBeInTheDocument();
-    expect(screen.queryAllByRole('link')).toHaveLength(0);
-  });
-
-  it('renders skeletons rather than an empty state while the sources load', () => {
+  it('renders skeletons rather than an empty state while loading', () => {
     mocks.activity = { ...mocks.activity, isLoading: true };
     const { container } = render(<RecentActivity />);
 
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
-    expect(screen.queryByText('No activity yet — upload a CSV to get started')).toBeNull();
+    expect(screen.queryByText('No activity yet')).toBeNull();
   });
 
-  it('invites a first upload when the workspace has no activity', () => {
+  it('says there is no activity in an empty workspace and names no zone', () => {
     render(<RecentActivity />);
 
-    expect(screen.getByText('No activity yet — upload a CSV to get started')).toBeInTheDocument();
-    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+    expect(screen.getByText('No activity yet')).toBeInTheDocument();
+    expect(screen.queryByText(/^Local time/)).toBeNull();
   });
 
-  it('renders no avatar images for any activity source', () => {
-    mocks.activity.runs = [run('r1', 'Fed-batch A', '2026-08-14T09:00:00Z')];
-    const { container } = render(<RecentActivity />);
-
-    expect(container.querySelectorAll('img[src^="/avatars/"]')).toHaveLength(0);
-  });
-
-  it('offers a retry when the activity sources fail to load', async () => {
+  it('offers a retry when the activity fails to load', async () => {
     const refetch = vi.fn();
     mocks.activity = {
       ...mocks.activity,

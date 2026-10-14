@@ -7,9 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { activityAPI } from '@/lib/api/endpoints/activity';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { Experiment } from '@/lib/validation/experiments.schema';
 import {
-  USAGE_WINDOW_DAYS,
-  useDashboardUsage,
+  pickExperiments,
+  useDashboardActivity,
+  useNeedsAttention,
   utcDayKeys,
   windowStart,
 } from '../use-dashboard-data';
@@ -17,7 +19,8 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/activity', () => ({ activityAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/activity')>);
 vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn(), facets: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn(), facets: vi.fn(), summary: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));
@@ -63,53 +66,116 @@ describe('windowStart', () => {
   });
 });
 
-describe('useDashboardUsage', () => {
+function experiment(id: string, status: Experiment['status']): Experiment {
+  return { id, status } as Experiment;
+}
+
+describe('pickExperiments', () => {
+  it('puts active experiments first and fills with the newest others, never archived', () => {
+    const active = [experiment('a1', 'active'), experiment('a2', 'active')];
+    const newest = [
+      experiment('n1', 'planned'),
+      experiment('a1', 'active'),
+      experiment('n2', 'archived'),
+      experiment('n3', 'completed'),
+      experiment('n4', 'planned'),
+    ];
+
+    expect(pickExperiments(active, newest, 4).map((item) => item.id)).toEqual([
+      'a1',
+      'a2',
+      'n1',
+      'n3',
+    ]);
+  });
+
+  it('stops at the limit even when more experiments are active', () => {
+    const active = ['a1', 'a2', 'a3'].map((id) => experiment(id, 'active'));
+
+    expect(pickExperiments(active, [], 2).map((item) => item.id)).toEqual(['a1', 'a2']);
+  });
+});
+
+describe('useNeedsAttention', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('reads the whole window from the aggregate endpoint in one request', async () => {
-    const days = [{ day: '2026-08-24', runs: 609, ingestions: 619 }];
-    vi.mocked(activityAPI.get).mockResolvedValue({
-      since: '2026-08-11T00:00:00Z',
-      until: '2026-08-24T17:00:00Z',
-      days,
+  it('asks for failed and dead-lettered jobs and flagged runs, and joins point counts', async () => {
+    vi.mocked(ingestionsAPI.list).mockResolvedValue({
+      jobs: [],
+      total: 0,
+      limit: 5,
+      offset: 0,
+      has_more: false,
+    });
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [{ id: 'r1', name: 'Fed-batch A' }],
+      total: 1,
+      limit: 5,
+      offset: 0,
+    } as Awaited<ReturnType<typeof runsAPI.list>>);
+    vi.mocked(runsAPI.summary).mockResolvedValue({
+      columns: [],
+      runs: [
+        {
+          run_id: 'r1',
+          quality: { good: 40, suspect: 2, bad: 0 },
+          mappings_to_review: 0,
+          sparkline_series_count: 0,
+          sparkline_unavailable_reason: null,
+          metrics: [],
+        },
+      ],
     });
 
-    const { result } = renderHook(() => useDashboardUsage(), { wrapper: withQueryClient() });
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const { result } = renderHook(() => useNeedsAttention(), { wrapper: withQueryClient() });
+    await waitFor(() => expect(result.current.flaggedRuns[0]?.quality).toBeTruthy());
 
-    expect(result.current.buckets).toEqual(days);
-    expect(activityAPI.get).toHaveBeenCalledTimes(1);
-    expect(activityAPI.get).toHaveBeenCalledWith({
-      since: windowStart(utcDayKeys(new Date(), USAGE_WINDOW_DAYS)),
+    expect(ingestionsAPI.list).toHaveBeenCalledWith({ status: ['failed', 'dead_letter'], limit: 5 });
+    expect(runsAPI.list).toHaveBeenCalledWith({
+      flagged: true,
+      sort: 'created_at',
+      order: 'desc',
+      limit: 5,
     });
+    expect(runsAPI.summary).toHaveBeenCalledWith({ ids: ['r1'] });
+    expect(result.current.flaggedRuns).toEqual([
+      { id: 'r1', name: 'Fed-batch A', quality: { good: 40, suspect: 2, bad: 0 } },
+    ]);
+    expect(result.current.flaggedTotal).toBe(1);
   });
 
-  it('requests the aggregate endpoint once and nothing else', async () => {
-    vi.mocked(activityAPI.get).mockResolvedValue({
-      since: '2026-08-11T00:00:00Z',
-      until: '2026-08-24T17:00:00Z',
-      days: [],
+  it('skips the point-count request when no run is flagged', async () => {
+    vi.mocked(ingestionsAPI.list).mockResolvedValue({
+      jobs: [],
+      total: 0,
+      limit: 5,
+      offset: 0,
+      has_more: false,
     });
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [],
+      total: 0,
+      limit: 5,
+      offset: 0,
+    } as Awaited<ReturnType<typeof runsAPI.list>>);
 
-    const { result } = renderHook(() => useDashboardUsage(), { wrapper: withQueryClient() });
+    const { result } = renderHook(() => useNeedsAttention(), { wrapper: withQueryClient() });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect({
-      activity: vi.mocked(activityAPI.get).mock.calls.length,
-      runs: vi.mocked(runsAPI.list).mock.calls.length,
-      runFacets: vi.mocked(runsAPI.facets).mock.calls.length,
-      ingestions: vi.mocked(ingestionsAPI.list).mock.calls.length,
-    }).toEqual({ activity: 1, runs: 0, runFacets: 0, ingestions: 0 });
+    expect(runsAPI.summary).not.toHaveBeenCalled();
+    expect(result.current.isError).toBe(false);
   });
+});
 
-  it('surfaces the failure instead of drawing a chart of zeros', async () => {
+describe('useDashboardActivity', () => {
+  it('surfaces a failure instead of an empty list', async () => {
     vi.mocked(activityAPI.get).mockRejectedValue(new Error('Activity unreachable'));
 
-    const { result } = renderHook(() => useDashboardUsage(), { wrapper: withQueryClient() });
+    const { result } = renderHook(() => useDashboardActivity(), { wrapper: withQueryClient() });
     await waitFor(() => expect(result.current.isError).toBe(true));
 
-    expect(result.current.buckets).toEqual([]);
+    expect(result.current.events).toEqual([]);
   });
 });

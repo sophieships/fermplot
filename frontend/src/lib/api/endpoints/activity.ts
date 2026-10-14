@@ -3,8 +3,7 @@ import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
 interface ActivityParams {
-  since?: string;
-  until?: string;
+  limit?: number;
 }
 
 export const activityAPI = {

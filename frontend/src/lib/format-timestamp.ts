@@ -18,6 +18,17 @@ const TIMESTAMP_FORMAT = new Intl.DateTimeFormat('en-GB', {
   timeZoneName: 'short',
 });
 
+const ZONELESS_TIMESTAMP_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+const ZONE_NAME_FORMAT = new Intl.DateTimeFormat('en-GB', { timeZoneName: 'short' });
+
 function toDate(value: string | Date | null | undefined): Date | null {
   if (value === null || value === undefined || value === '') return null;
   const date = value instanceof Date ? value : new Date(value);
@@ -49,4 +60,17 @@ export function timestampTitle(value: string | Date | null | undefined): string 
   const pad = (part: number) => String(part).padStart(2, '0');
   const wallClock = new Date(date.getTime() + offsetMinutes * 60_000).toISOString().slice(0, 16);
   return `${wallClock}${sign}${pad(Math.floor(absolute / 60))}:${pad(absolute % 60)}`;
+}
+
+/** For a list that names the reader's zone once, in its heading. */
+export function formatZonelessTimestamp(
+  value: string | Date | null | undefined,
+  fallback: string = NO_TIMESTAMP
+): string {
+  const date = toDate(value);
+  return date ? ZONELESS_TIMESTAMP_FORMAT.format(date) : fallback;
+}
+
+export function localZoneName(at: Date = new Date()): string {
+  return ZONE_NAME_FORMAT.formatToParts(at).find((part) => part.type === 'timeZoneName')?.value ?? '';
 }

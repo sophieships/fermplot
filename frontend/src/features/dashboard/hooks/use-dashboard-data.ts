@@ -2,18 +2,15 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { activityAPI } from '@/lib/api/endpoints/activity';
-import { analysisAPI } from '@/lib/api/endpoints/analysis';
+import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { Experiment } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 // Every query key embeds scopeKey so a workspace switch cannot serve the previous workspace's cache.
 
-export const ACTIVITY_SOURCE_LIMIT = 10;
-
 export const STATS_WINDOW_DAYS = 7;
-
-export const USAGE_WINDOW_DAYS = 14;
 
 export function utcDayKeys(now: Date, days: number): string[] {
   const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
@@ -68,46 +65,113 @@ export function useDashboardStats() {
   };
 }
 
-export function useDashboardActivity() {
+export const DASHBOARD_LIST_LIMIT = 5;
+
+export const ACTIVITY_EVENT_LIMIT = 6;
+
+const FAILED_INGESTION_STATUSES = ['failed', 'dead_letter'] as const;
+
+/** Active experiments first, then the newest others; archived ones never. */
+export function pickExperiments(
+  active: readonly Experiment[],
+  newest: readonly Experiment[],
+  limit: number
+): Experiment[] {
+  const picked = active.slice(0, limit);
+  const seen = new Set(picked.map((experiment) => experiment.id));
+  for (const experiment of newest) {
+    if (picked.length >= limit) break;
+    if (seen.has(experiment.id) || experiment.status === 'archived') continue;
+    picked.push(experiment);
+  }
+  return picked;
+}
+
+export function useDashboardExperiments() {
   const { scopeKey } = useCurrentUser();
 
-  const runs = useQuery({
-    queryKey: ['dashboard', scopeKey, 'runs', { limit: ACTIVITY_SOURCE_LIMIT }],
-    queryFn: () => runsAPI.list({ limit: ACTIVITY_SOURCE_LIMIT }),
+  const active = useQuery({
+    queryKey: ['dashboard', scopeKey, 'experiments', 'active'],
+    queryFn: () => experimentsAPI.list({ status: 'active', limit: DASHBOARD_LIST_LIMIT }),
   });
-  const ingestions = useQuery({
-    queryKey: ['dashboard', scopeKey, 'ingestions', { limit: ACTIVITY_SOURCE_LIMIT }],
-    queryFn: () => ingestionsAPI.list({ limit: ACTIVITY_SOURCE_LIMIT }),
-  });
-  const analysisRuns = useQuery({
-    queryKey: ['dashboard', scopeKey, 'analysis-runs', { limit: ACTIVITY_SOURCE_LIMIT }],
-    queryFn: () => analysisAPI.list({ limit: ACTIVITY_SOURCE_LIMIT }),
+  const newest = useQuery({
+    queryKey: ['dashboard', scopeKey, 'experiments', 'newest'],
+    queryFn: () => experimentsAPI.list({ limit: DASHBOARD_LIST_LIMIT * 2 }),
   });
 
   return {
-    runs: runs.data?.runs ?? [],
-    ingestions: ingestions.data?.jobs ?? [],
-    analysisRuns: analysisRuns.data?.analysis_runs ?? [],
-    isLoading: runs.isPending || ingestions.isPending || analysisRuns.isPending,
-    isError: runs.isError || ingestions.isError || analysisRuns.isError,
-    error: runs.error ?? ingestions.error ?? analysisRuns.error,
+    experiments: pickExperiments(
+      active.data?.experiments ?? [],
+      newest.data?.experiments ?? [],
+      DASHBOARD_LIST_LIMIT
+    ),
+    activeTotal: active.data?.total,
+    isLoading: active.isPending || newest.isPending,
+    isError: active.isError || newest.isError,
+    error: active.error ?? newest.error,
     refetch: () => {
-      void Promise.all([runs.refetch(), ingestions.refetch(), analysisRuns.refetch()]);
+      void Promise.all([active.refetch(), newest.refetch()]);
     },
   };
 }
 
-export function useDashboardUsage() {
+export function useNeedsAttention() {
   const { scopeKey } = useCurrentUser();
-  const since = windowStart(utcDayKeys(new Date(), USAGE_WINDOW_DAYS));
+
+  const failed = useQuery({
+    queryKey: ['dashboard', scopeKey, 'ingestions', 'failed'],
+    queryFn: () =>
+      ingestionsAPI.list({ status: FAILED_INGESTION_STATUSES, limit: DASHBOARD_LIST_LIMIT }),
+  });
+  const flagged = useQuery({
+    queryKey: ['dashboard', scopeKey, 'runs', 'flagged'],
+    queryFn: () =>
+      runsAPI.list({
+        flagged: true,
+        sort: 'created_at',
+        order: 'desc',
+        limit: DASHBOARD_LIST_LIMIT,
+      }),
+  });
+  const flaggedIds = flagged.data?.runs.map((run) => run.id) ?? [];
+  const quality = useQuery({
+    queryKey: ['dashboard', scopeKey, 'runs', 'flagged-quality', flaggedIds],
+    queryFn: () => runsAPI.summary({ ids: flaggedIds }),
+    enabled: flaggedIds.length > 0,
+  });
+
+  const qualityByRun = new Map(
+    (quality.data?.runs ?? []).map((entry) => [entry.run_id, entry.quality])
+  );
+
+  return {
+    failedIngestions: failed.data?.jobs ?? [],
+    failedTotal: failed.data?.total ?? 0,
+    flaggedRuns: (flagged.data?.runs ?? []).map((run) => ({
+      id: run.id,
+      name: run.name,
+      quality: qualityByRun.get(run.id) ?? null,
+    })),
+    flaggedTotal: flagged.data?.total ?? 0,
+    isLoading: failed.isPending || flagged.isPending,
+    isError: failed.isError || flagged.isError || quality.isError,
+    error: failed.error ?? flagged.error ?? quality.error,
+    refetch: () => {
+      void Promise.all([failed.refetch(), flagged.refetch(), quality.refetch()]);
+    },
+  };
+}
+
+export function useDashboardActivity() {
+  const { scopeKey } = useCurrentUser();
 
   const activity = useQuery({
-    queryKey: ['dashboard', scopeKey, 'activity', { since }],
-    queryFn: () => activityAPI.get({ since }),
+    queryKey: ['dashboard', scopeKey, 'activity', { limit: ACTIVITY_EVENT_LIMIT }],
+    queryFn: () => activityAPI.get({ limit: ACTIVITY_EVENT_LIMIT }),
   });
 
   return {
-    buckets: activity.data?.days ?? [],
+    events: activity.data?.events ?? [],
     isLoading: activity.isPending,
     isError: activity.isError,
     error: activity.error,

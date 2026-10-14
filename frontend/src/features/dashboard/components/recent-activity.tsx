@@ -1,93 +1,59 @@
 'use client';
 
-import { IconChartLine, IconRoute2, IconUpload } from '@tabler/icons-react';
+import { IconChartLine, IconRoute2 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDashboardActivity } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { formatTimestamp } from '@/lib/format-timestamp';
-import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
-import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
-
-const MAX_ITEMS = 10;
+import { formatZonelessTimestamp, localZoneName } from '@/lib/format-timestamp';
+import { humanizeCode } from '@/lib/status';
+import type { ActivityEvent } from '@/lib/validation/activity.schema';
 
 const KIND_ICONS = {
-  run: IconRoute2,
-  ingestion: IconUpload,
-  analysis: IconChartLine,
+  runs: IconRoute2,
+  analyses: IconChartLine,
 } as const;
 
-interface ActivityItem {
-  id: string;
-  kind: keyof typeof KIND_ICONS;
-  timestamp: string;
-  title: string;
-  subtitle: string;
-  href: string | null;
+function describe(event: ActivityEvent): { title: string; detail: string | null } {
+  if (event.kind === 'runs') {
+    return event.count === 1
+      ? { title: 'Run added', detail: event.label }
+      : { title: `${event.count.toLocaleString()} runs added`, detail: null };
+  }
+  return event.count === 1
+    ? { title: 'Analysis run', detail: event.label ? humanizeCode(event.label) : null }
+    : { title: `${event.count.toLocaleString()} analyses run`, detail: null };
 }
 
-interface ActivitySources {
-  runs: RunSummary[];
-  ingestions: IngestionJobListItem[];
-  analysisRuns: AnalysisRunListItem[];
+function eventHref(event: ActivityEvent): string | null {
+  if (event.run_id) return `/runs/${event.run_id}`;
+  return event.kind === 'runs' ? '/runs' : null;
 }
 
-function mergeActivity({ runs, ingestions, analysisRuns }: ActivitySources): ActivityItem[] {
-  const items: ActivityItem[] = [
-    ...runs.map((run) => ({
-      id: `run:${run.id}`,
-      kind: 'run' as const,
-      timestamp: run.created_at,
-      title: 'Run created',
-      subtitle: run.name,
-      href: `/runs/${run.id}`,
-    })),
-    ...ingestions.map((job) => ({
-      id: `ingestion:${job.id}`,
-      kind: 'ingestion' as const,
-      timestamp: job.created_at,
-      title: `Ingestion ${job.status}`,
-      // `||`, not `??`: the schema allows an empty string for either field.
-      subtitle: job.filename || job.run_name,
-      href: `/runs/${job.run_id}`,
-    })),
-    ...analysisRuns.map((analysisRun) => ({
-      id: `analysis:${analysisRun.id}`,
-      kind: 'analysis' as const,
-      timestamp: analysisRun.created_at,
-      title: `Analysis ${analysisRun.status}`,
-      subtitle: analysisRun.created_by
-        ? `${analysisRun.analysis_type} · ${analysisRun.created_by}`
-        : analysisRun.analysis_type,
-      href: analysisRun.run_id ? `/runs/${analysisRun.run_id}` : null,
-    })),
-  ];
-
-  return items
-    .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
-    .slice(0, MAX_ITEMS);
-}
-
-function ActivityRow({ kind, timestamp, title, subtitle, href }: ActivityItem): React.ReactElement {
-  const Icon = KIND_ICONS[kind];
+function ActivityRow({ event }: { event: ActivityEvent }): React.ReactElement {
+  const Icon = KIND_ICONS[event.kind];
+  const { title, detail } = describe(event);
+  const href = eventHref(event);
   const row = (
-    <div className="flex items-center gap-4">
-      <Icon className="h-5 w-5 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 space-y-1">
-        <p className="text-sm font-medium leading-none">{title}</p>
-        <p className="truncate text-sm text-muted-foreground">{subtitle}</p>
-      </div>
-      <time className="ml-auto shrink-0 text-sm text-muted-foreground" dateTime={timestamp}>
-        {formatTimestamp(timestamp)}
+    <div className="flex items-center gap-3 px-2 py-1.5">
+      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <p className="min-w-0 truncate text-sm">
+        <span className="font-medium">{title}</span>
+        {detail ? <span className="text-muted-foreground"> · {detail}</span> : null}
+      </p>
+      <time
+        className="ml-auto shrink-0 text-sm tabular-nums text-muted-foreground"
+        dateTime={event.latest_at}
+      >
+        {formatZonelessTimestamp(event.latest_at)}
       </time>
     </div>
   );
 
   return href ? (
-    <Link href={href} className="block rounded-md hover:bg-accent">
+    <Link href={href} className="block rounded-md hover:bg-accent focus-visible:bg-accent">
       {row}
     </Link>
   ) : (
@@ -96,8 +62,7 @@ function ActivityRow({ kind, timestamp, title, subtitle, href }: ActivityItem): 
 }
 
 export function RecentActivity(): React.ReactElement {
-  const { runs, ingestions, analysisRuns, isLoading, isError, error, refetch } =
-    useDashboardActivity();
+  const { events, isLoading, isError, error, refetch } = useDashboardActivity();
 
   let body: React.ReactNode;
   if (isError) {
@@ -112,34 +77,35 @@ export function RecentActivity(): React.ReactElement {
     );
   } else if (isLoading) {
     body = (
-      <div className="space-y-6">
+      <div className="space-y-2">
         {['first', 'second', 'third'].map((row) => (
-          <Skeleton key={row} className="h-9 w-full" />
+          <Skeleton key={row} className="h-8 w-full" />
         ))}
       </div>
     );
+  } else if (events.length === 0) {
+    body = <p className="text-sm text-muted-foreground">No activity yet</p>;
   } else {
-    const items = mergeActivity({ runs, ingestions, analysisRuns });
-    body =
-      items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No activity yet — upload a CSV to get started
-        </p>
-      ) : (
-        <ul className="space-y-6">
-          {items.map((item) => (
-            <li key={item.id}>
-              <ActivityRow {...item} />
-            </li>
-          ))}
-        </ul>
-      );
+    body = (
+      <ul className="-mx-2 space-y-1">
+        {events.map((event) => (
+          <li key={`${event.kind}:${event.latest_at}`}>
+            <ActivityRow event={event} />
+          </li>
+        ))}
+      </ul>
+    );
   }
 
   return (
-    <Card>
+    <Card className="h-full">
       <CardHeader>
         <CardTitle>Recent activity</CardTitle>
+        {events.length > 0 ? (
+          <CardAction className="text-sm text-muted-foreground">
+            Local time ({localZoneName()})
+          </CardAction>
+        ) : null}
       </CardHeader>
       <CardContent>{body}</CardContent>
     </Card>

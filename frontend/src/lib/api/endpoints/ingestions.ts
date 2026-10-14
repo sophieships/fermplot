@@ -13,7 +13,7 @@ import type { RequestConfig } from '../types';
 
 interface IngestionsListParams {
   since?: string;
-  status?: string;
+  status?: readonly string[];
   limit?: number;
   offset?: number;
 }
