@@ -181,6 +181,7 @@ jobs:
       - name: Run the pull-request gate
         run: make ci-pr CI_PR_DIFF=--github
         env:
+          AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
