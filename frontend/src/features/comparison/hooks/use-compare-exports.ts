@@ -67,7 +67,7 @@ export function useCompareExports({
                 key: entry.seriesId,
                 name: entry.seriesName,
                 slot: entry.slot,
-                dashed: entry.dashed,
+                heavy: entry.reusesColor,
                 points: entry.points,
                 gapSpans: entry.gapSpans,
                 assayPoints: entry.assayPoints,

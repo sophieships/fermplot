@@ -681,7 +681,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
       key: 'run-c',
       name: 'run_1003_ph_probe_flatline',
       slot: 8,
-      dashed: true,
+      heavy: true,
       points: [[0, 4]],
       gapSpans: [],
       flaggedPoints: [],
@@ -706,14 +706,31 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
     ]);
   });
 
-  it('dashes the runs past the eighth, which are reusing a colour', () => {
+  it('draws the runs past the eighth, which reuse a colour, with a solid line twice as wide', () => {
     const option = buildMetricPanelOption(input({ points: [], series: cohort }));
     const lines = seriesOf(option).filter(
       (entry) => entry.type === 'line' && entry.id !== RUN_EVENT_SERIES_ID
     ) as LineSeriesOption[];
 
-    expect(lines[0].lineStyle?.type).toBeUndefined();
-    expect(lines[2].lineStyle?.type).toEqual([6, 3]);
+    expect(lines.map((line) => line.lineStyle)).toEqual([
+      { width: 1.5 },
+      { width: 1.5 },
+      { width: 3 },
+    ]);
+  });
+
+  it('fades every run but the highlighted one', () => {
+    const option = buildMetricPanelOption(
+      input({
+        points: [],
+        series: cohort.map((entry) => ({ ...entry, dimmed: entry.key !== 'run-b' })),
+      })
+    );
+    const lines = seriesOf(option).filter(
+      (entry) => entry.type === 'line' && entry.id !== RUN_EVENT_SERIES_ID
+    ) as LineSeriesOption[];
+
+    expect(lines.map((line) => line.lineStyle?.opacity)).toEqual([0.15, undefined, 0.15]);
   });
 
   it('rounds the shared y extent out to whole steps above its maximum', () => {

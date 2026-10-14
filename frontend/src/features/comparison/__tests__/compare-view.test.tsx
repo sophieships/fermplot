@@ -25,9 +25,13 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));
 
-// happy-dom cannot paint a canvas, and none of these assertions are about pixels.
+// happy-dom cannot paint a canvas, so the options handed to ECharts are what gets asserted.
+const charted = vi.hoisted(() => ({ options: [] as unknown[] }));
 vi.mock('echarts-for-react/lib/core', () => ({
-  default: () => <div data-testid="echarts" />,
+  default: ({ option }: { option: unknown }) => {
+    charted.options.push(option);
+    return <div data-testid="echarts" />;
+  },
 }));
 
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -225,6 +229,41 @@ describe('CompareView', () => {
         within(screen.getByTestId('compare-skeleton')).getAllByTestId('metric-panel-skeleton')
       ).toHaveLength(1)
     );
+  });
+
+  it('fades the other runs in the panels while a run chip is hovered, and keeps them faded once it is clicked', async () => {
+    const user = userEvent.setup();
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    const lineOpacities = () => {
+      const option = charted.options.at(-1) as {
+        series: { type: string; name: string; lineStyle?: { opacity?: number } }[];
+      };
+      return option.series
+        .filter((entry) => entry.type === 'line' && entry.name.startsWith('run_'))
+        .map((entry) => [entry.name, entry.lineStyle?.opacity]);
+    };
+    const chip = screen.getByRole('button', { name: 'Highlight run_b in every chart' });
+
+    await user.hover(chip);
+    expect(lineOpacities()).toEqual([
+      ['run_a', 0.15],
+      ['run_b', undefined],
+    ]);
+
+    await user.click(chip);
+    await user.unhover(chip);
+    expect(lineOpacities()).toEqual([
+      ['run_a', 0.15],
+      ['run_b', undefined],
+    ]);
+
+    await user.click(chip);
+    await user.unhover(chip);
+    expect(lineOpacities()).toEqual([
+      ['run_a', undefined],
+      ['run_b', undefined],
+    ]);
   });
 
   it('opens the cohort grid with its legend and inoculation alignment', async () => {

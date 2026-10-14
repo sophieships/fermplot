@@ -47,6 +47,8 @@ interface CohortPanelGridProps {
   eventBands: readonly MetricPanelEventBand[];
   units: UnitReconciliation;
   slotColor: (slot: number) => string;
+  /** Every other run is faded behind this one, in every panel. */
+  highlightRunId: string | null;
   onExportPanel: (code: string) => void;
   onExportCsv: (code: string) => void;
   onViewAsTable: (code: string) => void;
@@ -66,6 +68,7 @@ export function CohortPanelGrid({
   eventBands,
   units,
   slotColor,
+  highlightRunId,
   onExportPanel,
   onExportCsv,
   onViewAsTable,
@@ -89,7 +92,8 @@ export function CohortPanelGrid({
           key: entry.seriesId,
           name: entry.seriesName,
           slot: entry.slot,
-          dashed: entry.dashed,
+          heavy: entry.reusesColor,
+          dimmed: highlightRunId !== null && entry.runId !== highlightRunId,
           points: entry.points,
           gapSpans: entry.gapSpans,
           assayPoints: entry.assayPoints,
@@ -106,7 +110,7 @@ export function CohortPanelGrid({
         xAxisName: cohortPanelXAxisName(panel),
         clockOriginMs,
       })),
-    [panels, eventBands, xDomain, xMode, clockOriginMs]
+    [panels, eventBands, xDomain, xMode, clockOriginMs, highlightRunId]
   );
 
   // The card is placed inside the hovered panel's own column: hanging it off the cursor alone

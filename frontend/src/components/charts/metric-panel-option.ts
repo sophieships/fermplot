@@ -95,7 +95,10 @@ export interface MetricPanelSeriesInput {
   key: string;
   name: string;
   slot: number;
-  dashed?: boolean;
+  /** Drawn with the heavier line that marks a run reusing an earlier run's colour. */
+  heavy?: boolean;
+  /** Faded behind a highlighted run. */
+  dimmed?: boolean;
   /** Ascending by hours; a null value is drawn as a gap. */
   points: readonly [number, number | null][];
   gapSpans: readonly ChartGapSpan[];
@@ -369,7 +372,28 @@ export function assaySeries(
   return series;
 }
 
-const DASHED_SERIES_PATTERN: [number, number] = [6, 3];
+const SERIES_LINE_WIDTH_PX = 1.5;
+const HEAVY_SERIES_LINE_WIDTH_PX = 3;
+const DIMMED_SERIES_OPACITY = 0.15;
+
+export function seriesLineWidth(heavy: boolean | undefined): number {
+  return heavy ? HEAVY_SERIES_LINE_WIDTH_PX : SERIES_LINE_WIDTH_PX;
+}
+
+export function dimSeries<T extends LineSeriesOption | ScatterSeriesOption>(
+  series: T,
+  dimmed: boolean | undefined
+): T {
+  if (!dimmed) return series;
+  return {
+    ...series,
+    ...(series.type === 'line'
+      ? { lineStyle: { ...series.lineStyle, opacity: DIMMED_SERIES_OPACITY } }
+      : {}),
+    itemStyle: { ...series.itemStyle, opacity: DIMMED_SERIES_OPACITY },
+    z: 1,
+  };
+}
 
 function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSeriesOption {
   const color = panelSlotColor(entry.slot, theme);
@@ -383,7 +407,7 @@ function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSerie
     showSymbol: false,
     symbol: 'circle',
     symbolSize: 6,
-    lineStyle: entry.dashed ? { width: 1.5, type: DASHED_SERIES_PATTERN } : { width: 1.5 },
+    lineStyle: { width: seriesLineWidth(entry.heavy) },
     itemStyle: { color },
     emphasis: {
       scale: false,
@@ -548,10 +572,14 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       axisPointer: { show: false },
     },
     series: [
-      ...plotted.map((entry) => lineSeries(entry, theme)),
-      ...plotted.flatMap((entry) => assaySeries(entry, theme)),
+      ...plotted.map((entry) => dimSeries(lineSeries(entry, theme), entry.dimmed)),
       ...plotted.flatMap((entry) =>
-        flaggedPointSeries(entry.name, entry.flaggedPoints, panelSlotColor(entry.slot, theme))
+        assaySeries(entry, theme).map((series) => dimSeries(series, entry.dimmed))
+      ),
+      ...plotted.flatMap((entry) =>
+        flaggedPointSeries(entry.name, entry.flaggedPoints, panelSlotColor(entry.slot, theme)).map(
+          (series) => dimSeries(series, entry.dimmed)
+        )
       ),
       ...(annotation ? [annotation] : []),
     ],

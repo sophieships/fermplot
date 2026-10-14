@@ -30,7 +30,7 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
     runId: 'a',
     runName: 'run_a',
     slot: 0,
-    dashed: false,
+    reusesColor: false,
     unit: 'g/L',
     pointCount: points.length,
     originalPointCount: points.length,
@@ -73,7 +73,8 @@ function panel(overrides: Partial<CohortPanel> = {}): CohortPanel {
 function optionFor(
   panels: CohortPanel[],
   theme = TEST_CHART_THEME,
-  eventBands: MetricPanelEventBand[] = []
+  eventBands: MetricPanelEventBand[] = [],
+  highlightRunId: string | null = null
 ) {
   return buildCompareOverlayOption({
     panels,
@@ -83,6 +84,7 @@ function optionFor(
     eventBands,
     theme,
     plotWidthPx: 900,
+    highlightRunId,
   });
 }
 
@@ -170,10 +172,39 @@ describe('buildCompareOverlayOption', () => {
     expect(second.lineStyle?.type).toEqual([3, 2.5]);
   });
 
-  it('keeps a reused slot’s dash on the first metric', () => {
-    const option = optionFor([panel({ series: [runSeries({ slot: 8, dashed: true })] })]);
+  it('dashes by metric only: a run reusing a colour is solid on the first metric and heavier on both', () => {
+    const reused = runSeries({ slot: 8, reusesColor: true });
+    const option = optionFor([
+      panel({ series: [reused] }),
+      panel({ code: 'dcw', name: 'Dry Cell Weight', series: [reused] }),
+    ]);
 
-    expect(runSeriesOf(option)[0].lineStyle?.type).toEqual([6, 3]);
+    expect(runSeriesOf(option).map((entry) => entry.lineStyle)).toEqual([
+      { width: 3 },
+      { width: 3, type: [3, 2.5] },
+    ]);
+  });
+
+  it('fades the other runs behind the highlighted one on both metrics', () => {
+    const runs = [
+      runSeries(),
+      runSeries({ seriesId: 'b', seriesName: 'run_b', runId: 'b', runName: 'run_b', slot: 1 }),
+    ];
+    const option = optionFor(
+      [panel({ series: runs }), panel({ code: 'dcw', name: 'Dry Cell Weight', series: runs })],
+      TEST_CHART_THEME,
+      [],
+      'b'
+    );
+
+    expect(
+      runSeriesOf(option).map((entry) => [entry.name, entry.lineStyle?.opacity])
+    ).toEqual([
+      ['run_a — Titer', 0.15],
+      ['run_b — Titer', undefined],
+      ['run_a — Dry Cell Weight', 0.15],
+      ['run_b — Dry Cell Weight', undefined],
+    ]);
   });
 
   it('shows a symbol for a series with a single plottable point', () => {

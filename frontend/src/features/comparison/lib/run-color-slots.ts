@@ -44,7 +44,10 @@ export function sameRunColorSlots(
   return true;
 }
 
-/** Runs 7–12 reuse the eight colours and are drawn dashed so a repeated colour is distinguishable. */
-export function runSlotIsDashed(slot: number): boolean {
+/**
+ * Runs 9–12 reuse the eight colours. They are drawn with a heavier line, not a dash: in
+ * Overlay a dash marks the second metric, and one chart cannot use a dash for both.
+ */
+export function runSlotReusesColor(slot: number): boolean {
   return slot >= RUN_COLOR_SLOT_COUNT;
 }

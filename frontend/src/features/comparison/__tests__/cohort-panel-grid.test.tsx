@@ -49,7 +49,7 @@ const PANEL: CohortPanel = {
       runId: 'run-a',
       runName: 'run_a',
       slot: 0,
-      dashed: false,
+      reusesColor: false,
       samples: [
         {
           observationOrigin: fixtureOrigin(),
@@ -106,6 +106,7 @@ function renderGrid(
       eventBands={[]}
       units="strict"
       slotColor={() => 'rgb(0, 0, 0)'}
+      highlightRunId={null}
       onExportPanel={vi.fn()}
       onExportCsv={vi.fn()}
       onViewAsTable={vi.fn()}
