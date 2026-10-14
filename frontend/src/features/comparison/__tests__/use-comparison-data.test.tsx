@@ -24,7 +24,10 @@ import { APIError } from '@/lib/api/errors';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import type { RunsListParams } from '@/lib/api/endpoints/runs';
 import { CLOCK_ALIGNMENT_FALLBACK_NOTICE, useComparisonData } from '../hooks/use-comparison-data';
-import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-options';
+import {
+  clockSpanFallbackNotice,
+  shouldFallbackToRelativeAlignment,
+} from '../lib/comparison-chart-options';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_A = 'run-a';
@@ -86,6 +89,32 @@ function unplottableClockResponse(): RunComparisonResponse {
         downsampled: false,
       },
     ] as RunComparisonResponse['series'],
+  });
+}
+
+/** A clock response with one pH series per run, each point a UTC timestamp. */
+function clockResponse(pointsByRun: Record<string, readonly string[]>): RunComparisonResponse {
+  return response({
+    alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
+    series: Object.entries(pointsByRun).map(([runId, stamps]) => ({
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(runId, { unit_symbol: null }),
+      series_id: 'ph',
+      run_id: runId,
+      variable_name: 'ph',
+      variable_display_name: 'Acidity',
+      unit: null,
+      points: stamps.map((ts_utc, index) => ({
+        observation_origin: fixtureOrigin(),
+        time_hours: index,
+        ts_utc,
+        value: 7,
+        quality: 'good',
+      })),
+      point_count: stamps.length,
+      original_point_count: stamps.length,
+      downsampled: false,
+    })) as RunComparisonResponse['series'],
   });
 }
 
@@ -259,6 +288,34 @@ describe('the clock-time fallback', () => {
     expect(onFallback).toHaveBeenCalledWith('inoculation');
   });
 
+  it('retries on elapsed hours when the runs sit weeks apart, naming the span', async () => {
+    const onFallback = vi.fn();
+    vi.mocked(runsAPI.compare)
+      .mockResolvedValueOnce(
+        clockResponse({
+          [RUN_A]: ['2026-01-10T00:00:00Z', '2026-01-12T00:00:00Z'],
+          [RUN_B]: ['2026-01-28T00:00:00Z', '2026-01-30T00:00:00Z'],
+        }) as never
+      )
+      .mockResolvedValueOnce(response() as never);
+
+    const { result } = renderHook(() =>
+      useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'clock' }, onFallback)
+    );
+
+    await waitFor(() =>
+      expect(result.current.fallbackNotice).toBe(
+        'Clock time would spread these runs over 20 days, more than 3 times the longest run (48 h), ' +
+          'so this view shows elapsed hours from inoculation.'
+      )
+    );
+    expect(vi.mocked(runsAPI.compare).mock.calls[1][0]).toMatchObject({
+      alignment: 'relative',
+      event_anchor: 'inoculation',
+    });
+    expect(onFallback).toHaveBeenCalledWith('inoculation');
+  });
+
   it('leaves a clock response that plots alone', async () => {
     const onFallback = vi.fn();
     vi.mocked(runsAPI.compare).mockResolvedValue(
@@ -298,6 +355,45 @@ describe('the clock-time fallback', () => {
     expect(runsAPI.compare).toHaveBeenCalledTimes(1);
     expect(result.current.fallbackNotice).toBeNull();
     expect(onFallback).not.toHaveBeenCalled();
+  });
+});
+
+describe('clockSpanFallbackNotice', () => {
+  it('keeps clock time when the cohort spans exactly three times its longest run', () => {
+    expect(
+      clockSpanFallbackNotice(
+        clockResponse({
+          [RUN_A]: ['2026-01-10T00:00:00Z', '2026-01-11T00:00:00Z'],
+          [RUN_B]: ['2026-01-12T12:00:00Z', '2026-01-13T00:00:00Z'],
+        })
+      )
+    ).toBeNull();
+  });
+
+  it('names the span in hours when it is under three days', () => {
+    expect(
+      clockSpanFallbackNotice(
+        clockResponse({
+          [RUN_A]: ['2026-01-10T00:00:00Z', '2026-01-10T10:00:00Z'],
+          [RUN_B]: ['2026-01-11T20:00:00Z', '2026-01-11T22:00:00Z'],
+        })
+      )
+    ).toBe(
+      'Clock time would spread these runs over 46 h, more than 3 times the longest run (10 h), ' +
+        'so this view shows elapsed hours from inoculation.'
+    );
+  });
+
+  it('ignores points without a timestamp and a single run', () => {
+    expect(
+      clockSpanFallbackNotice(
+        clockResponse({ [RUN_A]: ['2026-01-10T00:00:00Z', '2026-03-10T00:00:00Z'] })
+      )
+    ).toBeNull();
+  });
+
+  it('is null for an elapsed-hours response', () => {
+    expect(clockSpanFallbackNotice(response())).toBeNull();
   });
 });
 

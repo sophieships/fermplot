@@ -77,7 +77,7 @@ export function TimeseriesFields({
           onChange={(event) => set({ alignment: event.target.value as 'relative' | 'absolute' })}
         >
           <option value="relative">Elapsed hours</option>
-          <option value="absolute">Wall-clock time</option>
+          <option value="absolute">Clock time</option>
         </select>
       </Field>
       <Field label="Event anchor">
