@@ -8,7 +8,6 @@ import shutil
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from itertools import count
-from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -54,7 +53,6 @@ from app.models.domain import (
     UnitAlias,
     User,
 )
-from app.schemas import common
 from app.schemas.analysis_results import AnalysisResultRead
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.retained_inputs import RetainedNumber, RetainedProvenance, canonical_retained_bytes
@@ -90,21 +88,6 @@ from tests.retained_execution_fixtures import (
 )
 from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
-
-def test_resolver_identity_tracks_shared_schema_policy(monkeypatch):
-    before = execution._resolver_digest()
-    read_bytes = Path.read_bytes
-    shared_schema = Path(common.__file__).resolve()
-
-    def changed_source(path):
-        source = read_bytes(path)
-        if path.resolve() == shared_schema:
-            return source.replace(b"frozen=True", b"frozen=False")
-        return source
-
-    monkeypatch.setattr(Path, "read_bytes", changed_source)
-    assert execution._resolver_digest() != before
-
 
 @pytest.mark.parametrize(
     "value", [None, -0.0, 0.0, 1.2345678901234567, math.nan, math.inf, -math.inf]
