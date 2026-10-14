@@ -485,7 +485,8 @@ def _refuse_referenced_paths(db: Session, paths: tuple[Path, ...], storage_root:
     """Refuse when an uploaded-file row names any of the paths.
 
     Historical rows store the absolute path of the process that recorded them, which may
-    mount the root elsewhere, so a recorded path ending in ``/<relative path>`` counts too.
+    mount the root elsewhere, so an absolute recorded path ending in ``/<relative path>``
+    counts too.
     """
     root = storage_root.absolute()
     relative = [str(_safe_path(path, storage_root).relative_to(root)) for path in paths]
@@ -497,7 +498,9 @@ def _refuse_referenced_paths(db: Session, paths: tuple[Path, ...], storage_root:
     )
     exact = [*relative, *(str(root / path) for path in relative)]
     conditions = [column.in_(exact) for column in recorded] + [
-        column.endswith("/" + path, autoescape=True) for column in recorded for path in relative
+        column.startswith("/") & column.endswith("/" + path, autoescape=True)
+        for column in recorded
+        for path in relative
     ]
     if db.scalar(select(UploadedFile.id).where(or_(*conditions)).limit(1)) is not None:
         raise RetainedStorageError("retained_cleanup_referenced")
@@ -570,8 +573,14 @@ def _refuse_owned_leftovers(
 def _remove_writer_leftovers(
     bind: Engine, request_id: UUID, leftovers: tuple[Path, ...], storage_root: Path
 ) -> None:
-    """Delete a row-less writer's leftovers after re-checking, under exclusion, no owner."""
-    with retained_file_exclusion(storage_root, leftovers):
+    """Delete a row-less writer's leftovers after re-checking that nothing owns them.
+
+    Every upload, screening and corpus writer holds the volume lock shared while it
+    writes and commits, so holding it exclusively means no writer can commit a row
+    for these paths between the check and the deletion. A live writer makes this
+    refuse with ``retained_storage_busy``.
+    """
+    with retained_file_exclusion(storage_root, whole_volume=True):
         with Session(bind) as db:
             _refuse_owned_leftovers(db, request_id, leftovers, storage_root)
         try:
@@ -581,10 +590,10 @@ def _remove_writer_leftovers(
                     checked.rmdir()
                 else:
                     checked.unlink()
+            for directory in sorted({path.parent for path in leftovers} - set(leftovers)):
+                fsync_directory(directory)
         except OSError as exc:
             raise RetainedStorageError("retained_cleanup_incomplete") from exc
-        for directory in sorted({path.parent for path in leftovers} - set(leftovers)):
-            fsync_directory(directory)
 
 
 def _plan_upload_reconciliation(

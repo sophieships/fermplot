@@ -979,6 +979,67 @@ def test_reconciler_rechecks_ownership_before_removing(
         assert (root / str(request_id) / "data.csv").read_bytes() == b"rows"
 
 
+@pytest.mark.integration
+def test_reconciler_leaves_files_alone_while_a_writer_holds_the_volume(upload_capacity):
+    _, _, root = upload_capacity
+    request_id = uuid4()
+    reservation = _reserve_upload(upload_capacity, request_id=request_id)
+    (root / str(request_id)).mkdir()
+    (root / str(request_id) / "data.csv").write_bytes(b"rows")
+
+    with storage.retained_file_exclusion(root):
+        assert _reconcile(upload_capacity, apply=True) == [
+            ("needs_operator", "retained_storage_busy")
+        ]
+
+    assert (root / str(request_id) / "data.csv").read_bytes() == b"rows"
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+
+
+@pytest.mark.integration
+def test_a_directory_sync_failure_keeps_the_charge_and_the_run_going(
+    upload_capacity, monkeypatch
+):
+    _, _, root = upload_capacity
+    failing, clean = uuid4(), uuid4()
+    failing_reservation = _reserve_upload(upload_capacity, request_id=failing)
+    clean_reservation = _reserve_upload(upload_capacity, request_id=clean)
+    (root / str(failing)).mkdir()
+    (root / str(failing) / "data.csv").write_bytes(b"rows")
+
+    def fail_sync(path):
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(storage, "fsync_directory", fail_sync)
+
+    assert sorted(_reconcile(upload_capacity, apply=True)) == [
+        ("abandoned", None), ("needs_operator", "retained_cleanup_incomplete")
+    ]
+    assert _upload_state(upload_capacity, failing_reservation)[2] == "active"
+    assert _upload_state(upload_capacity, clean_reservation)[2] == "abandoned"
+
+
+@pytest.mark.integration
+def test_a_relative_row_naming_a_different_file_with_the_same_name_does_not_block(
+    upload_capacity,
+):
+    engine, workspace_id, root = upload_capacity
+    request_id = uuid4()
+    reservation = _reserve_upload(upload_capacity, request_id=request_id)
+    (root / f"{request_id}_abc.csv.tmp").write_bytes(b"partial")
+    with Session(engine) as db:
+        db.add(UploadedFile(
+            id=uuid4(), workspace_id=workspace_id, filename="x.csv", file_size=1,
+            file_path=f"screening-imports/{uuid4()}/{request_id}_abc.csv.tmp",
+            status="completed",
+        ))
+        db.commit()
+
+    assert _reconcile(upload_capacity, apply=True) == [("abandoned", None)]
+    assert not (root / f"{request_id}_abc.csv.tmp").exists()
+    assert _upload_state(upload_capacity, reservation) == (0, 0, "abandoned")
+
+
 GIB = 1024**3
 
 

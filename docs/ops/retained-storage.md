@@ -117,8 +117,9 @@ Each reservation is traced through the id it reserved with:
   regular files directly inside the `<id>` source directory (an upload names its data
   source, and so its durable directory, with the same id) or `screening-imports/<id>`,
   and `<id>_*` staging files at the root. `removed_paths` lists those files and the two
-  directories, relative to the root. With `--apply` they are deleted first, under the
-  file exclusion and after re-checking that no uploaded-file row has the id or names
+  directories, relative to the root. With `--apply` they are deleted first, holding the
+  volume lock exclusively (a writer still running makes this refuse with
+  `retained_storage_busy`) and after re-checking that no uploaded-file row has the id or names
   any of the paths (relative, or absolute under any mount point) and no data source has
   the id; then the writer's own abandon re-checks that every path, and any file named
   by a `cleanup_failed` upload audit event for `<id>`, is gone.
