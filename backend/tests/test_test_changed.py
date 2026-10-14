@@ -328,6 +328,23 @@ def test_an_unclassifiable_frontend_change_runs_static_checks_only(path):
     assert notes
 
 
+@pytest.mark.parametrize(
+    "path", ["docker/frontend/Dockerfile", "scripts/check-next-public-args.sh", ".env.publish.example"]
+)
+def test_a_frontend_build_input_outside_frontend_runs_the_frontend_static_checks(path):
+    lanes, _, frontend_tests, notes = test_changed.gate_plan([path], {}, {})
+
+    assert "ci-frontend-static" in lanes
+    assert frontend_tests == []
+    assert notes == []
+
+
+def test_a_backend_change_skips_the_frontend_static_checks():
+    lanes, _, _, _ = test_changed.gate_plan(["backend/app/core/units.py"], GRAPH, {})
+
+    assert "ci-frontend-static" not in lanes
+
+
 @pytest.mark.parametrize("path", ["backend/uv.lock", "backend/pyproject.toml", "frontend/bun.lock", "frontend/package.json"])
 def test_a_dependency_change_audits_dependencies_in_the_gate(path):
     assert "ci-security" in test_changed.gate_plan([path], GRAPH, FRONTEND_GRAPH)[0]

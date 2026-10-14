@@ -357,10 +357,12 @@ def gate_plan(
         notes.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: core only")
         selected = []
     lanes += ["test-unit", "test-integration"]
+    classified, unknown = classify_paths(paths)
+    if paths and classified.frontend:
+        lanes.append("ci-frontend-static")
     frontend_tests: list[str] = []
     frontend_paths = [p for p in paths if p.startswith("frontend/")]
     if frontend_paths:
-        lanes.append("ci-frontend-static")
         frontend_tests, fail_open = select_frontend_tests(frontend_paths, frontend)
         if fail_open:
             notes.append("frontend change the import graph cannot classify: static checks only")
@@ -373,7 +375,6 @@ def gate_plan(
             frontend_tests = []
         if frontend_tests:
             lanes.append("test-frontend")
-    unknown = classify_paths([p for p in paths if not p.startswith(("backend/", "frontend/"))])[1]
     if unknown:
         notes.append("unclassified paths: " + ", ".join(unknown))
     return lanes, selected, frontend_tests, notes
