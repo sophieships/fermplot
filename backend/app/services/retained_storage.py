@@ -24,6 +24,7 @@ from app.core.capabilities import configured_capabilities, require_capability_en
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
     AuditLog,
+    DataSource,
     RetainedStorageCapacity,
     ScientificBlob,
     ScientificStorageBudget,
@@ -473,32 +474,36 @@ def abandon_retained_upload(
                 return
             if reservation.state != "active":
                 raise RetainedStorageError("retained_reservation_mismatch")
-            relative_paths = []
             for path in cleaned_paths:
-                checked = _safe_path(path, storage_root)
-                if checked.exists():
+                if _safe_path(path, storage_root).exists():
                     raise RetainedStorageError("retained_cleanup_incomplete")
-                relative_paths.extend(
-                    (str(checked), str(checked.relative_to(storage_root.absolute())))
-                )
-            if (
-                relative_paths
-                and db.scalar(
-                    select(UploadedFile.id)
-                    .where(
-                        or_(
-                            UploadedFile.file_path.in_(relative_paths),
-                            UploadedFile.upload_metadata["synthetic_truth_path"].astext.in_(
-                                relative_paths
-                            ),
-                        )
-                    )
-                    .limit(1)
-                )
-                is not None
-            ):
-                raise RetainedStorageError("retained_cleanup_referenced")
+            _refuse_referenced_paths(db, cleaned_paths, storage_root)
             _release_reserve(capacity, reservation, "abandoned")
+
+
+def _refuse_referenced_paths(db: Session, paths: tuple[Path, ...], storage_root: Path) -> None:
+    """Refuse when an uploaded-file row names any of the paths.
+
+    Historical rows store the absolute path of the process that recorded them, which may
+    mount the root elsewhere, so an absolute recorded path ending in ``/<relative path>``
+    counts too.
+    """
+    root = storage_root.absolute()
+    relative = [str(_safe_path(path, storage_root).relative_to(root)) for path in paths]
+    if not relative:
+        return
+    recorded = (
+        UploadedFile.file_path,
+        UploadedFile.upload_metadata["synthetic_truth_path"].astext,
+    )
+    exact = [*relative, *(str(root / path) for path in relative)]
+    conditions = [column.in_(exact) for column in recorded] + [
+        column.startswith("/") & column.endswith("/" + path, autoescape=True)
+        for column in recorded
+        for path in relative
+    ]
+    if db.scalar(select(UploadedFile.id).where(or_(*conditions)).limit(1)) is not None:
+        raise RetainedStorageError("retained_cleanup_referenced")
 
 
 UPLOAD_RECONCILE_BATCH = 1000
@@ -509,6 +514,8 @@ class UploadReconciliation:
     """What reconciliation did, or in a dry run would do, with one stale upload reservation.
 
     ``reason`` is set only for ``needs_operator``: why the reservation keeps its charge.
+    ``removed_paths`` lists, relative to the storage root, the files and directories a
+    row-less writer left that an ``abandoned`` reconciliation removes before releasing.
     """
 
     reservation_id: UUID
@@ -518,17 +525,93 @@ class UploadReconciliation:
     created_at: datetime
     outcome: Literal["published", "abandoned", "needs_operator"]
     reason: str | None = None
+    removed_paths: tuple[str, ...] = ()
+
+
+def _row_less_writer_leftovers(storage_root: Path, request: str) -> tuple[Path, ...] | None:
+    """Return what an upload or screening writer left for ``request``, files first.
+
+    Those writers create only regular files directly inside ``<request>/`` and
+    ``screening-imports/<request>/``, and staged ``<request>_*`` files at the root. None
+    means something there is not plainly theirs, such as the corpus loader's
+    ``.fermplot-source.json`` marker or any other dotfile, a symlink or a nested
+    directory, so nothing may be removed.
+    """
+    files: list[Path] = []
+    directories: list[Path] = []
+    for directory in (storage_root / request, storage_root / SCREENING_STORAGE_PREFIX / request):
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+            return None
+        if not directory.exists():
+            continue
+        for entry in directory.iterdir():
+            if entry.name.startswith(".") or entry.is_symlink() or not entry.is_file():
+                return None
+            files.append(entry)
+        directories.append(directory)
+    for entry in storage_root.glob(f"{request}_*"):
+        if entry.is_symlink() or not entry.is_file():
+            return None
+        files.append(entry)
+    return (*files, *directories)
+
+
+def _refuse_owned_leftovers(
+    db: Session, request_id: UUID, leftovers: tuple[Path, ...], storage_root: Path
+) -> None:
+    """Refuse removal when the database names an owner for a row-less writer's leftovers.
+
+    An uploaded file or a corpus data source with the request's id owns its directory in
+    any workspace, and a row naming one of the paths owns that path.
+    """
+    for model in (UploadedFile, DataSource):
+        if db.scalar(select(model.id).where(model.id == request_id).limit(1)) is not None:
+            raise RetainedStorageError("retained_cleanup_referenced")
+    _refuse_referenced_paths(db, leftovers, storage_root)
+
+
+def _remove_writer_leftovers(
+    bind: Engine, request_id: UUID, leftovers: tuple[Path, ...], storage_root: Path
+) -> None:
+    """Delete a row-less writer's leftovers after re-checking that nothing owns them.
+
+    Every upload, screening and corpus writer holds the volume lock shared while it
+    writes and commits, so holding it exclusively means no writer can commit a row
+    for these paths between the check and the deletion. A live writer makes this
+    refuse with ``retained_storage_busy``.
+    """
+    with retained_file_exclusion(storage_root, whole_volume=True):
+        with Session(bind) as db:
+            _refuse_owned_leftovers(db, request_id, leftovers, storage_root)
+        try:
+            for path in leftovers:
+                checked = _safe_path(path, storage_root)
+                if checked.is_dir():
+                    checked.rmdir()
+                else:
+                    checked.unlink()
+            for directory in sorted({path.parent for path in leftovers} - set(leftovers)):
+                fsync_directory(directory)
+        except OSError as exc:
+            raise RetainedStorageError("retained_cleanup_incomplete") from exc
 
 
 def _plan_upload_reconciliation(
     db: Session, reservation: ScientificStorageReservation, storage_root: Path
-) -> tuple[Literal["published", "abandoned", "needs_operator"], str | None, tuple[Path, ...]]:
+) -> tuple[
+    Literal["published", "abandoned", "needs_operator"],
+    str | None,
+    tuple[Path, ...],
+    tuple[Path, ...],
+]:
     """Trace a reservation to its writer's files through the identity it reserved with.
 
     Uploads and screening previews reserve with their ``UploadedFile`` id; the corpus
     loader reserves with its source directory's name. A row means the writer committed,
-    so its files are published. Without one, every path the writer could have left must
-    be absent before the reserve is released.
+    so its files are published. Without one, the files the writer left in its own paths
+    are removed when nothing in the database owns them, and every path the writer could
+    have left must then be absent before the reserve is released. The last element is
+    what the removal deletes.
     """
     uploaded = db.scalar(
         select(UploadedFile).where(
@@ -543,8 +626,8 @@ def _plan_upload_reconciliation(
         )
         paths = tuple(storage_root / path for path in stored if path)
         if not paths or not all(path.is_file() for path in paths):
-            return "needs_operator", "retained_file_missing", ()
-        return "published", None, paths
+            return "needs_operator", "retained_file_missing", (), ()
+        return "published", None, paths, ()
     request = str(reservation.request_id)
     failed_cleanups = db.scalars(
         select(AuditLog.after_json["path"].astext).where(
@@ -553,18 +636,30 @@ def _plan_upload_reconciliation(
             AuditLog.after_json["outcome"].astext == "cleanup_failed",
         )
     ).all()
-    owner = storage_root / request
-    # A writer killed after creating its owner directory can leave it empty.
-    owned = tuple(owner.iterdir()) if owner.is_dir() and not owner.is_symlink() else (owner,)
-    writer_paths = (
-        *owned,
-        storage_root / SCREENING_STORAGE_PREFIX / request,
-        *(storage_root / path for path in failed_cleanups),
+    leftovers = _row_less_writer_leftovers(storage_root, request)
+    failed = tuple(storage_root / path for path in failed_cleanups)
+    if leftovers is None or any(
+        (path.exists() or path.is_symlink()) and path not in leftovers for path in failed
+    ):
+        return "needs_operator", "writer_files_present", (), ()
+    writer_paths = tuple(
+        dict.fromkeys(
+            (
+                *leftovers,
+                storage_root / request,
+                storage_root / SCREENING_STORAGE_PREFIX / request,
+                *failed,
+            )
+        )
     )
-    staged = tuple(storage_root.glob(f"{request}_*"))
-    if staged or any(path.exists() or path.is_symlink() for path in writer_paths):
-        return "needs_operator", "writer_files_present", ()
-    return "abandoned", None, writer_paths
+    if len(writer_paths) > 1024:
+        return "needs_operator", "writer_files_present", (), ()
+    if leftovers:
+        try:
+            _refuse_owned_leftovers(db, reservation.request_id, leftovers, storage_root)
+        except RetainedStorageError as exc:
+            return "needs_operator", exc.code, (), ()
+    return "abandoned", None, writer_paths, leftovers
 
 
 def reconcile_upload_reservations(
@@ -573,8 +668,9 @@ def reconcile_upload_reservations(
     """Publish or abandon active upload reservations whose finish or abandon never ran.
 
     Only reservations older than ``older_than`` are considered, so their writers have
-    closed. A dry run reports the same outcomes without changing anything. A refusal
-    from the release itself leaves the reservation for the operator.
+    closed. An abandon first removes the files a row-less writer left in its own paths.
+    A dry run reports the same outcomes and paths without changing anything. A refusal
+    from the removal or the release leaves the reservation for the operator.
     """
     with Session(bind) as db:
         reservations = db.scalars(
@@ -592,7 +688,7 @@ def reconcile_upload_reservations(
             for reservation in reservations
         ]
     results = []
-    for reservation, outcome, reason, paths in planned:
+    for reservation, outcome, reason, paths, leftovers in planned:
         if apply and outcome != "needs_operator":
             try:
                 if outcome == "published":
@@ -600,6 +696,10 @@ def reconcile_upload_reservations(
                         bind, reservation.id, retained_paths=paths, storage_root=storage_root
                     )
                 else:
+                    if leftovers:
+                        _remove_writer_leftovers(
+                            bind, reservation.request_id, leftovers, storage_root
+                        )
                     abandon_retained_upload(
                         bind, reservation.id, cleaned_paths=paths, storage_root=storage_root
                     )
@@ -614,6 +714,11 @@ def reconcile_upload_reservations(
                 created_at=reservation.created_at,
                 outcome=outcome,
                 reason=reason,
+                removed_paths=(
+                    tuple(str(path.relative_to(storage_root)) for path in leftovers)
+                    if outcome == "abandoned"
+                    else ()
+                ),
             )
         )
     return results

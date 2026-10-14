@@ -1,4 +1,4 @@
-"""Report, or with --apply release, upload reservations whose finish or abandon failed."""
+"""Report, or with --apply settle, upload reservations whose finish or abandon failed."""
 
 import argparse
 import json
@@ -16,7 +16,9 @@ def main() -> int:
     """Reconcile active upload reservations older than the given age; dry run by default."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--apply", action="store_true", help="Publish or abandon (default: report only)"
+        "--apply",
+        action="store_true",
+        help="Publish, or remove a row-less writer's files and abandon (default: report only)",
     )
     parser.add_argument("--older-than-hours", type=int, default=24)
     args = parser.parse_args()
