@@ -8,19 +8,21 @@ from datetime import date
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.db.corpus.loader import load_corpus
 from app.db.load_demo_corpus import DemoCorpusLoadError, load_demo_corpus
 from app.models.domain import (
     CorpusLoad,
+    DataSource,
     Role,
     Run,
     User,
     Workspace,
     WorkspaceMembership,
 )
+from app.services.upload_storage import resolve_upload_storage_dir
 from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
 
 REPLACED_ON = date(2026, 10, 14)
@@ -53,22 +55,22 @@ def _loaded_workspace(db, tmp_path):
         )
     )
     db.commit()
-    load_corpus(
+    load_demo_corpus(
         db,
-        _one_entry_manifest(tmp_path / "old"),
-        workspace=workspace,
+        manifest_path=_one_entry_manifest(tmp_path / "old"),
+        workspace_selector="example-studies",
         actor="first-load",
-        storage_root=tmp_path / "retained",
+        stream=io.StringIO(),
     )
     old_run_id = db.scalar(select(Run.id).where(Run.workspace_id == workspace.id))
     return workspace.id, viewer.id, old_run_id
 
 
-def _replace(db, tmp_path, **options):
+def _replace(db, tmp_path, selector="example-studies", **options):
     return load_demo_corpus(
         db,
         manifest_path=_one_entry_manifest(tmp_path / "new", mutate_csv=True),
-        workspace_selector="example-studies",
+        workspace_selector=selector,
         actor="replacement",
         stream=io.StringIO(),
         replace=True,
@@ -115,6 +117,44 @@ def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(se
         )
     }
     assert memberships == {(old_id, False), (current.id, True)}
+    old_source_id = session.scalar(select(DataSource.id).where(DataSource.workspace_id == old_id))
+    assert (resolve_upload_storage_dir() / str(old_source_id)).is_dir()
+
+
+@pytest.mark.integration
+def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path):
+    old_id, _, _ = _loaded_workspace(session, tmp_path)
+
+    summary = _replace(session, tmp_path, selector=str(old_id))
+
+    assert (summary.created, summary.failed) == (1, 0)
+    session.expire_all()
+    current = session.scalar(select(Workspace).where(Workspace.slug == "example-studies"))
+    assert current.id != old_id
+    assert session.scalar(select(func.count(Run.id)).where(Run.workspace_id == current.id)) == 1
+
+
+@pytest.mark.integration
+def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(session, tmp_path):
+    old_id, _, _ = _loaded_workspace(session, tmp_path)
+    manifest = _one_entry_manifest(tmp_path / "new", mutate_csv=True)
+    csv_path = next((tmp_path / "new").glob("*.csv"))
+    csv_path.write_bytes(csv_path.read_bytes() + b"tampered\n")
+
+    with pytest.raises(DemoCorpusLoadError, match="checksum"):
+        load_demo_corpus(
+            session,
+            manifest_path=manifest,
+            workspace_selector="example-studies",
+            actor="replacement",
+            stream=io.StringIO(),
+            replace=True,
+            today=REPLACED_ON,
+        )
+
+    session.expire_all()
+    assert session.get(Workspace, old_id).status == "active"
+    assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
 
 
 @pytest.mark.integration

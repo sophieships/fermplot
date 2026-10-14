@@ -153,10 +153,12 @@ def retire_for_replacement(
         )
     memberships = list(
         db.scalars(
-            select(WorkspaceMembership).where(
+            select(WorkspaceMembership)
+            .where(
                 WorkspaceMembership.workspace_id == locked.id,
                 WorkspaceMembership.is_active.is_(True),
             )
+            .with_for_update()
         )
     )
     retirement = WorkspaceRetirement(

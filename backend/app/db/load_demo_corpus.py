@@ -211,6 +211,35 @@ def _progress_printer(
     return report
 
 
+def _validate_before_retiring(
+    db: Session,
+    manifest_path: Path,
+    workspace: Workspace,
+    actor: str,
+    timezone_name: str,
+    limit: int | None,
+) -> None:
+    """Check the manifest, its artifacts and the metric catalog before a workspace is retired.
+
+    Raises:
+        DemoCorpusLoadError: If the corpus could not load; nothing has been written.
+    """
+    try:
+        load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor=actor,
+            timezone_name=timezone_name,
+            dry_run=True,
+            limit=limit,
+        )
+    except MetricCatalogNotReadyError as exc:
+        raise DemoCorpusLoadError(f"{exc}\nRun `{METRIC_SEED_COMMAND}` first.") from None
+    except (ValueError, RuntimeError) as exc:
+        raise DemoCorpusLoadError(str(exc)) from None
+
+
 def load_demo_corpus(
     db: Session,
     *,
@@ -242,6 +271,8 @@ def load_demo_corpus(
     workspace = _require_active_workspace(db, workspace_selector)
     inventory = build_inventory(db, manifest_path, workspace, limit=limit)
     if replace:
+        if not dry_run:
+            _validate_before_retiring(db, manifest_path, workspace, actor, timezone_name, limit)
         try:
             retirement = retire_for_replacement(
                 db,
@@ -261,7 +292,7 @@ def load_demo_corpus(
                 print(f"  {line}", file=out)
             print(file=out, flush=True)
             if not dry_run:
-                workspace = _require_active_workspace(db, workspace_selector)
+                workspace = _require_active_workspace(db, str(retirement.replacement_workspace_id))
                 inventory = build_inventory(db, manifest_path, workspace, limit=limit)
     verb = "Validating" if dry_run else ("Resuming" if inventory.is_resume else "Loading")
     print(f"{verb} demo corpus:", file=out)

@@ -163,7 +163,9 @@ workspace keeps, and writes nothing. When the ledger already has the manifest's 
 
 It refuses, writing nothing, when the workspace holds runs no corpus load created, boards or
 artifacts, because archiving hides them from members; `--retire-user-content` archives them
-with the rest. It also refuses a second replacement of the same workspace on the same day.
+with the rest. It also refuses a second replacement of the same workspace on the same day. Run it while
+no access request is being approved: an approval that read the old workspace before the
+replacement committed admits the new account to the retired one.
 After a replacement, author the studies again with a new journal file: the new
 workspace has none.
 
