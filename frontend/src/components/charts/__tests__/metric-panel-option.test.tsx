@@ -1,6 +1,7 @@
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
+// @ts-expect-error zrender's package exports omit this path; vitest resolves it, tsc does not.
 import { platformApi } from 'zrender/lib/core/platform';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -224,7 +225,7 @@ describe('buildMetricPanelOption', () => {
     // JetBrains Mono advance is 0.6em (7.2px at 12px).
     const measureText = platformApi.measureText;
     echarts.setPlatformAPI({
-      measureText: (text, font) =>
+      measureText: (text: string, font?: string) =>
         /mono/i.test(font ?? '')
           ? ({ width: 0.6 * Number(/(\d+)px/.exec(font ?? '')?.[1]) * text.length } as TextMetrics)
           : measureText(text, font),
