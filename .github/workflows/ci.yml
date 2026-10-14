@@ -41,6 +41,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # The default shell has no pipefail, so a crashing classifier piped into tee would
+    # pass with empty outputs and skip every gate job.
+    defaults:
+      run:
+        shell: bash
     outputs:
       active: ${{ steps.live.outputs.active }}
       mode: ${{ steps.mode.outputs.mode }}
@@ -492,6 +497,14 @@ jobs:
           DETECT_RESULT: ${{ needs.detect-changes.result }}
         run: |
           echo "::error::detect-changes did not succeed (result=$DETECT_RESULT); change classification errored, so gating cannot be trusted."
+          exit 1
+
+      - name: Fail if change detection chose no gate
+        if: needs.detect-changes.outputs.active == 'true' && needs.detect-changes.outputs.mode != 'fast' && needs.detect-changes.outputs.mode != 'full'
+        env:
+          MODE: ${{ needs.detect-changes.outputs.mode }}
+        run: |
+          echo "::error::detect-changes chose no gate (mode='$MODE'), so no test job ran."
           exit 1
 
       - name: Fail if any job failed or was cancelled
