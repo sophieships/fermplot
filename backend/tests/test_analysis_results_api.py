@@ -1823,3 +1823,52 @@ def test_lineage_hash_reads_numpy_tuple_and_mapping_measurement_json_as_plain_js
         '"value_numeric":1.0,"value_text":null}]'
     )
     assert lineage_hash == hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def test_lineage_hash_digest_matches_the_stored_format():
+    class RoleMetricsAnalysisService:
+        def metrics_by_role(self, db):
+            return {
+                "biomass": [
+                    SimpleNamespace(id=UUID("00000000-0000-0000-0000-0000000000b3"), code="od600"),
+                    SimpleNamespace(id=UUID("00000000-0000-0000-0000-0000000000b1"), code="cdw"),
+                ],
+                "product": [
+                    SimpleNamespace(id=UUID("00000000-0000-0000-0000-0000000000b2"), code="titer")
+                ],
+                "substrate": [],
+                "peak": [],
+            }
+
+    run_id = UUID("00000000-0000-0000-0000-0000000000c1")
+    measurements = [
+        SimpleNamespace(
+            id=UUID("00000000-0000-0000-0000-0000000000a1"),
+            run_id=run_id,
+            measurement_type_id=UUID("00000000-0000-0000-0000-0000000000b1"),
+            measurement_type_version=1,
+            quality="good",
+            time_hours=0.5,
+            value_numeric=1.25,
+            value_text=None,
+            value_json=None,
+        ),
+        SimpleNamespace(
+            id=UUID("00000000-0000-0000-0000-0000000000a2"),
+            run_id=run_id,
+            measurement_type_id=UUID("00000000-0000-0000-0000-0000000000b2"),
+            measurement_type_version=2,
+            quality="suspect",
+            time_hours=2.0,
+            value_numeric=None,
+            value_text="7.1",
+            value_json={"reading": 6.8, "probe": "A"},
+        ),
+    ]
+
+    lineage_hash = DerivedMetricService(RoleMetricsAnalysisService()).current_lineage_hash(
+        FakeAnalysisDB(measurements=measurements),
+        run_id=run_id,
+    )
+
+    assert lineage_hash == "c3c5d7f3abe59118add87b972eeba869917380f91500ae112b87d54d3b2143e2"
