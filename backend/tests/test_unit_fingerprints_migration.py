@@ -14,7 +14,7 @@ from tests.migration_fixtures import _alembic, prepared_target
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 pytestmark = pytest.mark.integration
-PREVIOUS = "admin_audit_targets_20261011_01"
+PREVIOUS = "set_based_inputs_20261014_01"
 REVISION = "unit_fingerprints_20261014_01"
 
 
