@@ -138,6 +138,18 @@ SPECIES_FLOOR_G_PER_L = 1e-5
 MAINTENANCE_GLUCOSE_G_PER_UNIT_H = 0.0032
 
 
+def _last_bolus_h(harvest_h: float, bolus_interval_h: float) -> float:
+    """Return the latest time a nutrient bolus may go in.
+
+    The last daily feed goes in at least half an interval before harvest (day 13 of a day-14
+    harvest), so a late bolus never dilutes the harvest titer, and the feed-start jitter of a
+    few hours cannot add or drop a bolus: every run of a program gets the same number.
+    source: docs/synthetic-corpus-sources.md §2 (daily bolus volume); the half-interval
+    cutoff is engineering judgement.
+    """
+    return harvest_h - bolus_interval_h / 2.0
+
+
 @dataclass
 class ChoFamily:
     """Specific-rate model for a CHO fed-batch mAb culture (VCD in 10^6 cells/mL)."""
@@ -271,7 +283,9 @@ class ChoFamily:
             self.feed_start_volume_l = state.v
             self.next_bolus_h = self.feed_start_h
             self.next_glucose_h = self.feed_start_h
-        if state.time_h < self.next_bolus_h - 1e-9:
+        if state.time_h < self.next_bolus_h - 1e-9 or self.next_bolus_h > _last_bolus_h(
+            ctx.recipe.duration_h, self.bolus_interval_h
+        ):
             # Glucose is trimmed three times a day even though nutrients go in once.
             if state.time_h >= self.next_glucose_h - 1e-9:
                 self.next_glucose_h += GLUCOSE_TRIM_INTERVAL_H
@@ -423,16 +437,22 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     )
     gln0 = gln0_mm * GLUTAMINE_G_PER_MMOL
     family.initial_carbon_g = (glc0 + aa0) * config.initial_volume_l
-    bolus_boundaries = []
+    last_bolus_h = _last_bolus_h(recipe.duration_h, family.bolus_interval_h)
+    nutrient_times = []
     nutrient_h = feed_start
-    while nutrient_h < recipe.duration_h:
-        bolus_boundaries.append(nutrient_h)
-        glucose_h = nutrient_h + GLUCOSE_TRIM_INTERVAL_H
-        next_nutrient_h = nutrient_h + family.bolus_interval_h
-        while glucose_h < min(next_nutrient_h, recipe.duration_h):
+    while nutrient_h <= last_bolus_h + 1e-9:
+        nutrient_times.append(nutrient_h)
+        nutrient_h += family.bolus_interval_h
+    bolus_boundaries = []
+    # Glucose trims run on from the last nutrient bolus (or from feed start) to harvest.
+    anchors = nutrient_times or [feed_start]
+    for index, anchor_h in enumerate(anchors):
+        bolus_boundaries.append(anchor_h)
+        end_h = anchors[index + 1] if index + 1 < len(anchors) else recipe.duration_h
+        glucose_h = anchor_h + GLUCOSE_TRIM_INTERVAL_H
+        while glucose_h < end_h:
             bolus_boundaries.append(glucose_h)
             glucose_h += GLUCOSE_TRIM_INTERVAL_H
-        nutrient_h = next_nutrient_h
     result = run_reactor(
         recipe,
         family,

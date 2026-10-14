@@ -142,7 +142,9 @@ def test_cho_bolus_uses_fixed_feed_start_volume_and_glucose_target():
     planned = {**DEFAULTS, "feed_bolus_percent_per_day": 7.0}
     family = ChoFamily(planned, 0.03, 20.0, 1.0, 72.0)
     state = core.State(72.0, 1.0, {"glucose": 0.5}, 0.0, 1.2, 50.0, 36.5, 36.5, 7.0)
-    ctx = core.Context(RunRecipe(), planned, {"feed_pump_factor": 1.0}, 0.01, 1.0, 1.0)
+    # A 14-day run, so neither bolus falls in the no-feed window before harvest.
+    recipe = RunRecipe(duration_h=336.0)
+    ctx = core.Context(recipe, planned, {"feed_pump_factor": 1.0}, 0.01, 1.0, 1.0)
     first = family.boluses(state, ctx)
     state.time_h = 96.0
     state.v = 1.5

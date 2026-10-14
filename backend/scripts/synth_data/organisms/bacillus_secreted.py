@@ -119,6 +119,11 @@ MU_MAX_REF_1_PER_H = 0.67
 YXS_G_PER_G = 0.45
 MAINTENANCE_G_PER_G_H = 0.040
 KS_GLUCOSE_G_PER_L = 0.08  # engineering judgement
+# Secretion draws about 0.03 g glucose/g/h against an uptake capacity near 2 g/g/h, so it
+# half-saturates where the transporter delivers that small share: 0.08 * 0.03 / 2 is about
+# 0.001 g/L, rounded up. Glucose-limited feeding (residual 0.01-0.02 g/L) therefore keeps
+# secretion near full rate. engineering judgement
+KS_GLUCOSE_SECRETION_G_PER_L = 0.002
 KS_ACETATE_G_PER_L = 0.30  # engineering judgement
 # Overflow starts once glucose uptake exceeds the mu ~0.28 1/h respiratory ceiling, and the
 # batch culture on excess glucose runs well above it.
@@ -330,8 +335,13 @@ class BacillusFamily:
             -age_h / TAU_SECRETION_H
         )
         q_protease = self.beta_protease * nitrogen_limitation * math.exp(-age_h / TAU_PROTEASE_H)
-        q_product *= ctx.o2_factor
-        q_protease *= ctx.o2_factor
+        # Secreted protein is built from glucose carbon, so secretion saturates on glucose.
+        # Once glucose is gone the culture still respires acetoin and acetate but makes no
+        # protein, and the shared substrate limiter in core.run_reactor no longer stalls those
+        # pathways on an unmet protein glucose demand.
+        glucose_f = monod(glucose, 1.0, KS_GLUCOSE_SECRETION_G_PER_L)
+        q_product *= ctx.o2_factor * glucose_f
+        q_protease *= ctx.o2_factor * glucose_f
         # Protein turnover: with no free nitrogen left, product nitrogen comes out of biomass.
         scarcity = KS_NITROGEN_TURNOVER_G_PER_L / (KS_NITROGEN_TURNOVER_G_PER_L + nitrogen)
         turnover = (N_PER_G_PROTEIN / N_PER_G_BIOMASS) * (q_product + q_protease) * scarcity
