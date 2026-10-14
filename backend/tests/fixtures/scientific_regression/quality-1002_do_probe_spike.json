@@ -285,6 +285,7 @@
             "rows_parsed": 2021,
             "origin_ts_utc": "2026-01-01T00:00:00+00:00",
             "origin_rebased": false,
+            "skipped_values": [],
             "original_columns": [
               "Time (h)",
               "OD 600",
@@ -311,7 +312,6 @@
             "origin_rows_rebased": 0,
             "skipped_non_numeric": 0,
             "skipped_time_parsing": 0,
-            "skipped_values": [],
             "origin_candidate_ts_utc": null,
             "relative_rows_projected": 0
           },
@@ -532,10 +532,15 @@
                 "hexadecimal": "0x1.bed210385c67ep+6"
               },
               "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
               "rolling_mean": {
                 "kind": "finite",
                 "hexadecimal": "0x1.54938f26ecb2dp+6"
               },
+              "require_return": false,
               "rolling_stddev": {
                 "kind": "finite",
                 "hexadecimal": "0x1.ef4f01341a577p+0"
@@ -1018,17 +1023,39 @@
   },
   "catalogue": {
     "seed": {
-      "glucose": {
-        "code": "glucose",
+      "do": {
+        "code": "do",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
       "product_concentration": {
         "code": "product_concentration",
@@ -1050,21 +1077,52 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
-      "do": {
-        "code": "do",
+      "glucose": {
+        "code": "glucose",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": []
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       }
     },
     "fixture_approvals": {
@@ -1252,11 +1310,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
           "role": "original_upload",
           "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "byte_length": 20263
+          "byte_length": 20263,
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
         }
       ],
       "prepared_input_digest": "34c60c651889311cde18b8982445a32a233e6f50e8f3ce57c98bb7b5beec8718",
@@ -1421,11 +1479,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
           "role": "original_upload",
           "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "byte_length": 20263
+          "byte_length": 20263,
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
         }
       ],
       "prepared_input_digest": "4d4d9f611b24c6d5dfb7f8771f77317ad1278f160a73341a27c6d3bded0bbf78",
@@ -1591,11 +1649,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
           "role": "original_upload",
           "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "byte_length": 20263
+          "byte_length": 20263,
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
         }
       ],
       "prepared_input_digest": "4d4d9f611b24c6d5dfb7f8771f77317ad1278f160a73341a27c6d3bded0bbf78",
@@ -1753,11 +1811,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
           "role": "original_upload",
           "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "byte_length": 20263
+          "byte_length": 20263,
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
         }
       ],
       "prepared_input_digest": "4d4d9f611b24c6d5dfb7f8771f77317ad1278f160a73341a27c6d3bded0bbf78",
@@ -1916,11 +1974,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
           "role": "original_upload",
           "sha256": "2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
-          "byte_length": 20263
+          "byte_length": 20263,
+          "data_source_id": "source:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:2ad3d32205c8d27e91f82e6fd865a2984d91e86cb35e04d7a20ade2023629975"
         }
       ],
       "prepared_input_digest": "4d4d9f611b24c6d5dfb7f8771f77317ad1278f160a73341a27c6d3bded0bbf78",

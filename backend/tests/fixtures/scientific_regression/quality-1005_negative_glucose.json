@@ -285,6 +285,7 @@
             "rows_parsed": 2021,
             "origin_ts_utc": "2026-01-01T00:00:00+00:00",
             "origin_rebased": false,
+            "skipped_values": [],
             "original_columns": [
               "Time (h)",
               "OD 600",
@@ -311,7 +312,6 @@
             "origin_rows_rebased": 0,
             "skipped_non_numeric": 0,
             "skipped_time_parsing": 0,
-            "skipped_values": [],
             "origin_candidate_ts_utc": null,
             "relative_rows_projected": 0
           },
@@ -1010,17 +1010,39 @@
   },
   "catalogue": {
     "seed": {
-      "glucose": {
-        "code": "glucose",
+      "do": {
+        "code": "do",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
       "product_concentration": {
         "code": "product_concentration",
@@ -1042,21 +1064,52 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
-      "do": {
-        "code": "do",
+      "glucose": {
+        "code": "glucose",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": []
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       }
     },
     "fixture_approvals": {
@@ -1243,11 +1296,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
           "role": "original_upload",
           "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246
+          "byte_length": 20246,
+          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
         }
       ],
       "prepared_input_digest": "c5a972b82ac29b3aff65dad398ed95029fdbb6f2c1ae6602c8117d7a1df1d8b8",
@@ -1409,11 +1462,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
           "role": "original_upload",
           "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246
+          "byte_length": 20246,
+          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
         }
       ],
       "prepared_input_digest": "64f83ef2e722b1a17d60cf54a6dfef7235bba3c17e3e4fc01370e7f463909ae1",
@@ -1576,11 +1629,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
           "role": "original_upload",
           "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246
+          "byte_length": 20246,
+          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
         }
       ],
       "prepared_input_digest": "64f83ef2e722b1a17d60cf54a6dfef7235bba3c17e3e4fc01370e7f463909ae1",
@@ -1735,11 +1788,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
           "role": "original_upload",
           "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246
+          "byte_length": 20246,
+          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
         }
       ],
       "prepared_input_digest": "64f83ef2e722b1a17d60cf54a6dfef7235bba3c17e3e4fc01370e7f463909ae1",
@@ -1895,11 +1948,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
           "role": "original_upload",
           "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246
+          "byte_length": 20246,
+          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
         }
       ],
       "prepared_input_digest": "64f83ef2e722b1a17d60cf54a6dfef7235bba3c17e3e4fc01370e7f463909ae1",

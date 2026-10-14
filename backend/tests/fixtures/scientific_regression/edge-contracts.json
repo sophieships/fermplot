@@ -75,6 +75,7 @@
             "rows_parsed": 9,
             "origin_ts_utc": "2026-01-01T00:00:00+00:00",
             "origin_rebased": false,
+            "skipped_values": [],
             "original_columns": [
               "Timestamp",
               "Glucose (g/L)",
@@ -85,7 +86,6 @@
             "origin_rows_rebased": 0,
             "skipped_non_numeric": 0,
             "skipped_time_parsing": 0,
-            "skipped_values": [],
             "origin_candidate_ts_utc": "2026-01-01T00:00:00+00:00",
             "relative_rows_projected": 0
           },
@@ -130,18 +130,6 @@
   },
   "catalogue": {
     "seed": {
-      "glucose": {
-        "code": "glucose",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
       "product_concentration": {
         "code": "product_concentration",
         "version": 1,
@@ -154,6 +142,61 @@
         "valid_range_max": null,
         "quality_rules": []
       },
+      "temperature": {
+        "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
       "do": {
         "code": "do",
         "version": 1,
@@ -164,19 +207,29 @@
         "basis": null,
         "valid_range_min": "0.000000",
         "valid_range_max": "200.000000",
-        "quality_rules": []
-      },
-      "temperature": {
-        "code": "temperature",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       }
     },
     "fixture_approvals": {
@@ -185,7 +238,13 @@
       "do": "%",
       "glucose": "g/L"
     },
-    "fixture_quality_setup": {}
+    "fixture_quality_setup": {
+      "temperature": {
+        "quality_rules": [],
+        "valid_range_min": null,
+        "valid_range_max": null
+      }
+    }
   },
   "responses": {
     "ambiguous-glucose": {
@@ -227,7 +286,18 @@
         "data_type": "numeric",
         "valid_range_min": null,
         "valid_range_max": null,
-        "quality_rules": [],
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
         "metadata_schema": null,
         "alternative_names": [
           "Glucose",
@@ -312,11 +382,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
           "role": "original_upload",
           "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "byte_length": 152
+          "byte_length": 152,
+          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
         }
       ],
       "prepared_input_digest": "9bb65a25ffee58d7dcdf47a3902854d97828740654014e9d6376caade7c50cb2",
@@ -483,11 +553,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
           "role": "original_upload",
           "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "byte_length": 152
+          "byte_length": 152,
+          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
         }
       ],
       "prepared_input_digest": "5da13d631bd1b876114c477aefdf89138d4724b8e870f46e5c54837dd8eb617a",
@@ -639,11 +709,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
           "role": "original_upload",
           "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "byte_length": 152
+          "byte_length": 152,
+          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
         }
       ],
       "prepared_input_digest": "5da13d631bd1b876114c477aefdf89138d4724b8e870f46e5c54837dd8eb617a",
@@ -809,11 +879,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
           "role": "original_upload",
           "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "byte_length": 152
+          "byte_length": 152,
+          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
         }
       ],
       "prepared_input_digest": "727ba5f876ed664957f80ed28ad4cc181ea386a24a16ec233890c7fb37186d06",
@@ -1268,11 +1338,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
           "role": "original_upload",
           "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "byte_length": 152
+          "byte_length": 152,
+          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
         }
       ],
       "prepared_input_digest": "2de7cde2a433375089c1a9698d492d23f6395ddad6f3dc7e8cc3d2a30ab9a1da",
@@ -1457,11 +1527,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
           "role": "original_upload",
           "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "byte_length": 152
+          "byte_length": 152,
+          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
         }
       ],
       "prepared_input_digest": "82271201f50bc761ef427a0930c2a6b7b21057e592f700621bb31ce08124a938",
@@ -1654,11 +1724,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
           "role": "original_upload",
           "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "byte_length": 152
+          "byte_length": 152,
+          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
         }
       ],
       "prepared_input_digest": "82271201f50bc761ef427a0930c2a6b7b21057e592f700621bb31ce08124a938",
@@ -1832,11 +1902,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
           "role": "original_upload",
           "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "byte_length": 152
+          "byte_length": 152,
+          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
         }
       ],
       "prepared_input_digest": "82271201f50bc761ef427a0930c2a6b7b21057e592f700621bb31ce08124a938",
@@ -2032,11 +2102,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
           "role": "original_upload",
           "sha256": "d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
-          "byte_length": 152
+          "byte_length": 152,
+          "data_source_id": "source:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036",
+          "uploaded_file_id": "upload:edge-contracts:d67405cc793708655c10bfc15f5241c8051692e4d72b0db09b1498b8992b8036"
         }
       ],
       "prepared_input_digest": "82271201f50bc761ef427a0930c2a6b7b21057e592f700621bb31ce08124a938",

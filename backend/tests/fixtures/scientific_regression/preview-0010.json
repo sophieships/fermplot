@@ -442,7 +442,7 @@
             "rows_normalization_failed": 0
           },
           "validate": {
-            "rows_flagged": 0,
+            "rows_flagged": 1,
             "duplicate_time": {
               "groups": [],
               "row_count": 0
@@ -455,22 +455,54 @@
         }
       }
     ],
-    "quality_flags": []
+    "quality_flags": [
+      {
+        "metric": "do",
+        "origin": {
+          "column_name": "DO (%)",
+          "row_index": 88
+        },
+        "time_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.6000000000000p+4"
+        },
+        "quality": "suspect",
+        "flags": [
+          {
+            "rule": "spike",
+            "params": {
+              "value": {
+                "kind": "finite",
+                "hexadecimal": "0x1.84ccccccccccdp+5"
+              },
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "rolling_mean": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e742f42f42f43p+4"
+              },
+              "require_return": true,
+              "rolling_stddev": {
+                "kind": "finite",
+                "hexadecimal": "0x1.c1ff046fec883p+1"
+              },
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "message": "Value deviates from the prior rolling window",
+            "severity": "warn"
+          }
+        ]
+      }
+    ]
   },
   "catalogue": {
     "seed": {
-      "do": {
-        "code": "do",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": []
-      },
       "glucose": {
         "code": "glucose",
         "version": 1,
@@ -481,7 +513,18 @@
         "basis": null,
         "valid_range_min": null,
         "valid_range_max": null,
-        "quality_rules": []
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
       "temperature": {
         "code": "temperature",
@@ -491,9 +534,63 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
       "product_concentration": {
         "code": "product_concentration",

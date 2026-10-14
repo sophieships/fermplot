@@ -285,6 +285,7 @@
             "rows_parsed": 2021,
             "origin_ts_utc": "2026-01-01T00:00:00+00:00",
             "origin_rebased": false,
+            "skipped_values": [],
             "original_columns": [
               "Time (h)",
               "OD 600",
@@ -311,7 +312,6 @@
             "origin_rows_rebased": 0,
             "skipped_non_numeric": 0,
             "skipped_time_parsing": 0,
-            "skipped_values": [],
             "origin_candidate_ts_utc": null,
             "relative_rows_projected": 0
           },
@@ -1328,17 +1328,39 @@
   },
   "catalogue": {
     "seed": {
-      "glucose": {
-        "code": "glucose",
+      "do": {
+        "code": "do",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
       "product_concentration": {
         "code": "product_concentration",
@@ -1360,21 +1382,52 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
-      "do": {
-        "code": "do",
+      "glucose": {
+        "code": "glucose",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": []
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       }
     },
     "fixture_approvals": {
@@ -1561,11 +1614,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
           "role": "original_upload",
           "sha256": "b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "byte_length": 20279
+          "byte_length": 20279,
+          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
+          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f"
         }
       ],
       "prepared_input_digest": "35e5fd06df6061784405d8c2e3073978ebfff8b0835eccd4db1b9da15863c8ed",
@@ -1608,8 +1661,8 @@
         "code": "temperature",
         "default_unit_id": "unit:C",
         "data_type": "numeric",
-        "valid_range_min": null,
-        "valid_range_max": null,
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
         "quality_rules": [
           {
             "rule": "warmup",
@@ -1743,11 +1796,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
           "role": "original_upload",
           "sha256": "b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "byte_length": 20279
+          "byte_length": 20279,
+          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
+          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f"
         }
       ],
       "prepared_input_digest": "1e5798b22301561f1dcb9cef5c92cc4299585db681012de122b5d7a53cda404d",
@@ -1791,8 +1844,8 @@
         "code": "temperature",
         "default_unit_id": "unit:C",
         "data_type": "numeric",
-        "valid_range_min": null,
-        "valid_range_max": null,
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
         "quality_rules": [
           {
             "rule": "warmup",
@@ -1926,11 +1979,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
           "role": "original_upload",
           "sha256": "b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "byte_length": 20279
+          "byte_length": 20279,
+          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
+          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f"
         }
       ],
       "prepared_input_digest": "1e5798b22301561f1dcb9cef5c92cc4299585db681012de122b5d7a53cda404d",
@@ -1973,8 +2026,8 @@
         "code": "temperature",
         "default_unit_id": "unit:C",
         "data_type": "numeric",
-        "valid_range_min": null,
-        "valid_range_max": null,
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
         "quality_rules": [
           {
             "rule": "warmup",
@@ -2101,11 +2154,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
           "role": "original_upload",
           "sha256": "b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "byte_length": 20279
+          "byte_length": 20279,
+          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
+          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f"
         }
       ],
       "prepared_input_digest": "1e5798b22301561f1dcb9cef5c92cc4299585db681012de122b5d7a53cda404d",
@@ -2149,8 +2202,8 @@
         "code": "temperature",
         "default_unit_id": "unit:C",
         "data_type": "numeric",
-        "valid_range_min": null,
-        "valid_range_max": null,
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
         "quality_rules": [
           {
             "rule": "warmup",
@@ -2277,11 +2330,11 @@
       },
       "retained_sources": [
         {
-          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
           "role": "original_upload",
           "sha256": "b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
-          "byte_length": 20279
+          "byte_length": 20279,
+          "data_source_id": "source:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f",
+          "uploaded_file_id": "upload:quality-1004_temp_warmup:b879a64c0ef30d9bd79a265636b2af3927d6aa4809769103f24ff7e345de607f"
         }
       ],
       "prepared_input_digest": "1e5798b22301561f1dcb9cef5c92cc4299585db681012de122b5d7a53cda404d",
