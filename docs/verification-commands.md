@@ -112,9 +112,10 @@ Every push to main and every manual dispatch runs every lane. The
 Every job runs on the self-hosted runners on the runner host. The full lanes run only on
 `fermplot-full`; the PR gate and the control jobs take any idle runner, so `fermplot-fast`
 is always free of full-lane work. While the runners are down, jobs queue instead of moving
-to GitHub-hosted runners. When a CI run's first attempt fails only because no runner
-acquired a job, `.github/workflows/rerun-unacquired.yml` reruns its failed jobs once,
-unless the pull request or branch has a newer head. Only Sophie sets the `CI_HOSTED`
+to GitHub-hosted runners. `.github/workflows/ci-recovery.yml` reruns the failed jobs of
+a pull-request run's first attempt once when the only failures are jobs no runner
+acquired, and of a main run's first attempt once whatever failed; it skips a run
+cancelled by hand and a run whose pull request or branch has a newer head. Only Sophie sets the `CI_HOSTED`
 repository variable to `true`, which moves every job to GitHub-hosted runners until she
 deletes it.
 

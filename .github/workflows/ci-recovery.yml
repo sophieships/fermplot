@@ -1,0 +1,206 @@
+name: CI recovery
+
+on:
+  workflow_run:
+    workflows: [ CI ]
+    types: [ completed ]
+
+permissions:
+  contents: read
+
+jobs:
+  recover:
+    name: Rerun or report failed CI
+    if: >-
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+      && contains(fromJSON('["success", "failure", "cancelled"]'), github.event.workflow_run.conclusion))
+      || (github.event.workflow_run.event != 'push' && github.event.workflow_run.run_attempt == 1
+      && contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion))
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Rerun failed jobs once, or track a red main in an issue
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const { owner, repo } = context.repo;
+            const PASSING = ['success', 'skipped', 'neutral'];
+            // `CI success` fails whenever a job it needs did not succeed, so it never marks a failure of its own.
+            const AGGREGATOR = 'CI success';
+            const LABEL = 'main-red';
+            const attemptUrl = `${run.html_url}/attempts/${run.run_attempt}`;
+
+            async function failedJobs() {
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+                owner,
+                repo,
+                run_id: run.id,
+                attempt_number: run.run_attempt,
+                per_page: 100,
+              });
+              const failed = jobs.filter((job) => !PASSING.includes(job.conclusion));
+              for (const job of failed) {
+                const { data: annotations } = await github.rest.checks.listAnnotations({
+                  owner,
+                  repo,
+                  check_run_id: job.id,
+                });
+                job.messages = annotations.map((annotation) => annotation.message);
+              }
+              return failed;
+            }
+
+            const says = (job, text) => job.messages.some((message) => message.includes(text));
+            const isUnacquired = (job) => !job.runner_name && says(job, 'was not acquired by Runner');
+            const isCancelledByHand = (job) => says(job, 'The run was canceled by');
+            const names = (jobs) => jobs.map((job) => job.name).join(', ');
+
+            async function currentHead() {
+              if (run.event === 'pull_request') {
+                const { data: pulls } = await github.rest.pulls.list({
+                  owner,
+                  repo,
+                  state: 'open',
+                  head: `${owner}:${run.head_branch}`,
+                });
+                return pulls[0]?.head.sha;
+              }
+              const { data: branch } = await github.rest.repos.getBranch({ owner, repo, branch: run.head_branch });
+              return branch.commit.sha;
+            }
+
+            async function rerunFailedJobs(reason) {
+              core.notice(`Rerunning the failed jobs of run ${run.id}: ${reason}.`);
+              await github.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
+            }
+
+            async function openRedIssue() {
+              const { data: issues } = await github.rest.issues.listForRepo({
+                owner,
+                repo,
+                state: 'open',
+                labels: LABEL,
+                per_page: 1,
+              });
+              return issues[0];
+            }
+
+            async function ensureLabel() {
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name: LABEL });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name: LABEL,
+                  color: 'b60205',
+                  description: 'A main CI run failed again after its failed jobs were rerun',
+                });
+              }
+            }
+
+            function failureReport(failed) {
+              const lines = failed
+                .filter((job) => job.name !== AGGREGATOR)
+                .map((job) => {
+                  const cause = isUnacquired(job) ? 'no runner acquired it' : job.conclusion;
+                  return `- [${job.name}](${job.html_url}): ${cause}`;
+                });
+              return [
+                `CI run [${run.id} attempt ${run.run_attempt}](${attemptUrl}) on main at \`${run.head_sha}\` failed after its failed jobs were rerun.`,
+                '',
+                'Failed jobs:',
+                ...lines,
+              ].join('\n');
+            }
+
+            async function reportRedMain(failed) {
+              const body = failureReport(failed);
+              const open = await openRedIssue();
+              if (open) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: open.number, body });
+                core.notice(`Main is still red; commented on #${open.number}.`);
+                return;
+              }
+              await ensureLabel();
+              const { data: issue } = await github.rest.issues.create({
+                owner,
+                repo,
+                title: `main is red: CI run ${run.id} failed twice`,
+                labels: [LABEL],
+                body: [
+                  body,
+                  '',
+                  'A fix-forward pull request is the top priority; independent pull requests keep merging.',
+                  'This issue closes when a main CI run passes.',
+                ].join('\n'),
+              });
+              core.notice(`Main is red; opened #${issue.number}.`);
+            }
+
+            async function closeRedIssue() {
+              const open = await openRedIssue();
+              if (!open) return;
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: open.number,
+                body: `CI run [${run.id}](${attemptUrl}) passed on main at \`${run.head_sha}\`.`,
+              });
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: open.number,
+                state: 'closed',
+                state_reason: 'completed',
+              });
+              core.notice(`Main is green; closed #${open.number}.`);
+            }
+
+            async function recoverMain(failed) {
+              if (run.run_attempt === 1) {
+                await rerunFailedJobs(`${names(failed)} failed on main`);
+              } else {
+                await reportRedMain(failed);
+              }
+            }
+
+            async function recoverUnacquired(failed) {
+              const unacquired = failed.filter(isUnacquired);
+              const ran = failed.filter((job) => !isUnacquired(job) && job.name !== AGGREGATOR);
+              if (ran.length > 0) {
+                core.notice(`Not rerun: ${names(ran)} failed.`);
+                return;
+              }
+              if (unacquired.length === 0) return;
+              await rerunFailedJobs(`no runner acquired ${names(unacquired)}`);
+            }
+
+            const onMain = run.event === 'push' && run.head_branch === 'main';
+            if (onMain && run.conclusion === 'success') {
+              await closeRedIssue();
+              return;
+            }
+            const failed = await failedJobs();
+            if (failed.length === 0) return;
+            if (failed.some(isCancelledByHand)) {
+              core.notice(`Not rerun: run ${run.id} was cancelled by hand.`);
+              return;
+            }
+            if ((await currentHead()) !== run.head_sha) {
+              core.notice(`Not rerun: ${run.head_sha} is no longer the head of ${run.head_branch}.`);
+              return;
+            }
+            if (onMain) {
+              await recoverMain(failed);
+            } else {
+              await recoverUnacquired(failed);
+            }
