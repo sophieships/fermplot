@@ -452,7 +452,7 @@ replaces the prompt for a non-TTY run; prefer the prompt. Use the project-owned
 administrator address (`sophie@fermplot.com`), not a personal one: access-request
 notifications go to the address that must be able to sign in to the review page.
 Alpha's workspace is `alpha-studies`: pass
-`--workspace-slug alpha-studies --workspace-name "Alpha Studies"`, then continue with (p).
+`--workspace-slug alpha-studies --workspace-name "Example experiments"`, then continue with (p).
 
 The command is idempotent and never rewrites an existing account's password. It refuses
 if the database already holds accounts and the given address is not already a platform
@@ -1366,7 +1366,7 @@ The local run produced nine studies and 370 response cells, none unresolved.
 
 ### 6. Acceptance
 
-- Sign in; the workspace picker shows Alpha Studies.
+- Sign in; the workspace picker shows Example experiments.
 - A run from each organism family draws its chart panels; the Data tab shows no
   `unit evidence unreviewed` notice.
 - Compare three runs; event bands draw (#856).
