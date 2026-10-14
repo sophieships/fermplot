@@ -54,13 +54,22 @@ export function clockSpanFallbackNotice(comparison: RunComparisonResponse): stri
     }
   }
   if (runs.size < 2) return null;
+  // A run's length is its recorded start to end; the plotted points cover only the requested metrics.
+  const recorded = new Map(
+    comparison.runs.map((run) => [
+      run.id,
+      Date.parse(run.run_end_ts_utc ?? '') - Date.parse(run.run_start_ts_utc ?? ''),
+    ])
+  );
   let first = Number.POSITIVE_INFINITY;
   let last = Number.NEGATIVE_INFINITY;
   let longestHours = 0;
-  for (const run of runs.values()) {
+  for (const [runId, run] of runs) {
     first = Math.min(first, run.first);
     last = Math.max(last, run.last);
-    longestHours = Math.max(longestHours, (run.last - run.first) / MS_PER_HOUR);
+    const recordedMs = recorded.get(runId);
+    const lengthMs = recordedMs !== undefined && recordedMs > 0 ? recordedMs : run.last - run.first;
+    longestHours = Math.max(longestHours, lengthMs / MS_PER_HOUR);
   }
   const spanHours = (last - first) / MS_PER_HOUR;
   if (spanHours <= CLOCK_SPAN_MAX_RUN_MULTIPLE * longestHours) return null;

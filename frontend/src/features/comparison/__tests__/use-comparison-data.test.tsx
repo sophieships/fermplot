@@ -4,6 +4,8 @@ import {
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import type { CompareAlignment } from '../lib/compare-alignment';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
@@ -316,6 +318,33 @@ describe('the clock-time fallback', () => {
     expect(onFallback).toHaveBeenCalledWith('inoculation');
   });
 
+  it('keeps the notice through the reload its own alignment change starts', async () => {
+    vi.mocked(runsAPI.compare)
+      .mockResolvedValueOnce(
+        clockResponse({
+          [RUN_A]: ['2026-01-10T00:00:00Z', '2026-01-12T00:00:00Z'],
+          [RUN_B]: ['2026-01-28T00:00:00Z', '2026-01-30T00:00:00Z'],
+        }) as never
+      )
+      .mockResolvedValue(response() as never);
+
+    const { result } = renderHook(() => {
+      const [alignment, setAlignment] = useState<CompareAlignment>('clock');
+      return {
+        alignment,
+        data: useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment }, setAlignment),
+      };
+    });
+
+    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(3), { timeout: 3000 });
+    await waitFor(() => expect(result.current.data.loading).toBe(false));
+    expect(result.current.alignment).toBe('inoculation');
+    expect(result.current.data.fallbackNotice).toBe(
+      'Clock time would spread these runs over 20 days, more than 3 times the longest run (48 h), ' +
+        'so this view shows elapsed hours from inoculation.'
+    );
+  });
+
   it('leaves a clock response that plots alone', async () => {
     const onFallback = vi.fn();
     vi.mocked(runsAPI.compare).mockResolvedValue(
@@ -382,6 +411,24 @@ describe('clockSpanFallbackNotice', () => {
       'Clock time would spread these runs over 46 h, more than 3 times the longest run (10 h), ' +
         'so this view shows elapsed hours from inoculation.'
     );
+  });
+
+  it('measures a run from its recorded start and end, not from the requested metric’s points', () => {
+    // Two 48 h runs overlap; their assay points are an hour apart and one point each.
+    const runs = [RUN_A, RUN_B].map((id) => ({
+      id,
+      run_start_ts_utc: '2026-01-10T00:00:00Z',
+      run_end_ts_utc: '2026-01-12T00:00:00Z',
+    })) as RunComparisonResponse['runs'];
+    expect(
+      clockSpanFallbackNotice({
+        ...clockResponse({
+          [RUN_A]: ['2026-01-10T10:00:00Z'],
+          [RUN_B]: ['2026-01-10T11:00:00Z'],
+        }),
+        runs,
+      })
+    ).toBeNull();
   });
 
   it('ignores points without a timestamp and a single run', () => {
