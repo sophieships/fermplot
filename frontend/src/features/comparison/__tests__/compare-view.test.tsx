@@ -25,14 +25,23 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));
 
-// happy-dom cannot paint a canvas, so the options handed to ECharts are what gets asserted.
-const charted = vi.hoisted(() => ({ options: [] as unknown[] }));
-vi.mock('echarts-for-react/lib/core', () => ({
-  default: ({ option }: { option: unknown }) => {
-    charted.options.push(option);
-    return <div data-testid="echarts" />;
-  },
-}));
+// happy-dom cannot paint a canvas, so the options handed to ECharts, and the patches merged
+// into a live chart through its instance, are what gets asserted.
+const charted = vi.hoisted(() => ({ options: [] as unknown[], patches: [] as unknown[] }));
+vi.mock('echarts-for-react/lib/core', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
+  return {
+    default: forwardRef(function EChartsMock({ option }: { option: unknown }, ref) {
+      charted.options.push(option);
+      useImperativeHandle(ref, () => ({
+        getEchartsInstance: () => ({
+          setOption: (patch: unknown) => charted.patches.push(patch),
+        }),
+      }));
+      return <div data-testid="echarts" />;
+    }),
+  };
+});
 
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -231,39 +240,43 @@ describe('CompareView', () => {
     );
   });
 
-  it('fades the other runs in the panels while a run chip is hovered, and keeps them faded once it is clicked', async () => {
+  it('fades the other runs in the live panels from a chip, without rebuilding them', async () => {
     const user = userEvent.setup();
     renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     const lineOpacities = () => {
-      const option = charted.options.at(-1) as {
+      const patch = charted.patches.at(-1) as {
         series: { type: string; name: string; lineStyle?: { opacity?: number } }[];
       };
-      return option.series
+      return patch.series
         .filter((entry) => entry.type === 'line' && entry.name.startsWith('run_'))
         .map((entry) => [entry.name, entry.lineStyle?.opacity]);
     };
     const chip = screen.getByRole('button', { name: 'Highlight run_b in every chart' });
+    const optionsBefore = charted.options.length;
+    const builtBefore = new Set(charted.options);
 
     await user.hover(chip);
     expect(lineOpacities()).toEqual([
       ['run_a', 0.15],
-      ['run_b', undefined],
+      ['run_b', 1],
     ]);
 
     await user.click(chip);
     await user.unhover(chip);
     expect(lineOpacities()).toEqual([
       ['run_a', 0.15],
-      ['run_b', undefined],
+      ['run_b', 1],
     ]);
 
     await user.click(chip);
     await user.unhover(chip);
     expect(lineOpacities()).toEqual([
-      ['run_a', undefined],
-      ['run_b', undefined],
+      ['run_a', 1],
+      ['run_b', 1],
     ]);
+    // Re-renders hand ECharts an option it already had, so the panel keeps its zoom.
+    expect(charted.options.slice(optionsBefore).filter((o) => !builtBefore.has(o))).toEqual([]);
   });
 
   it('opens the cohort grid with its legend and inoculation alignment', async () => {

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { CohortMobileSheet } from '../components/cohort-mobile-sheet';
 import { CohortStrip } from '../components/cohort-strip';
 import { useRunHighlight } from '../hooks/use-run-highlight';
 
@@ -16,7 +17,8 @@ function renderStrip(overrides: Partial<Parameters<typeof CohortStrip>[0]> = {})
     slotColor: () => 'rgb(0, 0, 0)',
     highlightRunId: null,
     pinnedRunId: null,
-    onPreview: vi.fn(),
+    onHover: vi.fn(),
+    onFocus: vi.fn(),
     onTogglePin: vi.fn(),
     onRemove: vi.fn(),
     onAddRuns: vi.fn(),
@@ -27,18 +29,36 @@ function renderStrip(overrides: Partial<Parameters<typeof CohortStrip>[0]> = {})
 }
 
 describe('CohortStrip highlight', () => {
-  it('previews a run while its chip is hovered and pins it on click', async () => {
+  it('reports hover and focus of a chip separately and pins it on click', async () => {
     const user = userEvent.setup();
     const props = renderStrip();
     const chip = screen.getByRole('button', { name: 'Highlight DOE08-U28 in every chart' });
 
     fireEvent.mouseEnter(chip);
-    expect(props.onPreview).toHaveBeenLastCalledWith('run-b');
+    expect(props.onHover).toHaveBeenLastCalledWith('run-b');
     fireEvent.mouseLeave(chip);
-    expect(props.onPreview).toHaveBeenLastCalledWith(null);
+    expect(props.onHover).toHaveBeenLastCalledWith(null);
+    expect(props.onFocus).not.toHaveBeenCalled();
+
+    fireEvent.focus(chip);
+    expect(props.onFocus).toHaveBeenLastCalledWith('run-b');
+    fireEvent.blur(chip);
+    expect(props.onFocus).toHaveBeenLastCalledWith(null);
 
     await user.click(chip);
     expect(props.onTogglePin).toHaveBeenCalledWith('run-b');
+    expect(props.onFocus).toHaveBeenLastCalledWith(null);
+  });
+
+  it('keeps the keyboard focus highlight when a chip is pinned with Enter', async () => {
+    const user = userEvent.setup();
+    const props = renderStrip();
+
+    await user.tab();
+    await user.keyboard('{Enter}');
+
+    expect(props.onTogglePin).toHaveBeenCalledWith('run-a');
+    expect(props.onFocus).toHaveBeenLastCalledWith('run-a');
   });
 
   it('marks the highlighted chip and reports the pinned one as pressed', () => {
@@ -63,19 +83,72 @@ describe('CohortStrip highlight', () => {
   });
 });
 
+describe('CohortMobileSheet highlight', () => {
+  it('pins a run from its row and marks the pinned row as pressed', async () => {
+    const user = userEvent.setup();
+    const onTogglePin = vi.fn();
+    render(
+      <CohortMobileSheet
+        runs={RUNS.map((run) => ({ ...run, failed: false }))}
+        cap={12}
+        slotColor={() => 'rgb(0, 0, 0)'}
+        open={true}
+        onOpenChange={vi.fn()}
+        pinnedRunId="run-a"
+        onTogglePin={onTogglePin}
+        onRemove={vi.fn()}
+        onAddRuns={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: 'Highlight U08 in every chart' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await user.click(screen.getByRole('button', { name: 'Highlight DOE08-U28 in every chart' }));
+    expect(onTogglePin).toHaveBeenCalledWith('run-b');
+  });
+});
+
 describe('useRunHighlight', () => {
-  it('shows the previewed run over the pinned one and falls back to the pin', () => {
+  it('shows the hovered run over the pinned one and falls back to the pin', () => {
     const { result } = renderHook(() => useRunHighlight(['run-a', 'run-b']));
 
     act(() => result.current.togglePin('run-a'));
-    act(() => result.current.preview('run-b'));
+    act(() => result.current.hover('run-b'));
     expect(result.current.runId).toBe('run-b');
 
-    act(() => result.current.preview(null));
+    act(() => result.current.hover(null));
     expect(result.current.runId).toBe('run-a');
 
     act(() => result.current.togglePin('run-a'));
     expect(result.current.runId).toBeNull();
+  });
+
+  it('keeps the focused chip highlighted after the pointer leaves it', () => {
+    const { result } = renderHook(() => useRunHighlight(['run-a', 'run-b']));
+
+    act(() => result.current.focus('run-a'));
+    act(() => result.current.hover('run-a'));
+    act(() => result.current.hover(null));
+    expect(result.current.runId).toBe('run-a');
+
+    act(() => result.current.focus(null));
+    expect(result.current.runId).toBeNull();
+  });
+
+  it('does not restore the pin when a removed run is added back', () => {
+    const ids = { both: ['run-a', 'run-b'], one: ['run-a'] };
+    const { result, rerender } = renderHook(({ ids }) => useRunHighlight(ids), {
+      initialProps: { ids: ids.both },
+    });
+
+    act(() => result.current.togglePin('run-b'));
+    rerender({ ids: ids.one });
+    rerender({ ids: ids.both });
+
+    expect(result.current.runId).toBeNull();
+    expect(result.current.pinnedRunId).toBeNull();
   });
 
   it('drops the pin when the pinned run leaves the cohort', () => {

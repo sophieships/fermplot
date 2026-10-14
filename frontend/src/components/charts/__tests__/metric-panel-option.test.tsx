@@ -730,7 +730,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
       (entry) => entry.type === 'line' && entry.id !== RUN_EVENT_SERIES_ID
     ) as LineSeriesOption[];
 
-    expect(lines.map((line) => line.lineStyle?.opacity)).toEqual([0.15, undefined, 0.15]);
+    expect(lines.map((line) => line.lineStyle?.opacity)).toEqual([0.15, 1, 0.15]);
   });
 
   it('rounds the shared y extent out to whole steps above its maximum', () => {

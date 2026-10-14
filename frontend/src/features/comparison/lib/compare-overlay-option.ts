@@ -200,8 +200,11 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
 
   // Position among the plotted metrics, not on an axis: the dash means the metric, and only the metric.
   const metricOrder = new Map(axes.flat().map((panel, index) => [panel.code, index]));
+  // Without `highlightRunId` the series are left as built; `null` restores every run to full opacity.
   const dimmed = (runId: string) =>
-    input.highlightRunId != null && runId !== input.highlightRunId;
+    input.highlightRunId === undefined
+      ? undefined
+      : input.highlightRunId !== null && runId !== input.highlightRunId;
 
   const series: LineSeriesOption[] = axes.flatMap((group, axisIndex) =>
     group.filter((panel) => !panel.offline).flatMap((panel) =>

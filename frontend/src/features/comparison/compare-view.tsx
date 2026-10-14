@@ -271,7 +271,8 @@ export default function CompareView() {
             slotColor={slotColor}
             highlightRunId={highlight.runId}
             pinnedRunId={highlight.pinnedRunId}
-            onPreview={highlight.preview}
+            onHover={highlight.hover}
+            onFocus={highlight.focus}
             onTogglePin={highlight.togglePin}
             onRemove={params.removeRun}
             onAddRuns={() => setAddRunsOpen(true)}
@@ -284,6 +285,8 @@ export default function CompareView() {
             slotColor={slotColor}
             open={cohortSheetOpen}
             onOpenChange={setCohortSheetOpen}
+            pinnedRunId={highlight.pinnedRunId}
+            onTogglePin={highlight.togglePin}
             onRemove={params.removeRun}
             onAddRuns={() => {
               setCohortSheetOpen(false);

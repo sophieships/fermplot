@@ -272,6 +272,8 @@ describe('sheet widths survive tailwind-merge', () => {
         slotColor={() => 'rgb(0,0,0)'}
         open={true}
         onOpenChange={vi.fn()}
+        pinnedRunId={null}
+        onTogglePin={vi.fn()}
         onRemove={vi.fn()}
         onAddRuns={vi.fn()}
       />

@@ -104,10 +104,28 @@ export function CompareOverlay({
         eventBands,
         theme,
         plotWidthPx,
-        highlightRunId,
       }),
-    [panels, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx, highlightRunId]
+    [panels, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx]
   );
+
+  // The highlight merges into the live chart instead of rebuilding `option`, which would
+  // reset the zoom. A layout effect, so a rebuilt option is faded again before it is painted.
+  const chartRef = useRef<ReactEChartsCore>(null);
+  useLayoutEffect(() => {
+    const instance = chartRef.current?.getEchartsInstance();
+    if (!instance) return;
+    const faded = buildCompareOverlayOption({
+      panels,
+      xDomain,
+      xMode,
+      clockOriginMs,
+      eventBands,
+      theme,
+      plotWidthPx,
+      highlightRunId,
+    });
+    instance.setOption({ series: faded.series }, { notMerge: false });
+  }, [option, panels, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx, highlightRunId]);
 
   const cursorRef = useRef(setCursorHours);
   cursorRef.current = setCursorHours;
@@ -191,6 +209,7 @@ export function CompareOverlay({
         style={{ height: OVERLAY_CHART_HEIGHT_PX }}
       >
         <ReactEChartsCore
+          ref={chartRef}
           echarts={echarts}
           option={option}
           notMerge={true}

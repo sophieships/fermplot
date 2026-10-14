@@ -74,7 +74,7 @@ function optionFor(
   panels: CohortPanel[],
   theme = TEST_CHART_THEME,
   eventBands: MetricPanelEventBand[] = [],
-  highlightRunId: string | null = null
+  highlightRunId?: string | null
 ) {
   return buildCompareOverlayOption({
     panels,
@@ -201,10 +201,54 @@ describe('buildCompareOverlayOption', () => {
       runSeriesOf(option).map((entry) => [entry.name, entry.lineStyle?.opacity])
     ).toEqual([
       ['run_a — Titer', 0.15],
-      ['run_b — Titer', undefined],
+      ['run_b — Titer', 1],
       ['run_a — Dry Cell Weight', 0.15],
-      ['run_b — Dry Cell Weight', undefined],
+      ['run_b — Dry Cell Weight', 1],
     ]);
+  });
+
+  it('returns every run to full opacity when the highlight is cleared', () => {
+    const runs = [
+      runSeries(),
+      runSeries({ seriesId: 'b', seriesName: 'run_b', runId: 'b', runName: 'run_b', slot: 1 }),
+    ];
+    const option = optionFor([panel({ series: runs })], TEST_CHART_THEME, [], null);
+
+    expect(
+      runSeriesOf(option).map((entry) => [entry.name, entry.lineStyle?.opacity])
+    ).toEqual([
+      ['run_a — Titer', 1],
+      ['run_b — Titer', 1],
+    ]);
+  });
+
+  it('fades the comparison gap band of a run behind the highlighted one', () => {
+    const gapped = runSeries({
+      seriesId: 'b',
+      seriesName: 'run_b',
+      runId: 'b',
+      runName: 'run_b',
+      slot: 1,
+      points: [
+        [0, 1],
+        [1, 2],
+        [7, null],
+        [7, 3],
+      ],
+      gapSpans: [{ from: 1, to: 7 }],
+    });
+    const option = optionFor(
+      [panel({ series: [runSeries(), gapped] })],
+      TEST_CHART_THEME,
+      [],
+      'a'
+    );
+
+    const band = runSeriesOf(option)[1].markArea?.data?.[0] as [
+      { itemStyle?: { opacity?: number } },
+      unknown,
+    ];
+    expect(band[0].itemStyle?.opacity).toBe(0.15);
   });
 
   it('shows a symbol for a series with a single plottable point', () => {

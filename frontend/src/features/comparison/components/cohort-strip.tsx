@@ -20,7 +20,8 @@ interface CohortStripProps {
   /** The run the charts single out: the hovered or focused chip, else the pinned one. */
   highlightRunId: string | null;
   pinnedRunId: string | null;
-  onPreview: (runId: string | null) => void;
+  onHover: (runId: string | null) => void;
+  onFocus: (runId: string | null) => void;
   onTogglePin: (runId: string) => void;
   onRemove: (runId: string) => void;
   onAddRuns: () => void;
@@ -32,7 +33,8 @@ export function CohortStrip({
   slotColor,
   highlightRunId,
   pinnedRunId,
-  onPreview,
+  onHover,
+  onFocus,
   onTogglePin,
   onRemove,
   onAddRuns,
@@ -49,7 +51,8 @@ export function CohortStrip({
           highlighted={highlightRunId === run.id}
           faded={highlightRunId !== null && highlightRunId !== run.id}
           pinned={pinnedRunId === run.id}
-          onPreview={(on) => onPreview(on ? run.id : null)}
+          onHover={(on) => onHover(on ? run.id : null)}
+          onFocus={(on) => onFocus(on ? run.id : null)}
           onTogglePin={() => onTogglePin(run.id)}
           onRemove={() => onRemove(run.id)}
         />
@@ -101,7 +104,8 @@ function CohortChip({
   highlighted,
   faded,
   pinned,
-  onPreview,
+  onHover,
+  onFocus,
   onTogglePin,
   onRemove,
 }: {
@@ -110,7 +114,8 @@ function CohortChip({
   highlighted: boolean;
   faded: boolean;
   pinned: boolean;
-  onPreview: (on: boolean) => void;
+  onHover: (on: boolean) => void;
+  onFocus: (on: boolean) => void;
   onTogglePin: () => void;
   onRemove: () => void;
 }) {
@@ -129,24 +134,19 @@ function CohortChip({
         type="button"
         aria-pressed={pinned}
         aria-label={`Highlight ${run.name} in every chart`}
-        onClick={onTogglePin}
-        onMouseEnter={() => onPreview(true)}
-        onMouseLeave={() => onPreview(false)}
-        onFocus={() => onPreview(true)}
-        onBlur={() => onPreview(false)}
+        onClick={(event) => {
+          // A pointer click hands the highlight to the pin, so clicking again to unpin is not
+          // overridden by the focus the click left behind. Enter and Space report a detail of 0.
+          if (event.detail > 0) onFocus(false);
+          onTogglePin();
+        }}
+        onMouseEnter={() => onHover(true)}
+        onMouseLeave={() => onHover(false)}
+        onFocus={() => onFocus(true)}
+        onBlur={() => onFocus(false)}
         className="inline-flex h-full min-w-0 items-center gap-[7px] rounded-l-sm pl-2 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <svg width="14" height="6" aria-hidden="true" className="shrink-0">
-          <line
-            x1="0"
-            y1="3"
-            x2="14"
-            y2="3"
-            stroke={color}
-            strokeWidth={seriesLineWidth(heavy)}
-            strokeLinecap="round"
-          />
-        </svg>
+        <RunLineSample color={color} heavy={heavy} />
         <span className="max-w-56 truncate">{run.name}</span>
       </button>
       {run.failed && (
@@ -164,5 +164,22 @@ function CohortChip({
         <IconX aria-hidden="true" className="size-3" />
       </button>
     </span>
+  );
+}
+
+/** The run's line as the charts draw it: runs past the eighth colour are heavier. */
+export function RunLineSample({ color, heavy }: { color: string; heavy: boolean }) {
+  return (
+    <svg width="14" height="6" aria-hidden="true" className="shrink-0">
+      <line
+        x1="0"
+        y1="3"
+        x2="14"
+        y2="3"
+        stroke={color}
+        strokeWidth={seriesLineWidth(heavy)}
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }

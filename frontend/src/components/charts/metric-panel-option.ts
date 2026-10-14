@@ -380,19 +380,35 @@ export function seriesLineWidth(heavy: boolean | undefined): number {
   return heavy ? HEAVY_SERIES_LINE_WIDTH_PX : SERIES_LINE_WIDTH_PX;
 }
 
+/**
+ * `false` sets full opacity explicitly: Compare merges the result into a live chart, so a run
+ * leaving the dimmed set must be told to return to full opacity. `undefined` leaves the series as built.
+ */
 export function dimSeries<T extends LineSeriesOption | ScatterSeriesOption>(
   series: T,
   dimmed: boolean | undefined
 ): T {
-  if (!dimmed) return series;
+  if (dimmed === undefined) return series;
+  const opacity = dimmed ? DIMMED_SERIES_OPACITY : 1;
+  const markArea = series.markArea?.data
+    ? {
+        markArea: {
+          ...series.markArea,
+          data: series.markArea.data.map((pair) =>
+            Array.isArray(pair)
+              ? [{ ...pair[0], itemStyle: { ...pair[0].itemStyle, opacity } }, pair[1]]
+              : pair
+          ),
+        },
+      }
+    : {};
   return {
     ...series,
-    ...(series.type === 'line'
-      ? { lineStyle: { ...series.lineStyle, opacity: DIMMED_SERIES_OPACITY } }
-      : {}),
-    itemStyle: { ...series.itemStyle, opacity: DIMMED_SERIES_OPACITY },
-    z: 1,
-  };
+    ...(series.type === 'line' ? { lineStyle: { ...series.lineStyle, opacity } } : {}),
+    itemStyle: { ...series.itemStyle, opacity },
+    ...markArea,
+    z: dimmed ? 1 : (series.z ?? 2),
+  } as T;
 }
 
 function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSeriesOption {

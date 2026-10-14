@@ -11,7 +11,8 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import type { CohortRun } from './cohort-strip';
+import { runSlotReusesColor } from '@/features/comparison/lib/run-color-slots';
+import { type CohortRun, RunLineSample } from './cohort-strip';
 
 interface CohortMobileSheetProps {
   runs: readonly CohortRun[];
@@ -19,6 +20,8 @@ interface CohortMobileSheetProps {
   slotColor: (slot: number) => string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  pinnedRunId: string | null;
+  onTogglePin: (runId: string) => void;
   onRemove: (runId: string) => void;
   onAddRuns: () => void;
 }
@@ -29,6 +32,8 @@ export function CohortMobileSheet({
   slotColor,
   open,
   onOpenChange,
+  pinnedRunId,
+  onTogglePin,
   onRemove,
   onAddRuns,
 }: CohortMobileSheetProps) {
@@ -72,12 +77,18 @@ export function CohortMobileSheet({
                 key={run.id}
                 className="flex min-h-[50px] items-center gap-2.5 border-b border-border/70 py-1.5"
               >
-                <span
-                  aria-hidden="true"
-                  className="h-[3px] w-3 shrink-0 rounded-[2px]"
-                  style={{ backgroundColor: slotColor(run.slot) }}
-                />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{run.name}</span>
+                <button
+                  type="button"
+                  aria-pressed={pinnedRunId === run.id}
+                  aria-label={`Highlight ${run.name} in every chart`}
+                  onClick={() => onTogglePin(run.id)}
+                  className={`flex min-h-[38px] min-w-0 flex-1 items-center gap-2.5 rounded-sm px-1 text-left text-sm font-medium focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${
+                    pinnedRunId === run.id ? 'bg-accent' : ''
+                  }`}
+                >
+                  <RunLineSample color={slotColor(run.slot)} heavy={runSlotReusesColor(run.slot)} />
+                  <span className="truncate">{run.name}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => onRemove(run.id)}
