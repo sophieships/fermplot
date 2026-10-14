@@ -5,7 +5,7 @@
 **Decision.** fermPlot keeps measurements in tuned vanilla PostgreSQL 16 with the
 bounded live reads from #604 and #613. It adds no TimescaleDB hypertable, no persisted
 revision-keyed plot tiers (#609), no PgBouncer, no Redis, and no retention, compression
-or cold-storage change. Each option has a numeric revisit threshold below; until one
+or cold-storage change. Each option has a revisit threshold below; until one
 fires, none is built.
 
 ### Evidence
@@ -52,13 +52,20 @@ and 415.6 MiB for the whole database.
   design requirements recorded on #609 (exact `data_revision` match, live fallback,
   coalesced rebuilds, separate garbage collection) apply if it is reopened.
 - **PgBouncer.** The projected ceiling of 19 is a quarter of the trigger below.
-- **Redis.** No shared-state requirement is measured; the API runs one process and the
-  worker queue is database-backed.
-- **Retention, compression, cold storage.** All three layers and retained sources stay.
+- **Redis.** No shared-state requirement is measured. The API runs one uvicorn process,
+  the `slowapi` limiter in `app/core/rate_limit.py` keeps its counters in that process's
+  memory, and the worker queue is database-backed.
+- **Retention, compression, cold storage.** Current-generation rows in all three layers
+  and retained sources stay.
   Curated rows are the public read and correction surface, normalized rows carry
   quality diagnostics, and raw rows plus sources are needed to reprocess. Cross-run
   comparison of old runs is a core behaviour, so age is not a reason to move data.
-  #934 records the owner answer to keep current retention.
+  #934 records the owner answer to keep current retention. Obsolete ingestion
+  generations keep their existing lifecycle from the "Stable assay generations
+  amendment (2026-09-05)" of `docs/contracts/ingestion-worker.md`: a successful
+  canonical replacement deletes the former generation's raw, normalized and curated
+  measurement rows, assay results and import associations, and marks its job records
+  superseded without deleting them.
 
 The ingestion-storage benchmark protocol added to #610 on 2026-09-18 (per-layer, index,
 evidence-JSONB and WAL cost under durable settings, #833) was not run. It becomes the
@@ -66,7 +73,7 @@ first step when the growth threshold below fires.
 
 ### Revisit thresholds
 
-Reopen this decision when any of these is measured:
+Reopen this decision when any of these is measured or deployed:
 
 1. **Read budget miss.** Any component of the dense run-data or 12-run comparison
    workload misses its #603 provisional budget (table above, full table in
@@ -82,3 +89,6 @@ Reopen this decision when any of these is measured:
    warm-cache timings above no longer describe production reads; rerun the #603
    baseline and the #833 storage protocol on a corpus of that size, then reconsider
    TimescaleDB and retention.
+4. **API replicas.** More than one API process or replica is deployed. The in-memory
+   rate-limit counters then stop being shared, which is the first measured
+   shared-state requirement; evaluate Redis or a database-backed limiter.
