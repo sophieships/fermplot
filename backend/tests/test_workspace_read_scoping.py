@@ -338,8 +338,10 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
 
         activity = client.get("/api/activity")
         assert activity.status_code == 200, activity.text
-        assert sum(day["runs"] for day in activity.json()["days"]) == 1
-        assert sum(day["ingestions"] for day in activity.json()["days"]) == 1
+        assert sorted(
+            (event["kind"], event["count"], event["label"])
+            for event in activity.json()["events"]
+        ) == [("analyses", 1, "summary"), ("runs", 1, "Sandbox Visible Run")]
 
         scoped_run_data = client.get(
             f"/api/runs/{ids['sandbox_run']}/data?series_representation=acquisition-v1"
