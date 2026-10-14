@@ -132,19 +132,44 @@ def stale_normalized_count(db: Session) -> int:
     ).scalar_one()
 
 
+def _next_fingerprint(source_id, after=None):
+    """Read the smallest recorded fingerprint of one data source above ``after``."""
+    query = select(_FINGERPRINT).where(
+        MeasurementNormalized.data_source_id == source_id, _FINGERPRINT.is_not(None),
+    )
+    if after is not None:
+        query = query.where(_FINGERPRINT > after)
+    return query.order_by(_FINGERPRINT).limit(1).scalar_subquery()
+
+
 def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
-    """Report whether a workspace has curated measurements with stale evidence."""
-    # OFFSET 0 prevents EXISTS from choosing a full scan for its low startup cost.
-    stale = (select(MeasurementNormalized.id)
-             .where(stale_normalized_condition(unit_evidence_fingerprints(db))).offset(0).subquery())
-    return db.execute(
-        select(select(stale.c.id).where(
-            select(Measurement.id).where(
-                Measurement.normalized_measurement_id == stale.c.id,
-                Measurement.workspace_id == workspace_id,
-            ).exists(),
-        ).exists()),
-    ).scalar_one()
+    """Report whether a workspace has curated measurements with stale evidence.
+
+    Walks each of the workspace's data sources through its distinct fingerprints, one
+    probe of idx_norm_source_catalogue_fingerprint per value, so the cost follows sources
+    times metrics. A range filter over all rows lets the planner bet on an early stale hit
+    and scan the table when the workspace has none.
+    """
+    walk = select(
+        DataSource.id.label("source_id"), _next_fingerprint(DataSource.id).label("fingerprint"),
+    ).where(DataSource.workspace_id == workspace_id).cte("fingerprint_walk", recursive=True)
+    walk = walk.union_all(
+        select(walk.c.source_id, _next_fingerprint(walk.c.source_id, walk.c.fingerprint))
+        .where(walk.c.fingerprint.is_not(None))
+    )
+    curated = select(MeasurementNormalized.id).join(
+        Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id,
+    ).where(
+        MeasurementNormalized.data_source_id == walk.c.source_id,
+        _FINGERPRINT == walk.c.fingerprint,
+        Measurement.workspace_id == workspace_id,
+    ).exists()
+    current = sorted(set(unit_evidence_fingerprints(db).values()))
+    return db.execute(select(
+        select(walk.c.source_id)
+        .where(walk.c.fingerprint.not_in(current), curated)
+        .exists()
+    )).scalar_one()
 
 
 def scientific_metric_definitions(db: Session) -> list[dict]:

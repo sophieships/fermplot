@@ -72,8 +72,7 @@ def _make_db(
 
 
 @pytest.fixture
-def auth_client(api_client, monkeypatch):
-    monkeypatch.setattr("app.api.endpoints.auth.workspace_has_stale_catalogue", lambda *_: False)
+def auth_client(api_client):
     return api_client()
 
 
@@ -284,7 +283,6 @@ def test_get_auth_me_returns_resolved_principal(
         "workspaces": [],
         "active_workspace": None,
         "context_required": False,
-        "catalogue_stale": False,
         "demo": False,
         "example_workspace_id": None,
     }

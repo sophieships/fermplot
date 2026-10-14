@@ -29,6 +29,7 @@ from app.api.endpoints import (
     auth,
     curation,
     capabilities,
+    catalogue_status,
     data,
     docs,
     experiments,
@@ -261,6 +262,7 @@ app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])
 app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
+app.include_router(catalogue_status.router, prefix="/api", tags=["catalogue"])
 app.include_router(audit.router, prefix="/api", tags=["audit"])
 app.include_router(curation.router, prefix="/api", tags=["curation"])
 app.include_router(data.router, prefix="/api", tags=["data"])
