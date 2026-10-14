@@ -83,11 +83,11 @@ def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
     metric_rows = db.execute(
         select(*(MeasurementType.__table__.c[field] for field in _METRIC_FIELDS))
         .order_by(MeasurementType.id)
-    ).mappings()
+    ).mappings().all()
     metrics = [dict(row) for row in metric_rows]
     rows = [dict(row) for row in db.execute(
         select(*(Unit.__table__.c[field] for field in _UNIT_FIELDS)).order_by(Unit.id)
-    ).mappings()]
+    ).mappings().all()]
     units = {row["id"]: Unit(**row) for row in rows}
     for unit in units.values():
         attributes.set_committed_value(unit, "base_unit", units.get(unit.base_unit_id))
