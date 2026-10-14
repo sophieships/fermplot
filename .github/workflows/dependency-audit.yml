@@ -1,4 +1,4 @@
-name: Dependency audit
+name: Backend dependency audit
 
 on:
   schedule:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   audit:
-    name: Dependency audit
+    name: Backend dependency audit
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 10
     steps:
@@ -23,5 +23,5 @@ jobs:
           enable-cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-glob: "backend/uv.lock"
 
-      - name: Audit dependencies
+      - name: Audit backend dependencies
         run: make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"

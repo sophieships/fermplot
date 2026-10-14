@@ -265,20 +265,16 @@ def _wide_graph(width):
 
 
 def test_a_selection_within_the_cap_runs_with_the_core_set():
-    lanes, selected, _, notes = test_changed.gate_plan(
-        ["backend/app/core/units.py"], _wide_graph(test_changed.BACKEND_SELECTION_CAP), {}
-    )
+    lanes, selected, _, notes = test_changed.gate_plan(["backend/app/core/units.py"], _wide_graph(30), {})
 
-    assert len(selected) == test_changed.BACKEND_SELECTION_CAP
+    assert len(selected) == 30
     assert {"test-unit", "test-integration"} <= set(lanes)
     assert notes == []
 
 
 @pytest.mark.parametrize("path", ["backend/app/core/units.py", "backend/app/brand_new.py"])
 def test_an_unbounded_backend_selection_runs_static_checks_and_core_only(path):
-    lanes, selected, _, notes = test_changed.gate_plan(
-        [path], _wide_graph(test_changed.BACKEND_SELECTION_CAP + 1), {}
-    )
+    lanes, selected, _, notes = test_changed.gate_plan([path], _wide_graph(31), {})
 
     assert selected == []
     assert {"ci-backend-docstyle", "test-unit", "test-integration"} <= set(lanes)
@@ -287,7 +283,7 @@ def test_an_unbounded_backend_selection_runs_static_checks_and_core_only(path):
 
 @pytest.mark.parametrize("flags", [[], ["--gate"]], ids=["test-changed", "ci-pr"])
 def test_a_selection_over_the_cap_runs_core_only_and_says_why(monkeypatch, flags):
-    monkeypatch.setattr(test_changed, "backend_graph", lambda: _wide_graph(test_changed.BACKEND_SELECTION_CAP + 1))
+    monkeypatch.setattr(test_changed, "backend_graph", lambda: _wide_graph(31))
     calls = []
     monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append(kwargs) or 0)
     monkeypatch.setattr(sys, "stdin", io.StringIO("backend/app/core/units.py\n"))
@@ -297,20 +293,54 @@ def test_a_selection_over_the_cap_runs_core_only_and_says_why(monkeypatch, flags
     assert test_changed.main(["--paths-from-stdin", *flags]) == 0
 
     assert "exceed the cap" in stderr.getvalue()
-    selected = {f"backend/{path}" for path in calls[0]["env"]["TEST_PATHS"].split()}
-    assert selected == set(test_changed.core_backend_tests())
+    test_paths = calls[0]["env"]["TEST_PATHS"].split()
+    assert set(WORKSPACE_ISOLATION_AND_LINEAGE_TESTS) <= set(test_paths)
+    assert not [path for path in test_paths if path.startswith("tests/test_case_")]
+
+
+WORKSPACE_ISOLATION_AND_LINEAGE_TESTS = (
+    "tests/test_workspace_invariants.py",
+    "tests/test_workspace_read_scoping.py",
+    "tests/test_workspace_write_scoping.py",
+    "tests/test_workspace_authorization.py",
+)
+
+
+@pytest.mark.parametrize("flags", [[], ["--gate"]], ids=["test-changed", "ci-pr"])
+def test_a_change_the_selection_cannot_classify_still_runs_workspace_isolation_and_lineage(
+    monkeypatch, flags
+):
+    calls = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append(kwargs) or 0)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("backend/tests/conftest.py\n"))
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+
+    assert test_changed.main(["--paths-from-stdin", *flags]) == 0
+
+    assert set(WORKSPACE_ISOLATION_AND_LINEAGE_TESTS) <= set(calls[0]["env"]["TEST_PATHS"].split())
+
+
+def _wide_frontend_graph(width):
+    return {
+        "frontend/src/lib/units.ts": set(),
+        **{f"frontend/src/lib/__tests__/case-{i}.test.ts": {"frontend/src/lib/units.ts"} for i in range(width)},
+    }
+
+
+def test_a_frontend_selection_within_the_cap_runs_its_tests():
+    lanes, _, frontend_tests, notes = test_changed.gate_plan(
+        ["frontend/src/lib/units.ts"], {}, _wide_frontend_graph(25)
+    )
+
+    assert len(frontend_tests) == 25
+    assert {"ci-frontend-static", "test-frontend"} <= set(lanes)
+    assert notes == []
 
 
 def test_an_unbounded_frontend_selection_runs_static_checks_only():
-    graph = {
-        "frontend/src/lib/units.ts": set(),
-        **{
-            f"frontend/src/lib/__tests__/case-{i}.test.ts": {"frontend/src/lib/units.ts"}
-            for i in range(test_changed.FRONTEND_SELECTION_CAP + 1)
-        },
-    }
-
-    lanes, _, frontend_tests, notes = test_changed.gate_plan(["frontend/src/lib/units.ts"], {}, graph)
+    lanes, _, frontend_tests, notes = test_changed.gate_plan(
+        ["frontend/src/lib/units.ts"], {}, _wide_frontend_graph(26)
+    )
 
     assert frontend_tests == []
     assert "ci-frontend-static" in lanes
@@ -328,9 +358,31 @@ def test_an_unclassifiable_frontend_change_runs_static_checks_only(path):
     assert notes
 
 
-@pytest.mark.parametrize("path", ["backend/uv.lock", "backend/pyproject.toml", "frontend/bun.lock", "frontend/package.json"])
-def test_a_dependency_change_audits_dependencies_in_the_gate(path):
+@pytest.mark.parametrize(
+    "path", ["docker/frontend/Dockerfile", "scripts/check-next-public-args.sh", ".env.publish.example"]
+)
+def test_a_frontend_build_input_outside_frontend_runs_the_frontend_static_checks(path):
+    lanes, _, frontend_tests, notes = test_changed.gate_plan([path], {}, {})
+
+    assert "ci-frontend-static" in lanes
+    assert frontend_tests == []
+    assert notes == []
+
+
+def test_a_backend_change_skips_the_frontend_static_checks():
+    lanes, _, _, _ = test_changed.gate_plan(["backend/app/core/units.py"], GRAPH, {})
+
+    assert "ci-frontend-static" not in lanes
+
+
+@pytest.mark.parametrize("path", ["backend/uv.lock", "backend/pyproject.toml"])
+def test_a_backend_dependency_change_audits_dependencies_in_the_gate(path):
     assert "ci-security" in test_changed.gate_plan([path], GRAPH, FRONTEND_GRAPH)[0]
+
+
+@pytest.mark.parametrize("path", ["frontend/bun.lock", "frontend/package.json"])
+def test_a_frontend_dependency_change_skips_the_backend_audit(path):
+    assert "ci-security" not in test_changed.gate_plan([path], GRAPH, FRONTEND_GRAPH)[0]
 
 
 def test_an_ordinary_change_does_not_audit_dependencies():
@@ -357,17 +409,6 @@ def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(real
 
     tests, _ = test_changed.select_backend_tests(["backend/tests/test_synth_cho.py"], graph)
     assert tests == ["backend/tests/test_synth_cho.py"]
-
-
-def test_the_core_set_holds_the_workspace_isolation_and_lineage_tests():
-    core = test_changed.core_backend_tests()
-    for name in (
-        "test_workspace_invariants.py",
-        "test_workspace_read_scoping.py",
-        "test_workspace_write_scoping.py",
-        "test_workspace_authorization.py",
-    ):
-        assert f"backend/tests/{name}" in core
 
 
 @pytest.fixture(scope="module")

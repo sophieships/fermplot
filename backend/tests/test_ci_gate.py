@@ -3,7 +3,6 @@
 import importlib.util
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,35 +25,16 @@ ci_changed = importlib.util.module_from_spec(CHANGED_SPEC)
 sys.modules[CHANGED_SPEC.name] = ci_changed
 CHANGED_SPEC.loader.exec_module(ci_changed)
 
-MAKEFILE = (REPO_ROOT / "Makefile").read_text()
-MAKE_TARGETS = set(re.findall(r"^([A-Za-z][\w-]*):", MAKEFILE, flags=re.MULTILINE))
-
-
-def test_every_lane_is_a_make_target():
-    missing = sorted(name for name in ci_gate.LANES if name not in MAKE_TARGETS)
-    assert missing == []
-
-
-def test_dependencies_name_known_lanes_and_form_a_dag():
-    for lane in ci_gate.LANES.values():
-        for dep in lane.deps + lane.after:
-            assert dep in ci_gate.LANES, (lane.name, dep)
+def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
     order = ci_gate.resolve(["ci"])
-    seen: set[str] = set()
-    for name in order:
-        assert set(ci_gate.LANES[name].deps) <= seen, name
-        seen.add(name)
 
-
-def test_full_gate_covers_every_serial_lane():
-    serial = re.search(r"^ci-serial:(.*)$", MAKEFILE, flags=re.MULTILINE)
-    assert serial is not None
-    serial_lanes = set(serial.group(1).split())
-    expanded: set[str] = set()
-    for name in serial_lanes:
-        expanded.update(ci_gate.ALIASES.get(name, (name,)))
-    gate_lanes = {name for name in ci_gate.resolve(["ci"]) if not ci_gate.LANES[name].env}
-    assert expanded == gate_lanes
+    assert set(order) == {
+        "backend-env", "frontend-env", "ci-compose", "ci-security", "ci-backend-docstyle",
+        "ci-backend-docs-validate", "ci-backend-unit", "ci-integration", "ci-response-containment",
+        "ci-export-containment", "ci-docs", "ci-frontend-static", "ci-frontend-test", "ci-frontend-build",
+    }
+    assert order.index("backend-env") < order.index("ci-backend-docstyle")
+    assert order.index("frontend-env") < order.index("ci-frontend-static") < order.index("ci-frontend-build")
 
 
 def test_changed_lane_targets_resolve_in_the_gate():

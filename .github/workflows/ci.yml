@@ -41,6 +41,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # The default shell has no pipefail, so a crashing classifier piped into tee would
+    # pass with empty outputs and skip every gate job.
+    defaults:
+      run:
+        shell: bash
     outputs:
       active: ${{ steps.live.outputs.active }}
       mode: ${{ steps.mode.outputs.mode }}
@@ -84,9 +89,9 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
 
-      # The audit runs where a pull request changes what is installed, and weekly in
+      # The backend audit runs where a pull request changes what is installed, and weekly in
       # dependency-audit.yml, so a newly published advisory never reddens unrelated work.
-      - name: Check for dependency changes
+      - name: Check for backend dependency changes
         id: dependencies
         if: steps.live.outputs.active == 'true'
         env:
@@ -176,6 +181,7 @@ jobs:
       - name: Run the pull-request gate
         run: make ci-pr CI_PR_DIFF=--github
         env:
+          AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -229,7 +235,7 @@ jobs:
       # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed path
       # would let concurrent backend jobs audit each other's export.
       # !cancelled(): a failed install or ruff check must not skip the audit.
-      - name: Dependency audit
+      - name: Backend dependency audit
         id: audit
         background: true
         if: ${{ !cancelled() && needs.detect-changes.outputs.dependencies == 'true' }}
@@ -359,7 +365,7 @@ jobs:
           retention-days: 1
 
       # A wait step always runs, so a failing test cannot hide a vulnerable dependency.
-      - name: Wait for the dependency audit
+      - name: Wait for the backend dependency audit
         wait: audit
 
   frontend:
@@ -420,7 +426,7 @@ jobs:
   response-containment:
     name: Response runtime containment (Linux)
     needs: detect-changes
-    if: github.event_name == 'push' && needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
+    if: github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
@@ -445,7 +451,7 @@ jobs:
   export-containment:
     name: Report export containment (Linux)
     needs: detect-changes
-    if: github.event_name == 'push' && needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
+    if: github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 30
     services:
@@ -492,6 +498,14 @@ jobs:
           DETECT_RESULT: ${{ needs.detect-changes.result }}
         run: |
           echo "::error::detect-changes did not succeed (result=$DETECT_RESULT); change classification errored, so gating cannot be trusted."
+          exit 1
+
+      - name: Fail if change detection chose no gate
+        if: needs.detect-changes.outputs.active == 'true' && needs.detect-changes.outputs.mode != 'fast' && needs.detect-changes.outputs.mode != 'full'
+        env:
+          MODE: ${{ needs.detect-changes.outputs.mode }}
+        run: |
+          echo "::error::detect-changes chose no gate (mode='$MODE'), so no test job ran."
           exit 1
 
       - name: Fail if any job failed or was cancelled
