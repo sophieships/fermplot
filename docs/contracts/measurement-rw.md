@@ -218,3 +218,21 @@ reprocess over one bad ledger row, so it records the action as an orphan as
 before, and the `curation_orphaned` audit event's `after` payload gains
 `rejected_identity`: the same message, or null when the orphan is an ordinary
 missing target.
+
+## Sample and assay immutability amendment (2026-10-14)
+
+Decided 2026-10-14 for issue #383. No user command edits or deletes an individual
+`Sample` or `AssayResult` row after it is written. The write API and ingestion create
+them, and the curation path (`CurationAction`, `CorrectionService`) covers curated
+measurements only. Three system behaviours that change these rows stay as the
+"Stable assay generations amendment (2026-09-05)" of
+`docs/contracts/ingestion-worker.md` defines them: ingestion fills absent sample
+metadata with an audit event and rejects conflicting values; generation reset and
+canonical replacement delete generation-owned assay results and import associations,
+never physical samples; and the run-origin projection recomputes the derived
+`sample_time_hours` from `sample_ts_utc` when a run's origin changes.
+
+Reopen this decision when a user needs to correct an entered assay value. The
+correction then goes through the curation journal with before/after snapshots and
+reversal, which needs a new target type and taxonomy on `CurationAction` and an
+appended migration extending its `action_type` check.
