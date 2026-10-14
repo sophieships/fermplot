@@ -7,7 +7,7 @@ probed for its own stale fingerprints. The index is built concurrently so that w
 measurements_normalized continue during the build, and IF NOT EXISTS makes the revision a
 no-op on a database where a valid index was already built by hand under this name.
 
-Revision ID: source_fingerprint_index_20261014_01
+Revision ID: source_fp_index_20261014_01
 Revises: run_ts_index_20261014_01
 Create Date: 2026-10-14
 """
@@ -15,7 +15,7 @@ Create Date: 2026-10-14
 import sqlalchemy as sa
 from alembic import op
 
-revision = "source_fingerprint_index_20261014_01"
+revision = "source_fp_index_20261014_01"
 down_revision = "run_ts_index_20261014_01"
 branch_labels = None
 depends_on = None

@@ -1,4 +1,4 @@
-"""Revision source_fingerprint_index_20261014_01: workspace catalogue status reads by data source."""
+"""Revision source_fp_index_20261014_01: workspace catalogue status reads by data source."""
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -8,7 +8,7 @@ from tests.migration_fixtures import _alembic, prepared_target
 pytestmark = pytest.mark.integration
 
 PREVIOUS_REVISION = "run_ts_index_20261014_01"
-INDEX_REVISION = "source_fingerprint_index_20261014_01"
+INDEX_REVISION = "source_fp_index_20261014_01"
 
 _INDEX_STATE = text(
     """
