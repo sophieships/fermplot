@@ -156,9 +156,10 @@ default, or `assay`) picks the parser.
 `null` when it fits both or neither. The upload form uses it to preselect the kind.
 
 `GET /api/data/{file_id}` returns the file's variables as sparse `times`/`values` arrays
-plus a `unified_time` array; `GET /api/data/normalized` queries normalized measurements
-across runs with quality, validation flags and metric-version lineage. Neither has a
-frontend client.
+plus a `unified_time` array; it has no frontend client. `GET /api/data/normalized` lists
+one run's normalized measurements with quality, validation flags and metric-version
+lineage, narrowed by `quality`, `measurement_type_id` and the inclusive `start_hours` and
+`end_hours` when given; the Quality tab reads one metric's rows from it.
 
 ### Ingestion
 
@@ -277,7 +278,8 @@ versioning rules: `docs/contracts/metric-identity.md`.
 `/api/curation/measurements/{mark-invalid,mark-suspect,restore-quality,deviation-note}`,
 `/api/curation/measurements/{id}/edit-value`, `/api/curation/metric-mappings/{id}/remap`,
 `/api/curation/data-sources/{id}/columns/remap-metric`,
-`/api/curation/actions/{id}/reverse`, and `GET /api/runs/{run_id}/curation-actions`. All
+`/api/curation/actions/{id}/reverse`, `GET /api/runs/{run_id}/curation-actions`, and
+`GET /api/runs/{run_id}/curation-metrics` (the run's metrics with curatable rows). All
 mutations go through `CorrectionService`; remaps update the mapping and reprocess the
 data source. Rules: `docs/contracts/measurement-rw.md`.
 

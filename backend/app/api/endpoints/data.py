@@ -2,6 +2,7 @@
 
 import logging
 import math
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
@@ -150,6 +151,46 @@ def _get_file_data_impl(
     )
 
 
+def curation_rows_query(db: Session, actor: Principal, run_id: str):
+    """Return the visible run's normalized rows with a reading time, each beside its curated id.
+
+    A row is curatable when its curated id is not null. Raises the generic not-found
+    refusal when the run is not visible to the actor.
+    """
+    run_uuid = parse_id_or_not_found(run_id)
+    run = (
+        scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+        .filter(Run.id == run_uuid)
+        .first()
+    )
+    if not run:
+        raise workspace_not_found()
+
+    return (
+        scope_workspace_query(
+            db.query(
+                MeasurementNormalized,
+                DataSource,
+                MeasurementRaw,
+                MeasurementType,
+                Unit,
+                Measurement.id,
+            ).select_from(MeasurementNormalized),
+            DataSource.workspace_id,
+            actor,
+        )
+        .join(DataSource, MeasurementNormalized.data_source_id == DataSource.id)
+        .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
+        .join(MeasurementType, MeasurementNormalized.measurement_type_id == MeasurementType.id)
+        .outerjoin(Unit, MeasurementNormalized.unit_id == Unit.id)
+        .outerjoin(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
+        .filter(
+            DataSource.run_id == run_uuid,
+            MeasurementNormalized.time_hours != float("nan"),
+        )
+    )
+
+
 @router.get(
     "/data/normalized",
     response_model=NormalizedMeasurementsResponse,
@@ -160,42 +201,29 @@ def get_normalized_data(
     request: Request,
     run_id: str = Query(...),
     quality: str | None = Query(None, description="Comma-separated quality values."),
+    measurement_type_id: UUID | None = Query(None),
+    start_hours: float | None = Query(None, allow_inf_nan=False),
+    end_hours: float | None = Query(None, allow_inf_nan=False),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """Return normalized rows for quality review and rule diagnostics."""
-    run_uuid = parse_id_or_not_found(run_id)
-    run = (
-        scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-        .filter(Run.id == run_uuid)
-        .first()
-    )
-    if not run:
-        raise workspace_not_found()
+    """Return normalized rows for quality review and rule diagnostics.
 
+    The metric and the inclusive hour bounds, when given, narrow the rows in SQL.
+    """
     allowed_qualities = _parse_requested_qualities(quality)
-    filters = [DataSource.run_id == run_uuid]
+    filters = []
     if allowed_qualities is not None:
         filters.append(MeasurementNormalized.quality.in_(allowed_qualities))
+    if measurement_type_id is not None:
+        filters.append(MeasurementNormalized.measurement_type_id == measurement_type_id)
+    if start_hours is not None:
+        filters.append(MeasurementNormalized.time_hours >= start_hours)
+    if end_hours is not None:
+        filters.append(MeasurementNormalized.time_hours <= end_hours)
 
     rows = (
-        scope_workspace_query(
-            db.query(
-                MeasurementNormalized,
-                DataSource,
-                MeasurementRaw,
-                MeasurementType,
-                Unit,
-                Measurement.id,
-            ),
-            DataSource.workspace_id,
-            actor,
-        )
-        .join(DataSource, MeasurementNormalized.data_source_id == DataSource.id)
-        .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
-        .join(MeasurementType, MeasurementNormalized.measurement_type_id == MeasurementType.id)
-        .outerjoin(Unit, MeasurementNormalized.unit_id == Unit.id)
-        .outerjoin(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
+        curation_rows_query(db, actor, run_id)
         .filter(*filters)
         .order_by(MeasurementType.code, MeasurementNormalized.time_hours)
         .all()
@@ -204,8 +232,6 @@ def get_normalized_data(
     measurements = []
     for normalized, data_source, raw, measurement_type, unit, measurement_id in rows:
         if not quality_matches_filter(normalized.quality, allowed_qualities):
-            continue
-        if not _is_reading(normalized.time_hours):
             continue
         measurements.append(
             NormalizedMeasurementPoint(

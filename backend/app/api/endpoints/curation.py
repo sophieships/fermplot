@@ -9,9 +9,10 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
+from app.api.endpoints.data import curation_rows_query
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
@@ -21,12 +22,23 @@ from app.core.authorization import (
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AuditAction, AuditLog, CurationAction, IngestionJob, Run, TargetType
+from app.models.domain import (
+    AuditAction,
+    AuditLog,
+    CurationAction,
+    IngestionJob,
+    Measurement,
+    MeasurementType,
+    Run,
+    TargetType,
+)
 from app.services.audit import log_event
 from app.schemas.auth import Principal
 from app.schemas.curation import (
     CurationActionListResponse,
     CurationActionResponse,
+    CurationMetric,
+    CurationMetricListResponse,
     CurationMutationResponse,
     DataSourceColumnMetricRemapRequest,
     DeviationNoteRequest,
@@ -469,6 +481,36 @@ def list_run_curation_actions(
     return CurationActionListResponse(
         run_id=run_id,
         total=total,
+        limit=limit,
+        offset=offset,
         actions=[_action_response(action) for action in actions],
-        has_more=offset + len(actions) < total,
+    )
+
+
+@router.get(
+    "/runs/{run_id}/curation-metrics",
+    response_model=CurationMetricListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_run_curation_metrics(
+    request: Request,
+    run_id: str,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """List the run's metrics that have curatable rows, with each one's row count."""
+    rows = (
+        curation_rows_query(db, actor, run_id)
+        .filter(Measurement.id.isnot(None))
+        .with_entities(MeasurementType.id, MeasurementType.name, func.count(Measurement.id))
+        .group_by(MeasurementType.id, MeasurementType.name)
+        .order_by(MeasurementType.name, MeasurementType.id)
+        .all()
+    )
+    return CurationMetricListResponse(
+        metrics=[
+            CurationMetric(id=metric_id, label=label, count=count)
+            for metric_id, label, count in rows
+        ]
     )

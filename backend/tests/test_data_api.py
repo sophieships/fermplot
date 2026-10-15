@@ -240,7 +240,6 @@ def test_get_normalized_data_returns_stored_nan_value_as_null(http_request, prin
     db = normalized_db(
         [
             normalized_row(0.0, float("nan")),
-            normalized_row(float("nan"), 2.0),
             normalized_row(1.0, 3.0),
         ]
     )

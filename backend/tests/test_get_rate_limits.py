@@ -37,6 +37,7 @@ PATHS = [
     f"/api/runs/{RUN_ID}/ingestions",
     f"/api/ingestions/{RUN_ID}",
     f"/api/runs/{RUN_ID}/curation-actions",
+    f"/api/runs/{RUN_ID}/curation-metrics",
 ]
 
 
