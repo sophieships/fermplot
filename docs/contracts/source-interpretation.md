@@ -316,3 +316,105 @@ under two interpretations cannot both create a source. The same bytes under the
 same fingerprint keep the duplicate response. Re-importing a published run under
 a changed interpretation needs a source supersession operation, which does not
 exist yet.
+
+## AMBR station adapter amendment (2026-10-15)
+
+A second parser family reads ambr250 station exports. Its interpretation is
+`source_kind = timeseries`, `parser_version = ambr250_pegasus003_v1` and
+`timestamp_policy = ambr_naive_iso8601_100ns_v1`. The upload is one ZIP holding
+`VariableIdentifiers.txt` (the channel catalog, Format Version 2.0),
+`ambr250 Experiment.txt` and the selected `*.all.csv` history members
+(`PEGASUS_TIMESERIES_FILE_003`) of one station. Every history member in the ZIP
+must name the same ObjectKey; other members are ignored. A member is identified
+by the VariableKey on its third line, never by its file name.
+
+**Clock.** History timestamps are naive. The import has no default zone and
+refuses a missing one with `ambr_timezone_required`. UTC is the proposed zone
+for this format: the naive stamps fall inside the nonexistent Los Angeles DST
+hour, and the export's embedded `DateTimeAppliedAtUTC` fields are UTC. The
+strict rules of "Timestamp interpretation" apply unchanged: a nonexistent or
+ambiguous local time in the declared zone is refused.
+
+**Interpretation identity.** `data_sources.interpretation_options` holds the
+options as canonical JSON (sorted keys, no whitespace, non-ASCII kept), and the
+interpretation fingerprint covers them. The options are `adapter_version`,
+`station` (the ObjectKey), `channels` (sorted VariableKeys, no repeats),
+`interval`, `members` (each selected history member's path, SHA-256,
+VariableKey, NAME, UNITS, ROLE, MODE and DATATYPE, sorted by path) and
+`member_manifest_digest`, the SHA-256 over the sorted, length-delimited
+`(member path, member SHA-256)` pairs of the catalog, the experiment file and
+the selected history members. A source without options, every CSV source among
+them, keeps the fingerprint it had. A changed option is a different
+interpretation: the same ZIP with the same options takes the duplicate
+response, and the same ZIP on the same run with other options is refused with
+`409 source_interpretation_conflict` under "Reinterpreted upload amendment".
+At parse time the adapter derives the options from the stored ZIP again and
+refuses any difference from the stored text with
+`ambr_member_manifest_mismatch`.
+
+**Channels.** A channel's `column_name` is `ambr1:` followed by the SHA-256 hex
+of the length-delimited `(adapter_version, member path, ObjectKey, VariableKey)`,
+each part its UTF-8 byte length as 8 bytes big-endian followed by the bytes. The
+member's descriptor from the options is stored on its acquisition segment as
+`segment_metadata.channel_descriptor`. A token that already names a segment of
+the source with another descriptor is refused with `channel_token_collision`.
+Metric resolution reads the VariableKey, `unit_raw` is the catalog UNITS as
+written, cut to 50 characters, and `variable_display_name` is the VariableKey.
+
+**Eligibility.** A requested VariableKey is imported only when its catalog
+definition is single, ROLE is `PresentValue` without the `No present value`
+flag, DATATYPE is `double` or `int`, MODE is `Continuous` or `Discontinuous`,
+UNITS is not empty, and the ZIP holds a history member for it. Catalog blocks
+of one KEY that differ only outside NAME, UNITS, MODE, DATATYPE, ROLE and the
+bare flag lines are one definition. Each refused key is reported in
+`refused_channels` with its code, and the first one's code is the response code:
+`ambr_channel_definition_conflict`, `ambr_channel_not_in_catalog`,
+`ambr_channel_property`, `ambr_channel_setpoint` (any ROLE containing
+`Setpoint`), `ambr_channel_not_present_value`, `ambr_channel_text_payload`,
+`ambr_channel_not_numeric`, `ambr_channel_extend_points_forward`,
+`ambr_channel_mode_unsupported`, `ambr_channel_unitless` or
+`ambr_channel_not_in_package`. A repeated key is `ambr_channel_duplicate` and
+an empty list is `ambr_no_channels`. Without a channel list the import takes
+the eligible keys, present in the ZIP, of 18 core channels: `pH (pH)`,
+`Temperature (°C)`, `DO (% air sat.)`, `OUR (mmol/L/h)`, `CER (mmol/L/h)`,
+`Off-gas O₂% (%)`, `Off-gas CO₂% (%)`, `Stir speed (rpm)`, `Air flow (mL/min)`,
+`Total gas flow (mL/min)`, `Volume - net water loss (mL)`,
+`Base volume pumped (mL)`, `Acid volume pumped (mL)`,
+`Antifoam volume pumped (mL)` and `Feed#1` to `Feed#4 volume pumped (mL)`. When
+none of them qualifies the import is refused with `ambr_no_channels`.
+
+**Time.** A history timestamp is `YYYY-MM-DDTHH:MM:SS.fffffff` with seven
+fractional ASCII digits; any other text is `timestamp_format_invalid`.
+`time_raw` keeps the token, and `ts_utc` is the token floored to the microsecond
+and localized in the declared zone. Two different tokens in one channel with one
+microsecond floor are refused with `ambr_submicrosecond_collision`, naming the
+channel, both record indexes and both tokens. The same token twice in one
+channel is `duplicate_timestamp` under "Duplicate timestamp amendment".
+
+**Interval.** The optional `interval` is a half-open `[start, end)` of naive
+times in the declared clock with up to seven fractional digits, stored with
+exactly seven. Each record's token is compared with it exactly on 100 ns
+ticks, using all seven digits. Records outside it are not imported and are
+counted per channel as `interval_excluded` in the parse step's variable summary.
+A malformed bound, or a start that is not before the end, is
+`ambr_interval_invalid`. The collision and
+duplicate rules apply to the records inside the interval.
+
+**Values.** A value is a plain ASCII decimal number, with optional sign and
+exponent, that parses finite, and is stored as `value_numeric` with
+`value_condition = finite`. `NaN`, `Infinity`, `-Infinity` and the empty token
+are stored with no numeric value and the conditions `nan`, `pos_inf`, `neg_inf`
+and `blank`. Any other token refuses the whole import with `ambr_value_invalid`;
+the adapter never stores a row as `invalid_lexical`. A third field on a record
+is kept as `raw_metadata.annotation`.
+
+**Intake bounds.** The upload is at most 50 MiB compressed. The ZIP holds at
+most 1,024 members, and their declared uncompressed sizes sum to at most
+128 MiB; the bytes read across distinct members are held to the same 128 MiB.
+Past either bound the import is refused with `ambr_zip_too_many_members` or
+`ambr_zip_too_large`. The catalog is at most 8 MiB. A catalog or history line is
+at most 4,096 bytes, refused with `ambr_catalog_invalid` or
+`ambr_record_invalid`. One import emits at most 2,000,000 records after the
+interval is applied, refused with `ambr_too_many_records`. Member paths that are
+absolute, contain `..` or a backslash, repeat, are symbolic links or are
+encrypted are refused with their own `ambr_zip_member_*` code.
