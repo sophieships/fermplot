@@ -25,7 +25,8 @@ class RawRecord(TypedDict):
     time_hours: float
     ts_utc: datetime | None
     value_raw: str
-    value_numeric: float
+    value_numeric: float | None
+    value_condition: str
     unit_raw: str | None
     timestamp_timezone: NotRequired[str | None]
     source_offset: NotRequired[str | None]

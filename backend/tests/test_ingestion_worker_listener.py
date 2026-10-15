@@ -334,6 +334,7 @@ def test_a_heartbeat_commits_beside_an_open_science_transaction(guarded_database
                     row_index=0,
                     column_name="x",
                     value_raw="1",
+                    value_numeric=1.0,
                     time_raw="0",
                 )
             )

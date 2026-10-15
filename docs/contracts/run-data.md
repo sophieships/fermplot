@@ -813,3 +813,41 @@ Chips, panels, the panel export and the overlay take colours from one assignment
 `seriesColorSlots`: each plotted series takes its position in the run's panel order, and a
 chip takes the colour of its metric's first series. The overlay lists every plotted series
 or marker group in its legend.
+
+## Unavailable observation amendment (2026-10-15)
+
+A source can report an observation without a usable value. Raw and normalized
+measurement rows record what the source reported in `value_condition`: `finite`,
+`nan`, `pos_inf`, `neg_inf`, `blank` or `invalid_lexical`. Only a `finite` row
+carries `value_numeric`, and the database refuses any other pairing. The condition
+is a source fact kept apart from quality; validation and quality rules never change
+it. The curated row of an unavailable observation stores PostgreSQL NaN, the
+existing no-reading marker, so it is excluded from counts, buckets and extrema as
+before and is reported with the other non-numeric rows.
+
+Unavailable observations break continuity. The break is derived from the filtered
+series before non-finite rows are dropped, so it does not depend on cadence: when
+at least one unavailable observation of the same native series lies between
+retained points `i` and `i + 1` in stored order, `gap_after[i]` is true and
+`RunDataVariable.gap_reasons[i]` is `source_unavailable`. A cadence gap as defined
+above keeps its own reason, `cadence`. When both apply to the same pair of retained
+points, the reason is `source_unavailable`. `gap_reasons` is aligned with `times`
+and is null exactly where `gap_after` is false. When unavailable observations
+follow the last retained point, `RunDataVariable.terminal_gap_reason` is
+`source_unavailable`; otherwise it is null.
+
+Both are computed against the undecimated filtered series, so reduction keeps
+them, and both read only the requested time range and quality set: an unavailable
+observation outside the requested range changes nothing inside it.
+`RunComparisonSeries.gap_after` carries the same breaks without the reasons.
+
+The CSV producer still refuses a non-finite token as an input failure and still
+drops an empty cell, so CSV uploads emit only `finite` rows. A producer that
+reports unavailable values emits them as records with `value_numeric` null, the
+source token in `value_raw` and the condition in `value_condition`.
+
+A numeric method whose computation would cross a break declares its treatment:
+it refuses to cross it, or it evaluates the supported segments separately and
+reports their coverage. A method that only aggregates valid observations may
+proceed under its exclusion policy and counts the unavailable observations it
+excluded.

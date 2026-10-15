@@ -617,6 +617,9 @@ const RunDataVariableSchema = z
     qualities: z.array(QualitySchema),
     median_interval_hours: z.number().finite().positive().nullable(),
     gap_after: z.array(z.boolean()),
+    // Optional: a body cached under its immutable revision before the reasons existed lacks them.
+    gap_reasons: z.array(z.enum(['cadence', 'source_unavailable']).nullable()).optional(),
+    terminal_gap_reason: z.literal('source_unavailable').nullable().optional(),
     // Optional for the same reason as `RunComparisonSeriesSchema.original_point_count`.
     original_point_count: z.number().int().nonnegative().optional(),
     downsampled: z.boolean().optional(),
@@ -655,6 +658,16 @@ const RunDataVariableSchema = z
         code: z.ZodIssueCode.custom,
         path: ['gap_after'],
         message: `Length (${variable.gap_after.length}) must match times length (${variable.times.length})`,
+      });
+    }
+    if (
+      variable.gap_reasons !== undefined &&
+      variable.gap_reasons.some((reason, idx) => (reason !== null) !== variable.gap_after[idx])
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['gap_reasons'],
+        message: 'gap_reasons must name a reason exactly where gap_after is true',
       });
     }
     variable.times.forEach((time, idx) => {

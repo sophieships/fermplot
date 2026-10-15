@@ -49,11 +49,11 @@ def _reject(
 _NORMALIZED_INSERT = """
     INSERT INTO measurements_normalized (
         id, raw_measurement_id, job_id, data_source_id,
-        measurement_type_id, metric_mapping_id, time_hours
+        measurement_type_id, metric_mapping_id, time_hours, value_condition
     )
     VALUES (
         :id, :raw_id, :job_id, :source_id,
-        :measurement_type_id, :mapping_id, :time_hours
+        :measurement_type_id, :mapping_id, :time_hours, 'blank'
     )
 """
 
@@ -122,7 +122,8 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
                           sample_code=f"sample-{suffix}", run_event_id=ids[f"event_{suffix}"]))
             db.flush()
             db.add(MeasurementRaw(id=ids[f"raw_{suffix}"], job_id=ids[f"job_{suffix}"],
-                                  data_source_id=source, row_index=0, column_name=f"value-{suffix}"))
+                                  data_source_id=source, row_index=0, column_name=f"value-{suffix}",
+                                  value_condition="blank"))
         db.add(Run(id=ids["run_a2"], workspace_id=ids["workspace_a"],
                    experiment_id=ids["experiment_a"], name="Run A2"))
         db.flush()
@@ -140,6 +141,7 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
 def _generation_rows(ids, *, job, source, workspace, run, count, curated_job=None):
     raw = [MeasurementRaw(
         id=uuid4(), job_id=job, data_source_id=source, row_index=i + 1, column_name="value",
+        value_numeric=i,
     ) for i in range(count)]
     normalized = [MeasurementNormalized(
         id=uuid4(), raw_measurement_id=row.id, job_id=job, data_source_id=source,
@@ -483,17 +485,18 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
     run_metric_id = uuid4()
     with Session(engine) as db:
         db.add(MeasurementRaw(id=second_raw_id, job_id=ids["job_a"],
-                              data_source_id=ids["source_a"], row_index=1, column_name="value-a"))
+                              data_source_id=ids["source_a"], row_index=1, column_name="value-a",
+                              value_condition="blank"))
         db.flush()
         normalized = MeasurementNormalized(
             id=normalized_id, raw_measurement_id=second_raw_id, job_id=ids["job_a"],
             data_source_id=ids["source_a"], measurement_type_id=ids["measurement_type"],
-            metric_mapping_id=ids["mapping_a"], time_hours=0,
+            metric_mapping_id=ids["mapping_a"], time_hours=0, value_condition="blank",
         )
         unmapped = MeasurementNormalized(
             id=initially_unmapped_normalized_id, raw_measurement_id=ids["raw_a"],
             job_id=ids["job_a"], data_source_id=ids["source_a"],
-            measurement_type_id=ids["measurement_type"], time_hours=1,
+            measurement_type_id=ids["measurement_type"], time_hours=1, value_condition="blank",
         )
         unlinked = Measurement(
             id=initially_unlinked_measurement_id, workspace_id=ids["workspace_a"],
@@ -754,9 +757,9 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
         engine,
         """
         INSERT INTO measurements_raw (
-            job_id, data_source_id, row_index, column_name
+            job_id, data_source_id, row_index, column_name, value_condition
         )
-        VALUES (:job_id, :source_id, 1, 'invalid')
+        VALUES (:job_id, :source_id, 1, 'invalid', 'blank')
         """,
         {"job_id": ids["job_a"], "source_id": ids["source_b"]},
         sqlstate="23514",
@@ -775,11 +778,11 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
     normalized_statement = """
         INSERT INTO measurements_normalized (
             id, raw_measurement_id, job_id, data_source_id,
-            measurement_type_id, metric_mapping_id, time_hours
+            measurement_type_id, metric_mapping_id, time_hours, value_condition
         )
         VALUES (
             :id, :raw_id, :job_id, :source_id, :measurement_type,
-            :mapping_id, 0
+            :mapping_id, 0, 'blank'
         )
     """
     normalized_a = uuid4()
@@ -802,9 +805,9 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
                 text(
                     """
                     INSERT INTO measurements_raw (
-                        id, job_id, data_source_id, row_index, column_name
+                        id, job_id, data_source_id, row_index, column_name, value_condition
                     )
-                    VALUES (:id, :job_id, :source_id, :row_index, 'value-a')
+                    VALUES (:id, :job_id, :source_id, :row_index, 'value-a', 'blank')
                     """
                 ),
                 {
@@ -944,9 +947,9 @@ def test_measurement_lineage_copy_rejects_a_mixed_batch_atomically(guarded_datab
             connection,
             """
             INSERT INTO measurements_raw (
-                id, job_id, data_source_id, row_index, column_name
+                id, job_id, data_source_id, row_index, column_name, value_condition
             )
-            VALUES (:id, :job_id, :source_id, 40, 'copy-batch')
+            VALUES (:id, :job_id, :source_id, 40, 'copy-batch', 'blank')
             """,
             id=batch_raw_a,
             job_id=ids["job_a"],
@@ -974,6 +977,7 @@ def test_measurement_lineage_copy_rejects_a_mixed_batch_atomically(guarded_datab
                 data_source_id=source_id,
                 row_index=row_index,
                 column_name="copy-atomic",
+                value_condition="blank",
             )
             for row_index, source_id in (
                 (41, ids["source_a"]),
@@ -993,6 +997,7 @@ def test_measurement_lineage_copy_rejects_a_mixed_batch_atomically(guarded_datab
                 measurement_type_id=ids["measurement_type"],
                 metric_mapping_id=ids["mapping_a"],
                 time_hours=41.0,
+                value_condition="blank",
             ),
             MeasurementNormalized(
                 id=uuid4(),
@@ -1002,6 +1007,7 @@ def test_measurement_lineage_copy_rejects_a_mixed_batch_atomically(guarded_datab
                 measurement_type_id=ids["measurement_type"],
                 metric_mapping_id=ids["mapping_a"],
                 time_hours=42.0,
+                value_condition="blank",
             ),
         ],
         sqlstate="23514",
@@ -1117,9 +1123,9 @@ def test_measurement_insert_pins_its_parent_without_blocking_progress(guarded_da
             inserting,
             """
             INSERT INTO measurements_raw (
-                job_id, data_source_id, row_index, column_name
+                job_id, data_source_id, row_index, column_name, value_condition
             )
-            VALUES (:job_id, :source_id, 60, 'parent-lock')
+            VALUES (:job_id, :source_id, 60, 'parent-lock', 'blank')
             """,
             job_id=ids["job_a"],
             source_id=ids["source_a"],
@@ -1201,9 +1207,9 @@ def test_concurrent_ingestion_rejects_competing_source_mutation(
                 connection,
                 """
                 INSERT INTO measurements_raw (
-                    job_id, data_source_id, row_index, column_name
+                    job_id, data_source_id, row_index, column_name, value_condition
                 )
-                VALUES (:job_id, :source_id, 10, 'retry')
+                VALUES (:job_id, :source_id, 10, 'retry', 'blank')
                 """,
                 job_id=ids["job_a"],
                 source_id=ids["source_a"],

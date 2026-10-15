@@ -100,6 +100,7 @@ def _run_data_variable(**fields) -> RunDataVariable:
         ],
         median_interval_hours=None,
         gap_after=[False] * len(times),
+        gap_reasons=[None] * len(times),
         qualities=fields.pop("qualities", ["good"] * len(times)),
         **fields,
     )

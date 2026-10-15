@@ -1153,6 +1153,8 @@ def get_run_data(
             qualities=list(item.qualities),
             median_interval_hours=item.median_interval_hours,
             gap_after=list(item.gap_after),
+            gap_reasons=list(item.gap_reasons),
+            terminal_gap_reason=item.terminal_gap_reason,
             original_point_count=item.original_point_count,
             downsampled=item.excluded_point_count > 0,
         )

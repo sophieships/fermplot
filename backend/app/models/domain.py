@@ -45,6 +45,7 @@ from app.models.core import (
     AuditAction as AuditAction,
     TargetType as TargetType,
     UnitResolutionState as UnitResolutionState,
+    ValueCondition as ValueCondition,
     UNIT_RESOLUTION_STATES as UNIT_RESOLUTION_STATES,
     MAPPING_UNIT_RESOLUTION_STATES as MAPPING_UNIT_RESOLUTION_STATES,
     unit_resolution_check as unit_resolution_check,

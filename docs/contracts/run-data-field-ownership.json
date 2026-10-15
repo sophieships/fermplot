@@ -132,6 +132,8 @@
     "descriptor": "data_revision+catalog_fingerprint+request",
     "downsampled": "data_revision+catalog_fingerprint+request",
     "gap_after": "data_revision+catalog_fingerprint+request",
+    "gap_reasons": "data_revision+catalog_fingerprint+request",
+    "terminal_gap_reason": "data_revision+catalog_fingerprint+request",
     "median_interval_hours": "data_revision+catalog_fingerprint+request",
     "observation_origins": "data_revision+catalog_fingerprint+request",
     "original_point_count": "data_revision+catalog_fingerprint+request",

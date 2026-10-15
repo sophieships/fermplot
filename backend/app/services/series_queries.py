@@ -128,6 +128,8 @@ class PreparedSeries:
     values: tuple[float, ...]
     qualities: tuple[str, ...]
     gap_after: tuple[bool, ...]
+    gap_reasons: tuple[str | None, ...]
+    terminal_gap_reason: str | None
     median_interval_hours: float | None
     original_point_count: int
     frame: SeriesFrame
@@ -749,6 +751,8 @@ def prepare_series(
                 values=tuple(row.value_numeric for _time, row in ordered),
                 qualities=tuple(row.quality for _time, row in ordered),
                 gap_after=tuple(row.gap_after for _time, row in ordered),
+                gap_reasons=tuple(row.gap_reason for _time, row in ordered),
+                terminal_gap_reason=ordered[-1][1].terminal_gap_reason,
                 median_interval_hours=first_row.median_interval_hours,
                 original_point_count=first_row.original_point_count,
                 frame=frame,
