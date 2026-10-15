@@ -82,7 +82,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: { listForRun: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
@@ -312,14 +312,6 @@ function useWideRun(): string[] {
       })),
     }) as never
   );
-  vi.mocked(metricsAPI.list).mockResolvedValue({
-    metrics: wideVariables.map((variable) => ({
-      code: variable.variable_name,
-      display_name: variable.variable_display_name,
-      measurement_category: 'process_variable',
-    })),
-    total: WIDE_METRIC_COUNT,
-  } as never);
   return wideVariables.map((variable) => variable.variable_name);
 }
 
@@ -351,10 +343,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(runsAPI.getData).mockResolvedValue(runData() as never);
   vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
-  vi.mocked(metricsAPI.list).mockResolvedValue({
-    metrics: catalog,
-    total: catalog.length,
-  } as never);
+  vi.mocked(metricsAPI.get).mockImplementation(async (code) => {
+    const metric = catalog.find((entry) => entry.code === code);
+    if (!metric) throw new Error(`No metric ${code}`);
+    return metric as never;
+  });
 });
 
 describe('DataTab default view', () => {

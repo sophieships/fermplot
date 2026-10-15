@@ -1,6 +1,7 @@
 'use client';
 
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { retryUnlessRefused } from '@/lib/query-client';
@@ -51,4 +52,21 @@ export function useMetricPage(search: string, offset: number, enabled: boolean) 
     staleTime: 0,
     gcTime: 0,
   });
+}
+
+export function useMetricNamesByCode(codes: readonly string[]): ReadonlyMap<string, string> {
+  const { scopeKey } = useCurrentUser();
+  const unique = [...new Set(codes)].sort();
+  const named = useQueries({
+    queries: unique.map((code) => ({
+      queryKey: ['metric', scopeKey, code],
+      queryFn: () => metricsAPI.get(code),
+      retry: retryUnlessRefused,
+    })),
+    combine: (results) =>
+      results.flatMap((result) =>
+        result.data ? [[result.data.code, result.data.display_name] as const] : []
+      ),
+  });
+  return useMemo(() => new Map(named), [named]);
 }

@@ -28,7 +28,6 @@ import {
   UnavailableMetricsNotice,
   unavailableMetrics,
 } from '@/features/runs/components/unavailable-metrics';
-import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
 import {
   MetricPanelGrid,
   type MetricPanelSpec,
@@ -38,6 +37,7 @@ import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-sta
 import { RunOverlayChart } from '@/features/runs/components/run-overlay-chart';
 import { UnitResolutionNotice } from '@/features/runs/components/unit-resolution-notice';
 import { useActiveRunIngestion } from '@/features/runs/hooks/use-active-run-ingestion';
+import { useMetricNamesByCode } from '@/hooks/use-metric-search';
 import { overlayIsIncomplete, useRunData } from '@/features/runs/hooks/use-run-data';
 import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import {
@@ -123,17 +123,16 @@ export function DataTab({
     ]);
   }, [availableVariables, availableAssays, overlay.results, data]);
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
-  const catalog = useMetricsCatalog();
+  const missingCodes = useMemo(
+    () => (plot.metrics ?? []).filter((code) => !availableCodes.includes(code)),
+    [plot.metrics, availableCodes]
+  );
+  const missingNames = useMetricNamesByCode(missingCodes);
 
   const unavailable = useMemo(
     () =>
-      unavailableMetrics(
-        (plot.metrics ?? []).filter((code) => !availableCodes.includes(code)),
-        new Map((catalog.data ?? []).map((metric) => [metric.code, metric.display_name])),
-        availableExclusions,
-        availableAssayExclusions
-      ),
-    [plot.metrics, availableCodes, catalog.data, availableExclusions, availableAssayExclusions]
+      unavailableMetrics(missingCodes, missingNames, availableExclusions, availableAssayExclusions),
+    [missingCodes, missingNames, availableExclusions, availableAssayExclusions]
   );
 
   const requestedCodes = useMemo(() => {
