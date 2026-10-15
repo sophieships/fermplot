@@ -10,6 +10,7 @@ const ingestionMocks = vi.hoisted(() => ({
   get: vi.fn(),
   retry: vi.fn(),
 }));
+const inferFileKind = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/api', () => ({
   apiClient: {
@@ -22,6 +23,10 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: ingestionMocks,
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+
+vi.mock('@/lib/api/endpoints/upload', () => ({
+  uploadAPI: { inferFileKind },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
@@ -124,6 +129,7 @@ describe('FileUpload durable ingestion progress', () => {
     vi.clearAllMocks();
     vi.mocked(apiClient.get).mockResolvedValue({ timezone: 'UTC' });
     vi.mocked(apiClient.upload).mockResolvedValue(accepted);
+    inferFileKind.mockResolvedValue({ file_kind: 'timeseries' });
     ingestionMocks.get.mockResolvedValue(job('pending'));
     ingestionMocks.retry.mockResolvedValue({
       id: accepted.job_id,
@@ -160,6 +166,48 @@ describe('FileUpload durable ingestion progress', () => {
     expect(screen.queryByText('Upload Analysis Complete')).not.toBeInTheDocument();
     const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
     expect(formData.get('file_kind')).toBe('timeseries');
+  });
+
+  it('preselects the kind the header identifies and uploads with it', async () => {
+    inferFileKind.mockResolvedValue({ file_kind: 'assay' });
+    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    selectFile();
+    await act(async () => {});
+
+    expect(screen.getByRole('combobox', { name: 'Read file as' })).toHaveDisplayValue(
+      'Sample and assay results'
+    );
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
+    const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
+    expect(formData.get('file_kind')).toBe('assay');
+  });
+
+  it('holds the upload until the person chooses a kind the header did not identify', async () => {
+    inferFileKind.mockResolvedValue({ file_kind: null });
+    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    selectFile();
+    await act(async () => {});
+
+    const kind = screen.getByRole('combobox', { name: 'Read file as' });
+    expect(kind).toHaveDisplayValue('Choose how to read this file');
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+
+    fireEvent.change(kind, { target: { value: 'assay' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
+    const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
+    expect(formData.get('file_kind')).toBe('assay');
+  });
+
+  it('leaves the kind unchosen when the header cannot be checked', async () => {
+    inferFileKind.mockRejectedValue(new APIError(500, 'Internal Server Error', {}));
+    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    selectFile();
+    await act(async () => {});
+
+    expect(screen.getByRole('combobox', { name: 'Read file as' })).toHaveDisplayValue(
+      'Choose how to read this file'
+    );
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
   });
 
   it('polls to completion and waits for the user to open the run', async () => {
