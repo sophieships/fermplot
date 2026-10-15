@@ -100,11 +100,12 @@ export function seriesCanUseRunAnnotations(descriptor: SeriesDescriptor): boolea
  * coordinate frame stay apart through the coordinate key.
  */
 export function assayPlotKey(descriptor: SeriesDescriptor): string {
-  const { acquisition, method: _method, ...meaning } = descriptor;
+  const { acquisition, ...meaning } = descriptor;
   if (acquisition.native_origin.kind !== 'manual_entry')
     return `assay:${descriptorIdentity(descriptor)}`;
   return `assay:${JSON.stringify({
     ...meaning,
+    method: undefined,
     acquisition: {
       run_id: acquisition.run_id,
       source_kind: acquisition.source_kind,

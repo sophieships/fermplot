@@ -81,6 +81,8 @@ export interface RunTooltipEntry {
   seriesId?: string;
   seriesName?: string;
   value?: unknown;
+  /** The point's index in its series' data. */
+  dataIndex?: number;
 }
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -120,12 +122,8 @@ export function formatRunTooltip(
     const id = entry.seriesId ?? '';
     const unit = unitBySeriesId.get(id) ?? null;
     const value = entryValue(entry);
-    const assay = assaysBySeriesId
-      .get(id)
-      ?.find(
-        (point) =>
-          Array.isArray(entry.value) && point.hours === entry.value[0] && point.value === value
-      );
+    const assay =
+      entry.dataIndex === undefined ? undefined : assaysBySeriesId.get(id)?.[entry.dataIndex];
     const reported = assay?.reported;
     const sample = assay?.observation ? ` · ${assay.observation}` : '';
     const provenance =
@@ -291,15 +289,20 @@ export function buildRunTimeSeriesOption(
   const assayGroups = overlay
     ? assaySeriesForSnapshot(overlay.results, overlay.samples).series
     : [];
+  // Each drawn series' points in its data order, so a tooltip entry's `dataIndex` names its
+  // observation even when two points of one marker group share a time and value.
   const assaysBySeriesId = new Map<string, readonly MetricPanelAssayPoint[]>();
   for (const group of assayGroups) {
-    const ids = [
-      group.key,
-      ...FLAGGED_MARKER_SYMBOLS.map(({ label }) => flaggedMarkerSeriesId(group.key, label)),
+    const drawn: [string, MetricPanelAssayPoint[]][] = [
+      [group.key, group.points.filter((point) => point.quality === 'good')],
+      ...FLAGGED_MARKER_SYMBOLS.map(({ quality, label }): [string, MetricPanelAssayPoint[]] => [
+        flaggedMarkerSeriesId(group.key, label),
+        group.points.filter((point) => point.quality === quality),
+      ]),
     ];
-    for (const id of ids) {
+    for (const [id, points] of drawn) {
       unitBySeriesId.set(id, group.unit);
-      assaysBySeriesId.set(id, group.points);
+      assaysBySeriesId.set(id, points);
     }
   }
 

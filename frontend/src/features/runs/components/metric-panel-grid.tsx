@@ -165,7 +165,14 @@ export function MetricPanelGrid({
             observationHours: match.observationHours,
             nearby: match.withinTolerance,
             slot: slotOf(panel, index),
-            observation: match.withinTolerance && isAssay ? observation.observation : undefined,
+            observation:
+              match.withinTolerance && isAssay
+                ? observationWithSameTime(
+                    observation.observation,
+                    panel.assayPoints,
+                    observation.hours
+                  )
+                : undefined,
             quality: !match.withinTolerance
               ? undefined
               : isAssay
@@ -233,4 +240,18 @@ export function MetricPanelGrid({
       </div>
     </div>
   );
+}
+
+/**
+ * The row shows one observation per panel; a manual group can hold several at one time, so
+ * the label counts the ones the row leaves out.
+ */
+function observationWithSameTime(
+  label: string | undefined,
+  points: readonly { hours: number }[],
+  hours: number
+): string | undefined {
+  const others = points.filter((point) => point.hours === hours).length - 1;
+  if (others === 0) return label;
+  return [label, `+${others} more at this time`].filter(Boolean).join(' ');
 }

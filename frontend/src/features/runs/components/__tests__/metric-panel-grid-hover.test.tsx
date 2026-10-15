@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
 import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 
 const instances = vi.hoisted(() => ({ dispatched: [] as unknown[][] }));
@@ -69,7 +70,11 @@ afterEach(() => {
   plotBox.mockRestore();
 });
 
-function renderGridAndHoverGlucose() {
+function renderGridAndHoverGlucose(
+  phPoints: MetricPanelAssayPoint[] = [
+    { hours: 6, value: 6.8, quality: 'good', observation: 'S-06' },
+  ]
+) {
   render(
     <MetricPanelGrid
       panels={[
@@ -81,7 +86,7 @@ function renderGridAndHoverGlucose() {
         }),
         panel('pH', {
           unit: null,
-          assayPoints: [{ hours: 6, value: 6.8, quality: 'good', observation: 'S-06' }],
+          assayPoints: phPoints,
         }),
       ]}
       groupId="test-group"
@@ -147,6 +152,7 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
         events={[]}
         productionBand={null}
         slotColor={(slot) => `rgb(${slot}, 0, 0)`}
+        seriesSlots={new Map()}
         onExportPanel={vi.fn()}
       />
     );
@@ -176,6 +182,18 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
       'rgb(3, 0, 0)',
       'rgb(5, 0, 0)',
     ]);
+  });
+
+  it('counts the observations at the hovered time that the row does not show', () => {
+    renderGridAndHoverGlucose([
+      { hours: 6, value: 6.8, quality: 'good', observation: 'S-06 · HPLC' },
+      { hours: 6, value: 7.1, quality: 'good', observation: 'S-07 · YSI' },
+    ]);
+
+    const card = screen.getByTestId('metric-hover-card');
+    expect(within(card).getByTestId('hover-row-detail-ph')).toHaveTextContent(
+      /^S-06 · HPLC \+1 more at this time$/
+    );
   });
 
   it('hides the card when the pointer leaves the hovered panel', () => {
