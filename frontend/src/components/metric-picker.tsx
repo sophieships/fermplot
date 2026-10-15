@@ -3,13 +3,101 @@
 import { IconChevronDown } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useDebounce } from 'use-debounce';
-import { PickerList } from '@/components/picker-list';
+import { type PickerItem, PickerList } from '@/components/picker-list';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { METRIC_PAGE_SIZE, useMetricPage } from '@/hooks/use-metric-search';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
+
+interface MetricSearchListProps {
+  /** Item ids must be the metric ids. */
+  toItems: (metrics: readonly MetricListItem[]) => PickerItem[];
+  onSelect: (metric: MetricListItem) => void;
+  multiple?: boolean;
+  placeholder?: string;
+}
+
+export function MetricSearchList({
+  toItems,
+  onSelect,
+  multiple = false,
+  placeholder = 'Search by name or alternative name',
+}: MetricSearchListProps) {
+  const [search, setSearch] = useState('');
+  const [debouncedSearch] = useDebounce(search, 250);
+  const [offset, setOffset] = useState(0);
+  const page = useMetricPage(debouncedSearch, offset, true);
+  const metrics = page.data?.metrics ?? [];
+  const total = page.data?.total ?? 0;
+
+  return (
+    <PickerList
+      searchLabel="Search metrics"
+      placeholder={placeholder}
+      multiple={multiple}
+      search={{
+        value: search,
+        onChange: (value) => {
+          setSearch(value);
+          setOffset(0);
+        },
+      }}
+      emptyLabel={
+        page.error
+          ? 'Metrics unavailable.'
+          : page.isPending
+            ? 'Loading metrics…'
+            : debouncedSearch.trim()
+              ? 'No metric matches.'
+              : 'No metrics in the catalogue.'
+      }
+      items={toItems(metrics)}
+      onSelect={(metricId) => {
+        const metric = metrics.find((row) => row.id === metricId);
+        if (metric) onSelect(metric);
+      }}
+      footer={
+        page.error ? (
+          <p role="alert" className="flex items-center gap-2 border-t px-3 py-2 text-xs">
+            {getApiErrorMessage(page.error)}
+            <Button type="button" size="sm" variant="outline" onClick={() => void page.refetch()}>
+              Retry
+            </Button>
+          </p>
+        ) : offset > 0 || total > METRIC_PAGE_SIZE ? (
+          <nav
+            aria-label="Metric pages"
+            className="flex items-center justify-between gap-2 border-t px-3 py-2"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={page.isFetching || offset === 0}
+              onClick={() => setOffset(Math.max(0, offset - METRIC_PAGE_SIZE))}
+            >
+              Previous
+            </Button>
+            <span className="text-muted-foreground text-xs">
+              {Math.min(offset + 1, total)}–{Math.min(offset + METRIC_PAGE_SIZE, total)} of {total}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={page.isFetching || offset + METRIC_PAGE_SIZE >= total}
+              onClick={() => setOffset(offset + METRIC_PAGE_SIZE)}
+            >
+              Next
+            </Button>
+          </nav>
+        ) : null
+      }
+    />
+  );
+}
 
 interface MetricPickerProps {
   id?: string;
@@ -35,24 +123,9 @@ export function MetricPicker({
   onSelect,
 }: MetricPickerProps) {
   const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch] = useDebounce(search, 250);
-  const [offset, setOffset] = useState(0);
-  const page = useMetricPage(debouncedSearch, offset, open);
-  const metrics = page.data?.metrics ?? [];
-  const total = page.data?.total ?? 0;
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) {
-          setSearch('');
-          setOffset(0);
-        }
-      }}
-    >
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           id={id}
@@ -72,76 +145,20 @@ export function MetricPicker({
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="start">
-        <PickerList
-          searchLabel="Search metrics"
-          placeholder="Search by name or alternative name"
+        <MetricSearchList
           multiple={multiple}
-          search={{
-            value: search,
-            onChange: (value) => {
-              setSearch(value);
-              setOffset(0);
-            },
-          }}
-          emptyLabel={
-            page.error
-              ? 'Metrics unavailable.'
-              : page.isPending
-                ? 'Loading metrics…'
-                : debouncedSearch.trim()
-                  ? 'No metric matches.'
-                  : 'No metrics in the catalogue.'
+          toItems={(metrics) =>
+            metrics.map((metric) => ({
+              id: metric.id,
+              label: metric.display_name,
+              note: metric.code,
+              selected: selectedIds.includes(metric.id),
+            }))
           }
-          items={metrics.map((metric) => ({
-            id: metric.id,
-            label: metric.display_name,
-            note: metric.code,
-            selected: selectedIds.includes(metric.id),
-          }))}
-          onSelect={(metricId) => {
-            const metric = metrics.find((row) => row.id === metricId);
-            if (!metric) return;
+          onSelect={(metric) => {
             onSelect(metric);
             if (!multiple) setOpen(false);
           }}
-          footer={
-            page.error ? (
-              <p role="alert" className="flex items-center gap-2 border-t px-3 py-2 text-xs">
-                {getApiErrorMessage(page.error)}
-                <Button type="button" size="sm" variant="outline" onClick={() => void page.refetch()}>
-                  Retry
-                </Button>
-              </p>
-            ) : offset > 0 || total > METRIC_PAGE_SIZE ? (
-              <nav
-                aria-label="Metric pages"
-                className="flex items-center justify-between gap-2 border-t px-3 py-2"
-              >
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={page.isFetching || offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - METRIC_PAGE_SIZE))}
-                >
-                  Previous
-                </Button>
-                <span className="text-muted-foreground text-xs">
-                  {Math.min(offset + 1, total)}–{Math.min(offset + METRIC_PAGE_SIZE, total)} of{' '}
-                  {total}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={page.isFetching || offset + METRIC_PAGE_SIZE >= total}
-                  onClick={() => setOffset(offset + METRIC_PAGE_SIZE)}
-                >
-                  Next
-                </Button>
-              </nav>
-            ) : null
-          }
         />
       </PopoverContent>
     </Popover>

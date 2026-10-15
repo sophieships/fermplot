@@ -838,6 +838,24 @@ describe('RunsView taking a metric column away', () => {
     vi.unstubAllGlobals();
   });
 
+  it('searches the server for a column metric that is on no first page', async () => {
+    vi.mocked(metricsAPI.list).mockImplementation(async (params) =>
+      (params?.search === 'tit'
+        ? { metrics: [TITER], total: 1 }
+        : { metrics: [], total: 201 }) as never
+    );
+
+    renderWithProviders(<RunsView />);
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add column' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search metrics' }), 'tit');
+    await userEvent.click(await screen.findByRole('option', { name: /^Titer/ }));
+    await userEvent.click(await screen.findByRole('option', { name: /Titer · last/ }));
+
+    await waitFor(() => expect(lastUrl()).toContain('column=titer%3Alast'));
+  });
+
   it('removes a column from its header in one click', async () => {
     stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
     navigation.search = 'column=titer:last';
