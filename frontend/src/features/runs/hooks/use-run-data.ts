@@ -37,6 +37,7 @@ export interface UseRunDataResult {
   data: RunDataResponse | null;
   availableVariables: readonly RunDataVariable[];
   availableExclusions: readonly RunEligibilityExclusion[];
+  availableAssayExclusions: readonly RunEligibilityExclusion[];
   availableAssays: readonly AssayResultRead[];
   overlay: RunOverlayState;
   loading: boolean;
@@ -135,6 +136,7 @@ export function useRunData(
     data: dataset ?? null,
     availableVariables: pair?.manifest.variables ?? [],
     availableExclusions: pair?.manifest.eligibility_exclusions ?? [],
+    availableAssayExclusions: pair?.manifest.assay_eligibility_exclusions ?? [],
     availableAssays: pair?.manifest.assay_results ?? [],
     overlay,
     loading: dataset === undefined && error === null,
