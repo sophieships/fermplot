@@ -286,6 +286,9 @@ class CSVProcessor:
                             )
                             if relative_origin is not None:
                                 record["time_source"] = "projected"
+                                record["raw_metadata"] = {"time_source": "projected"}
+                            else:
+                                record["raw_metadata"] = None
                             raw_records.append(record)
                             _update_time_range(summary, time_hours)
                         else:
@@ -314,6 +317,10 @@ class CSVProcessor:
                             record["ts_utc"] = ts_py
                             record["timestamp_timezone"] = parsed_ts.timezone
                             record["source_offset"] = parsed_ts.source_offset
+                            record["raw_metadata"] = {
+                                "timestamp_timezone": parsed_ts.timezone,
+                                "source_offset": parsed_ts.source_offset,
+                            }
                             record["_timestamp"] = ts_py
                             timestamp_records.append(record)
 

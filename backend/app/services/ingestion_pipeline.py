@@ -14,7 +14,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query, Session
 
-from app.core.csv_processor import CSVProcessor
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
     DUPLICATE_TIMESTAMP_CODE,
@@ -23,6 +22,8 @@ from app.core.duplicate_timestamps import (
 )
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.quality import build_validation_flag
+from app.core.record_producer_registry import record_producer
+from app.core.record_producers import unsupported_interpretation_result
 from app.core.source_interpretation import (
     SourceInterpretation,
     current_interpretation,
@@ -204,7 +205,7 @@ class IngestionPipeline:
             self._step_intake(job, file_path, data_source)
             self._reset_generation(job)
             self._step_parse(job, file_path, data_source_id, interpretation)
-            self._step_normalize(job, data_source_id, timezone)
+            self._step_normalize(job, data_source_id, timezone, interpretation)
             self._step_validate(job)
             self._step_curate(
                 job,
@@ -912,27 +913,20 @@ class IngestionPipeline:
         data_source_id: str,
         interpretation: SourceInterpretation | None = None,
     ) -> None:
-        """Parse CSV into MeasurementRaw rows."""
+        """Parse the source with its interpretation's record producer into MeasurementRaw rows."""
         step = "parse"
         t0 = time.monotonic()
         self._enter_step(job, step)
         self._db.flush()
         self._parsed_catalogue_epoch = read_catalog_epoch(self._db)
 
-        data_source = self._db.get(DataSource, data_source_id)
-        if data_source is None:
-            raise ValueError(f"DataSource {data_source_id} not found")
-        run = self._db.get(Run, data_source.run_id)
-        if run is None:
-            raise ValueError(f"Run {data_source.run_id} not found")
-        processor = CSVProcessor(
-            db=self._db,
-            require_db=False,
-            interpretation=interpretation,
-            origin_ts_utc=run.origin_ts_utc,
-            origin_kind=run.origin_kind,
-        )
-        result = processor.parse_to_raw(file_path)
+        data_source, run = self._source_and_run(data_source_id)
+        profile = interpretation or current_interpretation("timeseries", None)
+        if profile.is_current:
+            producer = record_producer(self._db, profile, run.origin_ts_utc, run.origin_kind)
+            result = producer.parse_to_raw(file_path)
+        else:
+            result = unsupported_interpretation_result(profile)
 
         if not result["success"]:
             self._fail_step(
@@ -976,14 +970,7 @@ class IngestionPipeline:
                     value_raw=rec.get("value_raw"),
                     value_numeric=rec.get("value_numeric"),
                     unit_raw=rec.get("unit_raw"),
-                    raw_metadata={"time_source": "projected"}
-                    if rec.get("time_source") == "projected"
-                    else {
-                        "timestamp_timezone": rec.get("timestamp_timezone"),
-                        "source_offset": rec.get("source_offset"),
-                    }
-                    if rec.get("ts_utc") is not None
-                    else None,
+                    raw_metadata=rec["raw_metadata"],
                 )
             )
 
@@ -1020,11 +1007,22 @@ class IngestionPipeline:
             },
         )
 
+    def _source_and_run(self, data_source_id: str) -> tuple[DataSource, Run]:
+        """Return a data source and the run it belongs to."""
+        data_source = self._db.get(DataSource, data_source_id)
+        if data_source is None:
+            raise ValueError(f"DataSource {data_source_id} not found")
+        run = self._db.get(Run, data_source.run_id)
+        if run is None:
+            raise ValueError(f"Run {data_source.run_id} not found")
+        return data_source, run
+
     def _step_normalize(
         self,
         job: IngestionJob,
         data_source_id: str,
         timezone: str | None,
+        interpretation: SourceInterpretation,
     ) -> None:
         """Resolve metrics via MetricResolver and create MeasurementNormalized rows."""
         step = "normalize"
@@ -1039,11 +1037,8 @@ class IngestionPipeline:
         raw_rows: list[MeasurementRaw] = job_raw_measurements_query(self._db, job.id).all()
 
         resolver = MetricResolver(self._db)
-        processor = CSVProcessor(
-            db=self._db,
-            require_db=True,
-            allow_metric_creation=False,
-        )
+        _, run = self._source_and_run(data_source_id)
+        producer = record_producer(self._db, interpretation, run.origin_ts_utc, run.origin_kind)
         unit_resolver = load_unit_resolver(self._db)
 
         column_names = sorted({r.column_name for r in raw_rows})
@@ -1063,7 +1058,7 @@ class IngestionPipeline:
                 mapping_cache[col_name] = existing
                 continue
 
-            var_name, status, candidates = processor.resolve_variable(col_name)
+            var_name, status, candidates = producer.resolve_variable(col_name)
 
             method_map = {
                 "resolved": "exact",
@@ -1091,7 +1086,7 @@ class IngestionPipeline:
                     )
                     continue
 
-            unit_raw = processor.extract_unit(col_name)
+            unit_raw = producer.extract_unit(col_name)
             resolution = unit_resolver.resolve(unit_raw)
             unit_state = resolution.state
             unit_id = resolution.unit.id if resolution.unit is not None else None
@@ -1850,7 +1845,7 @@ class IngestionPipeline:
             self._db.flush()
 
             self._step_parse(job, file_path, data_source_id, interpretation)
-            self._step_normalize(job, data_source_id, timezone)
+            self._step_normalize(job, data_source_id, timezone, interpretation)
             self._step_validate(job)
             self._step_curate(
                 job,
