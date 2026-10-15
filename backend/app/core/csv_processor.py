@@ -20,7 +20,7 @@ from app.core.source_interpretation import (
     current_interpretation,
 )
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
-from app.models.domain import MeasurementType
+from app.models.domain import MeasurementType, ValueCondition
 from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
@@ -263,6 +263,7 @@ class CSVProcessor:
                             ),
                             "value_raw": val_cell,
                             "value_numeric": value_numeric,
+                            "value_condition": ValueCondition.FINITE.value,
                             "unit_raw": unit,
                         }
 

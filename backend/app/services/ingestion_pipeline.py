@@ -49,6 +49,7 @@ from app.models.domain import (
     Unit,
     UnitResolutionState,
     UploadedFile,
+    ValueCondition,
 )
 from app.services.assay_csv import (
     AssayCSVError,
@@ -685,6 +686,7 @@ class IngestionPipeline:
             original_unit_id=None,
             value_numeric=raw.value_numeric,
             original_value=raw.value_numeric,
+            value_condition=raw.value_condition,
             quality="suspect",
             norm_metadata={
                 "unit_normalized": False,
@@ -729,6 +731,7 @@ class IngestionPipeline:
             original_unit_id=source_unit.id,
             value_numeric=raw.value_numeric,
             original_value=raw.value_numeric,
+            value_condition=raw.value_condition,
             quality="suspect",
             norm_metadata={
                 "unit_normalized": False,
@@ -834,6 +837,7 @@ class IngestionPipeline:
             original_unit_id=source_unit.id if source_unit is not None else None,
             value_numeric=normalized_value,
             original_value=raw.value_numeric,
+            value_condition=raw.value_condition,
             quality=quality,
             norm_metadata=norm_metadata,
         )
@@ -969,6 +973,7 @@ class IngestionPipeline:
                     ts_utc=rec.get("ts_utc"),
                     value_raw=rec.get("value_raw"),
                     value_numeric=rec.get("value_numeric"),
+                    value_condition=rec["value_condition"],
                     unit_raw=rec.get("unit_raw"),
                     raw_metadata=rec["raw_metadata"],
                 )
@@ -1306,8 +1311,7 @@ class IngestionPipeline:
         type_map = {t.id: t for t in types}
         groups: dict[tuple[object, object, object, str], list[MeasurementNormalized]] = {}
         for norm in norm_rows:
-            if norm.value_numeric is None:
-                norm.validation_flags = None
+            if norm.value_condition != ValueCondition.FINITE:
                 continue
             if norm.acquisition_id is None:
                 raise ValueError("A new quality evaluation requires a recorded acquisition")
@@ -1491,7 +1495,11 @@ class IngestionPipeline:
                     time_source=norm.time_source,
                     timezone=norm.timezone,
                     unit_id=norm.unit_id,
-                    value_numeric=norm.value_numeric,
+                    # The curated table stores exactly one value per row; NaN is its
+                    # existing no-reading marker, and the normalized row keeps the condition.
+                    value_numeric=norm.value_numeric
+                    if norm.value_condition == ValueCondition.FINITE
+                    else float("nan"),
                     quality=norm.quality,
                     measurement_metadata={
                         "variable_name": mt.code if mt else "",
