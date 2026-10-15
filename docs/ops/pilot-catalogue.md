@@ -69,6 +69,18 @@ other approvals, set `reviewer` and `reviewed_at` for this review, validate, the
 register and activate it with the commands above. Activation replaces the previously
 active registration.
 
+A deployment that applied [canonical-unit-plan-20261014.json](canonical-unit-plan-20261014.json)
+gives both metrics the default unit `1`. Their approvals then name that unit instead:
+
+```json
+{"metric_id": "<ph id>", "canonical_unit_id": "<unit 1 id>", "dimensionless": false, "source_unit_ids": ["<unit 1 id>"], "rationale": "pH: canonical unit 1."}
+```
+
+Observations reported in unit `1` are admitted. Observations that report no unit stay
+withheld as `reported_unit_missing`, and the Data tab no longer offers the unitless
+review for these metrics, because the plan no longer approves them as dimensionless.
+Unitless reviews recorded before the change no longer admit their rows.
+
 ## Activating rate results
 
 `rate:v1` responses need a reviewed rate-unit pin and a rate approval in the active plan.
