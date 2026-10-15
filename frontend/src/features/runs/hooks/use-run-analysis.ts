@@ -10,6 +10,7 @@ import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { countLabel } from '@/lib/count-label';
+import { producesDerivedMetrics } from '../lib/analysis-kinds';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 // Query keys embed scopeKey so a workspace switch does not serve the previous workspace's rows.
@@ -56,7 +57,7 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[] | null
   const queryClient = useQueryClient();
   const analysisRuns = useRunAnalysisRuns(runId);
   const latestCompleted = analysisRuns.data?.analysis_runs.find(
-    (run) => run.status === 'completed' && run.quality_filter?.length
+    (run) => run.status === 'completed' && run.quality_filter?.length && producesDerivedMetrics(run)
   );
   const effectiveQuality = quality ?? latestCompleted?.quality_filter ?? DEFAULT_QUALITY_FILTER;
   const qualityFilter = qualityParam(effectiveQuality);

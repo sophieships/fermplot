@@ -22,6 +22,7 @@ import {
   analysisErrorMessage,
   useRunAnalysis,
 } from '@/features/runs/hooks/use-run-analysis';
+import { analysisRunLabel, producesDerivedMetrics } from '@/features/runs/lib/analysis-kinds';
 import type { AnalysisWarning, DerivedMetricRead } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { countLabel } from '@/lib/count-label';
@@ -153,7 +154,8 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
   const writeBlockedReason = canRunAnalysis ? undefined : ANALYSIS_WRITE_DENIED;
   // The server's echo once it has answered, so the note describes the rows on screen.
   const requested = requestedQualityFilter ?? quality;
-  const otherFilters = computedElsewhere(requested, analysisRuns);
+  const derivedRuns = analysisRuns.filter(producesDerivedMetrics);
+  const otherFilters = computedElsewhere(requested, derivedRuns);
 
   function toggleQuality(value: Quality, checked: boolean) {
     const next = checked
@@ -175,8 +177,12 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
     if (otherFilters.length > 0) {
       return `No derived metrics were computed for quality ${filterLabel(requested)}.`;
     }
+    const prompt = canRunAnalysis ? ' Run analysis to compute them.' : '';
     const window = historyHasMore ? ` Only the ${historyLimit} most recent runs were checked.` : '';
-    return `No derived metrics for quality ${filterLabel(requested)}. Run analysis to compute them.${window}`;
+    if (derivedRuns.length === 0 && !historyHasMore) {
+      return `No derived metrics for this run. Study response calculations do not produce them.${prompt}`;
+    }
+    return `No derived metrics for quality ${filterLabel(requested)}.${prompt}${window}`;
   }
 
   function errorBody(what: string, error: unknown): React.ReactElement {
@@ -280,7 +286,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
           return (
             <li key={analysisRun.id} className="space-y-1 py-3 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                <span className="font-medium">{analysisRun.analysis_type}</span>
+                <span className="font-medium">{analysisRunLabel(analysisRun)}</span>
                 <Badge variant="outline">{analysisRun.status}</Badge>
                 <span className="text-muted-foreground">
                   {formatTimestamp(analysisRun.created_at)}

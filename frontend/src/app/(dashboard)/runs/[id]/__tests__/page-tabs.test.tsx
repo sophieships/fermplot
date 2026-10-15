@@ -200,6 +200,23 @@ describe('run detail tab addressing', () => {
     );
   });
 
+  it('names a study response calculation by its method on the overview line', async () => {
+    state.listAnalysisRuns.mockResolvedValue({
+      analysis_runs: [
+        { ...analysisRun(), analysis_type: 'scientific_scalar', method_version: 'min:v1', quality_filter: ['good'] },
+      ],
+      total: 1,
+      limit: 1,
+      offset: 0,
+      has_more: false,
+    });
+    renderPage();
+
+    expect(await screen.findByTestId('latest-analysis-summary')).toHaveTextContent(
+      'Study response: Minimum · completed'
+    );
+  });
+
   it('reads one analysis run for the overview line, not a page of them', async () => {
     renderPage();
 
