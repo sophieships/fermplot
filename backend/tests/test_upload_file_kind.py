@@ -1,0 +1,61 @@
+"""The upload form's file-kind inference from a CSV header."""
+
+import pytest
+
+
+def _infer(api_client, principal_factory, content: bytes):
+    client = api_client(principal=principal_factory(), lifespan=False)
+    return client.post(
+        "/api/upload/file-kind",
+        files={"file": ("sample.csv", content, "text/csv")},
+    )
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (b"Time (h),pH,DO (%)\n0,7.0,40\n", "timeseries"),
+        (b"\xef\xbb\xbfTimestamp,Temperature (C)\n2026-01-01T00:00:00Z,37\n", "timeseries"),
+        (b"Time (h),pH,Time (h),OD600\n0,7.0,0,0.1\n", "timeseries"),
+        (
+            b"sample_code,sample_time_hours,analyte,value,unit\nS-1,4,glucose,12.5,g/L\n",
+            "assay",
+        ),
+        (b" Sample_Code ,Analyte,Value,Unit,Sample_Timestamp\n", "assay"),
+    ],
+)
+def test_a_header_that_fits_one_parser_names_that_kind(
+    api_client, principal_factory, content, expected
+):
+    response = _infer(api_client, principal_factory, content)
+
+    assert response.status_code == 200
+    assert response.json() == {"file_kind": expected}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"batch,pH,OD600\nB1,7.0,0.1\n",
+        b"sample_code,analyte,value,unit\nS-1,glucose,12.5,g/L\n",
+        b"Time (h),sample_code,sample_time_hours,analyte,value,unit\n",
+        b"",
+        b"\xff\xfe\x00\x01binary",
+    ],
+)
+def test_a_header_that_fits_both_parsers_or_neither_leaves_the_choice_open(
+    api_client, principal_factory, content
+):
+    response = _infer(api_client, principal_factory, content)
+
+    assert response.status_code == 200
+    assert response.json() == {"file_kind": None}
+
+
+def test_only_the_start_of_the_file_is_read(api_client, principal_factory):
+    header = b"sample_code,sample_time_hours,analyte,value,unit\n"
+    body = b"S-1,4,glucose,12.5,g/L\n" * 10_000
+
+    response = _infer(api_client, principal_factory, header + body)
+
+    assert response.json() == {"file_kind": "assay"}

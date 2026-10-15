@@ -258,6 +258,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/units/{unit_id}",
         "PUT /api/units/{unit_id}",
         "POST /api/upload",
+        "POST /api/upload/file-kind",
         "GET /api/upload/limits",
         "GET /api/users",
         "POST /api/users",

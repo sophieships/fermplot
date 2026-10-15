@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -95,12 +95,29 @@ def _optional(value: str) -> str | None:
     return stripped or None
 
 
+def _missing_required_columns(columns: Collection[str]) -> list[str]:
+    """Return the required columns the header lacks, in their declared order."""
+    return [name for name in REQUIRED_COLUMNS if name not in columns]
+
+
+def _has_time_anchor(columns: Collection[str]) -> bool:
+    """Return whether the header carries a sample time column."""
+    return any(name in columns for name in TIME_COLUMNS)
+
+
+def header_has_assay_columns(normalized_columns: Collection[str]) -> bool:
+    """Return whether a normalized header has every column an assay parse requires."""
+    return not _missing_required_columns(normalized_columns) and _has_time_anchor(
+        normalized_columns
+    )
+
+
 def _require_columns(columns: set[str]) -> None:
     """Validate that required and time-anchor columns are present."""
-    missing = [name for name in REQUIRED_COLUMNS if name not in columns]
+    missing = _missing_required_columns(columns)
     if missing:
         raise AssayCSVError(f"Assay CSV missing required columns: {missing}")
-    if not any(name in columns for name in TIME_COLUMNS):
+    if not _has_time_anchor(columns):
         raise AssayCSVError(
             "Assay CSV requires a sample_time_hours or sample_timestamp column"
         )

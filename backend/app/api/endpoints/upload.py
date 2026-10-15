@@ -43,6 +43,7 @@ from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import (
     SourceInterpretation,
+    SourceKind,
     current_interpretation,
     stored_interpretation,
 )
@@ -77,6 +78,7 @@ from app.services.command_receipts import (
     CommandResult,
     ExperimentResultReference,
 )
+from app.services.file_kind_inference import infer_file_kind
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -638,6 +640,28 @@ def get_upload_limits(
         accepted_extensions=[".csv"],
         accepted_media_types=sorted(ALLOWED_MIME_TYPES),
     )
+
+
+FILE_KIND_SAMPLE_BYTES = 64 * 1024
+
+
+class FileKindInference(BaseModel):
+    """The file kind a CSV header identifies, or None when the person has to choose."""
+
+    file_kind: SourceKind | None
+
+
+@router.post("/upload/file-kind", response_model=FileKindInference)
+@limiter.limit(DATA_LIMIT)
+def infer_upload_file_kind(
+    request: Request,
+    file: UploadFile = File(...),
+    actor: Principal = Depends(require_auth),
+) -> FileKindInference:
+    """Report which parser the start of a CSV fits, so the form can preselect it."""
+    # The form sends only the file's first bytes; a character cut at the end is irrelevant to the header.
+    text = file.file.read(FILE_KIND_SAMPLE_BYTES).decode("utf-8-sig", errors="replace")
+    return FileKindInference(file_kind=infer_file_kind(text))
 
 
 def _parse_upload_destination(destination: str | None = Form(None)) -> UploadDestination | None:

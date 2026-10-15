@@ -148,7 +148,12 @@ validates the MIME type with libmagic (`_validate_mime_type`), stores the source
 sanitised original filename inside), attaches to `run_id` or creates a run, and enqueues
 an ingestion job. A checksum already attached to the target run short-circuits with
 `is_duplicate: true` and the existing ids unless `force_reprocess=true`. Response model
-`FileUploadResponse` (`backend/app/schemas/bioprocess.py`).
+`FileUploadResponse` (`backend/app/schemas/bioprocess.py`). `file_kind` (`timeseries`, the
+default, or `assay`) picks the parser.
+
+`POST /api/upload/file-kind` (multipart `file`, the first 64 KiB of a CSV is enough) answers
+`{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or
+`null` when it fits both or neither. The upload form uses it to preselect the kind.
 
 `GET /api/data/{file_id}` returns the file's variables as sparse `times`/`values` arrays
 plus a `unified_time` array; `GET /api/data/normalized` queries normalized measurements
