@@ -209,7 +209,12 @@ describe('CurationPanel reversal UX', () => {
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
     expect(await screen.findByText('mark suspect')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Action' })).toBeDisabled();
+    for (const name of ['Action', 'Metric']) {
+      const select = screen.getByRole('combobox', { name });
+      expect(select).toBeDisabled();
+      // Radix opens on pointerdown unless its own `disabled` prop is set, which it marks here.
+      expect(select).toHaveAttribute('data-disabled');
+    }
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Edit value' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reverse mark suspect' })).toBeDisabled();

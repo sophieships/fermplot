@@ -356,12 +356,17 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           <CardTitle>Data quality actions</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {/* A disabled fieldset disables every control inside it, Select triggers included. */}
+          {/* Radix Select opens on pointerdown regardless of a disabled fieldset, so the Selects
+              also take `disabled` themselves. */}
           <fieldset disabled={!canCurate} className="min-w-0 space-y-4">
             <div className="grid gap-3 lg:grid-cols-[160px_minmax(180px,1fr)_96px_96px_minmax(200px,1fr)_auto]">
               <div className="space-y-2">
                 <Label htmlFor="curation-action">Action</Label>
-                <Select value={mode} onValueChange={(value) => setMode(value as CurationMode)}>
+                <Select
+                  value={mode}
+                  onValueChange={(value) => setMode(value as CurationMode)}
+                  disabled={!canCurate}
+                >
                   <SelectTrigger id="curation-action" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -375,7 +380,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="curation-metric">Metric</Label>
-                <Select value={metricId} onValueChange={setMetricId}>
+                <Select value={metricId} onValueChange={setMetricId} disabled={!canCurate}>
                   <SelectTrigger id="curation-metric" className="w-full">
                     <SelectValue placeholder="Select metric" />
                   </SelectTrigger>
