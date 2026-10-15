@@ -45,6 +45,8 @@ import { countLabel } from '@/lib/count-label';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { CURATION_DENIED, runWriteErrorMessage } from '../lib/run-write';
+import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 const NO_ACTIONS: CurationAction[] = [];
 const NO_MEASUREMENTS: NormalizedMeasurement[] = [];
@@ -97,10 +99,16 @@ function actionLabel(actionType: string): string {
 interface ReverseActionDialogProps {
   action: CurationAction;
   disabled: boolean;
+  blockedReason: string | undefined;
   onReverse: (actionId: string, reason: string) => Promise<boolean>;
 }
 
-function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialogProps) {
+function ReverseActionDialog({
+  action,
+  disabled,
+  blockedReason,
+  onReverse,
+}: ReverseActionDialogProps) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
@@ -121,16 +129,18 @@ function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialo
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={disabled}
-          aria-label={`Reverse ${actionLabel(action.action_type)}`}
-        >
-          <IconRotate className="size-4" />
-        </Button>
-      </DialogTrigger>
+      <span title={blockedReason}>
+        <DialogTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={disabled || blockedReason !== undefined}
+            aria-label={`Reverse ${actionLabel(action.action_type)}`}
+          >
+            <IconRotate className="size-4" />
+          </Button>
+        </DialogTrigger>
+      </span>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Reverse curation action</DialogTitle>
@@ -178,7 +188,10 @@ function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialo
 }
 
 export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
-  const { scopeKey } = useCurrentUser();
+  const { principal, scopeKey } = useCurrentUser();
+  // Every curation write requires `require_workspace_scientist` (`endpoints/curation.py`).
+  const canCurate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
+  const writeBlockedReason = canCurate ? undefined : CURATION_DENIED;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -283,7 +296,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         result ? mutationRevision(result, runId) : undefined
       );
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      setError(runWriteErrorMessage(err, CURATION_DENIED));
     } finally {
       setSubmitting(false);
     }
@@ -315,7 +328,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setEditValue('');
       await finishMutation('Value edit applied.', mutationRevision(result, runId));
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      setError(runWriteErrorMessage(err, CURATION_DENIED));
     } finally {
       setSubmitting(false);
     }
@@ -329,7 +342,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       await finishMutation('Curation action reversed.', mutationRevision(result, runId));
       return true;
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      setError(runWriteErrorMessage(err, CURATION_DENIED));
       return false;
     } finally {
       setSubmitting(false);
@@ -343,136 +356,153 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           <CardTitle>Data quality actions</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-3 lg:grid-cols-[160px_minmax(180px,1fr)_96px_96px_minmax(200px,1fr)_auto]">
-            <div className="space-y-2">
-              <Label htmlFor="curation-action">Action</Label>
-              <Select value={mode} onValueChange={(value) => setMode(value as CurationMode)}>
-                <SelectTrigger id="curation-action" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="mark_suspect">Mark suspect</SelectItem>
-                  <SelectItem value="mark_invalid">Mark invalid</SelectItem>
-                  <SelectItem value="restore_quality">Restore quality</SelectItem>
-                  <SelectItem value="add_deviation_note">Deviation note</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="curation-metric">Metric</Label>
-              <Select value={metricId} onValueChange={setMetricId}>
-                <SelectTrigger id="curation-metric" className="w-full">
-                  <SelectValue placeholder="Select metric" />
-                </SelectTrigger>
-                <SelectContent>
-                  {metrics.map((metric) => (
-                    <SelectItem key={metric.id} value={metric.id}>
-                      {metric.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="curation-start-hours">From (h)</Label>
-              <Input
-                id="curation-start-hours"
-                type="number"
-                value={startHours}
-                onChange={(event) => setStartHours(event.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="curation-end-hours">To (h)</Label>
-              <Input
-                id="curation-end-hours"
-                type="number"
-                value={endHours}
-                onChange={(event) => setEndHours(event.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="curation-primary-text">
-                {mode === 'add_deviation_note' ? 'Note' : 'Reason'}
-              </Label>
-              <Input
-                id="curation-primary-text"
-                value={mode === 'add_deviation_note' ? note : reason}
-                onChange={(event) =>
-                  mode === 'add_deviation_note'
-                    ? setNote(event.target.value)
-                    : setReason(event.target.value)
-                }
-              />
-            </div>
-            <div className="flex items-end gap-2">
-              <Button onClick={submitSelectionAction} disabled={submitting}>
-                <IconDeviceFloppy className="mr-2 size-4" />
-                Apply
-              </Button>
-              <Dialog open={editOpen} onOpenChange={setEditOpen}>
-                <DialogTrigger asChild>
-                  <Button variant="outline" disabled={submitting || selected.length === 0}>
-                    <IconShieldExclamation className="mr-2 size-4" />
-                    Edit value
+          {/* Radix Select opens on pointerdown regardless of a disabled fieldset, so the Selects
+              also take `disabled` themselves. */}
+          <fieldset disabled={!canCurate} className="min-w-0 space-y-4">
+            <div className="grid gap-3 lg:grid-cols-[160px_minmax(180px,1fr)_96px_96px_minmax(200px,1fr)_auto]">
+              <div className="space-y-2">
+                <Label htmlFor="curation-action">Action</Label>
+                <Select
+                  value={mode}
+                  onValueChange={(value) => setMode(value as CurationMode)}
+                  disabled={!canCurate}
+                >
+                  <SelectTrigger id="curation-action" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="mark_suspect">Mark suspect</SelectItem>
+                    <SelectItem value="mark_invalid">Mark invalid</SelectItem>
+                    <SelectItem value="restore_quality">Restore quality</SelectItem>
+                    <SelectItem value="add_deviation_note">Deviation note</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="curation-metric">Metric</Label>
+                <Select value={metricId} onValueChange={setMetricId} disabled={!canCurate}>
+                  <SelectTrigger id="curation-metric" className="w-full">
+                    <SelectValue placeholder="Select metric" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {metrics.map((metric) => (
+                      <SelectItem key={metric.id} value={metric.id}>
+                        {metric.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="curation-start-hours">From (h)</Label>
+                <Input
+                  id="curation-start-hours"
+                  type="number"
+                  value={startHours}
+                  onChange={(event) => setStartHours(event.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="curation-end-hours">To (h)</Label>
+                <Input
+                  id="curation-end-hours"
+                  type="number"
+                  value={endHours}
+                  onChange={(event) => setEndHours(event.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="curation-primary-text">
+                  {mode === 'add_deviation_note' ? 'Note' : 'Reason'}
+                </Label>
+                <Input
+                  id="curation-primary-text"
+                  value={mode === 'add_deviation_note' ? note : reason}
+                  onChange={(event) =>
+                    mode === 'add_deviation_note'
+                      ? setNote(event.target.value)
+                      : setReason(event.target.value)
+                  }
+                />
+              </div>
+              <div className="flex items-end gap-2">
+                {/* title goes on the wrapper span: `disabled:pointer-events-none` suppresses
+                    hover on the button, so a title on the button itself never fires. */}
+                <span title={writeBlockedReason}>
+                  <Button onClick={submitSelectionAction} disabled={submitting}>
+                    <IconDeviceFloppy className="mr-2 size-4" />
+                    Apply
                   </Button>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>Confirm value edit</DialogTitle>
-                    <DialogDescription className="sr-only">
-                      Correct one curated measurement value.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="grid gap-3">
-                    <Label htmlFor="curation-edit-measurement">Measurement</Label>
-                    <Select value={editMeasurementId} onValueChange={setEditMeasurementId}>
-                      <SelectTrigger id="curation-edit-measurement" className="w-full">
-                        <SelectValue placeholder="Select measurement" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {selected.map((measurement) => (
-                          <SelectItem key={measurement.id} value={measurement.id}>
-                            {measurementLabel(measurement)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Label htmlFor="curation-edit-value">Numeric value</Label>
-                    <Input
-                      id="curation-edit-value"
-                      value={editValue}
-                      type="number"
-                      onChange={(event) => setEditValue(event.target.value)}
-                    />
-                    <Label htmlFor="curation-edit-reason">Reason</Label>
-                    <Input
-                      id="curation-edit-reason"
-                      value={editReason}
-                      onChange={(event) => setEditReason(event.target.value)}
-                    />
-                  </div>
-                  <DialogFooter>
-                    <Button variant="outline" onClick={() => setEditOpen(false)}>
-                      Cancel
-                    </Button>
-                    <Button onClick={submitEditValue} disabled={submitting}>
-                      Confirm edit
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
+                </span>
+                <Dialog open={editOpen} onOpenChange={setEditOpen}>
+                  <span title={writeBlockedReason}>
+                    <DialogTrigger asChild>
+                      <Button variant="outline" disabled={submitting || selected.length === 0}>
+                        <IconShieldExclamation className="mr-2 size-4" />
+                        Edit value
+                      </Button>
+                    </DialogTrigger>
+                  </span>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Confirm value edit</DialogTitle>
+                      <DialogDescription className="sr-only">
+                        Correct one curated measurement value.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-3">
+                      <Label htmlFor="curation-edit-measurement">Measurement</Label>
+                      <Select value={editMeasurementId} onValueChange={setEditMeasurementId}>
+                        <SelectTrigger id="curation-edit-measurement" className="w-full">
+                          <SelectValue placeholder="Select measurement" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {selected.map((measurement) => (
+                            <SelectItem key={measurement.id} value={measurement.id}>
+                              {measurementLabel(measurement)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Label htmlFor="curation-edit-value">Numeric value</Label>
+                      <Input
+                        id="curation-edit-value"
+                        value={editValue}
+                        type="number"
+                        onChange={(event) => setEditValue(event.target.value)}
+                      />
+                      <Label htmlFor="curation-edit-reason">Reason</Label>
+                      <Input
+                        id="curation-edit-reason"
+                        value={editReason}
+                        onChange={(event) => setEditReason(event.target.value)}
+                      />
+                    </div>
+                    <DialogFooter>
+                      <Button variant="outline" onClick={() => setEditOpen(false)}>
+                        Cancel
+                      </Button>
+                      <Button onClick={submitEditValue} disabled={submitting}>
+                        Confirm edit
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+              </div>
             </div>
-          </div>
-          {mode === 'add_deviation_note' && (
-            <div className="space-y-2">
-              <Label htmlFor="curation-deviation-reason">Reason</Label>
-              <Input
-                id="curation-deviation-reason"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </div>
+            {mode === 'add_deviation_note' && (
+              <div className="space-y-2">
+                <Label htmlFor="curation-deviation-reason">Reason</Label>
+                <Input
+                  id="curation-deviation-reason"
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </div>
+            )}
+          </fieldset>
+          {writeBlockedReason && (
+            <p className="text-sm text-muted-foreground">{writeBlockedReason}</p>
           )}
           {metricId ? (
             <p className="text-sm text-muted-foreground">
@@ -522,6 +552,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                         <ReverseActionDialog
                           action={action}
                           disabled={submitting}
+                          blockedReason={writeBlockedReason}
                           onReverse={reverseAction}
                         />
                       )}

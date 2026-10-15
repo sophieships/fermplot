@@ -4,9 +4,19 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APIError } from '@/lib/api/errors';
 import { CurationPanel } from '../curation-panel';
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
+const state = vi.hoisted(() => ({ workspaceRole: null as string | null }));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'principal:workspace',
+    principal: {
+      active_workspace: state.workspaceRole ? { role: state.workspaceRole } : null,
+    },
+  }),
+}));
 
 vi.mock('@/lib/api/endpoints/curation', () => ({
   curationAPI: {
@@ -64,6 +74,7 @@ const curationAction = {
 describe('CurationPanel reversal UX', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.workspaceRole = 'scientist';
     vi.mocked(curationAPI.listRunActions).mockResolvedValue({
       run_id: runId,
       total: 1,
@@ -191,5 +202,42 @@ describe('CurationPanel reversal UX', () => {
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
     expect(screen.getByText('mark suspect')).toBeInTheDocument();
     expect(screen.queryByText('No curation actions recorded for this run.')).not.toBeInTheDocument();
+  });
+
+  it('disables every curation write for a viewer and says which role it needs', async () => {
+    state.workspaceRole = 'viewer';
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    for (const name of ['Action', 'Metric']) {
+      const select = screen.getByRole('combobox', { name });
+      expect(select).toBeDisabled();
+      // Radix opens on pointerdown unless its own `disabled` prop is set, which it marks here.
+      expect(select).toHaveAttribute('data-disabled');
+    }
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit value' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reverse mark suspect' })).toBeDisabled();
+    const reason = 'Curating data quality needs the scientist role in this workspace.';
+    expect(screen.getAllByTitle(reason)).toHaveLength(3);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+  });
+
+  it('reports a refused curation write with the role it needs', async () => {
+    state.workspaceRole = null;
+    vi.mocked(curationAPI.markSuspect).mockRejectedValue(
+      new APIError(403, 'Forbidden', { detail: { code: 'workspace_permission_denied' } })
+    );
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
+    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
+    await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(
+      await screen.findByText('Curating data quality needs the scientist role in this workspace.')
+    ).toBeInTheDocument();
   });
 });
