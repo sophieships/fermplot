@@ -1650,6 +1650,7 @@ class DataSource(Base):
         interpretation_timezone: Declared IANA zone used for naive timestamps.
         timestamp_policy: Enumerated timestamp grammar and DST policy identifier.
         parser_version: Parser implementation identifier.
+        interpretation_options: Canonical JSON of a parser family's decoding options.
         interpretation_fingerprint: Database-generated hash of the interpretation.
         origin_provenance: Coded provenance when source time stays in a relative frame.
         source_name: Name/identifier of the source.
@@ -1668,6 +1669,11 @@ class DataSource(Base):
         CheckConstraint(
             "origin_provenance IS NULL OR origin_provenance = 'relative_frame'",
             name="chk_data_sources_origin_provenance",
+        ),
+        CheckConstraint(
+            "interpretation_options IS NULL "
+            "OR jsonb_typeof(interpretation_options::jsonb) = 'object'",
+            name="chk_data_sources_interpretation_options",
         ),
         Index(
             "ix_data_sources_run_checksum_interpretation",
@@ -1724,13 +1730,15 @@ class DataSource(Base):
         nullable=False,
         server_default=text("'fermplot_csv_v2'"),
     )
+    interpretation_options = Column(Text, nullable=True)
     interpretation_fingerprint = Column(
         String(64),
         Computed(
             "encode(digest("
             "source_kind || chr(31) || "
             "COALESCE(interpretation_timezone, '') || chr(31) || "
-            "timestamp_policy || chr(31) || parser_version, "
+            "timestamp_policy || chr(31) || parser_version || "
+            "COALESCE(chr(31) || interpretation_options, ''), "
             "'sha256'), 'hex')",
             persisted=True,
         ),
