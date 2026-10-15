@@ -103,6 +103,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "ambr_submicrosecond_collision": MALFORMED_INPUT,
     "ambr_timezone_invalid": MALFORMED_INPUT,
     "ambr_timezone_required": MALFORMED_INPUT,
+    "ambr_too_many_records": MALFORMED_INPUT,
     "ambr_value_invalid": MALFORMED_INPUT,
     "ambr_zip_invalid": MALFORMED_INPUT,
     "ambr_zip_member_duplicate": MALFORMED_INPUT,

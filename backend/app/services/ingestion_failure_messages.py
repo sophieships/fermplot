@@ -52,6 +52,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "ambr_timezone_required": (
             "The ambr250 station upload has no declared time zone."
         ),
+        "ambr_too_many_records": "The station import has more records than the limit.",
         "ambr_value_invalid": (
             "A history file has a value that is not a number, NaN, Infinity or empty."
         ),
