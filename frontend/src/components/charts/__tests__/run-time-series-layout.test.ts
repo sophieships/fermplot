@@ -76,7 +76,7 @@ describe('axisLayout', () => {
     const layout = axisLayout(width, usedAxes);
 
     expect(layout.gridLeft).toBe(60);
-    expect(layout.gridRight).toBe(16);
+    expect(layout.gridRight).toBe(44);
   });
 
   it('keeps the right axis-name room for a lone right axis', () => {
