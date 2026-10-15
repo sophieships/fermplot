@@ -392,7 +392,18 @@ export function buildRunTimeSeriesOption(
     },
     dataZoom: [
       { type: 'inside', start: 0, end: 100 },
-      ...(drawsZoomSlider ? [{ type: 'slider' as const, start: 0, end: 100 }] : []),
+      ...(drawsZoomSlider
+        ? [
+            {
+              type: 'slider' as const,
+              start: 0,
+              end: 100,
+              // The slider's end label sits right of the plot; with no right axis the margin
+              // cannot hold it, and the x axis already shows the window while dragging.
+              showDetail: multiAxis,
+            },
+          ]
+        : []),
     ],
     xAxis: {
       ...baseValueAxis(),

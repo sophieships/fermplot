@@ -184,9 +184,19 @@ describe('buildRunTimeSeriesOption grid', () => {
     };
     const four = optionFor(fourUnitRun, { width: 1200 }).grid as { left: number; right: number };
 
-    expect(single).toMatchObject({ left: 60, right: 44 });
+    expect(single).toMatchObject({ left: 60, right: 24 });
     expect(four.left).toBe(single.left);
     expect(four.right).toBeGreaterThan(single.right);
+  });
+
+  it('shows the slider end labels only when a right axis leaves room for them', () => {
+    const sliderOf = (option: ReturnType<typeof optionFor>) =>
+      (option.dataZoom as { type: string; showDetail?: boolean }[]).find(
+        (entry) => entry.type === 'slider'
+      );
+
+    expect(sliderOf(optionFor(singleUnitRun, { width: 358 }))?.showDetail).toBe(false);
+    expect(sliderOf(optionFor(fourUnitRun, { width: 1200 }))?.showDetail).toBe(true);
   });
 
   it('leaves room for the extra axes before the container is measured', () => {

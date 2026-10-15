@@ -45,9 +45,9 @@ export const MAX_MARKER_POINTS = 50;
 // axis names render off-canvas (y1 at x=-17, the outer right name past x=1200).
 export const AXIS_NAME_ROOM_PX = 60;
 
-// With no axis on the right the margin holds no axis name, only the zoom slider's end label
-// ("168.0" while hovered or dragged), which `containLabel` does not reserve.
-const RIGHT_EDGE_PX = 44;
+// With no axis on the right the margin holds no axis name, only the overhang of a centred
+// last x tick label, which `containLabel` does not reserve: half of `48.125` is about 19 px.
+const RIGHT_EDGE_PX = 24;
 
 export const MAX_TITLE_NAMES = 3;
 
