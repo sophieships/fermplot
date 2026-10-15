@@ -1,6 +1,7 @@
 'use client';
 
 import { IconX } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
 import { MetricPicker } from '@/features/runs/components/metric-picker';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import { formatUnitSymbol } from '@/lib/units';
@@ -12,6 +13,7 @@ interface MetricChipBarProps {
   onChange: (codes: string[]) => void;
   showSwatch?: boolean;
   pickerLabel?: string;
+  children?: ReactNode;
 }
 
 export function MetricChipBar({
@@ -21,6 +23,7 @@ export function MetricChipBar({
   onChange,
   showSwatch = true,
   pickerLabel,
+  children,
 }: MetricChipBarProps) {
   const selectedCodes = selected.map((metric) => metric.code);
 
@@ -57,6 +60,7 @@ export function MetricChipBar({
           </span>
         );
       })}
+      {children}
       <MetricPicker
         metrics={metrics}
         selected={selectedCodes}

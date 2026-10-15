@@ -1,6 +1,6 @@
 """Generation-pinned source-unit evidence shared by scientific reads and inventory."""
 
-from sqlalchemy import String, and_, case, cast, literal, null
+from sqlalchemy import String, and_, case, cast, func, literal, null
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.models.domain import (
@@ -90,6 +90,26 @@ def assay_ineligibility_reason(result, *, unit_fingerprints: dict[str, str]):
         (result.unit_id.is_(None), "reported_unit_missing"),
         (recorded | reviewed, null()),
         else_="unit_evidence_unreviewed",
+    )
+
+
+def run_assay_ineligibility_reason(result, metric, *, unit_fingerprints):
+    """Return the assay exclusion run reads report, naming a metric with no canonical unit.
+
+    Unit evidence recorded while the metric had no canonical unit never resolves, so the
+    missing canonical unit is the cause a scientist can act on.
+    """
+    unit_reason = assay_ineligibility_reason(result, unit_fingerprints=unit_fingerprints)
+    return case(
+        (result.acquisition_id.is_(None), "acquisition_unresolved"),
+        (
+            and_(
+                unit_reason == "unit_evidence_unreviewed",
+                func.coalesce(result.canonical_unit_id, metric.default_unit_id).is_(None),
+            ),
+            "canonical_unit_missing",
+        ),
+        else_=unit_reason,
     )
 
 

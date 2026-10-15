@@ -1117,3 +1117,111 @@ describe('DataTab y axis scale (#803)', () => {
     );
   });
 });
+
+describe('DataTab requested metric without a canonical unit (#1264)', () => {
+  const withheldOd600 = {
+    run_id: '00000000-0000-4000-8000-000000001264',
+    acquisition_id: '00000000-0000-4000-8000-000000000001',
+    measurement_type_id: '00000000-0000-4000-8000-000000000002',
+    variable_name: 'od_600',
+    unit_id: null,
+    unit: null,
+    ineligibility_reason: 'canonical_unit_missing',
+    count: 2,
+  };
+
+  beforeEach(() => {
+    navigation.search = 'metrics=ph,od_600';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          runData({ assay_results: [], assay_eligibility_exclusions: [withheldOd600] }, params)
+        ) as never
+    );
+  });
+
+  it('keeps the metric on the chip bar and says why its results are withheld', async () => {
+    renderTab();
+
+    const chip = await screen.findByTestId('unavailable-metric-chip');
+    expect(chip).toHaveTextContent('Optical Density (600nm)not plotted');
+    expect(screen.getByTestId('unavailable-metrics-notice')).toHaveTextContent(
+      'Optical Density (600nm) is not plotted: 2 assay results withheld because the metric has no canonical unit. A platform admin assigns canonical units through the reviewed canonical-unit plan; there is no in-app setting.'
+    );
+    expect(panelMetrics()).toEqual(['Acidity (pH)']);
+  });
+
+  it('says no plottable metric is selected when every requested metric is withheld', async () => {
+    navigation.search = 'metrics=od_600';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      () =>
+        Promise.resolve(
+          runData({
+            variables: [],
+            assay_results: [],
+            assay_eligibility_exclusions: [withheldOd600],
+          })
+        ) as never
+    );
+    renderTab();
+
+    await screen.findByTestId('unavailable-metric-chip');
+    expect(screen.getByTestId('no-metrics-empty-state')).toHaveTextContent(
+      'No plottable metrics selected'
+    );
+    expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
+  });
+
+  it('does not blame the catalogue for source observations stored without a canonical unit', async () => {
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          runData({ assay_results: [], eligibility_exclusions: [withheldOd600] }, params)
+        ) as never
+    );
+    renderTab();
+
+    expect(await screen.findByTestId('unavailable-metrics-notice')).toHaveTextContent(
+      'Optical Density (600nm) is not plotted: 2 results withheld; the notes below give each reason.'
+    );
+  });
+
+  it('keeps the withheld count on the selected-metric read', async () => {
+    renderTab();
+
+    await waitFor(() =>
+      expect(runsAPI.getData).toHaveBeenLastCalledWith(
+        RUN_ID,
+        expect.objectContaining({ metrics: ['ph', 'od_600'] }),
+        expect.anything()
+      )
+    );
+    expect(
+      await screen.findByText('2 assay observations withheld before quality filtering')
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the unavailable metric requested when another chip is removed', async () => {
+    renderTab();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Acidity (pH)' }));
+
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?metrics=od_600`)
+    );
+  });
+
+  it('drops the unavailable metric from the URL when its own chip is removed', async () => {
+    renderTab();
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Optical Density (600nm)' })
+    );
+
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?metrics=ph`)
+    );
+  });
+});

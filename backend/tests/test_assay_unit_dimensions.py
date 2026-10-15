@@ -307,3 +307,55 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
     assert len(assays) == 4
     assert sum(bool(row["ineligibility_reason"]) for row in assays) == 1
     assert json.loads(archive.read("manifest.json"))["assay_projection_count"] == 1
+
+
+@pytest.mark.integration
+def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env, client):
+    """OD600 has no canonical unit in the seeded catalogue, so its assays are withheld (#1264)."""
+    import csv
+    import io
+    import zipfile
+
+    run_id = create_run("assay-without-canonical-unit")
+    headers = {"X-Api-Key": ingest_env}
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 12},
+        headers=headers,
+    )
+    assert sample.status_code == 201, sample.text
+    for code, symbol, value in (
+        ("od_600", "1", 1.4),
+        ("od_600", "1", 2.9),
+        ("glucose", "mg/L", 0.5),
+    ):
+        written = client.post(
+            f"/api/samples/{sample.json()['id']}/assay-results",
+            json={"measurement_type_code": code, "unit_symbol": symbol, "value_numeric": value},
+            headers=headers,
+        )
+        assert written.status_code == 201, written.text
+
+    response = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1", "metrics": ["glucose", "od_600"]},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert [row["metric_code"] for row in data["assay_results"]] == ["glucose"]
+    # Each manual entry is its own acquisition, so the two results group separately.
+    exclusions = data["assay_eligibility_exclusions"]
+    assert [
+        (row["variable_name"], row["ineligibility_reason"], row["count"]) for row in exclusions
+    ] == [("od_600", "canonical_unit_missing", 1), ("od_600", "canonical_unit_missing", 1)]
+
+    exported = client.get(f"/api/runs/{run_id}/export?include=assays", headers=headers)
+    assert exported.status_code == 200, exported.text
+    archive = zipfile.ZipFile(io.BytesIO(exported.content))
+    rows = csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))
+    assert sorted((row["metric_code"], row["ineligibility_reason"]) for row in rows) == [
+        ("glucose", ""),
+        ("od_600", "canonical_unit_missing"),
+        ("od_600", "canonical_unit_missing"),
+    ]

@@ -23,6 +23,12 @@ import { DataTabControls } from '@/features/runs/components/data-tab-controls';
 import { DataTabSkeleton } from '@/features/runs/components/data-tab-skeleton';
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import {
+  UnavailableMetricChip,
+  UnavailableMetricsNotice,
+  unavailableMetrics,
+} from '@/features/runs/components/unavailable-metrics';
+import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
+import {
   MetricPanelGrid,
   type MetricPanelSpec,
 } from '@/features/runs/components/metric-panel-grid';
@@ -86,7 +92,7 @@ export function DataTab({
     [selection, showInvalidated, catalogFingerprint]
   );
   const {
-    data, availableVariables, availableExclusions, availableAssays,
+    data, availableVariables, availableExclusions, availableAssayExclusions, availableAssays,
     overlay, loading, refreshing, error, reload,
   } = useRunData(runId, dataRevision, read, onDataRevisionObserved);
   const ingestion = useActiveRunIngestion(runId, () => onDataRevisionObserved?.());
@@ -116,6 +122,18 @@ export function DataTab({
     ]);
   }, [availableVariables, availableAssays, overlay.results, data]);
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
+  const catalog = useMetricsCatalog();
+
+  const unavailable = useMemo(
+    () =>
+      unavailableMetrics(
+        (plot.metrics ?? []).filter((code) => !availableCodes.includes(code)),
+        new Map((catalog.data ?? []).map((metric) => [metric.code, metric.display_name])),
+        availableExclusions,
+        availableAssayExclusions
+      ),
+    [plot.metrics, availableCodes, catalog.data, availableExclusions, availableAssayExclusions]
+  );
 
   const requestedCodes = useMemo(() => {
     if (plot.metrics !== null) {
@@ -132,18 +150,20 @@ export function DataTab({
   );
 
   // After the initial all-metric read has found the run's metrics, every later read names
-  // only what the reader selected.
+  // only what the reader selected. Unplottable requested metrics stay in the read so its
+  // withheld counts still name them.
   useEffect(() => {
+    const readCodes = [...selectedCodes, ...unavailable.map((metric) => metric.code)];
     const nextMetrics =
-      selectedCodes.length > 0
-        ? ([selectedCodes[0], ...selectedCodes.slice(1)] as [string, ...string[]])
+      readCodes.length > 0
+        ? ([readCodes[0], ...readCodes.slice(1)] as [string, ...string[]])
         : undefined;
     setSelection((current) => {
       const currentKey = current.metrics?.join('\u0000') ?? '';
       const nextKey = nextMetrics?.join('\u0000') ?? '';
       return currentKey === nextKey ? current : { ...current, metrics: nextMetrics };
     });
-  }, [selectedCodes]);
+  }, [selectedCodes, unavailable]);
 
   // A wheel gesture emits dozens of linked-panel events: the last wins after a quiet period,
   // and changing the TanStack key aborts the in-flight read.
@@ -357,8 +377,24 @@ export function DataTab({
           metrics={metrics}
           selected={selectedMetrics}
           slotColor={slotColor}
-          onChange={plot.setMetrics}
-        />
+          onChange={(codes) =>
+            plot.setMetrics([
+              ...codes,
+              ...unavailable.map((metric) => metric.code).filter((code) => !codes.includes(code)),
+            ])
+          }
+        >
+          {unavailable.map((metric) => (
+            <UnavailableMetricChip
+              key={metric.code}
+              metric={metric}
+              onRemove={() =>
+                plot.setMetrics((plot.metrics ?? []).filter((code) => code !== metric.code))
+              }
+            />
+          ))}
+        </MetricChipBar>
+        <UnavailableMetricsNotice metrics={unavailable} />
 
         <DataTabControls
           preset={presetForSelection(selectedCodes, availableCodes)}
@@ -417,11 +453,11 @@ export function DataTab({
 
         {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
 
-        {selectedCodes.length === 0 && availableCodes.length > 0 ? (
+        {selectedCodes.length === 0 && (availableCodes.length > 0 || unavailable.length > 0) ? (
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
             icon={IconChartLine}
-            title="No metrics selected"
+            title={unavailable.length > 0 ? 'No plottable metrics selected' : 'No metrics selected'}
             data-testid="no-metrics-empty-state"
           />
         ) : domain === null && ingestion ? (

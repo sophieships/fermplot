@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import DateTime, String, cast, or_, and_, case, func, false, tuple_
+from sqlalchemy import DateTime, String, cast, or_, and_, func, false, tuple_
 from sqlalchemy.orm import Session, aliased
 
 from app.core.authorization import WORKSPACE_ROLE_LEVEL, scope_workspace_query
@@ -42,7 +42,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.retained_measurements import measurement_series_statement
-from app.services.scientific_eligibility import assay_ineligibility_reason
+from app.services.scientific_eligibility import run_assay_ineligibility_reason
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint, unit_evidence_fingerprints,
 )
@@ -680,11 +680,8 @@ def _assay_projection():
 def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     """Export each standalone assay once, retaining reported values beside admitted science."""
     catalog = scientific_catalog_fingerprint(db)
-    reason = case(
-        (AssayResult.acquisition_id.is_(None), "acquisition_unresolved"),
-        else_=assay_ineligibility_reason(
-            AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
-        ),
+    reason = run_assay_ineligibility_reason(
+        AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
     )
     canonical = aliased(Unit)
     target_unit = func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id)

@@ -9,7 +9,7 @@ from typing import Literal, Sequence
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, case, false, func, or_
+from sqlalchemy import and_, false, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
@@ -50,7 +50,7 @@ from app.services.run_data_revisions import RunDataRevision
 from app.services.scientific_catalog import (
     read_catalog_epoch, scientific_catalog_fingerprint, unit_evidence_fingerprints,
 )
-from app.services.scientific_eligibility import assay_ineligibility_reason
+from app.services.scientific_eligibility import run_assay_ineligibility_reason
 
 logger = logging.getLogger(__name__)
 
@@ -881,11 +881,8 @@ def read_run_companions(
 ) -> dict:
     """Read independent assay observations and chart annotations in the same snapshot."""
     samples = db.query(Sample).filter(Sample.run_id == run_id)
-    reason = case(
-        (AssayResult.acquisition_id.is_(None), "acquisition_unresolved"),
-        else_=assay_ineligibility_reason(
-            AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
-        ),
+    reason = run_assay_ineligibility_reason(
+        AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
     )
     projection = or_(
         AssayResult.measurement_id.isnot(None),
