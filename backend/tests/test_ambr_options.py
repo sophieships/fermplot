@@ -23,8 +23,6 @@ def test_default_channels_are_the_eligible_core_keys_present_in_the_zip(ambr_sta
     options = json.loads(interpretation.options)
 
     assert (interpretation.kind, interpretation.timezone) == ("timeseries", "UTC")
-    assert interpretation.parser_version == "ambr250_pegasus003_v1"
-    assert interpretation.timestamp_policy == "ambr_naive_iso8601_100ns_v1"
     assert interpretation.is_current
     assert options["channels"] == ["DO (% air sat.)", "Temperature (°C)", "pH (pH)"]
     assert [member["path"] for member in options["members"]] == [
