@@ -72,6 +72,7 @@ describe('analysis API client', () => {
       body: {
         run_id: runId,
         requested_quality_filter: ['good'],
+        computed_quality_filters: [['good']],
         current_lineage_hash: 'abc',
         metrics: [derivedMetricResponse],
         total: 1,

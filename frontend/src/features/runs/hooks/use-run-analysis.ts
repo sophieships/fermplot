@@ -10,12 +10,11 @@ import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { countLabel } from '@/lib/count-label';
-import { producesDerivedMetrics } from '../lib/analysis-kinds';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 // Query keys embed scopeKey so a workspace switch does not serve the previous workspace's rows.
 
-export const ANALYSIS_RUN_HISTORY_LIMIT = 20;
+export const ANALYSIS_RUN_PAGE_SIZE = 20;
 
 export const ANALYSIS_WRITE_DENIED = 'Running analysis needs the scientist role in this workspace.';
 
@@ -42,31 +41,53 @@ function firstWarningMessage(warnings: readonly AnalysisWarning[] | null | undef
 }
 
 // `limit` is part of the key: every row carries its whole `results` tree, so the overview
-// must not share the tab's 20-row query to render one line.
-export function useRunAnalysisRuns(runId: string, limit: number = ANALYSIS_RUN_HISTORY_LIMIT) {
+// must not share the tab's page to render one line. The previous page of the same run is
+// placeholder data so the pagination control does not unmount under the click that moved it.
+export function useRunAnalysisRuns(
+  runId: string,
+  limit: number = ANALYSIS_RUN_PAGE_SIZE,
+  offset: number = 0
+) {
   const { scopeKey } = useCurrentUser();
 
   return useQuery({
-    queryKey: ['analysis', scopeKey, runId, 'runs', { limit }],
-    queryFn: () => analysisAPI.list({ run_id: runId, limit }),
+    queryKey: ['analysis', scopeKey, runId, 'runs', { limit, offset }],
+    queryFn: () => analysisAPI.list({ run_id: runId, limit, offset }),
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === scopeKey && previousQuery.queryKey[2] === runId
+        ? previous
+        : undefined,
   });
 }
 
-export function useRunAnalysis(runId: string, quality: readonly Quality[] | null) {
-  const { principal, scopeKey } = useCurrentUser();
-  const queryClient = useQueryClient();
-  const analysisRuns = useRunAnalysisRuns(runId);
-  const latestCompleted = analysisRuns.data?.analysis_runs.find(
-    (run) => run.status === 'completed' && run.quality_filter?.length && producesDerivedMetrics(run)
-  );
-  const effectiveQuality = quality ?? latestCompleted?.quality_filter ?? DEFAULT_QUALITY_FILTER;
-  const qualityFilter = qualityParam(effectiveQuality);
-
-  const derivedMetrics = useQuery({
+function derivedMetricsQuery(scopeKey: string, runId: string, qualityFilter: string) {
+  return {
     queryKey: ['analysis', scopeKey, runId, 'derived', qualityFilter],
     queryFn: () => analysisAPI.derivedMetrics(runId, { quality: qualityFilter }),
-    enabled: quality !== null || !analysisRuns.isPending,
+  };
+}
+
+export function useRunAnalysis(
+  runId: string,
+  quality: readonly Quality[] | null,
+  historyOffset: number = 0
+) {
+  const { principal, scopeKey } = useCurrentUser();
+  const queryClient = useQueryClient();
+  const analysisRuns = useRunAnalysisRuns(runId, ANALYSIS_RUN_PAGE_SIZE, historyOffset);
+  const firstQuality = quality ?? DEFAULT_QUALITY_FILTER;
+  const firstRead = useQuery(derivedMetricsQuery(scopeKey, runId, qualityParam(firstQuality)));
+  // With no selection the tab opens on the filter the run's newest derived metrics were
+  // computed under, which the first read reports.
+  const newestComputed = quality === null ? firstRead.data?.computed_quality_filters[0] : undefined;
+  const effectiveQuality = newestComputed ?? firstQuality;
+  const qualityFilter = qualityParam(effectiveQuality);
+  const needsSecondRead = qualityFilter !== qualityParam(firstQuality);
+  const secondRead = useQuery({
+    ...derivedMetricsQuery(scopeKey, runId, qualityFilter),
+    enabled: needsSecondRead,
   });
+  const derivedMetrics = needsSecondRead ? secondRead : firstRead;
 
   const invalidateRunAnalysis = () => {
     // The whole run prefix: the quality selection can change between a write starting and
@@ -114,10 +135,9 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[] | null
     quality: effectiveQuality,
     metrics: derivedMetrics.data?.metrics ?? [],
     requestedQualityFilter: derivedMetrics.data?.requested_quality_filter,
+    computedQualityFilters: derivedMetrics.data?.computed_quality_filters ?? [],
     analysisRuns: analysisRuns.data?.analysis_runs ?? [],
-    historyHasMore: analysisRuns.data?.has_more ?? false,
     historyTotal: analysisRuns.data?.total,
-    historyLimit: ANALYSIS_RUN_HISTORY_LIMIT,
     // isPending, not isLoading: a paused (offline) query with no data reports isLoading false
     // and the tab would claim the run has no analysis.
     isMetricsLoading: derivedMetrics.isPending,

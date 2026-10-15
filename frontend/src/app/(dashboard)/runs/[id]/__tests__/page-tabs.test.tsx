@@ -95,6 +95,7 @@ describe('run detail tab addressing', () => {
     state.derivedMetrics.mockResolvedValue({
       run_id: runId,
       requested_quality_filter: ['good', 'suspect'],
+      computed_quality_filters: [],
       metrics: [],
       total: 0,
     });
@@ -289,6 +290,7 @@ describe('run detail overview corpus details', () => {
     state.derivedMetrics.mockResolvedValue({
       run_id: runId,
       requested_quality_filter: ['good', 'suspect'],
+      computed_quality_filters: [],
       metrics: [],
       total: 0,
     });
