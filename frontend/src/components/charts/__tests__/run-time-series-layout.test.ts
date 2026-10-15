@@ -20,14 +20,12 @@ const DOMAIN_CASES: [number | null, AxisId[], number, number][] = [
   [50, [1, 2, 3, 4], 0.58, 0.79],
   [100, [1, 2, 3, 4], 0.6, 0.8],
   [10000, [1, 2, 3, 4], 0.94, 0.97],
-  [600, [1], 1, 1],
   [600, [1, 2], 1, 1],
   [600, [2, 3], 0.82, 1],
   [600, [2, 4], 0.82, 0.82],
   [600, [1, 2, 3], 0.82, 1],
   [600, [1, 3, 4], 0.82, 0.82],
   [600, [2, 3, 4], 0.66, 0.82],
-  [null, [1], 1, 1],
   [null, [1, 2], 1, 1],
   [null, [2, 4], 1, 1],
   [null, [3, 4], 0.925, 0.925],
@@ -70,8 +68,19 @@ describe('axisLayout', () => {
     expect(layout.positions[4].position).toBe('right');
   });
 
-  it('falls back to the full width when no axis is in use', () => {
-    expect(axisLayout(1200, []).gridRight).toBe(AXIS_NAME_ROOM_PX);
+  it.each([
+    [358, [1] as AxisId[]],
+    [null, [1] as AxisId[]],
+    [1200, [] as AxisId[]],
+  ])('reserves no axis-name room on the right at %s px when nothing is drawn there', (width, usedAxes) => {
+    const layout = axisLayout(width, usedAxes);
+
+    expect(layout.gridLeft).toBe(60);
+    expect(layout.gridRight).toBe(16);
+  });
+
+  it('keeps the right axis-name room for a lone right axis', () => {
+    expect(axisLayout(358, [2]).gridRight).toBe(60);
   });
 
   it.each([40, 50, 100, 240, 1200])('keeps the grid margins inside a %ipx container', (width) => {

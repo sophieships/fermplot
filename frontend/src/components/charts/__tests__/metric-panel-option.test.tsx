@@ -368,7 +368,19 @@ describe('buildMetricPanelOption', () => {
     // as the suspect circle is separable only in the hover card and the table.
     expect(scatters[1].symbol).not.toBe(scatters[2].symbol);
     expect(scatters[1].itemStyle).toMatchObject({ color: 'transparent' });
+    // A ring smaller than the filled point would vanish into it when the two coincide.
     expect(scatters[1].symbolSize).toBeGreaterThan(Number(scatters[0].symbolSize));
+  });
+
+  it('draws a good assay point as large as Overlay does, 10 px across', () => {
+    const option = buildMetricPanelOption(
+      input({ assayPoints: [{ hours: 6, value: 7, quality: 'good' }] })
+    );
+    const [scatter] = seriesOf(option).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+
+    expect(Number(scatter.symbolSize)).toBeGreaterThanOrEqual(10);
   });
 
   it('draws an invalidated point on its own symbol, in the slot colour', () => {

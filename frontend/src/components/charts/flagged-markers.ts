@@ -11,6 +11,11 @@ export interface FlaggedPoint {
 
 export const FLAGGED_MARKER_RADIUS_PX = 3.2;
 
+export const ASSAY_GOOD_MARKER_PX = 10;
+// A flagged assay result can share its time and value with a good one; at the curve size its
+// ring would sit inside the good point's fill, which is the same colour.
+const ASSAY_FLAGGED_MARKER_PX = 14;
+
 /**
  * One marker per non-good quality. `bad` needs its own symbol, not only its own hover row:
  * the diagnostic view draws it beside `suspect` in the same slot colour
@@ -73,4 +78,17 @@ export function flaggedPointSeries(
       ),
     ];
   });
+}
+
+/** `flaggedPointSeries` for assay results, ringed outside the larger good assay point. */
+export function flaggedAssaySeries(
+  name: string,
+  points: readonly FlaggedPoint[],
+  color: string,
+  seriesId: string = name
+): FlaggedMarkerSeries[] {
+  return flaggedPointSeries(name, points, color, seriesId).map((entry) => ({
+    ...entry,
+    symbolSize: ASSAY_FLAGGED_MARKER_PX,
+  }));
 }

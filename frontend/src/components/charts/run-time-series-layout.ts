@@ -45,6 +45,10 @@ export const MAX_MARKER_POINTS = 50;
 // axis names render off-canvas (y1 at x=-17, the outer right name past x=1200).
 export const AXIS_NAME_ROOM_PX = 60;
 
+// With no axis on the right the margin holds no axis name; the last x tick label is
+// right-aligned to the plot edge, so the margin only spaces the plot from the canvas edge.
+const RIGHT_EDGE_PX = 16;
+
 export const MAX_TITLE_NAMES = 3;
 
 /**
@@ -139,7 +143,7 @@ export function axisLayout(width: number | null, usedAxes: readonly AxisId[]): A
 
   return {
     gridLeft: room,
-    gridRight: gutter + room,
+    gridRight: usedAxes.some((id) => id !== 1) ? gutter + room : RIGHT_EDGE_PX,
     positions: {
       1: { position: 'left', offset: 0 },
       2: { position: 'right', offset: 0 },

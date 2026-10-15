@@ -7,9 +7,11 @@ import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import {
+  ASSAY_GOOD_MARKER_PX,
   FLAGGED_MARKER_SERIES_ID,
   type FlaggedMarkerSeries,
   type FlaggedPoint,
+  flaggedAssaySeries,
   flaggedPointSeries,
 } from './flagged-markers';
 import type { YAxisScale } from './metric-panel-option';
@@ -156,13 +158,13 @@ export function buildRunAssayScatterSeries(
         name,
         type: 'scatter',
         data: good,
-        symbolSize: 10,
+        symbolSize: ASSAY_GOOD_MARKER_PX,
         yAxisIndex: axisIndex,
         itemStyle: { color },
         emphasis: { focus: 'series' },
       });
     series.push(
-      ...flaggedPointSeries(name, flagged, color, group.key).map((entry) => ({
+      ...flaggedAssaySeries(name, flagged, color, group.key).map((entry) => ({
         ...entry,
         yAxisIndex: axisIndex,
         tooltip: { show: true },
