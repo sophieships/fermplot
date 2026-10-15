@@ -294,11 +294,15 @@ def list_metrics(
         )
 
     total = query.count()
-    items = query.order_by(MeasurementType.name).offset(offset).limit(limit).all()
+    items = (
+        query.order_by(MeasurementType.name, MeasurementType.id).offset(offset).limit(limit).all()
+    )
 
     return MetricListResponse(
         metrics=[MetricListItem.model_validate(item) for item in items],
         total=total,
+        limit=limit,
+        offset=offset,
     )
 
 
