@@ -60,7 +60,7 @@ export const PANEL_CHART_HEIGHT_PX = PANEL_TOP_PX + PANEL_PLOT_HEIGHT_PX + PANEL
 
 const PHASE_BAND_ALPHA = 0.04;
 
-const ASSAY_GOOD_RADIUS_PX = 4;
+const ASSAY_GOOD_RADIUS_PX = 5;
 
 /** X axis label mode; the domain is elapsed hours either way. */
 export type RunTimeAxisMode = 'relative' | 'clock';

@@ -370,7 +370,7 @@ describe('buildMetricPanelOption', () => {
     expect(scatters[1].itemStyle).toMatchObject({ color: 'transparent' });
   });
 
-  it('draws a good assay point at least 8 px across, so an assay-only panel reads at a glance', () => {
+  it('draws a good assay point as large as Overlay does, 10 px across', () => {
     const option = buildMetricPanelOption(
       input({ assayPoints: [{ hours: 6, value: 7, quality: 'good' }] })
     );
@@ -378,7 +378,7 @@ describe('buildMetricPanelOption', () => {
       (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
     );
 
-    expect(Number(scatter.symbolSize)).toBeGreaterThanOrEqual(8);
+    expect(Number(scatter.symbolSize)).toBeGreaterThanOrEqual(10);
   });
 
   it('draws an invalidated point on its own symbol, in the slot colour', () => {
