@@ -195,7 +195,7 @@ def test_direct_children_cannot_cross_recorded_lineage(observations, attack):
     if attack == "raw_channel":
         candidate = MeasurementRaw(
             id=uuid4(), job_id=rows["jobs"][0].id, data_source_id=source.id,
-            row_index=1, column_name="Probe", time_hours=1, **identity,
+            row_index=1, column_name="Probe", time_hours=1, value_numeric=2, **identity,
         )
     elif attack == "normalized_stream":
         db.delete(rows["curated"][0])

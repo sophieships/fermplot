@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.models.domain import AssayResult, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Sample, Unit, Workspace
 from app.services.acquisitions import create_manual_acquisition
@@ -44,7 +44,8 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                 fingerprint = global_digest if ordinal % 2 == 0 else "old-catalogue"
                 if ordinal < 2:
                     row.measurement_metadata = {"note": "preserved"}
-                    normalized = db.get(MeasurementNormalized, row.normalized_measurement_id)
+                    normalized = db.get(MeasurementNormalized, row.normalized_measurement_id,
+                                        options=[defer(MeasurementNormalized.value_condition)])
                     record_normalization_unit_evidence(
                         normalized, MetricMapping(id=uuid4(), is_confirmed=True), metric,
                         catalogue_fingerprint=fingerprint,
