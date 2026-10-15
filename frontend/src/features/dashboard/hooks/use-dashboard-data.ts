@@ -77,7 +77,7 @@ export function useDashboardExperiments() {
 
   const active = useQuery({
     queryKey: ['dashboard', scopeKey, 'experiments', 'active'],
-    queryFn: () => experimentsAPI.list({ status: 'active', limit: DASHBOARD_LIST_LIMIT }),
+    queryFn: () => experimentsAPI.list({ status: ['active'], limit: DASHBOARD_LIST_LIMIT }),
   });
   const others = useQuery({
     queryKey: ['dashboard', scopeKey, 'experiments', 'others'],

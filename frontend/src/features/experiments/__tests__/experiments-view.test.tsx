@@ -68,7 +68,7 @@ function serveExperiments(all: readonly Experiment[]) {
     const search = params?.search?.toLowerCase();
     const matching = all.filter(
       (item) =>
-        (!params?.status || item.status === params.status) &&
+        (!params?.status || params.status.includes(item.status)) &&
         (!search ||
           item.name.toLowerCase().includes(search) ||
           (item.description?.toLowerCase().includes(search) ?? false))
@@ -175,7 +175,7 @@ describe('Experiment library', () => {
       expect(lastListParams()).toEqual({
         limit: 50,
         offset: 0,
-        status: 'archived',
+        status: ['archived'],
       })
     );
     expect(navigation.replace).toHaveBeenLastCalledWith('/experiments?status=archived');
@@ -262,7 +262,7 @@ describe('Experiment library', () => {
       limit: 50,
       offset: 0,
       search: 'zzz',
-      status: 'archived',
+      status: ['archived'],
     });
     expect(screen.getByText('experiments match these filters')).toBeInTheDocument();
 
