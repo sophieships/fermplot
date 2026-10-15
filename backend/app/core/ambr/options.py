@@ -220,7 +220,7 @@ def plan_station(
         members.append(
             {
                 "path": path,
-                "sha256": _sha256(package.read(path)),
+                "sha256": package.sha256(path),
                 "variable_key": key,
                 "name": definition.name,
                 "units": definition.units,

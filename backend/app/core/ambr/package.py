@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import zipfile
 import zlib
+from collections.abc import Iterator
 from dataclasses import dataclass
 from os import PathLike
 from types import TracebackType
@@ -194,9 +196,23 @@ class StationPackage:
                 pass ``MAX_EXPANDED_BYTES``, ``ambr_zip_invalid`` for a corrupt member or
                 one whose content differs from its declared size.
         """
+        return b"".join(self._chunks(path))
+
+    def sha256(self, path: str) -> str:
+        """Return a member's SHA-256 hex digest, hashed chunk by chunk within the same bound.
+
+        Raises:
+            AmbrRefusal: ``ambr_zip_too_large`` past ``MAX_EXPANDED_BYTES``,
+                ``ambr_zip_invalid`` for a corrupt member.
+        """
+        digest = hashlib.sha256()
+        for chunk in self._chunks(path):
+            digest.update(chunk)
+        return digest.hexdigest()
+
+    def _chunks(self, path: str) -> Iterator[bytes]:
         info = self._infos[path]
         others = sum(size for name, size in self._full_reads.items() if name != path)
-        chunks: list[bytes] = []
         size = 0
         try:
             with self._archive.open(info) as stream:
@@ -209,10 +225,9 @@ class StationPackage:
                             f"{MAX_EXPANDED_BYTES} bytes",
                             {"member": echo(path), "limit": MAX_EXPANDED_BYTES},
                         )
-                    chunks.append(chunk)
+                    yield chunk
         except (zipfile.BadZipFile, zlib.error, NotImplementedError) as exc:
             raise _invalid_zip(
                 f"ZIP member {echo(path)!r} cannot be read: {echo(str(exc))}", member=echo(path)
             ) from exc
         self._full_reads[path] = size
-        return b"".join(chunks)
