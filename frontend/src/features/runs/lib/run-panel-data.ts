@@ -12,6 +12,7 @@ import type {
   MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
 } from '@/components/charts/metric-panel-option';
+import { pluralize } from '@/lib/count-label';
 import { numericExtent } from '@/lib/numeric-extent';
 import { gapAwareSeries, type GapAwareSeries } from '@/lib/chart-rules';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
@@ -74,14 +75,14 @@ export function variableChartSeries(variable: RunDataVariable): GapAwareSeries {
 
 export function panelFootnote(variable: RunDataVariable | undefined, assayCount: number): string {
   if (!variable || variable.times.length === 0) {
-    return `showing ${assayCount.toLocaleString()} assay points · offline, no downsampling`;
+    return `showing ${assayCount.toLocaleString()} assay ${pluralize(assayCount, 'point')} · offline, no downsampling`;
   }
   const shown = variable.times.length;
   if (variable.downsampled) {
     const original = variable.original_point_count ?? shown;
     return `showing ${shown.toLocaleString()} of ${original.toLocaleString()} points · extrema preserved`;
   }
-  return `showing ${shown.toLocaleString()} points`;
+  return `showing ${shown.toLocaleString()} ${pluralize(shown, 'point')}`;
 }
 
 export function formatHourRange([from, to]: readonly [number, number]): string {
@@ -194,7 +195,7 @@ export function buildRunMetricPanels(
         assayPoints: series.points,
         flaggedPoints: [],
         toleranceHours: 0,
-        footnote: `${series.points.length.toLocaleString()} independent assay observations · no downsampling`,
+        footnote: `${series.points.length.toLocaleString()} independent assay ${pluralize(series.points.length, 'observation')} · no downsampling`,
       });
     }
     const suffixes = acquisitionNameSuffixes(panels);

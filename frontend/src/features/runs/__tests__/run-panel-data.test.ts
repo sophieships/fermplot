@@ -104,6 +104,13 @@ describe('panelFootnote', () => {
   it('says an offline metric was never a curve', () => {
     expect(panelFootnote(undefined, 14)).toBe('showing 14 assay points · offline, no downsampling');
   });
+
+  it('names a single point in the singular', () => {
+    expect(panelFootnote(variable({ times: [6], values: [7], qualities: ['good'] }), 0)).toBe(
+      'showing 1 point'
+    );
+    expect(panelFootnote(undefined, 1)).toBe('showing 1 assay point · offline, no downsampling');
+  });
 });
 
 describe('variableChartSeries', () => {
@@ -179,6 +186,21 @@ describe('assaySeriesForSnapshot', () => {
     const overlay = assaySeriesForSnapshot([result(), result({ id: 'result-2' })], [sample]);
     expect(overlay.series).toHaveLength(1);
     expect(overlay.series[0].points).toHaveLength(2);
+  });
+
+  it('counts the observations of an assay-only panel in its footnote', () => {
+    const footnotes = (results: AssayResultRead[]) =>
+      buildRunMetricPanels(
+        response({ variables: [] }),
+        ['od_600'],
+        assaySeriesForSnapshot(results, [sample]),
+        1000
+      ).map((panel) => panel.footnote);
+
+    expect(footnotes([result()])).toEqual(['1 independent assay observation · no downsampling']);
+    expect(footnotes([result(), result({ id: 'result-2' })])).toEqual([
+      '2 independent assay observations · no downsampling',
+    ]);
   });
 
   it('counts unresolved, unconvertible, nonnumeric and untimed observations separately', () => {
