@@ -1,11 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The live instance: its zoom as ECharts reports it, and the actions the panel dispatches.
 const instance = vi.hoisted(() => ({
   zoom: { start: 0, end: 100 },
   dispatched: [] as unknown[],
+  events: {} as Record<string, (event: unknown) => void>,
 }));
 
 // Mocked: happy-dom cannot paint a canvas, and these tests read the panel chrome and the
@@ -13,17 +14,21 @@ const instance = vi.hoisted(() => ({
 vi.mock('echarts-for-react/lib/core', async () => {
   const { forwardRef, useImperativeHandle } = await import('react');
   return {
-    default: forwardRef(function Chart(_props, ref) {
+    default: forwardRef(function Chart(
+      { onEvents }: { onEvents: Record<string, (event: unknown) => void> },
+      ref
+    ) {
+      instance.events = onEvents;
       useImperativeHandle(ref, () => ({
         getEchartsInstance: () => ({
           isDisposed: () => false,
           getOption: () => ({ dataZoom: [instance.zoom] }),
           setOption: () => undefined,
           dispatchAction: (action: unknown) => instance.dispatched.push(action),
-          // 10 px an hour across a 120 px plot grid.
-          containPixel: (_finder: unknown, [x]: number[]) => x >= 0 && x <= 120,
-          convertFromPixel: (_finder: unknown, x: number) => x / 10,
-          convertToPixel: (_finder: unknown, hours: number) => hours * 10,
+          // 10 px an hour across a 120 px grid from the 54 px y gutter (182 px plot, below).
+          containPixel: (_finder: unknown, [x]: number[]) => x >= 54 && x <= 174,
+          convertFromPixel: (_finder: unknown, x: number) => (x - 54) / 10,
+          convertToPixel: (_finder: unknown, hours: number) => hours * 10 + 54,
         }),
       }));
       return <div data-testid="metric-panel-chart" />;
@@ -208,16 +213,55 @@ describe('MetricPanel shared cursor (#587, #1267)', () => {
     return screen.getByRole('img', { name: 'OD600 against elapsed hours' });
   }
 
+  let plotBox: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    plotBox = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 182, height: 200 })
+    );
+  });
+
+  afterEach(() => {
+    plotBox.mockRestore();
+  });
+
   it('reports the plotted time nearest the pointer and clears it on leaving', () => {
     const onCursorChange = vi.fn();
     renderPanel({ onCursorChange });
 
-    fireEvent.pointerMove(plot(), { clientX: 20, clientY: 40 });
-    fireEvent.pointerMove(plot(), { clientX: 200, clientY: 40 });
-    fireEvent.pointerMove(plot(), { clientX: 110, clientY: 40 });
+    fireEvent.pointerMove(plot(), { clientX: 74, clientY: 40 });
+    fireEvent.pointerMove(plot(), { clientX: 30, clientY: 40 });
+    fireEvent.pointerMove(plot(), { clientX: 164, clientY: 40 });
     fireEvent.pointerLeave(plot());
 
     expect(onCursorChange.mock.calls).toEqual([[0], [null], [12], [null]]);
+  });
+
+  it('snaps only to readings inside the zoomed window', () => {
+    const onCursorChange = vi.fn();
+    renderPanel({
+      onCursorChange,
+      chart: chart({
+        points: [
+          [-10, 0.2],
+          [7, 0.9],
+        ],
+      }),
+    });
+
+    fireEvent.pointerMove(plot(), { clientX: 56, clientY: 40 });
+
+    expect(onCursorChange.mock.calls).toEqual([[7]]);
+  });
+
+  it('clears the cursor when the window zooms under it', () => {
+    const onCursorChange = vi.fn();
+    renderPanel({ onCursorChange });
+
+    fireEvent.pointerMove(plot(), { clientX: 164, clientY: 40 });
+    act(() => instance.events.datazoom({ start: 25, end: 75 }));
+
+    expect(onCursorChange.mock.calls).toEqual([[12], [null]]);
   });
 
   it('draws the group’s cursor time, whichever panel the pointer is over', () => {
@@ -226,7 +270,7 @@ describe('MetricPanel shared cursor (#587, #1267)', () => {
 
     expect(instance.dispatched.at(-1)).toMatchObject({
       type: 'updateAxisPointer',
-      x: 240,
+      x: 294,
       axesInfo: [{ axisDim: 'x', axisIndex: 0, value: 24 }],
     });
 

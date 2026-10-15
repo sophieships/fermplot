@@ -166,12 +166,21 @@ export function metricPanelSeriesInputs(
   ];
 }
 
-/** The time of the panel's plotted observation nearest `hours`; `hours` when it plots none. */
-export function nearestPlottedHours(input: MetricPanelSeriesSource, hours: number): number {
-  const times = metricPanelSeriesInputs(input).flatMap((entry) => [
-    ...entry.points.filter(([, value]) => value !== null).map(([at]) => at),
-    ...(entry.assayPoints ?? []).map((point) => point.hours),
-  ]);
+/**
+ * The time of the panel's plotted observation nearest `hours` within the visible `window`;
+ * `hours` when the window holds none.
+ */
+export function nearestPlottedHours(
+  input: MetricPanelSeriesSource,
+  hours: number,
+  window: readonly [number, number]
+): number {
+  const times = metricPanelSeriesInputs(input)
+    .flatMap((entry) => [
+      ...entry.points.filter(([, value]) => value !== null).map(([at]) => at),
+      ...(entry.assayPoints ?? []).map((point) => point.hours),
+    ])
+    .filter((at) => at >= window[0] && at <= window[1]);
   return nearestTemporalObservation(times, hours, 0, (at) => at).observationHours ?? hours;
 }
 

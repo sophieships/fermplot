@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 
 const instances = vi.hoisted(() => ({ dispatched: [] as unknown[][] }));
 
 // The real panels, with ECharts replaced: happy-dom cannot paint a canvas. Each instance
-// maps 10 px to an hour across a 120 px plot grid and records the actions it is sent.
+// maps 10 px to an hour across a 120 px grid from the 54 px y gutter of a 182 px plot, and
+// records the actions it is sent.
 vi.mock('echarts-for-react/lib/core', async () => {
   const { forwardRef, useImperativeHandle, useState } = await import('react');
   return {
@@ -21,9 +22,9 @@ vi.mock('echarts-for-react/lib/core', async () => {
           getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] }),
           setOption: () => undefined,
           dispatchAction: (action: unknown) => dispatched.push(action),
-          containPixel: (_finder: unknown, [x]: number[]) => x >= 0 && x <= 120,
-          convertFromPixel: (_finder: unknown, x: number) => x / 10,
-          convertToPixel: (_finder: unknown, hours: number) => hours * 10,
+          containPixel: (_finder: unknown, [x]: number[]) => x >= 54 && x <= 174,
+          convertFromPixel: (_finder: unknown, x: number) => (x - 54) / 10,
+          convertToPixel: (_finder: unknown, hours: number) => hours * 10 + 54,
         }),
       }));
       return <div />;
@@ -54,8 +55,17 @@ function panel(name: string, overrides: Partial<MetricPanelSpec>): MetricPanelSp
   };
 }
 
+let plotBox: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
   instances.dispatched = [];
+  plotBox = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 0, width: 182, height: 200 })
+  );
+});
+
+afterEach(() => {
+  plotBox.mockRestore();
 });
 
 function renderGridAndHoverGlucose() {
@@ -85,8 +95,8 @@ function renderGridAndHoverGlucose() {
   );
   const plot = screen.getByRole('img', { name: 'Glucose against elapsed hours' });
 
-  fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 60, clientY: 40 });
-  fireEvent.pointerMove(plot, { clientX: 60, clientY: 40 });
+  fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 114, clientY: 40 });
+  fireEvent.pointerMove(plot, { clientX: 114, clientY: 40 });
   return plot;
 }
 
@@ -135,8 +145,8 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
     );
     const plot = screen.getByRole('img', { name: 'pH against elapsed hours' });
 
-    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 80, clientY: 40 });
-    fireEvent.pointerMove(plot, { clientX: 80, clientY: 40 });
+    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 134, clientY: 40 });
+    fireEvent.pointerMove(plot, { clientX: 134, clientY: 40 });
 
     const card = screen.getByTestId('metric-hover-card');
     expect(card).toHaveTextContent('6.0 h');

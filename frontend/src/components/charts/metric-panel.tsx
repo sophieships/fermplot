@@ -28,6 +28,7 @@ import { useChartTheme } from '@/lib/chart-theme';
 import { formatUnitSymbol } from '@/lib/units';
 import { pluralize } from '@/lib/count-label';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
+import { PANEL_RIGHT_PX, PANEL_Y_GUTTER_PX } from './event-label-placement';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
@@ -217,8 +218,11 @@ export function MetricPanel({
   domainRef.current = chart.xDomain;
   const events = useMemo(
     () => ({
-      datazoom: (event: DataZoomEvent) =>
-        zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
+      // The pointer's time changed under it; the next pointer move sets a new one.
+      datazoom: (event: DataZoomEvent) => {
+        cursorRef.current?.(null);
+        zoomRef.current?.(dataZoomWindow(event, domainRef.current));
+      },
     }),
     []
   );
@@ -229,9 +233,12 @@ export function MetricPanel({
       if (!instance) return;
       const box = event.currentTarget.getBoundingClientRect();
       const point = [event.clientX - box.left, event.clientY - box.top];
-      const hours = Number(instance.convertFromPixel({ xAxisIndex: 0 }, point[0]));
+      const hoursAt = (x: number) => Number(instance.convertFromPixel({ xAxisIndex: 0 }, x));
+      const visible = [hoursAt(PANEL_Y_GUTTER_PX), hoursAt(box.width - PANEL_RIGHT_PX)] as const;
       cursorRef.current?.(
-        instance.containPixel({ gridIndex: 0 }, point) ? nearestPlottedHours(chart, hours) : null
+        instance.containPixel({ gridIndex: 0 }, point)
+          ? nearestPlottedHours(chart, hoursAt(point[0]), visible)
+          : null
       );
     },
     [chart]
@@ -339,7 +346,8 @@ export function MetricPanel({
           role="img"
           aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}
           style={{ height: PANEL_CHART_HEIGHT_PX }}
-          onPointerMove={trackCursor}
+          // Capture: ECharts' pan handler stops the move event at the canvas while dragging.
+          onPointerMoveCapture={trackCursor}
           onPointerLeave={() => cursorRef.current?.(null)}
         >
           <ReactEChartsCore

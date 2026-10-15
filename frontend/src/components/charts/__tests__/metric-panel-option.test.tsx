@@ -725,13 +725,27 @@ describe('nearestPlottedHours (#1267)', () => {
       assayPoints: [{ hours: 13, value: 6.95, quality: 'good' }],
     });
 
-    expect([9, 11, 17, 40].map((hours) => nearestPlottedHours(panel, hours))).toEqual([
+    expect([9, 11, 17, 40].map((hours) => nearestPlottedHours(panel, hours, [0, 48]))).toEqual([
       13, 13, 20, 20,
     ]);
   });
 
+  it('ignores readings outside the visible window', () => {
+    const panel = input({
+      points: [
+        [0, 7],
+        [10, 6.9],
+        [20, 6.8],
+        [30, 6.7],
+      ],
+    });
+
+    expect(nearestPlottedHours(panel, 12.5, [12, 24])).toBe(20);
+    expect(nearestPlottedHours(panel, 25, [24, 26])).toBe(25);
+  });
+
   it('keeps the pointer time on a panel that plots nothing', () => {
-    expect(nearestPlottedHours(input({ points: [] }), 7.25)).toBe(7.25);
+    expect(nearestPlottedHours(input({ points: [] }), 7.25, [0, 48])).toBe(7.25);
   });
 });
 
