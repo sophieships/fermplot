@@ -455,6 +455,45 @@ describe('AnalysisTab', () => {
     expect(within(history).getByText('Study response: Last observation')).toBeInTheDocument();
   });
 
+  it('offers the first page when a later history page fails', async () => {
+    const firstPage = Array.from({ length: 20 }, (_, index) =>
+      analysisRun({ id: `analysis-${index + 1}` })
+    );
+    listRuns.mockImplementation(async (params) => {
+      if (params?.offset === 20) throw new APIError(500, 'Server Error');
+      return { ...runsResponse(firstPage), total: 21, has_more: true };
+    });
+    renderTab();
+
+    const pages = await screen.findByRole('navigation', { name: 'Analysis run pages' });
+    await userEvent.click(within(pages).getByRole('button', { name: 'Next' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to the first page' }));
+
+    expect(
+      await within(await screen.findByRole('navigation', { name: 'Analysis run pages' })).findByText('Page 1 of 2')
+    ).toBeInTheDocument();
+  });
+
+  it('re-reads the newest computed filter on retry after the second read failed', async () => {
+    let computed: [['good']] | [['bad'], ['good']] = [['good']];
+    let failSecond = true;
+    listDerived.mockImplementation(async (_id, params) => {
+      if (params?.quality === 'good,suspect') return derivedResponse([], ['good', 'suspect'], computed);
+      if (params?.quality === 'good' && failSecond) throw new APIError(500, 'Server Error');
+      const requested = params?.quality === 'bad' ? (['bad'] as const) : (['good'] as const);
+      return derivedResponse([metric({ id: `metric-${requested[0]}` })], [...requested], computed);
+    });
+    renderTab();
+
+    await screen.findByText('Derived metrics could not load.');
+    computed = [['bad'], ['good']];
+    failSecond = false;
+    await userEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]);
+
+    expect(await screen.findByTestId('analysis-metric-metric-bad')).toBeInTheDocument();
+    expect(screen.getByText('Requested quality: bad.')).toBeInTheDocument();
+  });
+
   it('pages the analysis history by offset', async () => {
     const firstPage = Array.from({ length: 20 }, (_, index) =>
       analysisRun({ id: `analysis-${index + 1}`, analysis_type: 'scientific_scalar', method_version: 'max:v1' })

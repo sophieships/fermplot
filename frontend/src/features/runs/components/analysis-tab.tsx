@@ -250,7 +250,16 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
 
   let historyBody: React.ReactNode;
   if (historyError) {
-    historyBody = errorBody('Analysis runs', historyError);
+    historyBody = (
+      <div className="space-y-3">
+        {errorBody('Analysis runs', historyError)}
+        {historyOffset > 0 && (
+          <Button variant="outline" size="sm" onClick={() => setHistoryPage(null)}>
+            Back to the first page
+          </Button>
+        )}
+      </div>
+    );
   } else if (isHistoryLoading) {
     historyBody = <Skeleton className="h-9 w-full" />;
   } else if (analysisRuns.length === 0) {

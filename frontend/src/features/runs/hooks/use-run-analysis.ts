@@ -145,7 +145,9 @@ export function useRunAnalysis(
     isHistoryLoading: analysisRuns.isPending,
     historyError: analysisRuns.isError ? analysisRuns.error : null,
     refetch: () => {
-      void Promise.all([derivedMetrics.refetch(), analysisRuns.refetch()]);
+      // The first read decides which filter the second asks for, so a retry re-reads both.
+      const reads = needsSecondRead ? [firstRead, secondRead] : [firstRead];
+      void Promise.all([...reads.map((read) => read.refetch()), analysisRuns.refetch()]);
     },
     // The active workspace's role, not principal.roles: that is what
     // require_workspace_scientist compares against.
