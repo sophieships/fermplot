@@ -16,13 +16,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TablePagination } from '@/components/table-pagination';
 import {
   ANALYSIS_READ_DENIED,
+  ANALYSIS_RUN_PAGE_SIZE,
   ANALYSIS_WRITE_DENIED,
   analysisErrorMessage,
   useRunAnalysis,
 } from '@/features/runs/hooks/use-run-analysis';
-import { analysisRunLabel, producesDerivedMetrics } from '@/features/runs/lib/analysis-kinds';
+import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
 import type { AnalysisWarning, DerivedMetricRead } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { countLabel } from '@/lib/count-label';
@@ -110,21 +112,12 @@ function WarningDisclosure({
   );
 }
 
-// `latest_for_run` drops metrics whose computed filter differs from the request, so an
-// empty table is not proof that a run has no analysis.
 function computedElsewhere(
   requested: readonly Quality[],
-  analysisRuns: readonly { quality_filter?: readonly Quality[] | null }[]
+  computedFilters: readonly (readonly Quality[])[]
 ): string[] {
   const requestedLabel = filterLabel(requested);
-  const labels = new Set<string>();
-  for (const analysisRun of analysisRuns) {
-    const computed = analysisRun.quality_filter;
-    if (!computed || computed.length === 0) continue;
-    const label = filterLabel(computed);
-    if (label !== requestedLabel) labels.add(label);
-  }
-  return [...labels];
+  return computedFilters.map(filterLabel).filter((label) => label !== requestedLabel);
 }
 
 interface AnalysisTabProps {
@@ -133,14 +126,15 @@ interface AnalysisTabProps {
 
 export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
   const [selection, setSelection] = useState<{ runId: string; quality: readonly Quality[] } | null>(null);
+  const [historyPage, setHistoryPage] = useState<{ runId: string; offset: number } | null>(null);
+  const historyOffset = historyPage?.runId === runId ? historyPage.offset : 0;
   const {
     quality,
     metrics,
     requestedQualityFilter,
+    computedQualityFilters,
     analysisRuns,
-    historyHasMore,
     historyTotal,
-    historyLimit,
     isMetricsLoading,
     metricsError,
     isHistoryLoading,
@@ -148,14 +142,13 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
     refetch,
     canRunAnalysis,
     recompute,
-  } = useRunAnalysis(runId, selection?.runId === runId ? selection.quality : null);
+  } = useRunAnalysis(runId, selection?.runId === runId ? selection.quality : null, historyOffset);
 
   const isWriting = recompute.isPending;
   const writeBlockedReason = canRunAnalysis ? undefined : ANALYSIS_WRITE_DENIED;
   // The server's echo once it has answered, so the note describes the rows on screen.
   const requested = requestedQualityFilter ?? quality;
-  const derivedRuns = analysisRuns.filter(producesDerivedMetrics);
-  const otherFilters = computedElsewhere(requested, derivedRuns);
+  const otherFilters = computedElsewhere(requested, computedQualityFilters);
 
   function toggleQuality(value: Quality, checked: boolean) {
     const next = checked
@@ -166,23 +159,12 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
   }
 
   function emptyMetricsMessage(): string {
-    if (historyError) {
-      return `No derived metrics for quality ${filterLabel(requested)}. The analysis history could not load, so a version computed under another filter may exist.`;
-    }
-    // A paused (offline) query never answers, so this must not fall through to "no analysis yet".
-    if (isHistoryLoading) {
-      return `No derived metrics for quality ${filterLabel(requested)}. The analysis history has not loaded yet, so this run may have analysis under another filter.`;
-    }
-    if (analysisRuns.length === 0) return 'No analysis yet for this run.';
     if (otherFilters.length > 0) {
       return `No derived metrics were computed for quality ${filterLabel(requested)}.`;
     }
+    if (historyTotal === 0) return 'No analysis yet for this run.';
     const prompt = canRunAnalysis ? ' Run analysis to compute them.' : '';
-    const window = historyHasMore ? ` Only the ${historyLimit} most recent runs were checked.` : '';
-    if (derivedRuns.length === 0 && !historyHasMore) {
-      return `No derived metrics for this run. Study response calculations do not produce them.${prompt}`;
-    }
-    return `No derived metrics for quality ${filterLabel(requested)}.${prompt}${window}`;
+    return `No derived metrics for this run.${prompt}`;
   }
 
   function errorBody(what: string, error: unknown): React.ReactElement {
@@ -268,7 +250,16 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
 
   let historyBody: React.ReactNode;
   if (historyError) {
-    historyBody = errorBody('Analysis runs', historyError);
+    historyBody = (
+      <div className="space-y-3">
+        {errorBody('Analysis runs', historyError)}
+        {historyOffset > 0 && (
+          <Button variant="outline" size="sm" onClick={() => setHistoryPage(null)}>
+            Back to the first page
+          </Button>
+        )}
+      </div>
+    );
   } else if (isHistoryLoading) {
     historyBody = <Skeleton className="h-9 w-full" />;
   } else if (analysisRuns.length === 0) {
@@ -276,11 +267,6 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
   } else {
     historyBody = (
       <ul className="divide-y" data-testid="analysis-run-history">
-        {historyHasMore && (
-          <li className="pb-3 text-sm text-muted-foreground">
-            Showing the {historyLimit} most recent of {historyTotal}.
-          </li>
-        )}
         {analysisRuns.map((analysisRun) => {
           const warnings = analysisRun.warnings ?? [];
           return (
@@ -372,7 +358,18 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
         <CardHeader>
           <CardTitle>Analysis runs</CardTitle>
         </CardHeader>
-        <CardContent>{historyBody}</CardContent>
+        <CardContent className="space-y-3">
+          {historyBody}
+          {historyTotal !== undefined && (
+            <TablePagination
+              offset={historyOffset}
+              limit={ANALYSIS_RUN_PAGE_SIZE}
+              total={historyTotal}
+              onOffsetChange={(offset) => setHistoryPage({ runId, offset })}
+              label="Analysis run pages"
+            />
+          )}
+        </CardContent>
       </Card>
     </div>
   );

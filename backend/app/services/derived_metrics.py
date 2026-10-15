@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 import hashlib
 from itertools import chain
 import logging
@@ -73,9 +74,7 @@ def value_unit(
         return f"{product}/h" if product else None
     if result_type == "yield":
         product = _role_unit(selected_variables, "product", result_type=result_type, **context)
-        substrate = _role_unit(
-            selected_variables, "substrate", result_type=result_type, **context
-        )
+        substrate = _role_unit(selected_variables, "substrate", result_type=result_type, **context)
         if product is None or substrate is None:
             return None
         return f"{product}/{_as_denominator(substrate)}"
@@ -185,6 +184,15 @@ class DerivedMetricRead:
 
 
 @dataclass(frozen=True)
+class DerivedMetricLatest:
+    """A run's latest derived metrics under one filter and every filter it has metrics under."""
+
+    metrics: list[DerivedMetricRead]
+    current_lineage_hash: str
+    computed_quality_filters: list[tuple[str, ...]]
+
+
+@dataclass(frozen=True)
 class DerivedMetricRecompute:
     """Result of recomputing and materializing derived metrics."""
 
@@ -267,8 +275,12 @@ class DerivedMetricService:
         run_id: UUID,
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
         workspace_id: UUID | None = None,
-    ) -> list[DerivedMetricRead]:
-        """Return the latest derived metric version per run/result/method key."""
+    ) -> DerivedMetricLatest:
+        """Return the latest derived metric version per run/result/method key.
+
+        ``computed_quality_filters`` lists every filter the run has metrics under, newest
+        first by each filter's newest row.
+        """
         requested_quality_filter = normalize_quality_filter(
             quality_filter,
             default=DEFAULT_QUALITY_FILTER,
@@ -287,15 +299,21 @@ class DerivedMetricService:
             .all()
         )
         latest: dict[tuple[str, str | None, str], DerivedMetric] = {}
+        newest_by_filter: dict[tuple[str, ...], datetime] = {}
         for row in rows:
             computed_quality_filter = normalize_quality_filter(row.quality_filter)
+            if computed_quality_filter is None:
+                continue
+            newest = newest_by_filter.get(computed_quality_filter)
+            if newest is None or row.created_at > newest:
+                newest_by_filter[computed_quality_filter] = row.created_at
             if computed_quality_filter != requested_quality_filter:
                 continue
             key = (row.result_type, row.variable_code, row.method_version)
             if key not in latest:
                 latest[key] = row
         selected_variables = _SelectedVariablesCache(db)
-        return [
+        reads = [
             DerivedMetricRead(
                 metric=row,
                 stale=row.lineage_hash != current_hash,
@@ -310,6 +328,13 @@ class DerivedMetricService:
             )
             for row in latest.values()
         ]
+        computed_quality_filters = sorted(newest_by_filter, key=",".join)
+        computed_quality_filters.sort(key=newest_by_filter.__getitem__, reverse=True)
+        return DerivedMetricLatest(
+            metrics=reads,
+            current_lineage_hash=current_hash,
+            computed_quality_filters=computed_quality_filters,
+        )
 
     def recompute_run(
         self,

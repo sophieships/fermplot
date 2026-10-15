@@ -88,7 +88,7 @@ beforeEach(() => {
   state.get.mockResolvedValue(run());
   state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
   state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
-  state.derivedMetrics.mockResolvedValue({ metrics: [], requested_quality_filter: ['good'] });
+  state.derivedMetrics.mockResolvedValue({ metrics: [], requested_quality_filter: ['good'], computed_quality_filters: [] });
   state.getBlob.mockResolvedValue({
     blob: new Blob(['PK'], { type: 'application/zip' }),
     filename: 'run-a-1234abcd.zip',

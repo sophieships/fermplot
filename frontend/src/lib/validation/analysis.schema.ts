@@ -72,6 +72,7 @@ const DerivedMetricReadSchema = z.object({
 export const DerivedMetricListResponseSchema = z.object({
   run_id: z.string().min(1),
   requested_quality_filter: z.array(QualitySchema).min(1),
+  computed_quality_filters: z.array(z.array(QualitySchema).min(1)),
   metrics: z.array(DerivedMetricReadSchema),
   total: z.number().int().nonnegative(),
 });

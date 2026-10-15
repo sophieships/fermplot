@@ -74,11 +74,15 @@ function analysisRun(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunL
 
 function derivedResponse(
   metrics: DerivedMetricRead[],
-  requested: DerivedMetricListResponse['requested_quality_filter'] = ['good', 'suspect']
+  requested: DerivedMetricListResponse['requested_quality_filter'] = ['good', 'suspect'],
+  computed: DerivedMetricListResponse['computed_quality_filters'] = metrics.length > 0
+    ? [requested]
+    : []
 ): DerivedMetricListResponse {
   return {
     run_id: runId,
     requested_quality_filter: requested,
+    computed_quality_filters: computed,
     metrics,
     total: metrics.length,
   };
@@ -160,9 +164,16 @@ describe('AnalysisTab', () => {
   });
 
   it('explains an empty table when the run was computed under another filter', async () => {
-    listDerived.mockResolvedValue(derivedResponse([], ['good']));
+    listDerived.mockImplementation(async (_id, params) =>
+      params?.quality === 'good'
+        ? derivedResponse([], ['good'], [['good', 'suspect']])
+        : derivedResponse([metric()])
+    );
     listRuns.mockResolvedValue(runsResponse([analysisRun()]));
     renderTab();
+
+    await screen.findByText('OD 600');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Suspect' }));
 
     expect(await screen.findByTestId('analysis-filter-mismatch')).toHaveTextContent(
       'This run also has an analysis run recorded over good, suspect'
@@ -340,21 +351,31 @@ describe('AnalysisTab', () => {
     expect(recompute).toHaveBeenCalledTimes(1);
   });
 
-  it('opens the latest completed filter and preserves a later explicit choice', async () => {
-    listRuns.mockResolvedValue(runsResponse([
-      analysisRun({ status: 'failed', quality_filter: ['bad'] }),
-      analysisRun({ quality_filter: ['good'] }),
-    ]));
-    listDerived.mockImplementation(async (_id, params) =>
-      derivedResponse(params?.quality === 'good' ? [metric()] : [], params?.quality === 'good' ? ['good'] : ['good', 'suspect'])
+  it('opens the filter the newest derived metrics were computed under and keeps a later choice', async () => {
+    let resolveSecond: (value: DerivedMetricListResponse) => void = () => {};
+    listDerived.mockImplementation((_id, params) =>
+      params?.quality === 'good'
+        ? new Promise((resolve) => {
+            resolveSecond = resolve;
+          })
+        : Promise.resolve(derivedResponse([], ['good', 'suspect'], [['good'], ['good', 'suspect']]))
     );
+    listRuns.mockResolvedValue(runsResponse([analysisRun({ quality_filter: ['good'] })]));
     renderTab();
+
+    await waitFor(() => expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good' }));
+    expect(screen.queryByTestId('analysis-metrics-empty')).not.toBeInTheDocument();
+    resolveSecond(derivedResponse([metric({ computed_quality_filter: ['good'] })], ['good'], [['good'], ['good', 'suspect']]));
+
     expect(await screen.findByText('OD 600')).toBeInTheDocument();
-    expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good' });
+    expect(screen.getByText('Requested quality: good.')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Suspect' })).not.toBeChecked();
     await userEvent.click(screen.getByRole('checkbox', { name: 'Suspect' }));
-    await waitFor(() => expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good,suspect' }));
-    expect(screen.getByRole('checkbox', { name: 'Suspect' })).toBeChecked();
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Suspect' })).toBeChecked());
+    expect(listDerived).toHaveBeenCalledTimes(2);
+    expect(await screen.findByTestId('analysis-filter-mismatch')).toHaveTextContent(
+      'This run also has an analysis run recorded over good'
+    );
   });
 
   it('reports a rejected write as a permission toast', async () => {
@@ -396,16 +417,16 @@ describe('AnalysisTab', () => {
     expect(screen.getByText('OD 600')).toBeInTheDocument();
   });
 
-  it('admits it cannot rule out another filter when the history failed', async () => {
+  it('reports no derived metrics for the run when the history failed', async () => {
     listRuns.mockRejectedValue(new APIError(500, 'Server Error'));
     renderTab();
 
     expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
-      'The analysis history could not load'
+      /^No derived metrics for this run\. Run analysis to compute them\.$/
     );
   });
 
-  it('points at Run analysis when a run was analysed but has no metrics for the filter', async () => {
+  it('points at Run analysis when a run was analysed but has no derived metrics', async () => {
     listRuns.mockResolvedValue(runsResponse([analysisRun()]));
     renderTab();
 
@@ -424,7 +445,7 @@ describe('AnalysisTab', () => {
     renderTab();
 
     expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
-      /^No derived metrics for this run\. Study response calculations do not produce them\.$/
+      /^No derived metrics for this run\.$/
     );
     expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good,suspect' });
     expect(listDerived).not.toHaveBeenCalledWith(runId, { quality: 'good' });
@@ -434,19 +455,65 @@ describe('AnalysisTab', () => {
     expect(within(history).getByText('Study response: Last observation')).toBeInTheDocument();
   });
 
-  it('opens the filter of the latest derived-metric analysis, not a newer study response', async () => {
-    listRuns.mockResolvedValue(runsResponse([
-      analysisRun({ id: 'scalar-1', analysis_type: 'scientific_scalar', method_version: 'max:v1', quality_filter: ['good'] }),
-      analysisRun({ quality_filter: ['good', 'suspect', 'bad'] }),
-    ]));
-    listDerived.mockResolvedValue(derivedResponse([], ['good', 'suspect', 'bad']));
+  it('offers the first page when a later history page fails', async () => {
+    const firstPage = Array.from({ length: 20 }, (_, index) =>
+      analysisRun({ id: `analysis-${index + 1}` })
+    );
+    listRuns.mockImplementation(async (params) => {
+      if (params?.offset === 20) throw new APIError(500, 'Server Error');
+      return { ...runsResponse(firstPage), total: 21, has_more: true };
+    });
     renderTab();
 
-    expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
-      'No derived metrics for quality good, suspect, bad. Run analysis to compute them.'
+    const pages = await screen.findByRole('navigation', { name: 'Analysis run pages' });
+    await userEvent.click(within(pages).getByRole('button', { name: 'Next' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to the first page' }));
+
+    expect(
+      await within(await screen.findByRole('navigation', { name: 'Analysis run pages' })).findByText('Page 1 of 2')
+    ).toBeInTheDocument();
+  });
+
+  it('re-reads the newest computed filter on retry after the second read failed', async () => {
+    let computed: [['good']] | [['bad'], ['good']] = [['good']];
+    let failSecond = true;
+    listDerived.mockImplementation(async (_id, params) => {
+      if (params?.quality === 'good,suspect') return derivedResponse([], ['good', 'suspect'], computed);
+      if (params?.quality === 'good' && failSecond) throw new APIError(500, 'Server Error');
+      const requested = params?.quality === 'bad' ? (['bad'] as const) : (['good'] as const);
+      return derivedResponse([metric({ id: `metric-${requested[0]}` })], [...requested], computed);
+    });
+    renderTab();
+
+    await screen.findByText('Derived metrics could not load.');
+    computed = [['bad'], ['good']];
+    failSecond = false;
+    await userEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]);
+
+    expect(await screen.findByTestId('analysis-metric-metric-bad')).toBeInTheDocument();
+    expect(screen.getByText('Requested quality: bad.')).toBeInTheDocument();
+  });
+
+  it('pages the analysis history by offset', async () => {
+    const firstPage = Array.from({ length: 20 }, (_, index) =>
+      analysisRun({ id: `analysis-${index + 1}`, analysis_type: 'scientific_scalar', method_version: 'max:v1' })
     );
-    expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good,suspect,bad' });
-    expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
+    listRuns.mockImplementation(async (params) =>
+      params?.offset === 20
+        ? { ...runsResponse([analysisRun({ id: 'analysis-21' })]), total: 21, offset: 20 }
+        : { ...runsResponse(firstPage), total: 21, has_more: true }
+    );
+    renderTab();
+
+    const pages = await screen.findByRole('navigation', { name: 'Analysis run pages' });
+    expect(within(pages).getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(within(screen.getByTestId('analysis-run-history')).getAllByRole('listitem')).toHaveLength(20);
+    await userEvent.click(within(pages).getByRole('button', { name: 'Next' }));
+
+    expect(await within(pages).findByText('Page 2 of 2')).toBeInTheDocument();
+    expect(listRuns).toHaveBeenLastCalledWith({ run_id: runId, limit: 20, offset: 20 });
+    expect(within(screen.getByTestId('analysis-run-history')).getAllByRole('listitem')).toHaveLength(1);
+    expect(listDerived).toHaveBeenCalledTimes(1);
   });
 
   it('marks a fresh metric current and raises no mismatch note', async () => {
@@ -509,7 +576,9 @@ describe('AnalysisTab', () => {
     );
     renderTab();
 
-    expect(screen.queryByTestId('analysis-metrics-empty')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('analysis-metrics-empty')).not.toHaveTextContent(
+      'No analysis yet'
+    );
 
     resolveHistory(runsResponse([]));
     await waitFor(() =>
@@ -529,16 +598,6 @@ describe('AnalysisTab', () => {
       expect(toast.error).toHaveBeenCalledWith(
         expect.stringContaining('may still have been analysed')
       )
-    );
-  });
-
-  it('admits the history window is not the whole record', async () => {
-    listRuns.mockResolvedValue({ ...runsResponse([analysisRun()]), total: 42, has_more: true });
-    renderTab();
-
-    expect(await screen.findByText('Showing the 20 most recent of 42.')).toBeInTheDocument();
-    expect(screen.getByTestId('analysis-metrics-empty')).toHaveTextContent(
-      'Only the 20 most recent runs were checked.'
     );
   });
 

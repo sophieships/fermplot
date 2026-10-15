@@ -851,3 +851,14 @@ it refuses to cross it, or it evaluates the supported segments separately and
 reports their coverage. A method that only aggregates valid observations may
 proceed under its exclusion policy and counts the unavailable observations it
 excluded.
+
+## Derived metric quality filters (2026-10-15)
+
+`GET /api/runs/{run_id}/derived-metrics` also returns `computed_quality_filters`: every
+quality filter the run has derived metrics under, normalized, newest first by the newest
+row computed under each, with ties ordered by the filter text. Rows with no recorded
+filter are not listed. The field does not depend on the requested filter, and an omitted
+`quality` still reads the shared default.
+
+With no quality selected, the run Analysis tab opens on the first listed filter, so the
+filter it opens on never depends on how many analysis runs the run has.

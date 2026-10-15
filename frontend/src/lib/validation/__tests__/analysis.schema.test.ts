@@ -84,6 +84,7 @@ describe('derived metric schemas', () => {
     const parsed = DerivedMetricListResponseSchema.parse({
       run_id: runId,
       requested_quality_filter: ['good'],
+      computed_quality_filters: [],
       metrics: [
         {
           ...derivedMetric,
@@ -114,6 +115,7 @@ describe('derived metric schemas', () => {
     const result = DerivedMetricListResponseSchema.safeParse({
       run_id: runId,
       requested_quality_filter: ['good'],
+      computed_quality_filters: [],
       metrics: [{ ...derivedMetric, unit: '' }],
       total: 1,
     });
@@ -125,6 +127,7 @@ describe('derived metric schemas', () => {
     const result = DerivedMetricListResponseSchema.safeParse({
       run_id: runId,
       requested_quality_filter: ['good'],
+      computed_quality_filters: [],
       metrics: [{ ...derivedMetric, value_json: { warnings: [{ code: 'sparse_data' }] } }],
       total: 1,
     });
@@ -136,6 +139,7 @@ describe('derived metric schemas', () => {
     const result = DerivedMetricListResponseSchema.safeParse({
       run_id: runId,
       requested_quality_filter: [],
+      computed_quality_filters: [],
       metrics: [],
       total: 0,
     });

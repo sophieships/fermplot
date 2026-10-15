@@ -95,6 +95,7 @@ describe('run detail tab addressing', () => {
     state.derivedMetrics.mockResolvedValue({
       run_id: runId,
       requested_quality_filter: ['good', 'suspect'],
+      computed_quality_filters: [],
       metrics: [],
       total: 0,
     });
@@ -221,7 +222,7 @@ describe('run detail tab addressing', () => {
     renderPage();
 
     await screen.findByTestId('latest-analysis-summary');
-    expect(state.listAnalysisRuns).toHaveBeenCalledWith({ run_id: runId, limit: 1 });
+    expect(state.listAnalysisRuns).toHaveBeenCalledWith({ run_id: runId, limit: 1, offset: 0 });
   });
 
   it('names a warning count on the overview line', async () => {
@@ -289,6 +290,7 @@ describe('run detail overview corpus details', () => {
     state.derivedMetrics.mockResolvedValue({
       run_id: runId,
       requested_quality_filter: ['good', 'suspect'],
+      computed_quality_filters: [],
       metrics: [],
       total: 0,
     });
