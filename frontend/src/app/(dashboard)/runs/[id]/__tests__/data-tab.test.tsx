@@ -430,7 +430,7 @@ describe('DataTab panel footnotes', () => {
     renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
-    expect(panel).toHaveTextContent('1 independent assay observations · no downsampling');
+    expect(panel).toHaveTextContent('1 independent assay observation · no downsampling');
   });
 
   it('puts an offline result on the panel of the metric it measured', async () => {
