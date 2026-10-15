@@ -133,6 +133,10 @@ class Ambr250Producer:
         units = self._channel_descriptors()[column_name]["units"]
         return units[:UNIT_RAW_LIMIT] if units else None
 
+    def column_label(self, column_name: str) -> str:
+        """Return the catalog VariableKey a channel token stands for."""
+        return str(self._channel_descriptors()[column_name]["variable_key"])
+
     def _replan(self, package: StationPackage) -> StationPlan:
         options = self._stored_options()
         stored_interval = options["interval"]
