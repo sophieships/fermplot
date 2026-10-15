@@ -105,6 +105,50 @@ def test_a_key_whose_blocks_disagree_on_a_defining_field_is_a_conflict(changed, 
     assert catalog.definitions["RQ"].name == "RQ"
 
 
+def _block_lines(*lines: str) -> bytes:
+    return ("\r\n".join(["START_VARIABLE_ID_VERSION_1", *lines, "END_VARIABLE_ID"]) + "\r\n").encode()
+
+
+CER_FIELDS = (
+    "KEY=CER (mmol/L/h)",
+    "NAME=CER",
+    "UNITS=mmol/L/h",
+    "MODE=Continuous",
+    "DATATYPE=double",
+    "ROLE=PresentValue",
+)
+
+
+@pytest.mark.parametrize(
+    ("repeat", "field", "values"),
+    [
+        ("NAME=OUR", "NAME", ["CER", "OUR"]),
+        ("UNITS=mmol/h", "UNITS", ["mmol/L/h", "mmol/h"]),
+        ("MODE=Discontinuous", "MODE", ["Continuous", "Discontinuous"]),
+        ("DATATYPE=int", "DATATYPE", ["double", "int"]),
+        ("ROLE=Property", "ROLE", ["PresentValue", "Property"]),
+    ],
+)
+def test_a_defining_field_repeated_with_another_value_in_one_block_is_refused(
+    repeat, field, values
+):
+    with pytest.raises(AmbrRefusal) as refused:
+        parse_catalog(_catalog(_block_lines(*CER_FIELDS, repeat)))
+
+    assert (refused.value.code, refused.value.context) == (
+        "ambr_catalog_invalid",
+        {"line": 3, "field": field, "values": values},
+    )
+
+
+def test_a_field_repeated_with_the_same_value_or_outside_the_defining_set_is_accepted():
+    catalog = parse_catalog(
+        _catalog(_block_lines(*CER_FIELDS, "UNITS=mmol/L/h", "DESCRIPTION=a", "DESCRIPTION=b"))
+    )
+
+    assert catalog.definitions["CER (mmol/L/h)"].units == "mmol/L/h"
+
+
 @pytest.mark.parametrize(
     ("data", "code"),
     [

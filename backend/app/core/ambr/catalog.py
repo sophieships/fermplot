@@ -66,10 +66,19 @@ def _definition(lines: list[str], line_number: int) -> ChannelDefinition:
         if match is None:
             flags.add(line)
             continue
-        if match["field"] == "KEY":
-            keys.append(match["value"])
-        else:
-            values.setdefault(match["field"], match["value"])
+        name, value = match["field"], match["value"]
+        if name == "KEY":
+            keys.append(value)
+            continue
+        earlier = values.setdefault(name, value)
+        if name in _DEFINING_FIELDS and earlier != value:
+            raise _refuse(
+                f"Catalog block at line {line_number} gives {name} as both {earlier!r} and "
+                f"{value!r}",
+                line=line_number,
+                field=name,
+                values=[earlier, value],
+            )
     if len(keys) != 1:
         raise _refuse(
             f"Catalog block at line {line_number} has {len(keys)} KEY fields",
@@ -107,7 +116,8 @@ def parse_catalog(data: bytes) -> Catalog:
 
     Raises:
         AmbrRefusal: ``ambr_catalog_format_unsupported`` for another format version,
-            ``ambr_catalog_invalid`` for text outside the block grammar.
+            ``ambr_catalog_invalid`` for text outside the block grammar or a block that
+            gives one defining field two values.
     """
     try:
         text = data.decode("utf-8-sig")
