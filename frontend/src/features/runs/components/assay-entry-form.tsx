@@ -1,7 +1,8 @@
 'use client';
 
 import { IconDeviceFloppy } from '@tabler/icons-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -13,7 +14,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import {
   type AssayResultCreateRequest,
   assayResultsAPI,
@@ -28,7 +28,6 @@ import type { MetricListItem } from '@/lib/validation/metrics.schema';
 import { useUnitCatalogue } from '../hooks/use-unit-symbols';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
-const METRICS_PAGE_LIMIT = 200;
 
 interface AssayEntryFormProps {
   runId: string;
@@ -37,15 +36,13 @@ interface AssayEntryFormProps {
 }
 
 export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntryFormProps) {
-  const [analytes, setAnalytes] = useState<MetricListItem[] | null>(null);
-  const [analytesError, setAnalytesError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const [sampleCode, setSampleCode] = useState('');
   const [sampleTime, setSampleTime] = useState('');
-  const [analyteCode, setAnalyteCode] = useState('');
+  const [analyte, setAnalyte] = useState<MetricListItem | null>(null);
   // null follows the chosen analyte's canonical unit; a string is the scientist's own pick.
   const [chosenUnitSymbol, setChosenUnitSymbol] = useState<string | null>(null);
   const [value, setValue] = useState('');
@@ -55,36 +52,15 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
   const [note, setNote] = useState('');
   const [quality, setQuality] = useState<Quality>('good');
 
-  const loadAnalytes = useCallback(async () => {
-    try {
-      setAnalytesError(null);
-      const response = await metricsAPI.list({ limit: METRICS_PAGE_LIMIT });
-      // No is_timeseries filter: the catalogue flags offline analytes such as OD600 and
-      // glucose as time-series, so filtering on it leaves nothing to choose.
-      const active = response.metrics
-        .filter((metric) => metric.is_active)
-        .sort((a, b) => a.display_name.localeCompare(b.display_name));
-      setAnalytes(active);
-    } catch (err) {
-      logError(err, { operation: 'loadAnalytes' });
-      setAnalytesError(getApiErrorMessage(err));
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadAnalytes();
-  }, [loadAnalytes]);
-
   const { symbols: unitSymbols, error: unitsError, refetch: retryUnits } = useUnitCatalogue();
   const unitOptions = [...unitSymbols.values()].sort((a, b) => a.localeCompare(b));
-  const analyte = analytes?.find((entry) => entry.code === analyteCode);
   const canonicalUnitSymbol = analyte?.default_unit_id
     ? unitSymbols.get(analyte.default_unit_id)
     : undefined;
   const unitSymbol = chosenUnitSymbol ?? canonicalUnitSymbol ?? '';
 
-  function chooseAnalyte(code: string) {
-    setAnalyteCode(code);
+  function chooseAnalyte(metric: MetricListItem) {
+    setAnalyte(metric);
     setChosenUnitSymbol(null);
   }
 
@@ -118,7 +94,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
       setError('Sample time (hours) must be a number.');
       return;
     }
-    if (!analyteCode) {
+    if (!analyte) {
       setError('Select an analyte.');
       return;
     }
@@ -141,7 +117,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     }
 
     const payload: AssayResultCreateRequest = {
-      measurement_type_code: analyteCode,
+      measurement_type_code: analyte.code,
       unit_symbol: unitSymbol,
       value_numeric: numericValue,
       quality,
@@ -195,24 +171,13 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-analyte">Analyte</Label>
-            <Select value={analyteCode} onValueChange={chooseAnalyte}>
-              <SelectTrigger id="assay-analyte" className="w-full">
-                <SelectValue placeholder="e.g. Glucose" />
-              </SelectTrigger>
-              <SelectContent>
-                {(analytes ?? []).map((analyte) => (
-                  <SelectItem key={analyte.code} value={analyte.code}>
-                    {analyte.display_name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {analytesError && <p className="text-sm text-destructive">{analytesError}</p>}
-            {!analytesError && analytes?.length === 0 && (
-              <p className="text-sm text-muted-foreground">
-                No active metrics. Add one on the Metrics page.
-              </p>
-            )}
+            <MetricPicker
+              id="assay-analyte"
+              label={analyte?.display_name}
+              placeholder="e.g. Glucose"
+              selectedIds={analyte ? [analyte.id] : []}
+              onSelect={chooseAnalyte}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-value">Value</Label>
