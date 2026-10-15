@@ -29,7 +29,12 @@ import {
   PANEL_RIGHT_PX,
   PANEL_Y_GUTTER_PX,
 } from './event-label-placement';
-import { type FlaggedPoint, flaggedPointSeries } from './flagged-markers';
+import {
+  ASSAY_GOOD_MARKER_PX,
+  type FlaggedPoint,
+  flaggedAssaySeries,
+  flaggedPointSeries,
+} from './flagged-markers';
 import { RUN_EVENT_SERIES_ID, type RunEventMarker, runEventMarkLine } from './run-event-markers';
 
 /** The ECharts option for one metric panel: one metric on its own y axis (#568). */
@@ -60,7 +65,6 @@ export const PANEL_CHART_HEIGHT_PX = PANEL_TOP_PX + PANEL_PLOT_HEIGHT_PX + PANEL
 
 const PHASE_BAND_ALPHA = 0.04;
 
-const ASSAY_GOOD_RADIUS_PX = 5;
 
 /** X axis label mode; the domain is elapsed hours either way. */
 export type RunTimeAxisMode = 'relative' | 'clock';
@@ -363,12 +367,12 @@ export function assaySeries(
       name: `${entry.name} (assay)`,
       type: 'scatter',
       data: good.map((point) => [point.hours, point.value]),
-      symbolSize: ASSAY_GOOD_RADIUS_PX * 2,
+      symbolSize: ASSAY_GOOD_MARKER_PX,
       animation: CHART_ANIMATION,
       itemStyle: { color, borderColor: theme.card, borderWidth: 1 },
     });
   }
-  series.push(...flaggedPointSeries(`${entry.name} (assay)`, flagged, color));
+  series.push(...flaggedAssaySeries(`${entry.name} (assay)`, flagged, color));
   return series;
 }
 

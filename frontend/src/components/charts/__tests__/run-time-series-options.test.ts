@@ -232,6 +232,23 @@ describe('assay scatter overlay', () => {
     ]);
   });
 
+  it('rings a suspect assay result outside a good one at the same time and value', () => {
+    const overlay = {
+      results: [makeAssay(), makeAssay({ id: 'second', quality: 'suspect' })],
+      samples: [makeSample()],
+    };
+    const [good, suspect] = buildRunAssayScatterSeries(
+      runData,
+      TEST_CHART_THEME,
+      explicitLayout(overlay.results, overlay.samples),
+      overlay
+    );
+
+    expect(good.data).toEqual([[1, 0.5]]);
+    expect(suspect.data).toEqual([[1, 0.5]]);
+    expect(Number(suspect.symbolSize)).toBeGreaterThan(Number(good.symbolSize));
+  });
+
   it('uses canonical values and leaves unconvertible results out', () => {
     const overlay = {
       results: [
