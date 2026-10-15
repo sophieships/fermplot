@@ -39,7 +39,7 @@ from app.services.run_discovery import (  # noqa: E402
     RunDiscoveryFilters,
     apply_run_discovery_filters,
     run_sort_criteria,
-    run_summary_columns,
+    run_summary_query,
 )
 
 #: Compilation targets, in the order the baseline record tabulates their plans.
@@ -211,7 +211,7 @@ def run_list_statement(
     )
     query = apply_run_discovery_filters(
         scope_workspace_query(
-            Session().query(*run_summary_columns()),
+            run_summary_query(Session()),
             Run.workspace_id,
             _stand_in_actor(),
         ),
@@ -224,7 +224,7 @@ def run_list_statement(
         shape="run-list",
         request="GET /api/runs?limit=<L>&offset=<O>",
         built_by=(
-            "app.services.run_discovery.run_summary_columns",
+            "app.services.run_discovery.run_summary_query",
             "app.services.run_discovery.apply_run_discovery_filters",
             "app.services.run_discovery.run_sort_criteria",
         ),

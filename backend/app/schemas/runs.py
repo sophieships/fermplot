@@ -100,6 +100,12 @@ class RunSummary(BaseModel):
     duration_hours: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+class RunListItem(RunSummary):
+    """A run-list row, which also names the run's experiment."""
+
+    experiment_name: Optional[str]
+
+
 class RunDetail(BaseModel):
     """Detailed run information including metadata."""
 
@@ -167,7 +173,7 @@ class RunUpdate(BaseModel):
 class RunListResponse(BaseModel):
     """Paginated list of runs."""
 
-    runs: list[RunSummary]
+    runs: list[RunListItem]
     total: int
     limit: int
     offset: int
