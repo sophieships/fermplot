@@ -11,7 +11,7 @@ import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
 import { APIError, NetworkError, ValidationError } from '@/lib/api/errors';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunListItem } from '@/lib/validation/runs.schema';
 import ExperimentDetailView from '../experiment-detail-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
@@ -72,7 +72,7 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
   });
 }
 
-function run(index: number): RunSummary {
+function run(index: number): RunListItem {
   return {
     id: `run-${index}`,
     name: `Run ${index}`,
@@ -82,6 +82,7 @@ function run(index: number): RunSummary {
     run_start_ts_utc: '2026-08-12T08:00:00Z',
     duration_hours: 36,
     experiment_id: experimentId,
+    experiment_name: 'Detail experiment',
     program: 'mAb-1',
     site: 'Basel',
     scale_l: null,
@@ -96,7 +97,7 @@ function run(index: number): RunSummary {
   };
 }
 
-function serveRuns(all: readonly RunSummary[]) {
+function serveRuns(all: readonly RunListItem[]) {
   listRuns.mockImplementation(async (params?: RunsListParams) => {
     const offset = params?.offset ?? 0;
     const limit = params?.limit ?? 50;

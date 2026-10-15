@@ -11,7 +11,7 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunListItem } from '@/lib/validation/runs.schema';
 import { ExperimentRunBinding } from '../components/experiment-run-binding';
 import { ExperimentRunUnassign } from '../components/experiment-run-unassign';
 import { readMembershipReview } from '../hooks/use-binding-reads';
@@ -47,7 +47,7 @@ const experiment: ExperimentDetail = experimentFixture({
   id,
   planned_unit_count: 1,
 });
-function run(index = 1): RunSummary {
+function run(index = 1): RunListItem {
   return {
     id: runId(index),
     name: `Execution ${index}`,
@@ -55,6 +55,7 @@ function run(index = 1): RunSummary {
     data_revision: '0',
     created_at: experiment.created_at,
     experiment_id: null,
+    experiment_name: null,
     program: null,
     site: null,
     scale_l: null,

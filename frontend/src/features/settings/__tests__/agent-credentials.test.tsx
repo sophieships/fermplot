@@ -7,7 +7,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { apiTokensAPI } from '@/lib/api/endpoints/api-tokens';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import type { DelegatedCredentialSummary } from '@/lib/validation/delegated-credentials.schema';
-import { RunSummarySchema } from '@/lib/validation/runs.schema';
+import { RunListItemSchema } from '@/lib/validation/runs.schema';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import AgentCredentialsView from '../agent-credentials-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -250,7 +250,7 @@ it('reports clipboard refusal while keeping the secret selectable', async () => 
 
 it('pages fixed runs, names checkboxes, and never reuses another workspace page', async () => {
   const user = userEvent.setup();
-  const run = RunSummarySchema.parse({ id: dead.run_ids[0], name: 'Run 51', status: 'completed', catalog_fingerprint: 'a'.repeat(64), data_revision: '0', timezone: 'UTC', run_start_ts_utc: null, run_end_ts_utc: null, created_at: '2026-09-01T00:00:00Z', experiment_id: null });
+  const run = RunListItemSchema.parse({ id: dead.run_ids[0], name: 'Run 51', status: 'completed', catalog_fingerprint: 'a'.repeat(64), data_revision: '0', timezone: 'UTC', run_start_ts_utc: null, run_end_ts_utc: null, created_at: '2026-09-01T00:00:00Z', experiment_id: null, experiment_name: null });
   const firstPage = Array.from({ length: 50 }, (_, index) => ({
     ...run, id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, name: `Run ${index + 1}`,
   }));

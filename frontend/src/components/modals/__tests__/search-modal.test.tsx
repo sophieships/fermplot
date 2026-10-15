@@ -8,8 +8,8 @@ import type {
   RunFacetField,
   RunFacets,
   RunFacetsResponse,
+  RunListItem,
   RunListResponse,
-  RunSummary,
 } from '@/lib/validation/runs.schema';
 import { SearchModal } from '../search-modal';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -62,7 +62,7 @@ function facetsResponse(fields: Partial<RunFacets> = {}): RunFacetsResponse {
   };
 }
 
-function run(id: string, name: string): RunSummary {
+function run(id: string, name: string): RunListItem {
   return {
     id,
     name,
@@ -73,6 +73,7 @@ function run(id: string, name: string): RunSummary {
     run_end_ts_utc: null,
     created_at: '2026-08-01T00:00:00Z',
     experiment_id: null,
+    experiment_name: null,
     program: null,
     site: null,
     scale_l: null,
@@ -87,7 +88,7 @@ function run(id: string, name: string): RunSummary {
   };
 }
 
-function runList(runs: RunSummary[]): RunListResponse {
+function runList(runs: RunListItem[]): RunListResponse {
   return { runs, total: runs.length, limit: 8, offset: 0 };
 }
 

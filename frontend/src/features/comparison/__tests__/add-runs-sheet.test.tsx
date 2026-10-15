@@ -18,7 +18,7 @@ vi.mock('@/providers/auth-provider', () => ({
 
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunListItem } from '@/lib/validation/runs.schema';
 import { AddRunsSheet } from '../components/add-runs-sheet';
 import type { CohortRun } from '../components/cohort-strip';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -27,8 +27,12 @@ const CAP = 3;
 
 const SCALE_UP = 'experiment-scale-up';
 const DOE = 'experiment-doe';
+const EXPERIMENT_NAMES: Record<string, string> = {
+  [SCALE_UP]: 'Scale-up SCL01',
+  [DOE]: 'Feed DOE 08',
+};
 
-function run(index: number, experimentId: string | null = SCALE_UP): RunSummary {
+function run(index: number, experimentId: string | null = SCALE_UP): RunListItem {
   return {
     id: `run-${index}`,
     name: `run_100${index}`,
@@ -39,7 +43,8 @@ function run(index: number, experimentId: string | null = SCALE_UP): RunSummary 
     program: 'FP-MAB-411',
     site: 'Singapore MSAT',
     experiment_id: experimentId,
-  } as RunSummary;
+    experiment_name: experimentId ? EXPERIMENT_NAMES[experimentId] : null,
+  } as RunListItem;
 }
 
 const LIBRARY = [run(1), run(2), run(3, DOE), run(4, DOE)];
@@ -223,8 +228,8 @@ describe('the experiment filter', () => {
 
     await waitFor(() =>
       expect(screen.getAllByTestId('experiment-group').map((group) => group.textContent)).toEqual([
-        'Scale-up SCL012',
-        'Feed DOE 082',
+        'Scale-up SCL01',
+        'Feed DOE 08',
       ])
     );
   });
@@ -267,6 +272,24 @@ describe('the experiment filter', () => {
     expect(screen.getByRole('option', { name: 'Scale-up SCL01' })).toBeInTheDocument();
   });
 
+  it('names a run experiment the experiments list did not return', async () => {
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [{ ...run(1, 'experiment-2019'), experiment_name: 'Archive 2019' }, run(2)],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    } as never);
+    renderSheet(cohortOf(0));
+    await rows();
+
+    await waitFor(() =>
+      expect(screen.getAllByTestId('experiment-group').map((group) => group.textContent)).toEqual([
+        'Archive 2019',
+        'Scale-up SCL01',
+      ])
+    );
+  });
+
   it('groups runs without an experiment last', async () => {
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [run(1, null), run(2), run(3, null)],
@@ -279,9 +302,95 @@ describe('the experiment filter', () => {
 
     await waitFor(() =>
       expect(screen.getAllByTestId('experiment-group').map((group) => group.textContent)).toEqual([
-        'Scale-up SCL011',
-        'No experiment2',
+        'Scale-up SCL01',
+        'No experiment',
       ])
+    );
+  });
+});
+
+describe('paging through the results', () => {
+  const PAGE_ONE = Array.from({ length: 50 }, (_, index) => run(index + 1));
+  const RUN_51 = { ...run(51), name: 'run_51' };
+
+  beforeEach(() => {
+    vi.mocked(runsAPI.list).mockImplementation(async (params) =>
+      (params?.offset ?? 0) === 50
+        ? ({ runs: [RUN_51], total: 51, limit: 50, offset: 50 } as never)
+        : ({ runs: PAGE_ONE, total: 51, limit: 50, offset: 0 } as never)
+    );
+  });
+
+  it('reaches the run past the first page', async () => {
+    const user = userEvent.setup();
+    renderSheet(cohortOf(0));
+    expect(await rows()).toHaveLength(50);
+
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'run_51' })).toBeInTheDocument());
+    expect(vi.mocked(runsAPI.list).mock.calls.at(-1)?.[0]).toMatchObject({ limit: 50, offset: 50 });
+    expect(await rows()).toHaveLength(1);
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+  });
+
+  it('keeps a run ticked on the first page after Next and Previous', async () => {
+    const user = userEvent.setup();
+    const onApply = renderSheet(cohortOf(0));
+    await rows();
+
+    await user.click(checkboxFor('run_1001'));
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    await user.click(await screen.findByRole('checkbox', { name: 'run_51' }));
+    await user.click(screen.getByRole('button', { name: /Previous/ }));
+
+    await waitFor(() => expect(checkboxFor('run_1001')).toBeChecked());
+    await user.click(screen.getByTestId('apply-cohort'));
+    expect(onApply).toHaveBeenCalledWith(['run-1', 'run-51']);
+  });
+
+  it('selects only the runs on the page it shows', async () => {
+    const user = userEvent.setup();
+    const onApply = renderSheet(cohortOf(0));
+    await rows();
+
+    await user.click(screen.getByRole('button', { name: 'Select page' }));
+
+    expect(screen.getByTestId('select-all-left-out')).toHaveTextContent('47 did not fit');
+    await user.click(screen.getByTestId('apply-cohort'));
+    expect(onApply).toHaveBeenCalledWith(['run-1', 'run-2', 'run-3']);
+  });
+
+  it('starts a search on its first page even when Next is pressed before it settles', async () => {
+    renderSheet(cohortOf(0));
+    await rows();
+
+    fireEvent.change(screen.getByTestId('add-runs-search'), { target: { value: 'run' } });
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.list).mock.calls.at(-1)?.[0]).toMatchObject({
+        search: 'run',
+        offset: 0,
+      })
+    );
+  });
+
+  it('starts a changed filter on its first page', async () => {
+    const user = userEvent.setup();
+    renderSheet(cohortOf(0));
+    await rows();
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    await screen.findByRole('checkbox', { name: 'run_51' });
+
+    await user.click(await screen.findByRole('combobox', { name: 'Experiment' }));
+    await user.click(await screen.findByRole('option', { name: 'Feed DOE 08' }));
+
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.list).mock.calls.at(-1)?.[0]).toMatchObject({
+        experiment_id: DOE,
+        offset: 0,
+      })
     );
   });
 });
