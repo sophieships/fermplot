@@ -8,7 +8,6 @@ export interface UnavailableMetric {
   code: string;
   name: string;
   assaysWithoutCanonicalUnit: number;
-  observationsWithoutCanonicalUnit: number;
   otherWithheld: number;
 }
 
@@ -24,36 +23,31 @@ export function unavailableMetrics(
       code,
       name: names.get(code) ?? code,
       assaysWithoutCanonicalUnit: 0,
-      observationsWithoutCanonicalUnit: 0,
       otherWithheld: 0,
     };
-    for (const [entries, key] of [
-      [assayExclusions, 'assaysWithoutCanonicalUnit'],
-      [observationExclusions, 'observationsWithoutCanonicalUnit'],
-    ] as const) {
-      for (const entry of entries) {
-        if (entry.variable_name !== code) continue;
-        if (entry.ineligibility_reason === 'canonical_unit_missing') metric[key] += entry.count;
-        else metric.otherWithheld += entry.count;
-      }
+    // An observation's `canonical_unit_missing` describes its stored generation, which can
+    // predate a canonical unit the metric has since been given; only the assay reason checks
+    // the metric's current unit.
+    for (const entry of assayExclusions) {
+      if (entry.variable_name !== code) continue;
+      if (entry.ineligibility_reason === 'canonical_unit_missing') {
+        metric.assaysWithoutCanonicalUnit += entry.count;
+      } else metric.otherWithheld += entry.count;
     }
-    const withheld =
-      metric.assaysWithoutCanonicalUnit +
-      metric.observationsWithoutCanonicalUnit +
-      metric.otherWithheld;
-    return withheld > 0 ? [metric] : [];
+    for (const entry of observationExclusions) {
+      if (entry.variable_name === code) metric.otherWithheld += entry.count;
+    }
+    return metric.assaysWithoutCanonicalUnit + metric.otherWithheld > 0 ? [metric] : [];
   });
 }
 
 function reason(metric: UnavailableMetric): string {
-  const missing = [
-    metric.assaysWithoutCanonicalUnit > 0 &&
-      countLabel(metric.assaysWithoutCanonicalUnit, 'assay result'),
-    metric.observationsWithoutCanonicalUnit > 0 &&
-      countLabel(metric.observationsWithoutCanonicalUnit, 'source observation'),
-  ].filter((part): part is string => part !== false);
-  if (missing.length > 0) {
-    return `${missing.join(' and ')} withheld because the metric has no canonical unit. A platform admin assigns canonical units through the reviewed canonical-unit plan; there is no in-app setting.`;
+  const other =
+    metric.otherWithheld > 0
+      ? ` ${countLabel(metric.otherWithheld, 'other result')} withheld; the notes below give each reason.`
+      : '';
+  if (metric.assaysWithoutCanonicalUnit > 0) {
+    return `${countLabel(metric.assaysWithoutCanonicalUnit, 'assay result')} withheld because the metric has no canonical unit. A platform admin assigns canonical units through the reviewed canonical-unit plan; there is no in-app setting.${other}`;
   }
   return `${countLabel(metric.otherWithheld, 'result')} withheld; the notes below give each reason.`;
 }

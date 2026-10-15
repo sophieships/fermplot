@@ -1151,6 +1151,41 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
     expect(panelMetrics()).toEqual(['Acidity (pH)']);
   });
 
+  it('says no plottable metric is selected when every requested metric is withheld', async () => {
+    navigation.search = 'metrics=od_600';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      () =>
+        Promise.resolve(
+          runData({
+            variables: [],
+            assay_results: [],
+            assay_eligibility_exclusions: [withheldOd600],
+          })
+        ) as never
+    );
+    renderTab();
+
+    await screen.findByTestId('unavailable-metric-chip');
+    expect(screen.getByTestId('no-metrics-empty-state')).toHaveTextContent(
+      'No plottable metrics selected'
+    );
+    expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
+  });
+
+  it('does not blame the catalogue for source observations stored without a canonical unit', async () => {
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          runData({ assay_results: [], eligibility_exclusions: [withheldOd600] }, params)
+        ) as never
+    );
+    renderTab();
+
+    expect(await screen.findByTestId('unavailable-metrics-notice')).toHaveTextContent(
+      'Optical Density (600nm) is not plotted: 2 results withheld; the notes below give each reason.'
+    );
+  });
+
   it('keeps the withheld count on the selected-metric read', async () => {
     renderTab();
 

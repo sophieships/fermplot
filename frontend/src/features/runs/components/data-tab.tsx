@@ -453,7 +453,7 @@ export function DataTab({
 
         {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
 
-        {selectedCodes.length === 0 && availableCodes.length > 0 ? (
+        {selectedCodes.length === 0 && (availableCodes.length > 0 || unavailable.length > 0) ? (
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
             icon={IconChartLine}
