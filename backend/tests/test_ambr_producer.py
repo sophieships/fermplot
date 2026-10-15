@@ -203,7 +203,7 @@ def test_non_finite_and_blank_values_are_conditions_without_a_number(ambr_statio
     ]
 
 
-@pytest.mark.parametrize("token", ["abc", "inf", "nan", "1e999", " 1.5", "0x10"])
+@pytest.mark.parametrize("token", ["abc", "inf", "nan", "1e999", " 1.5", "0x10", "٥٠", "1e٣"])
 def test_a_value_that_is_no_number_or_known_condition_refuses_the_import(
     ambr_station_zip, token
 ):
@@ -228,6 +228,8 @@ def test_a_value_that_is_no_number_or_known_condition_refuses_the_import(
         ("2020-02-26T02:18:00.123456,1", "timestamp_format_invalid"),
         ("2020-02-26 02:18:00.1234567,1", "timestamp_format_invalid"),
         ("2020-02-30T02:18:00.1234567,1", "timestamp_format_invalid"),
+        ("2020-02-26T02:18:00.123456٧,1", "timestamp_format_invalid"),
+        ("٢٠٢٠-02-26T02:18:00.1234567,1", "timestamp_format_invalid"),
         ("2020-02-26T02:18:00.1234567", "ambr_record_invalid"),
     ],
 )

@@ -202,6 +202,7 @@ def test_an_empty_or_repeating_channel_list_is_refused(ambr_station_zip, channel
         ("2020-02-26T00:00:00+00:00", "2020-02-27T00:00:00"),
         ("2020-02-30T00:00:00", "2020-03-01T00:00:00"),
         ("2020-02-26T00:00:00.12345678", "2020-02-27T00:00:00"),
+        ("2020-02-26T00:00:00", "٢٠٢٠-02-27T00:00:00"),
     ],
 )
 def test_an_interval_that_is_not_a_naive_increasing_pair_is_refused(ambr_station_zip, interval):
