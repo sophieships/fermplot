@@ -1,0 +1,170 @@
+"""Unavailable source observations break plot continuity (#1288).
+
+`docs/contracts/run-data.md`, "Unavailable observation amendment (2026-10-15)". The CSV
+producer refuses non-finite tokens, so a stand-in producer turns the CSV value -1 into
+the record a source with NaN tokens emits.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+from uuid import UUID
+
+import pytest
+
+from app.core.csv_processor import CSVProcessor
+from app.db.database import SessionLocal
+from app.models.domain import MeasurementNormalized, MeasurementRaw, Run
+from app.workers.ingestion import IngestionWorker
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    prepare_catalog,
+    register_ingest_principal,
+)
+
+pytestmark = pytest.mark.integration
+
+API_KEY = "unavailable-observation-key"
+UNAVAILABLE_SENTINEL = -1.0
+
+
+@pytest.fixture
+def nan_producer(monkeypatch):
+    """Emit the CSV value -1 as a retained NaN observation."""
+    parse_to_raw = CSVProcessor.parse_to_raw
+
+    def parse_with_nan(self, file_path):
+        result = parse_to_raw(self, file_path)
+        for record in result["raw_records"]:
+            if record["value_numeric"] == UNAVAILABLE_SENTINEL:
+                record.update(value_numeric=None, value_raw="NaN", value_condition="nan")
+        return result
+
+    monkeypatch.setattr(CSVProcessor, "parse_to_raw", parse_with_nan)
+
+
+def _csv(values: list[tuple[float, float]]) -> str:
+    return "Time (h),Glucose (g/L)\n" + "".join(f"{time},{value}\n" for time, value in values)
+
+
+def _ingest(client, monkeypatch, content: str) -> dict:
+    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
+    register_ingest_principal(API_KEY)
+    prepare_catalog()
+    with SessionLocal() as db:
+        run = Run(
+            workspace_id=INGEST_WORKSPACE_ID,
+            name="unavailable observations",
+            status="completed",
+            timezone="UTC",
+        )
+        db.add(run)
+        db.commit()
+        run_id = str(run.id)
+    response = client.post(
+        "/api/upload",
+        data={"timezone": "UTC", "run_id": run_id},
+        files={"file": ("unavailable.csv", io.BytesIO(content.encode("utf-8")), "text/csv")},
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert response.status_code == 202, response.text
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+    return {**response.json(), "run_id": run_id}
+
+
+def _variable(client, run_id: str, **params) -> dict:
+    response = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1", "max_points": 10_000, **params},
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert response.status_code == 200, response.text
+    (variable,) = response.json()["variables"]
+    return variable
+
+
+def test_nan_between_finite_observations_breaks_the_line(client, monkeypatch, nan_producer):
+    accepted = _ingest(
+        client,
+        monkeypatch,
+        _csv([(0, 0.1), (1, 0.2), (2, 0.3), (3, UNAVAILABLE_SENTINEL), (4, 0.5), (5, 0.6)]),
+    )
+
+    variable = _variable(client, accepted["run_id"])
+
+    assert variable["times"] == [0.0, 1.0, 2.0, 4.0, 5.0]
+    assert variable["gap_after"] == [False, False, True, False, False]
+    assert variable["gap_reasons"] == [None, None, "source_unavailable", None, None]
+    assert variable["terminal_gap_reason"] is None
+    assert variable["original_point_count"] == 5
+    with SessionLocal() as db:
+        raw, normalized = (
+            db.query(MeasurementRaw, MeasurementNormalized)
+            .join(MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
+            .filter(
+                MeasurementRaw.data_source_id == UUID(accepted["data_source_id"]),
+                MeasurementRaw.row_index == 3,
+            )
+            .one()
+        )
+        assert (raw.value_raw, raw.value_numeric, raw.value_condition) == ("NaN", None, "nan")
+        assert (normalized.value_numeric, normalized.value_condition) == (None, "nan")
+
+
+def test_trailing_nan_marks_the_series_end(client, monkeypatch, nan_producer):
+    accepted = _ingest(
+        client,
+        monkeypatch,
+        _csv([(0, 0.1), (1, 0.2), (2, 0.3), (3, 0.4), (4, 0.5), (5, UNAVAILABLE_SENTINEL)]),
+    )
+
+    variable = _variable(client, accepted["run_id"])
+
+    assert variable["gap_after"] == [False] * 5
+    assert variable["gap_reasons"] == [None] * 5
+    assert variable["terminal_gap_reason"] == "source_unavailable"
+
+
+def test_nan_just_outside_a_window_changes_nothing_inside_it(client, monkeypatch, nan_producer):
+    accepted = _ingest(
+        client,
+        monkeypatch,
+        _csv([(0, 0.1), (1, 0.2), (2, 0.3), (3, 0.4), (4, 0.5), (5, UNAVAILABLE_SENTINEL)]),
+    )
+
+    before = _variable(client, accepted["run_id"], start_hours=0, end_hours=4.5)
+    including = _variable(client, accepted["run_id"], start_hours=0, end_hours=5)
+
+    assert before["times"] == [0.0, 1.0, 2.0, 3.0, 4.0]
+    assert before["original_point_count"] == 5
+    assert before["gap_after"] == [False] * 5
+    assert before["terminal_gap_reason"] is None
+    assert including["original_point_count"] == 5
+    assert including["terminal_gap_reason"] == "source_unavailable"
+
+
+def test_decimation_keeps_the_unavailable_break_apart_from_a_cadence_gap(
+    client, monkeypatch, nan_producer
+):
+    rows = [(hour, 1.0 + hour / 1000) for hour in range(200)]
+    rows[100] = (100, UNAVAILABLE_SENTINEL)
+    rows += [(hour, 2.0 + hour / 1000) for hour in range(300, 310)]
+    accepted = _ingest(client, monkeypatch, _csv(rows))
+
+    variable = _variable(client, accepted["run_id"], max_points=10)
+
+    breaks = [
+        (variable["times"][index], variable["times"][index + 1], reason)
+        for index, reason in enumerate(variable["gap_reasons"])
+        if reason is not None
+    ]
+    assert len(variable["times"]) <= 10
+    assert variable["original_point_count"] == 209
+    assert sum(variable["gap_after"]) == 2
+    (before_nan, after_nan, nan_reason), (before_gap, after_gap, gap_reason) = breaks
+    assert nan_reason == "source_unavailable"
+    assert before_nan < 100 < after_nan
+    assert gap_reason == "cadence"
+    assert before_gap <= 199 and after_gap >= 300
