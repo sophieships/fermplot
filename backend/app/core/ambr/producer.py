@@ -37,6 +37,7 @@ from app.core.strict_timestamp import (
 logger = logging.getLogger(__name__)
 
 UNIT_RAW_LIMIT = 50
+MAX_RECORDS = 2_000_000
 
 
 def _failure(code: str, message: str, context: dict[str, Any]) -> ParseResult:
@@ -261,6 +262,13 @@ class Ambr250Producer:
                         },
                     )
                 condition, number = classified
+                if len(records) >= MAX_RECORDS:
+                    raise AmbrRefusal(
+                        "ambr_too_many_records",
+                        f"The import has at least {len(records) + 1} records; the limit is "
+                        f"{MAX_RECORDS}",
+                        {"records": len(records) + 1, "limit": MAX_RECORDS},
+                    )
                 raw_metadata: dict[str, Any] = {
                     "timestamp_timezone": timezone,
                     "source_offset": None,

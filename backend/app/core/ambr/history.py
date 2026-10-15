@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import codecs
 import math
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import islice
 
 from app.core.ambr.refusal import AmbrRefusal
 from app.models.domain import ValueCondition
 
 HISTORY_SIGNATURE = "PEGASUS_TIMESERIES_FILE_003"
 HEADER_LINES = 3
+MAX_LINE_BYTES = 4096
 
 _TIMESTAMP = re.compile(
     r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{6})(\d)$"
@@ -71,22 +74,36 @@ class LocalTick:
         return self.floor.strftime("%Y-%m-%dT%H:%M:%S.%f") + str(self.seventh_digit)
 
 
-def _text(data: bytes, member: str) -> str:
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise AmbrRefusal(
-            "ambr_history_invalid",
-            f"History member {member!r} is not UTF-8 text",
-            {"member": member, "offset": exc.start},
-        ) from exc
+def _lines(data: bytes, member: str) -> Iterator[str]:
+    position = len(codecs.BOM_UTF8) if data.startswith(codecs.BOM_UTF8) else 0
+    number = 0
+    while position < len(data):
+        newline = data.find(b"\n", position)
+        stop = len(data) if newline == -1 else newline
+        number += 1
+        if stop - position > MAX_LINE_BYTES + 1:
+            raise _line_too_long(member, number)
+        raw = data[position:stop].removesuffix(b"\r")
+        if len(raw) > MAX_LINE_BYTES:
+            raise _line_too_long(member, number)
+        try:
+            line = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise AmbrRefusal(
+                "ambr_history_invalid",
+                f"History member {member!r} is not UTF-8 text",
+                {"member": member, "offset": position + exc.start},
+            ) from exc
+        yield line
+        position = stop + 1
 
 
-def _lines(text: str) -> list[str]:
-    lines = [line.removesuffix("\r") for line in text.split("\n")]
-    if lines and lines[-1] == "":
-        lines.pop()
-    return lines
+def _line_too_long(member: str, number: int) -> AmbrRefusal:
+    return AmbrRefusal(
+        "ambr_record_invalid",
+        f"History member {member!r} line {number} is longer than {MAX_LINE_BYTES} bytes",
+        {"member": member, "line_number": number, "limit": MAX_LINE_BYTES},
+    )
 
 
 def _header_from_lines(lines: list[str], member: str) -> HistoryHeader:
@@ -118,22 +135,22 @@ def read_header(head: bytes, member: str) -> HistoryHeader:
     Raises:
         AmbrRefusal: ``ambr_history_format_unsupported`` for another framing.
     """
-    lines = _lines(_text(b"\n".join(head.split(b"\n", HEADER_LINES)[:HEADER_LINES]), member))
-    return _header_from_lines(lines, member)
+    return _header_from_lines(list(islice(_lines(head, member), HEADER_LINES)), member)
 
 
 def read_history(data: bytes, member: str) -> tuple[HistoryHeader, Iterator[HistoryRecord]]:
-    """Return a member's header and an iterator over its data lines.
+    """Return a member's header and an iterator that decodes its data lines one at a time.
 
     Raises:
         AmbrRefusal: ``ambr_history_format_unsupported`` for another framing, and, while
-            iterating, ``ambr_record_invalid`` for a line without a value field.
+            iterating, ``ambr_record_invalid`` for a line without a value field or longer
+            than ``MAX_LINE_BYTES``.
     """
-    lines = _lines(_text(data, member))
-    header = _header_from_lines(lines, member)
+    lines = _lines(data, member)
+    header = _header_from_lines(list(islice(lines, HEADER_LINES)), member)
 
     def records() -> Iterator[HistoryRecord]:
-        for ordinal, line in enumerate(lines[HEADER_LINES:]):
+        for ordinal, line in enumerate(lines):
             fields = line.split(",", 2)
             if len(fields) < 2:
                 raise AmbrRefusal(

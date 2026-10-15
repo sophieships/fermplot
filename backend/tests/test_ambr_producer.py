@@ -1,10 +1,12 @@
 """Raw records produced from an ambr250 station ZIP."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.core.ambr import history as ambr_history
+from app.core.ambr import producer as ambr_producer
 from app.core.ambr.options import plan_interpretation
 from app.core.record_producer_registry import record_producer
 
@@ -231,6 +233,37 @@ def test_a_value_that_is_no_number_or_known_condition_refuses_the_import(
 )
 def test_a_malformed_record_refuses_the_import(ambr_station_zip, row, code):
     assert _do_records(ambr_station_zip, row)["error_code"] == code
+
+
+def test_a_member_of_many_minimal_lines_is_refused_by_the_record_bound(
+    ambr_station_zip, monkeypatch
+):
+    monkeypatch.setattr(ambr_producer, "MAX_RECORDS", 100)
+    start = datetime(2020, 2, 26)
+    rows = [
+        f"{(start + timedelta(seconds=i)).isoformat(timespec='microseconds')}0,"
+        for i in range(10_000)
+    ]
+
+    result = _do_records(ambr_station_zip, *rows)
+
+    assert (result["error_code"], result["error_context"]) == (
+        "ambr_too_many_records",
+        {"records": 101, "limit": 100},
+    )
+
+
+@pytest.mark.parametrize(("length", "code"), [(64, None), (65, "ambr_record_invalid")])
+def test_a_line_longer_than_the_bound_is_refused(ambr_station_zip, monkeypatch, length, code):
+    monkeypatch.setattr(ambr_history, "MAX_LINE_BYTES", 64)
+    row = "2020-02-26T02:18:00.0000000,1,"
+    row += "x" * (length - len(row))
+
+    result = _do_records(ambr_station_zip, row)
+
+    assert result.get("error_code") == code
+    if code is not None:
+        assert result["error_context"] == {"member": DO_MEMBER, "line_number": 4, "limit": 64}
 
 
 def test_naive_times_in_a_dst_gap_of_the_declared_zone_are_refused(ambr_station_zip):
