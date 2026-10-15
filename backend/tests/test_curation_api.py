@@ -9,12 +9,14 @@ import pytest
 from pydantic import ValidationError
 
 from app.api.endpoints.curation import list_run_curation_actions
-from app.models.domain import CurationAction, Run
+from app.db.database import SessionLocal
+from app.models.domain import CurationAction, Measurement, Run
 from app.schemas.curation import EditValueRequest
 from app.services.curation_errors import CurationNotFoundError
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
 from tests.identity_doubles import FakeQuery as FilteringQuery
+from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
 
 
 def _action(**overrides):
@@ -253,3 +255,64 @@ def test_edit_value_request_rejects_non_finite_value(bad):
     """A curated value edit writes into the same column ingestion fills (#649)."""
     with pytest.raises(ValidationError, match="finite"):
         EditValueRequest(reason="calibration drift", value_numeric=bad)
+
+
+@pytest.mark.integration
+def test_quality_tab_rows_are_accepted_as_curation_targets(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """The rows the Quality tab lists carry the ids its curation writes need (#1275)."""
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Quality tab curation targets")
+    ingest(
+        client,
+        api_key,
+        "quality-tab-targets.csv",
+        "Time (h),Glucose (g/L),Mystery (furlongs)\n0,13.0,1\n2,15.0,2\n",
+        run_id,
+    )
+
+    listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
+    assert listing.status_code == 200, listing.text
+    rows = listing.json()["measurements"]
+    glucose = sorted(
+        (row for row in rows if row["variable_display_name"] == "Glucose (g/L)"),
+        key=lambda row: row["time_hours"],
+    )
+    assert [(row["time_hours"], row["value_numeric"]) for row in glucose] == [
+        (0.0, 13.0),
+        (2.0, 15.0),
+    ]
+    uncurated = [row for row in rows if row["variable_display_name"] == "Mystery (furlongs)"]
+    assert [row["measurement_id"] for row in uncurated] == [None, None]
+
+    suspect = client.post(
+        "/api/curation/measurements/mark-suspect",
+        json={"measurement_ids": [glucose[0]["measurement_id"]], "reason": "Probe drift"},
+        headers=headers,
+    )
+    assert suspect.status_code == 200, suspect.text
+    edit = client.post(
+        f"/api/curation/measurements/{glucose[1]['measurement_id']}/edit-value",
+        json={"reason": "Transcription error", "value_numeric": 14.5},
+        headers=headers,
+    )
+    assert edit.status_code == 200, edit.text
+
+    history = client.get(f"/api/runs/{run_id}/curation-actions", headers=headers)
+    assert history.status_code == 200, history.text
+    assert sorted(
+        (action["action_type"], action["affected_measurement_ids"])
+        for action in history.json()["actions"]
+    ) == [
+        ("edit_value", [glucose[1]["measurement_id"]]),
+        ("mark_suspect", [glucose[0]["measurement_id"]]),
+    ]
+    with SessionLocal() as db:
+        curated = {
+            str(row.normalized_measurement_id): (row.quality, row.value_numeric)
+            for row in db.query(Measurement).filter(Measurement.run_id == run_id)
+        }
+    assert curated[glucose[0]["id"]] == ("suspect", 13.0)
+    assert curated[glucose[1]["id"]] == ("good", 14.5)

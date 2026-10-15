@@ -54,9 +54,17 @@ const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const lateMeasurementId = 'cccccccc-cccc-cccc-cccc-ccccccccccc2';
 const odTypeId = '99999999-9999-9999-9999-999999999991';
 
-function normalized(id: string, typeId: string, name: string, hours: number, value: number) {
+function normalized(
+  id: string,
+  curatedId: string | null,
+  typeId: string,
+  name: string,
+  hours: number,
+  value: number
+) {
   return {
     id,
+    measurement_id: curatedId,
     measurement_type_id: typeId,
     variable_display_name: name,
     unit: 'AU',
@@ -66,9 +74,25 @@ function normalized(id: string, typeId: string, name: string, hours: number, val
 }
 
 const runMeasurements = [
-  normalized(measurementId, odTypeId, 'OD 600 (AU)', 1, 0.5),
-  normalized(lateMeasurementId, odTypeId, 'OD 600 (AU)', 5, 2),
   normalized(
+    '77777777-7777-7777-7777-777777777771',
+    measurementId,
+    odTypeId,
+    'OD 600 (AU)',
+    1,
+    0.5
+  ),
+  normalized(
+    '77777777-7777-7777-7777-777777777772',
+    lateMeasurementId,
+    odTypeId,
+    'OD 600 (AU)',
+    5,
+    2
+  ),
+  normalized('77777777-7777-7777-7777-777777777773', null, odTypeId, 'OD 600 (AU)', 3, 9),
+  normalized(
+    '77777777-7777-7777-7777-777777777774',
     'cccccccc-cccc-cccc-cccc-ccccccccccc3',
     '99999999-9999-9999-9999-999999999992',
     'pH',

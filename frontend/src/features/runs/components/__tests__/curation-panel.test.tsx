@@ -84,7 +84,8 @@ describe('CurationPanel reversal UX', () => {
     vi.mocked(curationAPI.listRunMeasurements).mockResolvedValue({
       measurements: [
         {
-          id: measurementId,
+          id: '77777777-7777-7777-7777-777777777771',
+          measurement_id: measurementId,
           measurement_type_id: '99999999-9999-9999-9999-999999999991',
           variable_display_name: 'OD 600 (AU)',
           unit: 'AU',

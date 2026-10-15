@@ -90,9 +90,14 @@ class ValidationFlagResponse(BaseModel):
 
 
 class NormalizedMeasurementPoint(BaseModel):
-    """Normalized measurement row for quality review and diagnostics."""
+    """Normalized measurement row for quality review and diagnostics.
+
+    ``measurement_id`` is the curated row that curation writes target; it is null
+    for a normalized row that was never curated (an unresolved unit).
+    """
 
     id: str
+    measurement_id: Optional[str] = None
     run_id: str
     data_source_id: str
     raw_measurement_id: str

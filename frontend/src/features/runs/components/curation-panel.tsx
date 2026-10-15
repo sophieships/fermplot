@@ -50,7 +50,13 @@ import { CURATION_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 const NO_ACTIONS: CurationAction[] = [];
-const NO_MEASUREMENTS: NormalizedMeasurement[] = [];
+type CuratableMeasurement = NormalizedMeasurement & { measurement_id: string };
+
+const NO_MEASUREMENTS: CuratableMeasurement[] = [];
+
+function isCuratable(measurement: NormalizedMeasurement): measurement is CuratableMeasurement {
+  return measurement.measurement_id !== null;
+}
 
 type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_deviation_note';
 
@@ -71,7 +77,7 @@ interface MetricOption {
   label: string;
 }
 
-function metricOptions(measurements: NormalizedMeasurement[]): MetricOption[] {
+function metricOptions(measurements: CuratableMeasurement[]): MetricOption[] {
   const labels = new Map<string, string>();
   for (const measurement of measurements) {
     if (!labels.has(measurement.measurement_type_id))
@@ -86,7 +92,7 @@ function parseHours(value: string): number | null {
   return value.trim() === '' ? null : Number(value);
 }
 
-function measurementLabel(measurement: NormalizedMeasurement): string {
+function measurementLabel(measurement: CuratableMeasurement): string {
   return `${formatElapsedHours(measurement.time_hours)} · ${formatMeasurement(
     measurement.value_numeric,
     measurement.unit
@@ -216,7 +222,10 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         curationAPI.listRunActions(runId),
         curationAPI.listRunMeasurements(runId),
       ]);
-      return { actions: actionList.actions, measurements: measurementList.measurements };
+      return {
+        actions: actionList.actions,
+        measurements: measurementList.measurements.filter(isCuratable),
+      };
     },
     staleTime: 0,
   });
@@ -254,7 +263,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   );
 
   async function submitSelectionAction() {
-    const ids = selected.map((measurement) => measurement.id);
+    const ids = selected.map((measurement) => measurement.measurement_id);
     if (ids.length === 0 || (mode !== 'add_deviation_note' && !reason.trim())) {
       setError('Select measurements and enter a reason.');
       return;
@@ -307,7 +316,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     const trimmedValue = editValue.trim();
     const numericValue = Number(trimmedValue);
     if (
-      !selected.some((measurement) => measurement.id === editMeasurementId) ||
+      !selected.some((measurement) => measurement.measurement_id === editMeasurementId) ||
       !editReason.trim() ||
       !trimmedValue ||
       !Number.isFinite(numericValue)
@@ -459,7 +468,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                         </SelectTrigger>
                         <SelectContent>
                           {selected.map((measurement) => (
-                            <SelectItem key={measurement.id} value={measurement.id}>
+                            <SelectItem key={measurement.measurement_id} value={measurement.measurement_id}>
                               {measurementLabel(measurement)}
                             </SelectItem>
                           ))}
