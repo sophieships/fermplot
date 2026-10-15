@@ -301,3 +301,18 @@ The curated partial unique index
 source reported stays database-enforced: it is rejected at parse time as
 `duplicate_timestamp`, and the index refuses any curated write that repeats it
 within one generation, acquisition and metric.
+
+## Reinterpreted upload amendment (2026-10-15)
+
+A source's interpretation is immutable, and publishing a generation replaces only
+that source's earlier generations. An upload to an existing run is therefore
+refused with `409 source_interpretation_conflict` when the run already has an
+active source with the same checksum and a different interpretation fingerprint.
+The detail carries `data_source_id`, the existing source. A source is active
+unless every ingestion job it has ended `failed` or `dead_letter`; a source with
+no jobs, as the corpus loader and screening publication write, is active. The
+check runs under a row lock on the run, so two concurrent uploads of one file
+under two interpretations cannot both create a source. The same bytes under the
+same fingerprint keep the duplicate response. Re-importing a published run under
+a changed interpretation needs a source supersession operation, which does not
+exist yet.

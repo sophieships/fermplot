@@ -295,67 +295,6 @@ def test_forced_duplicate_queues_reprocess_without_executing_it(monkeypatch, tmp
     assert job.step_details["worker"]["kind"] == "reprocess"
 
 
-@pytest.mark.parametrize(
-    ("requested_kind", "requested_timezone", "expected_job_kind"),
-    [
-        ("assay", "UTC", "assay"),
-        ("timeseries", "America/Los_Angeles", "ingest"),
-    ],
-)
-def test_forced_duplicate_with_different_interpretation_creates_new_source(
-    monkeypatch,
-    tmp_path,
-    requested_kind,
-    requested_timezone,
-    expected_job_kind,
-    principal_factory,
-):
-    content = b"Time (h),OD 600\n0,0.1\n"
-    _prepare(monkeypatch, tmp_path)
-    workspace_id = uuid4()
-    run = Run(id=uuid4(), name="Existing", status="completed", timezone="UTC", workspace_id=workspace_id)
-    existing = DataSource(
-        id=uuid4(),
-        run_id=run.id,
-        workspace_id=workspace_id,
-        source_type="csv_upload",
-        source_kind="timeseries",
-        interpretation_timezone="UTC",
-        timestamp_policy="strict_iso8601_v1",
-        parser_version="fermplot_csv_v2",
-        checksum=hashlib.sha256(content).hexdigest(),
-    )
-    existing_fingerprint = upload_endpoint.stored_interpretation(existing).fingerprint
-    db = _FakeDB()
-    monkeypatch.setattr(upload_endpoint, "_get_run_or_404", lambda db, run_id: run)
-    monkeypatch.setattr(
-        upload_endpoint,
-        "_find_duplicate_datasource",
-        lambda db, run_id, checksum, fingerprint: (
-            existing if fingerprint == existing_fingerprint else None
-        ),
-    )
-
-    result = _call_upload(
-        principal_factory("technician", workspace_id=workspace_id),
-        _upload(content, "reinterpret.csv"),
-        db,
-        run_id=str(run.id),
-        force_reprocess=True,
-        file_kind=requested_kind,
-        timezone=requested_timezone,
-    )
-
-    created_source = next(
-        obj for obj in db._added if isinstance(obj, DataSource) and obj is not existing
-    )
-    job = next(obj for obj in db._added if isinstance(obj, IngestionJob))
-    assert result.is_duplicate is False
-    assert created_source.source_kind == requested_kind
-    assert created_source.interpretation_timezone == requested_timezone
-    assert job.step_details["worker"]["kind"] == expected_job_kind
-
-
 def test_active_duplicate_reuses_the_same_job(monkeypatch, tmp_path, principal_factory):
     content = b"Time (h),OD 600\n0,0.1\n"
     _prepare(monkeypatch, tmp_path)
