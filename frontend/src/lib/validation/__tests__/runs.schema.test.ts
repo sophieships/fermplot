@@ -417,6 +417,27 @@ describe('RunDataResponseSchema', () => {
     ).toThrow(/must match times length/);
   });
 
+  it('accepts an unavailable-source break and a terminal marker', () => {
+    const variable = {
+      ...baseRunData.variables[0],
+      median_interval_hours: 1,
+      gap_after: [false, true, false],
+      gap_reasons: [null, 'source_unavailable', null],
+      terminal_gap_reason: 'source_unavailable',
+    };
+
+    const parsed = RunDataResponseSchema.parse({ ...baseRunData, variables: [variable] });
+
+    expect(parsed.variables[0].gap_reasons).toEqual([null, 'source_unavailable', null]);
+    expect(parsed.variables[0].terminal_gap_reason).toBe('source_unavailable');
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...baseRunData,
+        variables: [{ ...variable, gap_reasons: [null, null, 'cadence'] }],
+      })
+    ).toThrow(/exactly where gap_after is true/);
+  });
+
   it('rejects a downsample_method the client cannot render', () => {
     expect(() =>
       RunDataResponseSchema.parse({
