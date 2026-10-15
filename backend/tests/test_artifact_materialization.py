@@ -395,6 +395,88 @@ def test_only_one_live_request_exists_per_version_and_slots_are_bounded(series_s
         assert len({row.admission_id for row in held}) == 2
 
 
+def _queue_for_colleague(series_study, artifact_id):
+    """Queue a refresh of ``artifact_id`` initiated by a second principal in the workspace."""
+    colleague_id = uuid4()
+    with Session(series_study.engine) as db:
+        template = db.query(ArtifactMaterializationRequest).order_by(
+            ArtifactMaterializationRequest.created_at
+        ).first()
+        request = ArtifactMaterializationRequest(
+            id=uuid4(),
+            workspace_id=template.workspace_id,
+            artifact_id=artifact_id,
+            target_version_id=db.get(Artifact, artifact_id).head_version_id,
+            kind=template.kind,
+            request_digest=template.request_digest,
+            intent=template.intent,
+            receipt_id=template.receipt_id,
+            state="queued",
+            attempt_count=0,
+            control_revision=1,
+            principal_id=colleague_id,
+            principal_type="user",
+            actor_name="Colleague",
+            credential_kind=template.credential_kind,
+            session_id=template.session_id,
+            credential_expires_at=template.credential_expires_at,
+            api_key_fingerprint=template.api_key_fingerprint,
+        )
+        db.add(request)
+        db.commit()
+        return request.id, colleague_id
+
+
+def _hold_slots(engine, principal_ids):
+    with Session(engine) as db:
+        for principal_id in principal_ids:
+            admit_preparation(
+                db,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                principal_id=principal_id,
+                ttl_seconds=60,
+            )
+            db.commit()
+
+
+def test_a_principal_at_its_limit_does_not_hold_back_a_colleagues_newer_request(series_study):
+    first_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    second_id = _created_artifact(series_study, {**_timeseries_spec(series_study), "title": "Second chart"})
+    assert _async_refresh(series_study, first_id).status_code == 202
+    colleague_request_id, colleague_id = _queue_for_colleague(series_study, second_id)
+    _hold_slots(series_study.engine, [DEVELOPER_USER_ID, DEVELOPER_USER_ID])
+
+    claim = _claim(series_study.engine)
+
+    assert claim is not None
+    assert claim.request_id == colleague_request_id
+    with Session(series_study.engine) as db:
+        admission = db.get(ScientificPreparationAdmission, claim.admission_id)
+        assert admission.principal_id == colleague_id
+        states = {
+            row.principal_id: row.state
+            for row in db.query(ArtifactMaterializationRequest).all()
+        }
+    assert states == {DEVELOPER_USER_ID: "queued", colleague_id: "running"}
+    assert _claim(series_study.engine) is None
+
+
+def test_a_workspace_at_its_limit_claims_none_of_its_requests(series_study):
+    first_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    second_id = _created_artifact(series_study, {**_timeseries_spec(series_study), "title": "Second chart"})
+    assert _async_refresh(series_study, first_id).status_code == 202
+    colleague_request_id, _ = _queue_for_colleague(series_study, second_id)
+    _hold_slots(series_study.engine, [uuid4() for _ in range(7)])
+
+    claim = _claim(series_study.engine)
+    assert claim is not None and claim.request_id != colleague_request_id
+
+    assert _claim(series_study.engine) is None
+    with Session(series_study.engine) as db:
+        assert db.get(ArtifactMaterializationRequest, colleague_request_id).state == "queued"
+        assert db.query(ArtifactMaterializationAttempt).count() == 1
+
+
 def test_a_failed_attempt_leaves_the_request_discoverable_with_its_reason(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     accepted = _async_refresh(series_study, artifact_id)
