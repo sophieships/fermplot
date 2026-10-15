@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import codecs
 import math
 import re
 from collections.abc import Iterator
@@ -10,12 +9,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from itertools import islice
 
-from app.core.ambr.refusal import AmbrRefusal
+from app.core.ambr.lines import bounded_lines
+from app.core.ambr.refusal import AmbrRefusal, echo
 from app.models.domain import ValueCondition
 
 HISTORY_SIGNATURE = "PEGASUS_TIMESERIES_FILE_003"
 HEADER_LINES = 3
-MAX_LINE_BYTES = 4096
 
 _TIMESTAMP = re.compile(
     r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{6})(\d)$", re.ASCII
@@ -75,43 +74,29 @@ class LocalTick:
 
 
 def _lines(data: bytes, member: str) -> Iterator[str]:
-    position = len(codecs.BOM_UTF8) if data.startswith(codecs.BOM_UTF8) else 0
-    number = 0
-    while position < len(data):
-        newline = data.find(b"\n", position)
-        stop = len(data) if newline == -1 else newline
-        number += 1
-        if stop - position > MAX_LINE_BYTES + 1:
-            raise _line_too_long(member, number)
-        raw = data[position:stop].removesuffix(b"\r")
-        if len(raw) > MAX_LINE_BYTES:
-            raise _line_too_long(member, number)
-        try:
-            line = raw.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise AmbrRefusal(
-                "ambr_history_invalid",
-                f"History member {member!r} is not UTF-8 text",
-                {"member": member, "offset": position + exc.start},
-            ) from exc
-        yield line
-        position = stop + 1
+    def too_long(number: int, limit: int) -> AmbrRefusal:
+        return AmbrRefusal(
+            "ambr_record_invalid",
+            f"History member {echo(member)!r} line {number} is longer than {limit} bytes",
+            {"member": echo(member), "line_number": number, "limit": limit},
+        )
 
+    def not_utf8(offset: int) -> AmbrRefusal:
+        return AmbrRefusal(
+            "ambr_history_invalid",
+            f"History member {echo(member)!r} is not UTF-8 text",
+            {"member": echo(member), "offset": offset},
+        )
 
-def _line_too_long(member: str, number: int) -> AmbrRefusal:
-    return AmbrRefusal(
-        "ambr_record_invalid",
-        f"History member {member!r} line {number} is longer than {MAX_LINE_BYTES} bytes",
-        {"member": member, "line_number": number, "limit": MAX_LINE_BYTES},
-    )
+    return bounded_lines(data, too_long, not_utf8)
 
 
 def _header_from_lines(lines: list[str], member: str) -> HistoryHeader:
     def refuse(message: str) -> AmbrRefusal:
         return AmbrRefusal(
             "ambr_history_format_unsupported",
-            f"History member {member!r} {message}",
-            {"member": member, "header": [line[:200] for line in lines[:HEADER_LINES]]},
+            f"History member {echo(member)!r} {message}",
+            {"member": echo(member), "header": [echo(line) for line in lines[:HEADER_LINES]]},
         )
 
     if not lines or lines[0] != HISTORY_SIGNATURE:
@@ -144,7 +129,7 @@ def read_history(data: bytes, member: str) -> tuple[HistoryHeader, Iterator[Hist
     Raises:
         AmbrRefusal: ``ambr_history_format_unsupported`` for another framing, and, while
             iterating, ``ambr_record_invalid`` for a line without a value field or longer
-            than ``MAX_LINE_BYTES``.
+            than ``lines.MAX_LINE_BYTES``.
     """
     lines = _lines(data, member)
     header = _header_from_lines(list(islice(lines, HEADER_LINES)), member)
@@ -155,8 +140,8 @@ def read_history(data: bytes, member: str) -> tuple[HistoryHeader, Iterator[Hist
             if len(fields) < 2:
                 raise AmbrRefusal(
                     "ambr_record_invalid",
-                    f"History member {member!r} record {ordinal} has no value field",
-                    {"member": member, "row_index": ordinal, "line": line[:200]},
+                    f"History member {echo(member)!r} record {ordinal} has no value field",
+                    {"member": echo(member), "row_index": ordinal, "line": echo(line)},
                 )
             yield HistoryRecord(
                 ordinal=ordinal,

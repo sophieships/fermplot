@@ -4,6 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+ECHO_CHARS = 200
+
+
+def echo(text: str) -> str:
+    """Return uploaded or requested text cut to the length a refusal may repeat."""
+    return text[:ECHO_CHARS]
+
 
 class AmbrRefusal(ValueError):
     """An ambr250 station package or option set the adapter will not import.

@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from os import PathLike
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.core.ambr.catalog import Catalog, parse_catalog
+from app.core.ambr.catalog import Catalog, check_catalog_size, parse_catalog
 from app.core.ambr.history import LocalTick, parse_interval_bound
 from app.core.ambr.package import StationPackage
-from app.core.ambr.refusal import AmbrRefusal
+from app.core.ambr.refusal import AmbrRefusal, echo
 from app.core.source_interpretation import SourceInterpretation
 
 ADAPTER_VERSION = "ambr250_pegasus003_v1"
@@ -42,6 +42,7 @@ CORE_CHANNELS = (
 )
 _NUMERIC_DATATYPES = {"double", "int"}
 _SUPPORTED_MODES = {"Continuous", "Discontinuous"}
+_EXPERIMENT_HEAD_BYTES = 4096
 
 
 @dataclass(frozen=True)
@@ -147,10 +148,10 @@ def _select_channels(
         raise AmbrRefusal(
             "ambr_channel_duplicate",
             f"The channel list repeats {len(duplicates)} VariableKeys",
-            {"duplicates": duplicates},
+            {"duplicates": [echo(key) for key in duplicates]},
         )
     refused = [
-        {"variable_key": key, "code": code}
+        {"variable_key": echo(key), "code": code}
         for key in channels
         if (code := eligibility_code(catalog, present, key)) is not None
     ]
@@ -170,7 +171,7 @@ def _interval(interval: tuple[str, str] | None) -> tuple[LocalTick, LocalTick] |
         raise AmbrRefusal(
             "ambr_interval_invalid",
             "The interval needs two naive ISO-8601 times with start before end",
-            {"start": start_text, "end": end_text},
+            {"start": echo(start_text), "end": echo(end_text)},
         )
     return start, end
 
@@ -190,15 +191,18 @@ def plan_station(
         AmbrRefusal: When the package or a requested channel cannot be imported.
     """
     bounds = _interval(interval)
+    check_catalog_size(package.catalog_path, package.declared_size(package.catalog_path))
     catalog_bytes = package.read(package.catalog_path)
     catalog = parse_catalog(catalog_bytes)
     experiment_bytes = package.read(package.experiment_path)
-    first_line = experiment_bytes.decode("utf-8-sig", errors="replace").split("\n", 1)[0]
+    first_line = experiment_bytes[:_EXPERIMENT_HEAD_BYTES].decode("utf-8-sig", errors="replace")
+    first_line = first_line.split("\n", 1)[0]
     if not first_line.startswith(EXPERIMENT_HEADER_PREFIX):
         raise AmbrRefusal(
             "ambr_experiment_format_unsupported",
-            f"{package.experiment_path!r} does not start with {EXPERIMENT_HEADER_PREFIX!r}",
-            {"member": package.experiment_path, "header": first_line[:200]},
+            f"{echo(package.experiment_path)!r} does not start with "
+            f"{EXPERIMENT_HEADER_PREFIX!r}",
+            {"member": echo(package.experiment_path), "header": echo(first_line)},
         )
 
     present = {member.header.variable_key for member in package.histories.values()}
@@ -277,8 +281,8 @@ def plan_interpretation(
     except (ZoneInfoNotFoundError, ValueError) as exc:
         raise AmbrRefusal(
             "ambr_timezone_invalid",
-            f"Timezone {timezone!r} is not an IANA timezone name",
-            {"timezone": timezone},
+            f"Timezone {echo(timezone)!r} is not an IANA timezone name",
+            {"timezone": echo(timezone)},
         ) from exc
     with StationPackage(zip_path) as package:
         plan = plan_station(package, channels, interval)

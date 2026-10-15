@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.ambr import lines as ambr_lines
 from app.core.ambr.catalog import ChannelDefinition, parse_catalog
 from app.core.ambr.refusal import AmbrRefusal
 
@@ -147,6 +148,30 @@ def test_a_field_repeated_with_the_same_value_or_outside_the_defining_set_is_acc
     )
 
     assert catalog.definitions["CER (mmol/L/h)"].units == "mmol/L/h"
+
+
+def test_a_bare_line_outside_the_known_flags_is_refused_by_its_line_number():
+    with pytest.raises(AmbrRefusal) as refused:
+        parse_catalog(_catalog(_block_lines(*CER_FIELDS, "No present value", "Unknown flag")))
+
+    assert (refused.value.code, refused.value.context) == (
+        "ambr_catalog_invalid",
+        {"line": 11, "text": "Unknown flag"},
+    )
+
+
+def test_a_catalog_line_longer_than_the_bound_is_refused(monkeypatch):
+    monkeypatch.setattr(ambr_lines, "MAX_LINE_BYTES", 64)
+    description = "DESCRIPTION=" + "x" * 53
+
+    with pytest.raises(AmbrRefusal) as refused:
+        parse_catalog(_catalog(_block_lines(*CER_FIELDS, description)))
+
+    assert (refused.value.code, refused.value.context) == (
+        "ambr_catalog_invalid",
+        {"line": 10, "limit": 64},
+    )
+    assert parse_catalog(_catalog(_block_lines(*CER_FIELDS, description[:-1]))).definitions
 
 
 @pytest.mark.parametrize(

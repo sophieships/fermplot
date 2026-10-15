@@ -6,9 +6,12 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from app.core.ambr.refusal import AmbrRefusal
+from app.core.ambr.lines import bounded_lines
+from app.core.ambr.refusal import AmbrRefusal, echo
 
 CATALOG_HEADER = "Variable identifiers, Format Version 2.0"
+MAX_CATALOG_BYTES = 8 * 1024 * 1024
+FLAG_LINES = frozenset({"No present value", "Setpoint is directly effective"})
 _BLOCK_START = "START_VARIABLE_ID_VERSION_1"
 _BLOCK_END = "END_VARIABLE_ID"
 _FIELD_LINE = re.compile(r"^(?P<field>[A-Z][A-Z0-9_]*)=(?P<value>.*)$")
@@ -26,7 +29,7 @@ class ChannelDefinition:
         mode: ``MODE``, for example ``Continuous`` or ``ExtendPointsForward``.
         datatype: ``DATATYPE``: ``double``, ``int``, ``bool`` or ``string``.
         role: ``ROLE``, for example ``PresentValue``, ``Property`` or ``Setpoint``.
-        flags: Bare lines without ``=``, such as ``No present value``.
+        flags: The bare lines from ``FLAG_LINES`` that the block carries.
     """
 
     key: str
@@ -57,13 +60,35 @@ def _refuse(message: str, **context: object) -> AmbrRefusal:
     return AmbrRefusal("ambr_catalog_invalid", message, dict(context))
 
 
-def _definition(lines: list[str], line_number: int) -> ChannelDefinition:
+def check_catalog_size(member: str, declared_bytes: int) -> None:
+    """Refuse a catalog member whose declared size passes ``MAX_CATALOG_BYTES``.
+
+    Raises:
+        AmbrRefusal: ``ambr_catalog_invalid`` for a larger catalog.
+    """
+    if declared_bytes > MAX_CATALOG_BYTES:
+        raise _refuse(
+            f"Catalog {echo(member)!r} is {declared_bytes} bytes; the limit is "
+            f"{MAX_CATALOG_BYTES}",
+            member=echo(member),
+            declared_bytes=declared_bytes,
+            limit=MAX_CATALOG_BYTES,
+        )
+
+
+def _definition(lines: list[tuple[int, str]], line_number: int) -> ChannelDefinition:
     values: dict[str, str] = {}
     keys: list[str] = []
     flags: set[str] = set()
-    for line in lines:
+    for number, line in lines:
         match = _FIELD_LINE.match(line)
         if match is None:
+            if line not in FLAG_LINES:
+                raise _refuse(
+                    f"Catalog line {number} is neither FIELD=value nor a known flag",
+                    line=number,
+                    text=echo(line),
+                )
             flags.add(line)
             continue
         name, value = match["field"], match["value"]
@@ -73,11 +98,11 @@ def _definition(lines: list[str], line_number: int) -> ChannelDefinition:
         earlier = values.setdefault(name, value)
         if name in _DEFINING_FIELDS and earlier != value:
             raise _refuse(
-                f"Catalog block at line {line_number} gives {name} as both {earlier!r} and "
-                f"{value!r}",
+                f"Catalog block at line {line_number} gives {name} as both {echo(earlier)!r} "
+                f"and {echo(value)!r}",
                 line=line_number,
                 field=name,
-                values=[earlier, value],
+                values=[echo(earlier), echo(value)],
             )
     if len(keys) != 1:
         raise _refuse(
@@ -116,25 +141,29 @@ def parse_catalog(data: bytes) -> Catalog:
 
     Raises:
         AmbrRefusal: ``ambr_catalog_format_unsupported`` for another format version,
-            ``ambr_catalog_invalid`` for text outside the block grammar or a block that
+            ``ambr_catalog_invalid`` for text outside the block grammar, a line longer than
+            ``lines.MAX_LINE_BYTES``, a bare line outside ``FLAG_LINES`` or a block that
             gives one defining field two values.
     """
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise _refuse("Catalog is not UTF-8 text", offset=exc.start) from exc
-    lines = [line.removesuffix("\r") for line in text.split("\n")]
-    if lines[0] != CATALOG_HEADER:
+    lines = bounded_lines(
+        data,
+        lambda number, limit: _refuse(
+            f"Catalog line {number} is longer than {limit} bytes", line=number, limit=limit
+        ),
+        lambda offset: _refuse("Catalog is not UTF-8 text", offset=offset),
+    )
+    header = next(lines, "")
+    if header != CATALOG_HEADER:
         raise AmbrRefusal(
             "ambr_catalog_format_unsupported",
-            f"Catalog header is {lines[0][:80]!r}, expected {CATALOG_HEADER!r}",
-            {"header": lines[0][:200]},
+            f"Catalog header is {echo(header)!r}, expected {CATALOG_HEADER!r}",
+            {"header": echo(header)},
         )
 
     by_key: dict[str, list[ChannelDefinition]] = defaultdict(list)
-    block: list[str] | None = None
+    block: list[tuple[int, str]] | None = None
     block_start = 0
-    for number, line in enumerate(lines[1:], start=2):
+    for number, line in enumerate(lines, start=2):
         if block is None:
             if line == _BLOCK_START:
                 block, block_start = [], number
@@ -147,7 +176,7 @@ def parse_catalog(data: bytes) -> Catalog:
         elif line == _BLOCK_START:
             raise _refuse(f"Catalog block at line {block_start} is not closed", line=block_start)
         else:
-            block.append(line)
+            block.append((number, line))
     if block is not None:
         raise _refuse(f"Catalog block at line {block_start} is not closed", line=block_start)
 

@@ -11,7 +11,7 @@ from types import TracebackType
 from typing import Self
 
 from app.core.ambr.history import HistoryHeader, read_header
-from app.core.ambr.refusal import AmbrRefusal
+from app.core.ambr.refusal import AmbrRefusal, echo
 
 CATALOG_NAME = "VariableIdentifiers.txt"
 EXPERIMENT_NAME = "ambr250 Experiment.txt"
@@ -39,6 +39,7 @@ def _invalid_zip(message: str, **context: object) -> AmbrRefusal:
 
 def _check_member(info: zipfile.ZipInfo) -> None:
     name = info.filename
+    shown = echo(name)
     parts = (name[:-1] if info.is_dir() else name).split("/")
     if (
         "\\" in name
@@ -48,16 +49,16 @@ def _check_member(info: zipfile.ZipInfo) -> None:
     ):
         raise AmbrRefusal(
             "ambr_zip_member_path_invalid",
-            f"ZIP member path {name!r} is absolute, escapes the archive or uses backslashes",
-            {"member": name},
+            f"ZIP member path {shown!r} is absolute, escapes the archive or uses backslashes",
+            {"member": shown},
         )
     if (info.external_attr >> 16) & _FILE_TYPE_MASK == _SYMLINK_MODE:
         raise AmbrRefusal(
-            "ambr_zip_member_symlink", f"ZIP member {name!r} is a symbolic link", {"member": name}
+            "ambr_zip_member_symlink", f"ZIP member {shown!r} is a symbolic link", {"member": shown}
         )
     if info.flag_bits & 0x1:
         raise AmbrRefusal(
-            "ambr_zip_member_encrypted", f"ZIP member {name!r} is encrypted", {"member": name}
+            "ambr_zip_member_encrypted", f"ZIP member {shown!r} is encrypted", {"member": shown}
         )
 
 
@@ -73,7 +74,7 @@ def _single(files: list[zipfile.ZipInfo], basename: str) -> str:
         raise AmbrRefusal(
             "ambr_required_member_duplicate",
             f"The station ZIP has {len(paths)} members named {basename!r}",
-            {"basename": basename, "members": sorted(paths)},
+            {"basename": basename, "members": [echo(path) for path in sorted(paths)]},
         )
     return paths[0]
 
@@ -92,7 +93,9 @@ class StationPackage:
         try:
             self._archive = zipfile.ZipFile(zip_path)
         except (zipfile.BadZipFile, OSError) as exc:
-            raise _invalid_zip(f"The upload is not a readable ZIP archive: {exc}") from exc
+            raise _invalid_zip(
+                f"The upload is not a readable ZIP archive: {echo(str(exc))}"
+            ) from exc
         try:
             self._infos = self._validated_infos()
             files = [info for info in self._infos.values() if not info.is_dir()]
@@ -139,8 +142,8 @@ class StationPackage:
             if info.filename in by_name:
                 raise AmbrRefusal(
                     "ambr_zip_member_duplicate",
-                    f"The station ZIP holds {info.filename!r} more than once",
-                    {"member": info.filename},
+                    f"The station ZIP holds {echo(info.filename)!r} more than once",
+                    {"member": echo(info.filename)},
                 )
             by_name[info.filename] = info
         declared = sum(info.file_size for info in infos)
@@ -160,7 +163,12 @@ class StationPackage:
             raise AmbrRefusal(
                 "ambr_station_mismatch",
                 f"History members name {len(stations)} different stations",
-                {"stations": {key: sorted(paths) for key, paths in sorted(stations.items())}},
+                {
+                    "stations": {
+                        echo(key): [echo(path) for path in sorted(paths)]
+                        for key, paths in sorted(stations.items())
+                    }
+                },
             )
         return next(iter(stations), None)
 
@@ -170,8 +178,13 @@ class StationPackage:
                 return stream.read(_HEAD_BYTES)
         except (zipfile.BadZipFile, zlib.error, NotImplementedError) as exc:
             raise _invalid_zip(
-                f"ZIP member {info.filename!r} cannot be read: {exc}", member=info.filename
+                f"ZIP member {echo(info.filename)!r} cannot be read: {echo(str(exc))}",
+                member=echo(info.filename),
             ) from exc
+
+    def declared_size(self, path: str) -> int:
+        """Return the uncompressed size the ZIP declares for a member, the most it reads."""
+        return self._infos[path].file_size
 
     def read(self, path: str) -> bytes:
         """Return a member's bytes, refusing more than the archive allows.
@@ -192,12 +205,14 @@ class StationPackage:
                     if others + size > MAX_EXPANDED_BYTES:
                         raise AmbrRefusal(
                             "ambr_zip_too_large",
-                            f"Reading ZIP member {path!r} passes the expansion limit of "
+                            f"Reading ZIP member {echo(path)!r} passes the expansion limit of "
                             f"{MAX_EXPANDED_BYTES} bytes",
-                            {"member": path, "limit": MAX_EXPANDED_BYTES},
+                            {"member": echo(path), "limit": MAX_EXPANDED_BYTES},
                         )
                     chunks.append(chunk)
         except (zipfile.BadZipFile, zlib.error, NotImplementedError) as exc:
-            raise _invalid_zip(f"ZIP member {path!r} cannot be read: {exc}", member=path) from exc
+            raise _invalid_zip(
+                f"ZIP member {echo(path)!r} cannot be read: {echo(str(exc))}", member=echo(path)
+            ) from exc
         self._full_reads[path] = size
         return b"".join(chunks)

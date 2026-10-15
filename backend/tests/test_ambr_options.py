@@ -2,12 +2,15 @@
 
 import json
 import zipfile
+from pathlib import Path
 
 import pytest
 
+from app.core.ambr import catalog as ambr_catalog
 from app.core.ambr.options import channel_token, plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 
+FIXTURES = Path(__file__).parent / "fixtures" / "ambr"
 PH_MEMBER = "01/pH (pH) 2622D5774C5568A15FF2F5CFC4E07FD0D67ED78D.all.csv"
 TEMPERATURE_MEMBER = "01/Temperature ( deg C) 723D3D8724C9547CED46278DE940191323BD8CAE.all.csv"
 
@@ -178,6 +181,29 @@ def test_no_eligible_default_channel_refuses_with_every_core_key(ambr_station_zi
         {"variable_key": "DO (% air sat.)", "code": "ambr_channel_not_in_package"},
     ]
     assert len(refusal.context["refused_channels"]) == 18
+
+
+def test_a_refusal_repeats_only_the_start_of_an_overlong_requested_key(ambr_station_zip):
+    refusal = _refusal(ambr_station_zip(), ["pH (pH)", "K" * 100_000])
+
+    assert refusal.context == {
+        "refused_channels": [{"variable_key": "K" * 200, "code": "ambr_channel_not_in_catalog"}]
+    }
+    assert len(refusal.message) < 200
+
+
+def test_a_catalog_member_declared_past_the_bound_is_refused_before_it_is_read(
+    ambr_station_zip, monkeypatch
+):
+    monkeypatch.setattr(ambr_catalog, "MAX_CATALOG_BYTES", 1000)
+    declared = (FIXTURES / "VariableIdentifiers.txt").stat().st_size
+
+    refusal = _refusal(ambr_station_zip())
+
+    assert (refusal.code, refusal.context) == (
+        "ambr_catalog_invalid",
+        {"member": "VariableIdentifiers.txt", "declared_bytes": declared, "limit": 1000},
+    )
 
 
 @pytest.mark.parametrize(

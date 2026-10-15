@@ -18,7 +18,7 @@ from app.core.ambr.options import (
     plan_station,
 )
 from app.core.ambr.package import StationPackage
-from app.core.ambr.refusal import AmbrRefusal
+from app.core.ambr.refusal import AmbrRefusal, echo
 from app.core.csv_processor import CSVProcessor
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.record_producers import (
@@ -91,7 +91,7 @@ class Ambr250Producer:
         except (ValueError, TypeError, KeyError) as exc:
             raise AmbrRefusal(
                 "ambr_options_invalid",
-                f"Stored interpretation options are not an ambr250 option set: {exc}",
+                f"Stored interpretation options are not an ambr250 option set: {echo(str(exc))}",
                 {},
             ) from exc
         if (
@@ -205,6 +205,7 @@ class Ambr250Producer:
             }
             variables.append(summary)
             first_at_instant: dict[datetime, tuple[int, str]] = {}
+            shown_key, shown_path = echo(variable_key), echo(path)
             _, history = read_history(package.read(path), path)
             for record in history:
                 total_rows += 1
@@ -212,9 +213,9 @@ class Ambr250Producer:
                 if tick is None:
                     raise TimestampParseError(
                         code=TIMESTAMP_FORMAT_INVALID,
-                        raw=record.time_token,
+                        raw=echo(record.time_token),
                         row_number=record.ordinal + HEADER_LINES + 1,
-                        column_name=variable_key,
+                        column_name=shown_key,
                         rule="does not match the ambr250 YYYY-MM-DDTHH:MM:SS.fffffff grammar",
                     )
                 if plan.interval is not None and not (
@@ -227,7 +228,7 @@ class Ambr250Producer:
                     timezone,
                     raw=record.time_token,
                     row_number=record.ordinal + HEADER_LINES + 1,
-                    column_name=variable_key,
+                    column_name=shown_key,
                 )
                 earlier = first_at_instant.get(ts_utc)
                 if earlier is not None:
@@ -241,12 +242,12 @@ class Ambr250Producer:
                         )
                     raise AmbrRefusal(
                         "ambr_submicrosecond_collision",
-                        f"Channel {variable_key!r} in {path!r} has two timestamps within one "
+                        f"Channel {shown_key!r} in {shown_path!r} has two timestamps within one "
                         f"microsecond at records {first_index} and {record.ordinal}",
                         {
                             "channel": token,
-                            "variable_key": variable_key,
-                            "member": path,
+                            "variable_key": shown_key,
+                            "member": shown_path,
                             "row_indexes": [first_index, record.ordinal],
                             "tokens": [first_token, record.time_token],
                         },
@@ -257,15 +258,15 @@ class Ambr250Producer:
                 if classified is None:
                     raise AmbrRefusal(
                         "ambr_value_invalid",
-                        f"Channel {variable_key!r} in {path!r} record {record.ordinal} has "
-                        f"value {record.value_token[:80]!r}, which is not a number, NaN, "
+                        f"Channel {shown_key!r} in {shown_path!r} record {record.ordinal} has "
+                        f"value {echo(record.value_token)!r}, which is not a number, NaN, "
                         "Infinity, -Infinity or empty",
                         {
                             "channel": token,
-                            "variable_key": variable_key,
-                            "member": path,
+                            "variable_key": shown_key,
+                            "member": shown_path,
                             "row_index": record.ordinal,
-                            "token": record.value_token[:200],
+                            "token": echo(record.value_token),
                         },
                     )
                 condition, number = classified

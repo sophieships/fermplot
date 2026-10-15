@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.core.ambr import history as ambr_history
+from app.core.ambr import lines as ambr_lines
 from app.core.ambr import producer as ambr_producer
 from app.core.ambr.options import plan_interpretation
 from app.core.record_producer_registry import record_producer
@@ -256,9 +256,9 @@ def test_a_member_of_many_minimal_lines_is_refused_by_the_record_bound(
     )
 
 
-@pytest.mark.parametrize(("length", "code"), [(64, None), (65, "ambr_record_invalid")])
+@pytest.mark.parametrize(("length", "code"), [(512, None), (513, "ambr_record_invalid")])
 def test_a_line_longer_than_the_bound_is_refused(ambr_station_zip, monkeypatch, length, code):
-    monkeypatch.setattr(ambr_history, "MAX_LINE_BYTES", 64)
+    monkeypatch.setattr(ambr_lines, "MAX_LINE_BYTES", 512)
     row = "2020-02-26T02:18:00.0000000,1,"
     row += "x" * (length - len(row))
 
@@ -266,7 +266,7 @@ def test_a_line_longer_than_the_bound_is_refused(ambr_station_zip, monkeypatch, 
 
     assert result.get("error_code") == code
     if code is not None:
-        assert result["error_context"] == {"member": DO_MEMBER, "line_number": 4, "limit": 64}
+        assert result["error_context"] == {"member": DO_MEMBER, "line_number": 4, "limit": 512}
 
 
 def test_naive_times_in_a_dst_gap_of_the_declared_zone_are_refused(ambr_station_zip):
