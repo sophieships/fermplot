@@ -87,6 +87,10 @@ export function FilterChipBar({
   const chooseAttribute = (id: string) => {
     const attribute = filterAttribute(id);
     if (!attribute) return;
+    if (attribute.kind === 'flag') {
+      apply({ flagged: true });
+      return;
+    }
     setStep(
       attribute.operators.length === 1
         ? { name: 'value', attribute, operator: attribute.operators[0].id }

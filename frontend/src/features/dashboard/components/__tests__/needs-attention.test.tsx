@@ -97,4 +97,21 @@ describe('NeedsAttention', () => {
       ['/runs/r2', 'Fed-batch B1 suspect point, 3 bad points'],
     ]);
   });
+
+  it('links the flagged runs beyond the listed five to the library filtered to flagged runs', () => {
+    mocks.attention.flaggedRuns = ['r1', 'r2', 'r3', 'r4', 'r5'].map((id) => ({
+      id,
+      name: `Run ${id}`,
+      quality: { good: 10, suspect: 1, bad: 0 },
+    }));
+    mocks.attention.flaggedTotal = 22;
+    render(<NeedsAttention />);
+
+    const section = screen.getByRole('heading', { name: /Flagged runs/ }).closest('section');
+    if (!section) throw new Error('no flagged-run section');
+    expect(within(section).getByRole('link', { name: '17 more' })).toHaveAttribute(
+      'href',
+      '/runs?flagged=true'
+    );
+  });
 });

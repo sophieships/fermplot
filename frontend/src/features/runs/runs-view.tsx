@@ -154,6 +154,7 @@ function RunsViewContent() {
       ...(filters.product ? { product: filters.product } : {}),
       ...(filters.campaign ? { campaign: filters.campaign } : {}),
       ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
+      ...(filters.flagged ? { flagged: true } : {}),
       // Always sent: the header paints `DEFAULT_RUNS_SORT` but the server's own default is
       // `created_at`, so leaving it off shows a header order the rows are not in.
       sort: (sort ?? DEFAULT_RUNS_SORT).field,
@@ -164,6 +165,7 @@ function RunsViewContent() {
       filters.anomalyProfile,
       filters.campaign,
       filters.experimentId,
+      filters.flagged,
       filters.modelKey,
       filters.organism,
       filters.product,

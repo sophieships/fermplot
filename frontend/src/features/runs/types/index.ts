@@ -41,6 +41,7 @@ export interface RunsFilterState {
   experimentId?: string;
   startedAfter?: string;
   startedBefore?: string;
+  flagged: boolean;
 }
 
 export const EMPTY_RUN_FILTERS: RunsFilterState = {
@@ -58,6 +59,7 @@ export const EMPTY_RUN_FILTERS: RunsFilterState = {
   experimentId: '',
   startedAfter: '',
   startedBefore: '',
+  flagged: false,
 };
 
 export type GroupingOption = 'experiment' | 'program' | 'site' | 'none';

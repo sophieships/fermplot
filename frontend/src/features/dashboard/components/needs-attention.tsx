@@ -39,7 +39,7 @@ function AttentionSection({
   icon: React.ComponentType<{ className?: string }>;
   total: number;
   rows: AttentionRow[];
-  moreHref: string | null;
+  moreHref: string;
 }): React.ReactElement {
   const hidden = total - rows.length;
   return (
@@ -65,13 +65,9 @@ function AttentionSection({
         ))}
       </ul>
       {hidden > 0 ? (
-        moreHref ? (
-          <Link href={moreHref} className="text-sm text-primary underline-offset-4 hover:underline">
-            {hidden.toLocaleString()} more
-          </Link>
-        ) : (
-          <p className="text-sm text-muted-foreground">{hidden.toLocaleString()} more</p>
-        )
+        <Link href={moreHref} className="text-sm text-primary underline-offset-4 hover:underline">
+          {hidden.toLocaleString()} more
+        </Link>
       ) : null}
     </section>
   );
@@ -133,7 +129,7 @@ export function NeedsAttention(): React.ReactElement {
             heading="Flagged runs"
             icon={IconAlertTriangle}
             total={flaggedTotal}
-            moreHref={null}
+            moreHref="/runs?flagged=true"
             rows={flaggedRuns.map((run) => ({
               id: run.id,
               href: `/runs/${run.id}`,

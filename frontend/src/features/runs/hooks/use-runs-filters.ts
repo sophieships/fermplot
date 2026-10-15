@@ -49,6 +49,7 @@ function toQueryString({ filters, page, sort, metricColumns }: RunsQueryState): 
   if (filters.product) params.set('product', filters.product);
   if (filters.campaign) params.set('campaign', filters.campaign);
   if (filters.experimentId) params.set('experiment_id', filters.experimentId);
+  if (filters.flagged) params.set('flagged', 'true');
   if (page > FIRST_PAGE) params.set('page', String(page));
   if (sort) {
     params.set('sort', sort.field);
@@ -114,6 +115,7 @@ function initialFilters(searchParams: URLSearchParams): RunsFilterState {
     product: searchParams.get('product') || '',
     campaign: searchParams.get('campaign') || '',
     experimentId: experimentIdParam(searchParams),
+    flagged: searchParams.get('flagged') === 'true',
   };
 }
 
