@@ -3,7 +3,7 @@
 import { IconDeviceFloppy, IconRotate, IconShieldExclamation } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
-import { StatusBadge } from '@/components/ui/badge';
+import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -44,6 +44,7 @@ import type {
 import { countLabel } from '@/lib/count-label';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { processStatusMeta } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { CURATION_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
@@ -542,7 +543,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                   <TableRow key={action.id}>
                     <TableCell className="font-medium">{actionLabel(action.action_type)}</TableCell>
                     <TableCell>
-                      <StatusBadge status={action.status} />
+                      <StatusMetaBadge meta={processStatusMeta(action.status)} />
                     </TableCell>
                     <TableCell>{action.actor}</TableCell>
                     <TableCell>{action.affected_count}</TableCell>
