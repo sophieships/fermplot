@@ -1,0 +1,404 @@
+"""An ambr250 station ZIP through the upload route, the worker and the run-data read (#1290)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+
+from app.core.ambr.options import channel_token, plan_interpretation
+from app.db.database import SessionLocal
+from app.models.domain import (
+    AcquisitionSourceSegment,
+    DataSource,
+    IngestionJob,
+    MeasurementRaw,
+    MeasurementType,
+    Unit,
+)
+from app.workers.ingestion import IngestionWorker
+from tests.unit_resolution_support import (
+    create_run,
+    curated_codes,
+    mapping_for,
+    prepare_ingest_env,
+)
+
+pytestmark = pytest.mark.integration
+
+FIXTURES = Path(__file__).parent / "fixtures" / "ambr"
+STATION = "B01"
+TEMPERATURE_KEY = "Temperature (°C)"
+PH_KEY = "pH (pH)"
+DO_KEY = "DO (% air sat.)"
+OUR_KEY = "OUR (simple) (mmol/L/h)"
+TEMPERATURE = "01/Temperature ( deg C) 723D3D8724C9547CED46278DE940191323BD8CAE.all.csv"
+PH = "01/pH (pH) 2622D5774C5568A15FF2F5CFC4E07FD0D67ED78D.all.csv"
+DO = "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv"
+OUR = "01/OUR (simple) (mmol per L per h) REDACTED.all.csv"
+CANONICAL_UNITS = {"temperature": "C", "ph": "1", "do": "%"}
+
+
+@pytest.fixture
+def ingest_env(requires_postgres, monkeypatch, tmp_path):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        units = {unit.symbol: unit.id for unit in db.query(Unit).all()}
+        for code, symbol in CANONICAL_UNITS.items():
+            metric = db.query(MeasurementType).filter(MeasurementType.code == code).one()
+            metric.default_unit_id = units[symbol]
+        db.commit()
+    return api_key
+
+
+def _token(member: str, key: str) -> str:
+    return channel_token(member, STATION, key)
+
+
+def _member(member: str) -> bytes:
+    return (FIXTURES / member.removeprefix("01/")).read_bytes()
+
+
+def _upload(client, api_key, zip_path, run_id, *, options=None, timezone="UTC"):
+    data = {"file_kind": "ambr250_station", "run_id": run_id}
+    if timezone is not None:
+        data["timezone"] = timezone
+    if options is not None:
+        data["ambr_options"] = json.dumps(options)
+    return client.post(
+        "/api/upload",
+        data=data,
+        files={"file": ("station.zip", Path(zip_path).read_bytes(), "application/zip")},
+        headers={"X-Api-Key": api_key},
+    )
+
+
+def _run_worker() -> None:
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+
+
+def _job(client, api_key, job_id) -> dict:
+    response = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": api_key})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _import(client, api_key, zip_path, run_id, *, options=None) -> dict:
+    response = _upload(client, api_key, zip_path, run_id, options=options)
+    assert response.status_code == 202, response.text
+    _run_worker()
+    detail = _job(client, api_key, response.json()["job_id"])
+    assert detail["status"] == "completed", detail
+    return detail
+
+
+def _run_data(client, api_key, run_id) -> dict:
+    response = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1", "max_points": 10_000},
+        headers={"X-Api-Key": api_key},
+    )
+    assert response.status_code == 200, response.text
+    return {variable["variable_name"]: variable for variable in response.json()["variables"]}
+
+
+def _raw_rows(data_source_id: str, column_name: str) -> list[MeasurementRaw]:
+    with SessionLocal() as db:
+        return (
+            db.query(MeasurementRaw)
+            .filter(
+                MeasurementRaw.data_source_id == UUID(data_source_id),
+                MeasurementRaw.column_name == column_name,
+            )
+            .order_by(MeasurementRaw.row_index)
+            .all()
+        )
+
+
+def _sources(run_id: str) -> list[DataSource]:
+    with SessionLocal() as db:
+        return db.query(DataSource).filter(DataSource.run_id == UUID(run_id)).all()
+
+
+def test_the_default_channels_import_and_temperature_plots_under_its_source_name(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-default")
+
+    detail = _import(client, ingest_env, ambr_station_zip(), run_id)
+
+    temperature = mapping_for(run_id, _token(TEMPERATURE, TEMPERATURE_KEY))
+    assert (temperature.unit_symbol_raw, temperature.unit_resolution) == ("°C", "resolved")
+    assert {
+        key: mapping_for(run_id, _token(member, key)).unit_resolution
+        for member, key in ((PH, PH_KEY), (DO, DO_KEY))
+    } == {PH_KEY: "explicit_unresolved", DO_KEY: "explicit_unresolved"}
+    assert curated_codes(run_id) == {"temperature"}
+
+    plotted = _run_data(client, ingest_env, run_id)
+    assert set(plotted) == {"temperature"}
+    assert plotted["temperature"]["variable_display_name"] == TEMPERATURE_KEY
+    assert plotted["temperature"]["original_point_count"] == 298
+
+    first = _raw_rows(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))[0]
+    assert (first.row_index, first.value_raw, first.value_numeric, first.value_condition) == (
+        0,
+        "NaN",
+        None,
+        "nan",
+    )
+    first_ph = _raw_rows(detail["data_source_id"], _token(PH, PH_KEY))[0]
+    assert (first_ph.row_index, first_ph.value_raw, first_ph.value_condition) == (0, "NaN", "nan")
+
+
+def test_every_segment_carries_the_descriptor_of_its_member(ingest_env, client, ambr_station_zip):
+    run_id = create_run("ambr-segments")
+
+    detail = _import(client, ingest_env, ambr_station_zip(), run_id)
+
+    with SessionLocal() as db:
+        source = db.get(DataSource, UUID(detail["data_source_id"]))
+        members = json.loads(source.interpretation_options)["members"]
+        segments = (
+            db.query(AcquisitionSourceSegment)
+            .filter(AcquisitionSourceSegment.data_source_id == source.id)
+            .all()
+        )
+    assert {
+        segment.channel_key: segment.segment_metadata["channel_descriptor"] for segment in segments
+    } == {_token(member["path"], member["variable_key"]): member for member in members}
+    assert sorted(member["variable_key"] for member in members) == [
+        DO_KEY,
+        TEMPERATURE_KEY,
+        PH_KEY,
+    ]
+
+
+def test_ph_and_do_curate_once_their_units_are_confirmed_and_the_source_reprocessed(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-confirm-units")
+    detail = _import(client, ingest_env, ambr_station_zip(), run_id)
+
+    for member, key, unit in ((PH, PH_KEY, "1"), (DO, DO_KEY, "%")):
+        mapping = mapping_for(run_id, _token(member, key))
+        response = client.patch(
+            f"/api/metric-mappings/{mapping.id}",
+            json={"unit_symbol": unit, "confirm": True},
+            headers={"X-Api-Key": ingest_env},
+        )
+        assert response.status_code == 200, response.text
+
+    response = client.post(
+        f"/api/ingestions/{detail['data_source_id']}/reprocess",
+        headers={"X-Api-Key": ingest_env},
+    )
+    assert response.status_code in {200, 202}, response.text
+    _run_worker()
+
+    assert curated_codes(run_id) == {"temperature", "ph", "do"}
+    assert set(_run_data(client, ingest_env, run_id)) == {"temperature", "ph", "do"}
+
+
+def test_a_setpoint_channel_is_refused_before_anything_is_stored(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-setpoint")
+
+    response = _upload(
+        client,
+        ingest_env,
+        ambr_station_zip(),
+        run_id,
+        options={"channels": [TEMPERATURE_KEY, "Temperature_SP (°C)"]},
+    )
+
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "ambr_channel_setpoint"
+    assert detail["refused_channels"] == [
+        {"variable_key": "Temperature_SP (°C)", "code": "ambr_channel_setpoint"}
+    ]
+    assert _sources(run_id) == []
+
+
+def test_an_interval_keeps_its_start_row_drops_its_end_row_and_counts_each_row_once(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-interval")
+    start, end = "REDACTED", "REDACTED"
+
+    detail = _import(
+        client,
+        ingest_env,
+        ambr_station_zip(),
+        run_id,
+        options={"channels": [TEMPERATURE_KEY], "interval": {"start": start, "end": end}},
+    )
+
+    parse = detail["step_details"]["parse"]
+    (variable,) = parse["variables"]
+    assert (variable["point_count"], variable["interval_excluded"]) == (5, 295)
+    assert parse["total_rows"] == variable["point_count"] + variable["interval_excluded"]
+    kept = _raw_rows(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))
+    assert [row.time_raw for row in kept] == [
+        start,
+        "REDACTED",
+        "REDACTED",
+        "REDACTED",
+        "REDACTED",
+    ]
+
+
+def test_the_same_zip_and_options_on_the_same_run_is_a_no_op(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-duplicate")
+    station = ambr_station_zip()
+    options = {"channels": [TEMPERATURE_KEY]}
+    detail = _import(client, ingest_env, station, run_id, options=options)
+
+    again = _upload(client, ingest_env, station, run_id, options=options)
+
+    assert again.status_code == 200, again.text
+    assert again.json()["is_duplicate"] is True
+    assert again.json()["data_source_id"] == detail["data_source_id"]
+    assert len(_sources(run_id)) == 1
+    with SessionLocal() as db:
+        assert (
+            db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == UUID(detail["data_source_id"]))
+            .count()
+            == 1
+        )
+
+
+def test_other_channels_for_the_same_zip_on_the_same_run_conflict(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-reinterpret")
+    station = ambr_station_zip()
+    detail = _import(client, ingest_env, station, run_id)
+
+    response = _upload(client, ingest_env, station, run_id, options={"channels": [TEMPERATURE_KEY]})
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "source_interpretation_conflict"
+    assert response.json()["detail"]["data_source_id"] == detail["data_source_id"]
+    (source,) = _sources(run_id)
+    assert (
+        source.interpretation_fingerprint
+        != plan_interpretation(station, "UTC", [TEMPERATURE_KEY]).fingerprint
+    )
+
+
+def test_our_simple_keeps_its_catalog_unit_verbatim_and_stays_unmapped(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-our")
+    token = _token(OUR, OUR_KEY)
+
+    detail = _import(
+        client,
+        ingest_env,
+        ambr_station_zip(),
+        run_id,
+        options={"channels": [OUR_KEY, TEMPERATURE_KEY]},
+    )
+
+    mapping = mapping_for(run_id, token)
+    assert (
+        mapping.measurement_type_id,
+        mapping.unit_symbol_raw,
+        mapping.unit_resolution,
+    ) == (None, "mmol/L/h", "explicit_unresolved")
+    assert curated_codes(run_id) == {"temperature"}
+    rows = _raw_rows(detail["data_source_id"], token)
+    assert len(rows) == 300
+    assert {row.unit_raw for row in rows} == {"mmol/L/h"}
+
+
+def test_a_nan_between_readings_breaks_the_plotted_line(ingest_env, client, ambr_station_zip):
+    run_id = create_run("ambr-nan-break")
+    temperature = _member(TEMPERATURE).replace(
+        b"REDACTED,REDACTED\r\n", b"REDACTED,NaN\r\n", 1
+    )
+
+    detail = _import(
+        client,
+        ingest_env,
+        ambr_station_zip({TEMPERATURE: temperature}),
+        run_id,
+        options={"channels": [TEMPERATURE_KEY]},
+    )
+
+    rows = _raw_rows(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))
+    assert [row.value_condition for row in rows[:6]] == [
+        "nan",
+        "nan",
+        "finite",
+        "finite",
+        "finite",
+        "nan",
+    ]
+    variable = _run_data(client, ingest_env, run_id)["temperature"]
+    assert variable["original_point_count"] == 297
+    assert variable["gap_reasons"][2] == "source_unavailable"
+    assert variable["gap_reasons"].count("source_unavailable") == 1
+    assert variable["terminal_gap_reason"] is None
+
+
+def test_a_station_upload_without_a_timezone_is_refused(ingest_env, client, ambr_station_zip):
+    run_id = create_run("ambr-no-timezone")
+
+    response = _upload(client, ingest_env, ambr_station_zip(), run_id, timezone=None)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "ambr_timezone_required"
+    assert _sources(run_id) == []
+
+
+def test_a_station_upload_that_is_not_a_zip_is_refused(ingest_env, client, tmp_path):
+    run_id = create_run("ambr-not-a-zip")
+    not_a_zip = tmp_path / "station.zip"
+    not_a_zip.write_text("Time (h),OD 600\n0,0.10\n")
+
+    response = _upload(client, ingest_env, not_a_zip, run_id)
+
+    assert response.status_code == 415, response.text
+    assert _sources(run_id) == []
+
+
+def test_a_value_token_that_is_not_a_number_fails_once_without_a_retry(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-bad-value")
+    temperature = _member(TEMPERATURE).replace(
+        b"REDACTED,REDACTED\r\n", b"REDACTED,2x2\r\n", 1
+    )
+    response = _upload(
+        client,
+        ingest_env,
+        ambr_station_zip({TEMPERATURE: temperature}),
+        run_id,
+        options={"channels": [TEMPERATURE_KEY]},
+    )
+    assert response.status_code == 202, response.text
+
+    with SessionLocal() as db:
+        with pytest.raises(Exception, match="is not a number"):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    detail = _job(client, ingest_env, response.json()["job_id"])
+    assert detail["status"] == "dead_letter"
+    assert detail["failure_kind"] == "permanent"
+    assert detail["error_code"] == "ambr_value_invalid"
+    assert detail["job_attempt"] == 1
+    assert detail["safe_error_message"] == (
+        "A history file has a value that is not a number, NaN, Infinity or empty."
+    )
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is None
