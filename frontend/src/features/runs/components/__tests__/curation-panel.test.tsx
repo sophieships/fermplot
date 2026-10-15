@@ -179,6 +179,31 @@ describe('CurationPanel reversal UX', () => {
     expect(screen.queryByText('mark suspect')).not.toBeInTheDocument();
   });
 
+  it('labels applied and reversed actions in the history table', async () => {
+    vi.mocked(curationAPI.listRunActions).mockResolvedValue({
+      run_id: runId,
+      total: 2,
+      actions: [
+        curationAction,
+        {
+          ...curationAction,
+          id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+          action_type: 'mark_invalid',
+          status: 'reversed',
+        },
+      ],
+      has_more: false,
+    } as never);
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    const appliedRow = (await screen.findByText('mark suspect')).closest('tr')!;
+    const reversedRow = screen.getByText('mark invalid').closest('tr')!;
+
+    expect(within(appliedRow).getByText('Completed')).toBeInTheDocument();
+    expect(within(reversedRow).getByText('Reversed')).toBeInTheDocument();
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
+  });
+
   it('lists the new action and reports the revision after a mutation', async () => {
     const onRunDataChanged = vi.fn();
     vi.mocked(curationAPI.listRunActions)
