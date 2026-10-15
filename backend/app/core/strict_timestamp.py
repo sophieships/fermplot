@@ -151,7 +151,7 @@ def _same_wall_time(left: datetime, right: datetime) -> bool:
     )
 
 
-def _localize_strict(
+def localize_strict(
     local: datetime,
     timezone_name: str,
     *,
@@ -159,6 +159,11 @@ def _localize_strict(
     row_number: int,
     column_name: str,
 ) -> datetime:
+    """Return the UTC instant of a naive wall time in an IANA zone.
+
+    Raises:
+        TimestampParseError: If the wall time falls in a DST gap or fold of the zone.
+    """
     zone = ZoneInfo(timezone_name)
     candidates = (_aware_candidate(local, zone, 0), _aware_candidate(local, zone, 1))
     valid: list[datetime] = []
@@ -238,7 +243,7 @@ def parse_timestamp(
             "is naive but the upload declared no IANA timezone",
         )
     return ParsedTimestamp(
-        utc=_localize_strict(
+        utc=localize_strict(
             parsed,
             interpretation.timezone,
             raw=raw,
