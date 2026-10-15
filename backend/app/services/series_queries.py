@@ -1013,6 +1013,13 @@ def read_run_companions(
     ]
     for exclusion in eligibility_exclusions:
         exclusion["unit"] = units.get(exclusion["unit_id"])
+        # A reported unit cannot resolve against a metric that has no canonical unit, so the
+        # missing canonical unit is the cause a scientist can act on.
+        if (
+            exclusion["unit_id"] is None
+            and exclusion["ineligibility_reason"] == "unit_evidence_unreviewed"
+        ):
+            exclusion["ineligibility_reason"] = "canonical_unit_missing"
     return {
         "samples": [
             sample_read(row)
