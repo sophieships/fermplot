@@ -113,6 +113,7 @@ class StationPackage:
             raise
 
     def __enter__(self) -> Self:
+        """Return the open package."""
         return self
 
     def __exit__(
@@ -121,6 +122,7 @@ class StationPackage:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
+        """Close the archive."""
         self._archive.close()
 
     def _validated_infos(self) -> dict[str, zipfile.ZipInfo]:
