@@ -312,6 +312,10 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
 @pytest.mark.integration
 def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env, client):
     """OD600 has no canonical unit in the seeded catalogue, so its assays are withheld (#1264)."""
+    import csv
+    import io
+    import zipfile
+
     run_id = create_run("assay-without-canonical-unit")
     headers = {"X-Api-Key": ingest_env}
     sample = client.post(
@@ -345,3 +349,13 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
     assert [
         (row["variable_name"], row["ineligibility_reason"], row["count"]) for row in exclusions
     ] == [("od_600", "canonical_unit_missing", 1), ("od_600", "canonical_unit_missing", 1)]
+
+    exported = client.get(f"/api/runs/{run_id}/export?include=assays", headers=headers)
+    assert exported.status_code == 200, exported.text
+    archive = zipfile.ZipFile(io.BytesIO(exported.content))
+    rows = csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))
+    assert sorted((row["metric_code"], row["ineligibility_reason"]) for row in rows) == [
+        ("glucose", ""),
+        ("od_600", "canonical_unit_missing"),
+        ("od_600", "canonical_unit_missing"),
+    ]
