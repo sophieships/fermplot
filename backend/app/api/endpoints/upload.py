@@ -452,7 +452,7 @@ def _attach_to_existing_run(
                 "code": "source_interpretation_conflict",
                 "message": (
                     f"Source {reinterpreted.id} in this run holds the same file under a "
-                    "different interpretation. Remove it before uploading this file again."
+                    "different interpretation. Upload this file to a new run instead."
                 ),
                 "data_source_id": str(reinterpreted.id),
             },

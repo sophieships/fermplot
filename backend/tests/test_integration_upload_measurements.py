@@ -476,7 +476,7 @@ def test_same_bytes_under_another_timezone_are_refused_while_the_source_is_activ
         "code": "source_interpretation_conflict",
         "message": (
             f"Source {source_id} in this run holds the same file under a different "
-            "interpretation. Remove it before uploading this file again."
+            "interpretation. Upload this file to a new run instead."
         ),
         "data_source_id": source_id,
     }
