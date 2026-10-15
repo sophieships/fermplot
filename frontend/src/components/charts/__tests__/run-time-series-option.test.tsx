@@ -184,7 +184,7 @@ describe('buildRunTimeSeriesOption grid', () => {
     };
     const four = optionFor(fourUnitRun, { width: 1200 }).grid as { left: number; right: number };
 
-    expect(single).toMatchObject({ left: 60, right: 24 });
+    expect(single).toMatchObject({ left: 60, right: 16 });
     expect(four.left).toBe(single.left);
     expect(four.right).toBeGreaterThan(single.right);
   });

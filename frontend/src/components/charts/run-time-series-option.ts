@@ -413,7 +413,9 @@ export function buildRunTimeSeriesOption(
       nameGap: 30,
       axisLine: { lineStyle: { color: axisColor } },
       splitLine: { lineStyle: { color: gridColor } },
-      axisLabel: { color: axisColor },
+      // `containLabel` does not reserve a centred last label's overhang, and a fractional
+      // endpoint (`48.123455`) is wider than the 16 px margin a left-only chart has.
+      axisLabel: { color: axisColor, alignMaxLabel: 'right' as const },
       nameTextStyle: { color: axisColor },
     },
     yAxis,
