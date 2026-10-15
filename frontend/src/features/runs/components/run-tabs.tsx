@@ -67,8 +67,6 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
             Assays
             <TabCount value={counts.assays} />
           </TabsTrigger>
-          {/* No count: `/runs/{id}/curation-actions` has no limit parameter, so a count would cost
-              the tab's whole read on every page load. */}
           <TabsTrigger value="quality" className={TAB_TRIGGER_CLASS}>
             Quality
           </TabsTrigger>

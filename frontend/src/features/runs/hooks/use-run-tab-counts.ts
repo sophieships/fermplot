@@ -12,8 +12,7 @@ export interface RunTabCounts {
 
 // Query keys embed scopeKey so a workspace switch does not serve the previous workspace's numbers.
 
-// `limit: 1`: both list endpoints return the unpaged `total` beside the page. Quality is
-// absent because `/runs/{id}/curation-actions` has no limit parameter.
+// `limit: 1`: both list endpoints return the unpaged `total` beside the page.
 export function useRunTabCounts(runId: string): RunTabCounts {
   const { scopeKey } = useCurrentUser();
 

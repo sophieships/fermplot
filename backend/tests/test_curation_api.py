@@ -1,6 +1,6 @@
 """Tests for curation correction API endpoints."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -10,13 +10,18 @@ from pydantic import ValidationError
 
 from app.api.endpoints.curation import list_run_curation_actions
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction, Measurement, Run
+from app.models.domain import CurationAction, Measurement, MeasurementNormalized, Run
 from app.schemas.curation import EditValueRequest
 from app.services.curation_errors import CurationNotFoundError
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
 from tests.identity_doubles import FakeQuery as FilteringQuery
-from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    create_run,
+    ingest,
+    prepare_ingest_env,
+)
 
 
 def _action(**overrides):
@@ -246,7 +251,7 @@ def test_list_run_curation_actions_returns_action_summaries(http_request, princi
     assert result.total == 1
     assert result.actions[0].id == action.id
     assert result.actions[0].affected_count == 1
-    assert result.has_more is False
+    assert (result.limit, result.offset) == (50, 0)
     assert len(db.action_query.criteria) == 2
 
 
@@ -316,3 +321,109 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
         }
     assert curated[glucose[0]["id"]] == ("suspect", 13.0)
     assert curated[glucose[1]["id"]] == ("good", 14.5)
+
+
+@pytest.mark.integration
+def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """The Quality tab asks the server for one metric's rows in a window, not the whole run (#1287)."""
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Quality tab scoped reads")
+    ingest(
+        client,
+        api_key,
+        "quality-tab-scoped.csv",
+        "Time (h),Glucose (g/L),OD 600,pH (furlongs)\n"
+        "0.5,11.0,0.1,1\n1.0,12.0,0.2,2\n2.0,13.0,0.3,3\n",
+        run_id,
+    )
+
+    metrics = client.get(f"/api/runs/{run_id}/curation-metrics", headers=headers)
+    assert metrics.status_code == 200, metrics.text
+    listed = metrics.json()["metrics"]
+    assert [(metric["label"], metric["count"]) for metric in listed] == [
+        ("Glucose concentration", 3),
+        ("Optical density (600nm)", 3),
+    ]
+    glucose_id = listed[0]["id"]
+
+    window = client.get(
+        "/api/data/normalized",
+        params={
+            "run_id": run_id,
+            "measurement_type_id": glucose_id,
+            "start_hours": 1.0,
+            "end_hours": 2.0,
+        },
+        headers=headers,
+    )
+    assert window.status_code == 200, window.text
+    rows = window.json()["measurements"]
+    assert [(row["time_hours"], row["value_numeric"]) for row in rows] == [
+        (1.0, 12.0),
+        (2.0, 13.0),
+    ]
+    assert window.json()["total"] == 2
+    assert all(row["measurement_id"] is not None for row in rows)
+
+    with SessionLocal() as db:
+        db.query(MeasurementNormalized).filter(
+            MeasurementNormalized.id == rows[0]["id"]
+        ).update({MeasurementNormalized.time_hours: float("nan")})
+        db.commit()
+
+    metrics = client.get(f"/api/runs/{run_id}/curation-metrics", headers=headers)
+    assert [(metric["label"], metric["count"]) for metric in metrics.json()["metrics"]] == [
+        ("Glucose concentration", 2),
+        ("Optical density (600nm)", 3),
+    ]
+    opened = client.get(
+        "/api/data/normalized",
+        params={"run_id": run_id, "measurement_type_id": glucose_id, "start_hours": 0.0},
+        headers=headers,
+    )
+    assert [row["time_hours"] for row in opened.json()["measurements"]] == [0.5, 2.0]
+
+
+@pytest.mark.integration
+def test_curation_history_pages_by_offset(requires_postgres, client, monkeypatch, tmp_path):
+    """History past one page continues on the next instead of stopping at 50 (#1287)."""
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Quality tab history paging")
+    started = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        for minute in range(51):
+            db.add(
+                CurationAction(
+                    workspace_id=INGEST_WORKSPACE_ID,
+                    action_type="mark_suspect",
+                    status="applied",
+                    actor="curator",
+                    reason=f"action {minute}",
+                    affected_measurement_ids=[],
+                    audit_target_metadata={"run_ids": [run_id]},
+                    created_at=started + timedelta(minutes=minute),
+                )
+            )
+        db.commit()
+
+    first = client.get(
+        f"/api/runs/{run_id}/curation-actions", params={"limit": 50}, headers=headers
+    )
+    assert first.status_code == 200, first.text
+    page = first.json()
+    assert (page["total"], page["limit"], page["offset"], len(page["actions"])) == (51, 50, 0, 50)
+    assert page["actions"][0]["reason"] == "action 50"
+
+    second = client.get(
+        f"/api/runs/{run_id}/curation-actions",
+        params={"limit": 50, "offset": 50},
+        headers=headers,
+    )
+    assert second.status_code == 200, second.text
+    page = second.json()
+    assert (page["total"], page["limit"], page["offset"]) == (51, 50, 50)
+    assert [action["reason"] for action in page["actions"]] == ["action 0"]

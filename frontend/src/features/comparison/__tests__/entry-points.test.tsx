@@ -37,7 +37,7 @@ vi.mock('@/lib/api/endpoints/curation', () => ({
   curationAPI: {
     listRunActions: vi
       .fn()
-      .mockResolvedValue({ run_id: 'run-42', total: 0, actions: [], has_more: false }),
+      .mockResolvedValue({ run_id: 'run-42', total: 0, limit: 50, offset: 0, actions: [] }),
     markInvalid: vi.fn(),
     markSuspect: vi.fn(),
     restoreQuality: vi.fn(),

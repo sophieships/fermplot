@@ -305,6 +305,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "/api/samples/{sample}/assay-results": ("total", 1),
             "/api/runs/{run}/derived-metrics": ("total", 1),
             "/api/runs/{run}/curation-actions": ("total", 1),
+            "/api/runs/{run}/curation-metrics": ("metrics", 0),
         }
         for label, headers in (("sandbox", {}), ("company", {"X-Dev-Persona": "company-scientist"})):
             selected = {name: ids[f"{label}_{name}"] for name in ("run", "file", "source", "sample")}
@@ -375,6 +376,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/analysis-runs/{ids['company_analysis']}",
             f"/api/runs/{ids['company_run']}/derived-metrics",
             f"/api/runs/{ids['company_run']}/curation-actions",
+            f"/api/runs/{ids['company_run']}/curation-metrics",
             f"/api/runs/{ids['company_run']}/data?series_representation=acquisition-v1",
             f"/api/runs/{ids['company_run']}/events",
             f"/api/runs/{ids['company_run']}/phases",
@@ -475,6 +477,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/analysis-runs/{ids['quarantine_analysis']}",
             f"/api/runs/{ids['quarantine_run']}/derived-metrics",
             f"/api/runs/{ids['quarantine_run']}/curation-actions",
+            f"/api/runs/{ids['quarantine_run']}/curation-metrics",
             f"/api/runs/{ids['quarantine_run']}/data?series_representation=acquisition-v1",
             f"/api/runs/{ids['quarantine_run']}/events",
             f"/api/runs/{ids['quarantine_run']}/phases",

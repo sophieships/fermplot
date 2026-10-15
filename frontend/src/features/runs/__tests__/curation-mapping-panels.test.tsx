@@ -10,7 +10,8 @@ vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-moc
 vi.mock('@/lib/api/endpoints/curation', () => ({
   curationAPI: {
     listRunActions: vi.fn(),
-    listRunMeasurements: vi.fn(),
+    listRunCurationMetrics: vi.fn(),
+    listMetricMeasurements: vi.fn(),
     markInvalid: vi.fn(),
     markSuspect: vi.fn(),
     restoreQuality: vi.fn(),
@@ -184,12 +185,27 @@ describe('CurationPanel', () => {
     vi.mocked(curationAPI.listRunActions).mockResolvedValue({
       run_id: runId,
       total: 0,
+      limit: 50,
+      offset: 0,
       actions: [],
-      has_more: false,
     } as never);
-    vi.mocked(curationAPI.listRunMeasurements).mockResolvedValue({
-      measurements: runMeasurements,
-    } as never);
+    vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({
+      metrics: [
+        { id: odTypeId, label: 'OD 600 (AU)', count: 2 },
+        { id: '99999999-9999-9999-9999-999999999992', label: 'pH', count: 1 },
+      ],
+    });
+    vi.mocked(curationAPI.listMetricMeasurements).mockImplementation(
+      async (_runId, { measurementTypeId, startHours, endHours }) =>
+        ({
+          measurements: runMeasurements.filter(
+            (row) =>
+              row.measurement_type_id === measurementTypeId &&
+              (startHours === null || row.time_hours >= startHours) &&
+              (endHours === null || row.time_hours <= endHours)
+          ),
+        }) as never
+    );
     vi.mocked(curationAPI.markInvalid).mockResolvedValue({
       ...curationAction,
       action_type: 'mark_invalid',

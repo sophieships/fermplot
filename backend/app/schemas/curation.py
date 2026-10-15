@@ -129,8 +129,23 @@ class CurationActionListResponse(BaseModel):
 
     run_id: UUID
     total: int = Field(ge=0)
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)
     actions: list[CurationActionResponse]
-    has_more: bool
+
+
+class CurationMetric(BaseModel):
+    """One metric of a run and how many of its rows a curation write can target."""
+
+    id: UUID
+    label: str
+    count: int = Field(ge=1)
+
+
+class CurationMetricListResponse(BaseModel):
+    """The metrics of one run that have curatable rows."""
+
+    metrics: list[CurationMetric]
 
 
 class CurationMutationResponse(CurationActionResponse):
