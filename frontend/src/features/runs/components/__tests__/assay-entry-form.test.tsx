@@ -125,9 +125,7 @@ function serveLargeCatalogue(): void {
     const offset = params?.offset ?? 0;
     return {
       total: matches.length,
-      metrics: matches
-        .slice(offset, offset + (params?.limit ?? 50))
-        .map(({ alternative_names: _alternativeNames, ...metric }) => metric),
+      metrics: matches.slice(offset, offset + (params?.limit ?? 50)),
     } as never;
   });
 }

@@ -88,7 +88,9 @@ export function MetricPicker({
               ? 'Metrics unavailable.'
               : page.isPending
                 ? 'Loading metrics…'
-                : 'No metric matches.'
+                : debouncedSearch.trim()
+                  ? 'No metric matches.'
+                  : 'No metrics in the catalogue.'
           }
           items={metrics.map((metric) => ({
             id: metric.id,

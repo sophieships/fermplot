@@ -381,8 +381,8 @@ describe('MappingReviewPanel', () => {
     render(<MappingReviewPanel runId={runId} />);
 
     await waitFor(() => expect(screen.getByText('Needs mapping')).toBeInTheDocument());
-    await user.click(screen.getByRole('combobox', { name: 'Metric for OD 600 (AU)' }));
-    await user.click(await screen.findByRole('option', { name: 'Glucose' }));
+    await user.click(screen.getByRole('button', { name: 'Metric for OD 600 (AU)' }));
+    await user.click(await screen.findByRole('option', { name: /^Glucose/ }));
 
     expect(metricMappingsAPI.update).toHaveBeenCalledWith(unresolved.id, {
       measurement_type_code: 'glucose',
@@ -391,13 +391,50 @@ describe('MappingReviewPanel', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Confirm it, then reprocess the source');
   });
 
-  it('says the catalog is empty rather than offering an empty picker', async () => {
+  it('says the catalogue is empty when the server has no metric to offer', async () => {
+    const user = userEvent.setup();
     vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 } as never);
 
     render(<MappingReviewPanel runId={runId} />);
 
-    expect(await screen.findByText(/The metric catalog is empty/)).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Metric for OD 600 (AU)' })).toBeDisabled();
+    await user.click(await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' }));
+    expect(await screen.findByText('No metrics in the catalogue.')).toBeInTheDocument();
+  });
+
+  it('pages a run with 101 mappings and confirms the one on page 2', async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      ...mapping,
+      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
+      original_column: `Column ${index + 1}`,
+    }));
+    vi.mocked(metricMappingsAPI.listForRun).mockImplementation(async (_runId, params) => {
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? 100;
+      return {
+        mappings: rows.slice(offset, offset + limit),
+        total: rows.length,
+        limit,
+        offset,
+        has_more: offset + limit < rows.length,
+      } as never;
+    });
+    vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
+      ...rows[100],
+      is_confirmed: true,
+    } as never);
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    expect(await screen.findByText('Column 101')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(rows[100].id);
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
   });
 
   it('shows persisted unit resolution and original symbols without guessing dimensionlessness', async () => {
