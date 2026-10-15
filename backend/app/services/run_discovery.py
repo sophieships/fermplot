@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.quality import FLAGGED_QUALITIES
-from app.models.domain import DataSource, IngestionJob, Measurement, Run
+from app.models.domain import DataSource, Experiment, IngestionJob, Measurement, Run
 from app.schemas.auth import Principal
 from app.schemas.runs import (
     ARCHIVED_RUN_STATUS,
@@ -359,9 +359,9 @@ def run_sort_criteria(sort: RunSortField, order: RunSortOrder) -> list:
     return [nullslast(directed), Run.id.desc()]
 
 
-def run_summary_columns():
-    """Columns of one run-list row, with metadata fields read as validated JSONB values."""
-    return (
+def run_summary_query(db: Session):
+    """Run-list rows with validated JSONB metadata fields and the experiment's name."""
+    return db.query(
         Run.id.label("id"),
         Run.name.label("name"),
         Run.status.label("status"),
@@ -377,7 +377,8 @@ def run_summary_columns():
         _metadata_number("scale_l", Float).label("scale_l"),
         _metadata_number("seed", BigInteger).label("seed"),
         _metadata_tags().label("tags"),
-    )
+        Experiment.name.label("experiment_name"),
+    ).outerjoin(Experiment, Experiment.id == Run.experiment_id)
 
 
 def facet_statements(filtered_runs):

@@ -132,8 +132,12 @@ export const RunUpdateSchema = z
     message: 'at least one run field must be provided',
   });
 
+export const RunListItemSchema = RunSummarySchema.extend({
+  experiment_name: z.string().min(1).nullable(),
+});
+
 export const RunListResponseSchema = z.object({
-  runs: z.array(RunSummarySchema),
+  runs: z.array(RunListItemSchema),
   total: z.number().int().nonnegative(),
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative(),
@@ -833,6 +837,7 @@ export const RunDataResponseSchema = z
 
 export type RunSummaryUnavailableReason = z.infer<typeof RunSummaryUnavailableReasonSchema>;
 export type RunSummary = z.infer<typeof RunSummarySchema>;
+export type RunListItem = z.infer<typeof RunListItemSchema>;
 export type RunSummaryAggregation = z.infer<typeof RunSummaryAggregationSchema>;
 export type RunSummarySparkline = z.infer<typeof RunSummarySparklineSchema>;
 export type RunSummaryEntry = z.infer<typeof RunSummaryEntrySchema>;

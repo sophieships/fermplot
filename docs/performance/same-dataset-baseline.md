@@ -359,7 +359,7 @@ number — the redaction posture this record already requires.
 | --- | --- | --- |
 | `dense-run` | `GET /api/runs/{run_id}/data` | `_domain_filters` and `_run_data_statement`, `backend/app/services/retained_measurements.py` |
 | `comparison` | `POST /api/runs/compare` | the same two, at the request's run-id arity |
-| `run-list` | `GET /api/runs` | `run_summary_columns`, `apply_run_discovery_filters` and `run_sort_criteria`, `backend/app/services/run_discovery.py` |
+| `run-list` | `GET /api/runs` | `run_summary_query`, `apply_run_discovery_filters` and `run_sort_criteria`, `backend/app/services/run_discovery.py` |
 | `raw-job-read` | the ingestion normalize step | `job_raw_measurements_query`, `backend/app/services/ingestion_pipeline.py` |
 
 `--script explain` and `--script copy` emit the runnable psql form of one shape, which

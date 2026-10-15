@@ -83,6 +83,7 @@ from app.schemas.runs import (
     RunFacetField,
     RunFacets,
     RunFacetsResponse,
+    RunListItem,
     RunListResponse,
     RunSortField,
     RunSortOrder,
@@ -142,7 +143,7 @@ from app.services.run_discovery import (
     run_data_warnings,
     run_discovery_filters,
     run_sort_criteria,
-    run_summary_columns,
+    run_summary_query,
 )
 from app.services.run_summaries import (
     parse_summary_columns,
@@ -216,8 +217,8 @@ def _measured_durations(db: Session, actor: Principal, run_ids: list) -> dict[st
     return durations
 
 
-def _run_summary_from_row(row) -> RunSummary:
-    return RunSummary(
+def _run_list_item_from_row(row) -> RunListItem:
+    return RunListItem(
         id=str(row.id),
         name=row.name,
         status=row.status,
@@ -229,6 +230,7 @@ def _run_summary_from_row(row) -> RunSummary:
         run_end_ts_utc=row.run_end_ts_utc,
         created_at=row.created_at,
         experiment_id=str(row.experiment_id) if row.experiment_id else None,
+        experiment_name=row.experiment_name,
         program=row.program,
         site=row.site,
         scale_l=row.scale_l,
@@ -425,7 +427,7 @@ def list_runs(
         total = total_query.count()
         summary_query = apply_run_discovery_filters(
             scope_workspace_query(
-                db.query(*run_summary_columns()),
+                run_summary_query(db),
                 Run.workspace_id,
                 actor,
             ),
@@ -440,7 +442,7 @@ def list_runs(
         phase.annotate(row_count=len(rows))
 
     with performance_phase("python_transform"):
-        summaries = [_run_summary_from_row(row) for row in rows]
+        summaries = [_run_list_item_from_row(row) for row in rows]
     # Only runs without an absolute span, so a workspace with real timestamps never pays
     # for the measurement scan.
     without_timestamps = [

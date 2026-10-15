@@ -85,7 +85,7 @@ vi.mock('@/providers/auth-provider', () => ({
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
 import { RunStatus } from '@/lib/run-status';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunListItem } from '@/lib/validation/runs.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 
@@ -135,9 +135,10 @@ describe('SelectionToolbar — Compare entry point', () => {
   });
 });
 
-function runSummary(overrides: Partial<RunSummary> = {}): RunSummary {
+function runSummary(overrides: Partial<RunListItem> = {}): RunListItem {
   return {
     id: 'run-1',
+    experiment_name: null,
     name: 'Run A',
     status: RunStatus.COMPLETED,
     data_revision: '0',

@@ -1,7 +1,8 @@
 'use client';
 
 import { IconSearch } from '@tabler/icons-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { TablePagination } from '@/components/table-pagination';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -22,11 +23,14 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { useRunFacetOptions } from '@/features/comparison/hooks/use-run-facet-options';
-import { useRunLibrary } from '@/features/comparison/hooks/use-run-library';
+import {
+  RUN_LIBRARY_PAGE_SIZE,
+  useRunLibrary,
+} from '@/features/comparison/hooks/use-run-library';
 import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
 import { formatDuration } from '@/features/runs/lib/run-utils';
 import { RUN_STATUS_META } from '@/lib/status';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunListItem } from '@/lib/validation/runs.schema';
 import { countLabel } from '@/lib/count-label';
 import type { CohortRun } from './cohort-strip';
 
@@ -45,8 +49,9 @@ interface FilterState {
 const NO_FILTERS: FilterState = { status: ANY, program: ANY, site: ANY, experiment: ANY };
 
 interface ExperimentGroup {
+  key: string | null;
   label: string;
-  runs: RunSummary[];
+  runs: RunListItem[];
 }
 
 interface AddRunsSheetProps {
@@ -61,8 +66,9 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
   const cohortIds = useMemo(() => cohort.map((run) => run.id), [cohort]);
   const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
   const [draft, setDraft] = useState<readonly string[]>(cohortIds);
-  const [pendingAdd, setPendingAdd] = useState<RunSummary | null>(null);
+  const [pendingAdd, setPendingAdd] = useState<RunListItem | null>(null);
   const [leftOut, setLeftOut] = useState(0);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   const query = useMemo(
     () => ({
@@ -84,10 +90,6 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
         .sort((left, right) => left.label.localeCompare(right.label)),
     [experiments]
   );
-  const experimentNames = useMemo(
-    () => new Map(experiments.map((experiment) => [experiment.id, experiment.name])),
-    [experiments]
-  );
 
   const cohortKey = cohortIds.join(',');
   useEffect(() => {
@@ -105,16 +107,20 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
     ...[...library.cache.values()].map((run) => [String(run.id), run.name] as const),
   ]);
 
-  const groups = useMemo(
-    () => groupByExperiment(library.runs, experimentNames),
-    [library.runs, experimentNames]
-  );
+  const groups = useMemo(() => groupByExperiment(library.runs), [library.runs]);
   const listed = useMemo(() => groups.flatMap((group) => group.runs), [groups]);
   const unselected = listed.filter((run) => !draft.includes(String(run.id)));
 
   function changeFilter(field: keyof FilterState, value: string) {
     setFilters((current) => ({ ...current, [field]: value }));
+    library.setOffset(0);
     setLeftOut(0);
+  }
+
+  function changePage(offset: number) {
+    library.setOffset(offset);
+    setLeftOut(0);
+    if (resultsRef.current) resultsRef.current.scrollTop = 0;
   }
 
   function toggle(runId: string, checked: boolean) {
@@ -152,7 +158,10 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-4 pb-4">
+        <div
+          ref={resultsRef}
+          className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-4 pb-4"
+        >
           <div className="relative">
             <IconSearch
               aria-hidden="true"
@@ -272,21 +281,18 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
                     onClick={selectAll}
                     data-testid="select-all-runs"
                   >
-                    Select all
+                    {library.total > RUN_LIBRARY_PAGE_SIZE ? 'Select page' : 'Select all'}
                   </Button>
                 )}
               </div>
               {groups.map((group) => (
-                <div key={group.label}>
+                <div key={group.key ?? UNGROUPED}>
                   {groups.length > 1 && (
                     <p
-                      className="flex items-baseline gap-1.5 border-b border-border/70 pt-3 pb-1 text-xs font-medium"
+                      className="truncate border-b border-border/70 pt-3 pb-1 text-xs font-medium"
                       data-testid="experiment-group"
                     >
-                      <span className="truncate">{group.label}</span>
-                      <span className="font-mono font-normal tabular-nums text-muted-foreground">
-                        {group.runs.length}
-                      </span>
+                      {group.label}
                     </p>
                   )}
                   {group.runs.map((run) => (
@@ -301,6 +307,13 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
                   ))}
                 </div>
               ))}
+              <TablePagination
+                offset={library.offset}
+                limit={RUN_LIBRARY_PAGE_SIZE}
+                total={library.total}
+                onOffsetChange={changePage}
+                label="Run result pages"
+              />
             </div>
           )}
         </div>
@@ -330,19 +343,16 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
   );
 }
 
-function groupByExperiment(
-  runs: readonly RunSummary[],
-  nameById: ReadonlyMap<string, string>
-): ExperimentGroup[] {
-  const groups = new Map<string, ExperimentGroup>();
+function groupByExperiment(runs: readonly RunListItem[]): ExperimentGroup[] {
+  const groups = new Map<string | null, ExperimentGroup>();
   for (const run of runs) {
-    const label = (run.experiment_id ? nameById.get(run.experiment_id) : null) ?? UNGROUPED;
-    const group = groups.get(label) ?? { label, runs: [] };
+    const key = run.experiment_id ?? null;
+    const group = groups.get(key) ?? { key, label: run.experiment_name ?? UNGROUPED, runs: [] };
     group.runs.push(run);
-    groups.set(label, group);
+    groups.set(key, group);
   }
-  const named = [...groups.values()].filter((group) => group.label !== UNGROUPED);
-  const ungrouped = groups.get(UNGROUPED);
+  const named = [...groups.values()].filter((group) => group.key !== null);
+  const ungrouped = groups.get(null);
   return ungrouped ? [...named, ungrouped] : named;
 }
 
@@ -387,7 +397,7 @@ function ResultRow({
   onToggle,
   onSwapIn,
 }: {
-  run: RunSummary;
+  run: RunListItem;
   checked: boolean;
   atCap: boolean;
   onToggle: (checked: boolean) => void;

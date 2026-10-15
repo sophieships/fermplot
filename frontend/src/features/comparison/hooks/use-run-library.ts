@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunListItem } from '@/lib/validation/runs.schema';
 
 export const RUN_LIBRARY_PAGE_SIZE = 50;
 
 export interface RunLibrary {
-  runs: RunSummary[];
-  cache: ReadonlyMap<string, RunSummary>;
+  runs: RunListItem[];
+  cache: ReadonlyMap<string, RunListItem>;
   total: number;
   offset: number;
   setOffset: (offset: number) => void;
@@ -26,12 +26,19 @@ export function useRunLibrary(
   filters: RunsListParams = {},
   { enabled = true }: { enabled?: boolean } = {}
 ): RunLibrary {
-  const [runs, setRuns] = useState<RunSummary[]>([]);
-  const [cache, setCache] = useState<Map<string, RunSummary>>(new Map());
+  const [runs, setRuns] = useState<RunListItem[]>([]);
+  const [cache, setCache] = useState<Map<string, RunListItem>>(new Map());
   const [total, setTotal] = useState(0);
-  const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
   const [debouncedSearch] = useDebounce(search, 300);
+  // An offset belongs to the search it was chosen under: paging inside the debounce window
+  // must not carry over to the search that settles after it.
+  const [page, setPage] = useState({ offset: 0, search: '' });
+  const offset = page.search === debouncedSearch ? page.offset : 0;
+  const setOffset = useCallback(
+    (next: number) => setPage({ offset: next, search: debouncedSearch }),
+    [debouncedSearch]
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
@@ -79,7 +86,7 @@ export function useRunLibrary(
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [debouncedSearch, offset, filterKey, enabled]);
+  }, [debouncedSearch, offset, filterKey, enabled, setOffset]);
 
   useEffect(() => {
     void load();
@@ -90,7 +97,7 @@ export function useRunLibrary(
 
   const setSearchAndReset = useCallback((next: string) => {
     setSearch(next);
-    setOffset(0);
+    setPage({ offset: 0, search: next });
   }, []);
 
   return {

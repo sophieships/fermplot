@@ -881,7 +881,9 @@ class TestRunEndpointsWithMocks:
             run_start_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
             run_end_ts_utc=datetime(2026, 1, 2, 6, tzinfo=timezone.utc),
         )
+        mock_run.experiment_name = "Feed study"
 
+        mock_query.outerjoin.return_value = mock_query
         mock_query.filter.return_value = mock_query
         mock_query.count.return_value = 1
         mock_query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = [
@@ -2661,6 +2663,49 @@ def test_list_runs_filters_unassigned_in_count_and_page(guarded_database):
                 [str(selected_ids[0])], [str(selected_ids[2])], [],
             ]
             assert all(run.experiment_id is None for page in pages for run in page.runs)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_list_runs_names_each_run_experiment_on_every_page(guarded_database):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.endpoints.runs import list_runs
+    from app.models.domain import Experiment, Workspace
+
+    engine = create_engine(guarded_database.database_url)
+    workspace_id, other_workspace_id = uuid4(), uuid4()
+    feed_id, strain_id = uuid4(), uuid4()
+    try:
+        with Session(engine) as db:
+            db.add_all([
+                Workspace(id=workspace_id, slug=str(workspace_id), name="Named runs"),
+                Workspace(id=other_workspace_id, slug=str(other_workspace_id), name="Elsewhere"),
+            ])
+            db.flush()
+            db.add_all([
+                Experiment(id=feed_id, workspace_id=workspace_id, name="Feed study"),
+                Experiment(id=strain_id, workspace_id=workspace_id, name="Strain screen"),
+                Experiment(id=uuid4(), workspace_id=other_workspace_id, name="Not listed"),
+            ])
+            db.flush()
+            db.add_all([
+                Run(id=uuid4(), workspace_id=workspace_id, name="A feed", experiment_id=feed_id),
+                Run(id=uuid4(), workspace_id=workspace_id, name="B unassigned"),
+                Run(id=uuid4(), workspace_id=workspace_id, name="C strain",
+                    experiment_id=strain_id),
+            ])
+            db.commit()
+            pages = [list_runs(
+                request=make_mock_request(), filters=TestRunEndpointsWithMocks._no_filters(),
+                sort="name", order="asc", limit=2, offset=offset,
+                actor=_workspace_actor(workspace_id, "viewer"), db=db,
+            ) for offset in (0, 2)]
+            assert [page.total for page in pages] == [3, 3]
+            assert [
+                (run.name, run.experiment_name) for page in pages for run in page.runs
+            ] == [("A feed", "Feed study"), ("B unassigned", None), ("C strain", "Strain screen")]
     finally:
         engine.dispose()
 

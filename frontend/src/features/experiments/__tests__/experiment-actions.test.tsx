@@ -13,7 +13,7 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunListItem } from '@/lib/validation/runs.schema';
 import type {
   CompletionSnapshotDetail,
   ExperimentExport,
@@ -94,12 +94,13 @@ const unit: PlannedUnit = {
   note: null,
   retired_at: null,
 };
-const run: RunSummary = {
+const run: RunListItem = {
   id: runId,
   name: 'Reference run',
   tags: [],
   status: RunStatus.COMPLETED,
   experiment_id: otherId,
+  experiment_name: 'Other experiment',
   data_revision: '1',
   created_at: '2026-09-05T00:00:00Z',
   run_start_ts_utc: null,
