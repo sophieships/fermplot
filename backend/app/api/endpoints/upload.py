@@ -659,7 +659,7 @@ def infer_upload_file_kind(
     actor: Principal = Depends(require_auth),
 ) -> FileKindInference:
     """Report which parser the start of a CSV fits, so the form can preselect it."""
-    # The form sends only the file's first bytes; a character cut at the end is irrelevant to the header.
+    # The form sends only the first bytes; a character cut at the end never reaches the header.
     text = file.file.read(FILE_KIND_SAMPLE_BYTES).decode("utf-8-sig", errors="replace")
     return FileKindInference(file_kind=infer_file_kind(text))
 
