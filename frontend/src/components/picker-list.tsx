@@ -1,7 +1,7 @@
 'use client';
 
 import { type Icon, IconCheck, IconSearch } from '@tabler/icons-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckboxGlyph } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 
@@ -26,6 +26,9 @@ interface PickerListProps {
   searchLabel: string;
   multiple?: boolean;
   className?: string;
+  /** Controls the search box; the caller's items are then already the matches. */
+  search?: { value: string; onChange: (value: string) => void };
+  footer?: ReactNode;
 }
 
 export function PickerList({
@@ -37,19 +40,24 @@ export function PickerList({
   searchLabel,
   multiple = false,
   className,
+  search,
+  footer,
 }: PickerListProps) {
-  const [query, setQuery] = useState('');
+  const [localQuery, setLocalQuery] = useState('');
+  const query = search ? search.value : localQuery;
+  const setQuery = search ? search.onChange : setLocalQuery;
+  const serverMatched = search !== undefined;
   const [activeIndex, setActiveIndex] = useState(0);
   const listId = useId();
   const listRef = useRef<HTMLDivElement>(null);
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return [...items];
+    if (serverMatched || !needle) return [...items];
     return items.filter((item) =>
       `${item.label} ${item.keywords ?? ''}`.toLowerCase().includes(needle)
     );
-  }, [items, query]);
+  }, [items, query, serverMatched]);
 
   // A shrinking list must not leave the highlight past its end, where Enter selects nothing.
   useEffect(() => {
@@ -167,6 +175,7 @@ export function PickerList({
           ))
         )}
       </div>
+      {footer}
       {footnote ? (
         <p className="text-muted-foreground border-t px-3 py-2 text-xs">{footnote}</p>
       ) : null}

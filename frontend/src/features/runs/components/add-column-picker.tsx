@@ -11,7 +11,7 @@ import {
 } from '@/lib/validation/runs.schema';
 import { AGGREGATION_LABEL, type MetricColumn, metricColumnKey } from '../lib/metric-columns';
 import { groupMetricsByCategory, type PlottableMetric } from '../lib/plottable-metrics';
-import { PickerList, type PickerItem } from './picker-list';
+import { PickerList, type PickerItem } from '@/components/picker-list';
 
 function typeIcon(metric: PlottableMetric) {
   if (metric.category === 'offline_assay') return IconFlask;

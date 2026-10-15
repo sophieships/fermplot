@@ -13,7 +13,6 @@ import type {
   ResponseInputRun,
 } from '@/lib/validation/response-input-discovery.schema';
 import { ResponseBindingsEditor } from '../components/response-bindings-editor';
-import { ResponseMetricPicker } from '../components/response-metric-picker';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
@@ -316,17 +315,13 @@ describe('Event and phase choices', () => {
 describe('Response metric discovery', () => {
   it('keeps an inactive UUID label while browsing server pages and searching beyond the first page', async () => {
     const user = userEvent.setup();
-    renderWithProviders(
-      <ResponseMetricPicker
-        id="metric"
-        value={selectedMetric.id}
-        disabled={false}
-        onChange={vi.fn()}
-      />
+    renderWithProviders(<RateFields />);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive')
     );
-    await screen.findByRole('option', { name: 'Titer (titer) · Inactive' });
     expect(responseInputAPI.metrics).toHaveBeenCalledWith([selectedMetric.id], expect.anything());
-    await user.click(screen.getByRole('button', { name: 'Next metrics' }));
+    await user.click(screen.getByLabelText('Metric'));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
     await waitFor(() =>
       expect(metricsAPI.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ offset: 50, limit: 50 }),
@@ -340,7 +335,8 @@ describe('Response metric discovery', () => {
         expect.anything()
       )
     );
-    expect(screen.getByLabelText('Metric')).toHaveValue(selectedMetric.id);
+    await user.keyboard('{Escape}');
+    expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive');
   });
 });
 
@@ -433,7 +429,7 @@ describe('Reviewed rate authoring', () => {
 
   it('does not authorize rate from fallback metadata and preserves unavailable saved choices', async () => {
     const view = renderWithProviders(<RateFields />);
-    await screen.findByRole('option', { name: /Titer/ });
+    await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
     expect(screen.queryByRole('option', { name: 'Rate' })).not.toBeInTheDocument();
     view.unmount();
     renderWithProviders(

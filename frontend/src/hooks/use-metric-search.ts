@@ -1,12 +1,14 @@
 'use client';
 
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-export function useSelectedResponseMetrics(ids: readonly string[], enabled = true) {
+export const METRIC_PAGE_SIZE = 50;
+
+export function useSelectedMetrics(ids: readonly string[], enabled = true) {
   const { scopeKey } = useCurrentUser();
   const unique = [...new Set(ids.filter(Boolean))].sort();
   const groups = Array.from({ length: Math.ceil(unique.length / 12) }, (_, index) =>
@@ -14,7 +16,7 @@ export function useSelectedResponseMetrics(ids: readonly string[], enabled = tru
   );
   const queries = useQueries({
     queries: groups.map((group) => ({
-      queryKey: ['response-selected-metrics', scopeKey, group],
+      queryKey: ['selected-metrics', scopeKey, group],
       queryFn: ({ signal }: { signal: AbortSignal }) => responseInputAPI.metrics(group, { signal }),
       enabled,
       retry: retryUnlessRefused,
@@ -31,18 +33,20 @@ export function useSelectedResponseMetrics(ids: readonly string[], enabled = tru
     refetch: () => Promise.all(queries.map((query) => query.refetch())),
   };
 }
-export function useResponseMetricPage(search: string, offset: number, enabled: boolean) {
+
+export function useMetricPage(search: string, offset: number, enabled: boolean) {
   const { scopeKey } = useCurrentUser();
   const params = {
     search: search.trim() || undefined,
     offset,
-    limit: 50,
+    limit: METRIC_PAGE_SIZE,
     include_unreviewed: true,
   };
   return useQuery({
-    queryKey: ['response-metric-page', scopeKey, params],
+    queryKey: ['metric-page', scopeKey, params],
     queryFn: ({ signal }) => metricsAPI.list(params, { signal, cache: 'no-store' }),
     enabled,
+    placeholderData: keepPreviousData,
     retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,

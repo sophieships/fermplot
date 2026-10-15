@@ -17,7 +17,7 @@ import {
 } from '../lib/preview-display';
 import { buildSpec, sameSpec, rateAuthoringError, type SpecDraft } from '../lib/response-drafts';
 import { REASON_LABELS, scalarDisplay } from '@/lib/results-display';
-import { useSelectedResponseMetrics } from '../hooks/use-response-metrics';
+import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';
 
@@ -119,7 +119,7 @@ export function ResponsePreviewControl({
   preview: ResponsePreviewState;
   onReload: () => void;
 }) {
-  const metrics = useSelectedResponseMetrics(
+  const metrics = useSelectedMetrics(
     spec.method === 'rate:v1' && spec.metricId ? [spec.metricId] : []
   );
   const rateError = rateAuthoringError(spec, metrics.data);
