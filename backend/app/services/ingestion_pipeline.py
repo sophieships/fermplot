@@ -1311,7 +1311,7 @@ class IngestionPipeline:
         type_map = {t.id: t for t in types}
         groups: dict[tuple[object, object, object, str], list[MeasurementNormalized]] = {}
         for norm in norm_rows:
-            if norm.value_condition != ValueCondition.FINITE:
+            if norm.value_numeric is None:
                 continue
             if norm.acquisition_id is None:
                 raise ValueError("A new quality evaluation requires a recorded acquisition")
