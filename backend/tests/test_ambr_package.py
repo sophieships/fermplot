@@ -101,6 +101,23 @@ def test_declared_expansion_past_the_bound_is_refused(ambr_station_zip, monkeypa
     assert refusal.context == {"expanded_bytes": 99_007, "limit": 50_000}
 
 
+def test_a_member_longer_than_its_declared_size_is_refused(ambr_station_zip):
+    member = "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv"
+    rows = "".join(f"2020-02-26T02:{i // 60:02}:{i % 60:02}.0000000,{i}\r\n" for i in range(3600))
+    content = HISTORY.replace(b"VariableKey,RQ", b"VariableKey,DO (% air sat.)") + rows.encode()
+    path = ambr_station_zip({member: content})
+    data = bytearray(path.read_bytes())
+    entry = data.index(b"PK\x01\x02")
+    while data[entry + 46 : entry + 46 + len(member.encode())] != member.encode():
+        entry = data.index(b"PK\x01\x02", entry + 4)
+    data[entry + 24 : entry + 28] = (len(content) - 10_000).to_bytes(4, "little")
+    path.write_bytes(bytes(data))
+
+    refusal = _refusal(path)
+
+    assert (refusal.code, refusal.context) == ("ambr_zip_invalid", {"member": member})
+
+
 def test_more_members_than_the_bound_is_refused(ambr_station_zip, monkeypatch):
     monkeypatch.setattr(station_package, "MAX_MEMBERS", 6)
 

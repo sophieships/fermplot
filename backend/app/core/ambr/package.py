@@ -174,11 +174,12 @@ class StationPackage:
             ) from exc
 
     def read(self, path: str) -> bytes:
-        """Return a member's bytes, refusing more than it declared or the archive allows.
+        """Return a member's bytes, refusing more than the archive allows.
 
         Raises:
-            AmbrRefusal: ``ambr_zip_too_large`` past either bound, ``ambr_zip_invalid`` for
-                a corrupt member.
+            AmbrRefusal: ``ambr_zip_too_large`` when the bytes read across distinct members
+                pass ``MAX_EXPANDED_BYTES``, ``ambr_zip_invalid`` for a corrupt member or
+                one whose content differs from its declared size.
         """
         info = self._infos[path]
         others = sum(size for name, size in self._full_reads.items() if name != path)
@@ -188,11 +189,12 @@ class StationPackage:
             with self._archive.open(info) as stream:
                 while chunk := stream.read(_READ_CHUNK):
                     size += len(chunk)
-                    if size > info.file_size or others + size > MAX_EXPANDED_BYTES:
+                    if others + size > MAX_EXPANDED_BYTES:
                         raise AmbrRefusal(
                             "ambr_zip_too_large",
-                            f"ZIP member {path!r} expands past its declared size",
-                            {"member": path, "declared_bytes": info.file_size},
+                            f"Reading ZIP member {path!r} passes the expansion limit of "
+                            f"{MAX_EXPANDED_BYTES} bytes",
+                            {"member": path, "limit": MAX_EXPANDED_BYTES},
                         )
                     chunks.append(chunk)
         except (zipfile.BadZipFile, zlib.error, NotImplementedError) as exc:
