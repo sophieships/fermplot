@@ -98,7 +98,14 @@ class Ambr250Producer:
             not isinstance(station, str)
             or not isinstance(channels, list)
             or not isinstance(members, list)
-            or not (interval is None or isinstance(interval, dict))
+            or not (
+                interval is None
+                or (
+                    isinstance(interval, dict)
+                    and isinstance(interval.get("start"), str)
+                    and isinstance(interval.get("end"), str)
+                )
+            )
         ):
             raise AmbrRefusal(
                 "ambr_options_invalid", "Stored interpretation options have the wrong shape", {}

@@ -1,5 +1,6 @@
 """Raw records produced from an ambr250 station ZIP."""
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -324,5 +325,29 @@ def test_stored_options_that_are_not_an_ambr_option_set_are_refused(ambr_station
     broken = replace(interpretation, options="{}")
 
     result = record_producer(None, broken, None, None).parse_to_raw(str(ambr_station_zip()))
+
+    assert result["error_code"] == "ambr_options_invalid"
+
+
+@pytest.mark.parametrize(
+    "interval",
+    [
+        {},
+        {"start": "2020-02-26T00:00:00.0000000"},
+        {"start": 1, "end": "2020-02-27T00:00:00.0000000"},
+        {"start": "2020-02-26T00:00:00.0000000", "end": None},
+        ["2020-02-26T00:00:00.0000000", "2020-02-27T00:00:00.0000000"],
+    ],
+)
+def test_a_stored_interval_without_string_bounds_is_refused(ambr_station_zip, interval):
+    path = ambr_station_zip()
+    interpretation = plan_interpretation(
+        path, "UTC", ["pH (pH)"], ("2020-02-26T00:00", "2020-02-27T00:00")
+    )
+    options = json.loads(interpretation.options)
+    options["interval"] = interval
+    broken = replace(interpretation, options=json.dumps(options))
+
+    result = record_producer(None, broken, None, None).parse_to_raw(str(path))
 
     assert result["error_code"] == "ambr_options_invalid"
