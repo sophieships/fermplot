@@ -95,13 +95,32 @@ def _resolve_measurement_type(db: Session, code: str) -> MeasurementType:
     return metric
 
 
-def _resolve_unit(db: Session, payload: AssayResultCreateRequest, resolver: UnitResolver) -> Unit:
+def _resolve_unit(
+    db: Session,
+    payload: AssayResultCreateRequest,
+    metric: MeasurementType,
+    resolver: UnitResolver,
+) -> Unit:
     if payload.unit_id is not None:
         unit = db.get(Unit, payload.unit_id)
+        supplied = str(payload.unit_id)
     else:
         unit = resolver.resolve(payload.unit_symbol).unit
+        supplied = payload.unit_symbol
     if unit is None:
-        raise HTTPException(status_code=422, detail="Unknown unit")
+        accepted = resolver.accepted_symbols(metric)
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "unknown_unit",
+                "message": (
+                    f"Unknown unit {supplied!r}. Units accepted for {metric.name}: "
+                    f"{', '.join(accepted)}"
+                ),
+                "unit": supplied,
+                "accepted_units": accepted,
+            },
+        )
     return unit
 
 
@@ -357,7 +376,7 @@ def create_assay_result(
     catalogue_epoch = read_catalog_epoch(db)
     metric = _resolve_measurement_type(db, payload.measurement_type_code)
     resolver = load_unit_resolver(db)
-    unit = _resolve_unit(db, payload, resolver)
+    unit = _resolve_unit(db, payload, metric, resolver)
 
     result_metadata = dict(payload.metadata) if payload.metadata else {}
     if payload.note:

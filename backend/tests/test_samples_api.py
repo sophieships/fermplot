@@ -304,6 +304,23 @@ def test_manual_writes_commit_values_audit_and_one_revision(samples):
         assert [row.target_type for row in audits].count("assay_result") == 3
 
 
+def test_an_unknown_unit_names_the_units_the_analyte_accepts(samples):
+    client, _, _, rows, _, metrics, _ = samples
+
+    response = client.post(
+        f"/api/samples/{rows[0].id}/assay-results",
+        json={"measurement_type_code": metrics[0].code, "unit_symbol": "AU", "value_numeric": 1},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {
+        "code": "unknown_unit",
+        "message": "Unknown unit 'AU'. Units accepted for Sample metric 0: g/L, mg/L",
+        "unit": "AU",
+        "accepted_units": ["g/L", "mg/L"],
+    }
+
+
 def test_timestamp_samples_project_only_when_the_run_has_an_origin(samples):
     client, db, runs, _, _, _, _ = samples
     for known in (False, True):
