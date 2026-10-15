@@ -45,6 +45,7 @@ export const CurationMutationResponseSchema = CurationActionSchema.extend({
 
 const NormalizedMeasurementSchema = z.object({
   id: UuidSchema,
+  measurement_id: UuidSchema.nullable(),
   measurement_type_id: UuidSchema,
   variable_display_name: z.string(),
   unit: z.string().nullable().optional(),

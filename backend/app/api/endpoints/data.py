@@ -186,6 +186,7 @@ def get_normalized_data(
                 MeasurementRaw,
                 MeasurementType,
                 Unit,
+                Measurement.id,
             ),
             DataSource.workspace_id,
             actor,
@@ -194,13 +195,14 @@ def get_normalized_data(
         .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
         .join(MeasurementType, MeasurementNormalized.measurement_type_id == MeasurementType.id)
         .outerjoin(Unit, MeasurementNormalized.unit_id == Unit.id)
+        .outerjoin(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
         .filter(*filters)
         .order_by(MeasurementType.code, MeasurementNormalized.time_hours)
         .all()
     )
 
     measurements = []
-    for normalized, data_source, raw, measurement_type, unit in rows:
+    for normalized, data_source, raw, measurement_type, unit, measurement_id in rows:
         if not quality_matches_filter(normalized.quality, allowed_qualities):
             continue
         if not _is_reading(normalized.time_hours):
@@ -208,6 +210,7 @@ def get_normalized_data(
         measurements.append(
             NormalizedMeasurementPoint(
                 id=str(normalized.id),
+                measurement_id=str(measurement_id) if measurement_id is not None else None,
                 run_id=str(data_source.run_id),
                 data_source_id=str(normalized.data_source_id),
                 raw_measurement_id=str(normalized.raw_measurement_id),
