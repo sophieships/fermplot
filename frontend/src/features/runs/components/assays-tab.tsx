@@ -1,12 +1,26 @@
 'use client';
 
-import { IconArrowDown, IconArrowUp } from '@tabler/icons-react';
+import {
+  IconArrowDown,
+  IconArrowsSort,
+  IconArrowUp,
+  IconChevronRight,
+  IconPlus,
+} from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { QualityBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -24,10 +38,12 @@ import {
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatMeasurementValue } from '@/lib/format-measurement';
-import type { Quality } from '@/lib/validation/common.schema';
-import type { DataRevision } from '@/lib/validation/common.schema';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { cn } from '@/lib/utils';
+import type { DataRevision, Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { useNarrowContainer } from '../hooks/use-narrow-container';
+import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { AssayEntryForm } from './assay-entry-form';
 
 const TABLE_PAGE_SIZE = 100;
@@ -45,6 +61,15 @@ interface AssaysTabProps {
 
 type SortKey = 'sample' | 'time' | 'analyte' | 'value' | 'quality' | 'created';
 type SortDir = 'asc' | 'desc';
+
+const SORT_LABELS: Record<SortKey, string> = {
+  sample: 'Sample',
+  time: 'Time (h)',
+  analyte: 'Analyte',
+  value: 'Value',
+  quality: 'Quality',
+  created: 'Created',
+};
 
 interface AssayRow {
   id: string;
@@ -69,14 +94,16 @@ function displayValue(row: AssayRow): string {
   return '--';
 }
 
+function shownUnit(row: AssayRow): string | null {
+  return row.canonicalValue != null ? row.canonicalUnit : row.unit;
+}
+
 function displayUnit(row: AssayRow): string {
-  return (row.canonicalValue != null ? row.canonicalUnit : row.unit) ?? '--';
+  return shownUnit(row) ?? '--';
 }
 
 function hasReportedProvenance(row: AssayRow): boolean {
-  return (
-    row.canonicalValue != null && row.valueNumeric != null && row.canonicalUnit !== row.unit
-  );
+  return row.canonicalValue != null && row.valueNumeric != null && row.canonicalUnit !== row.unit;
 }
 
 function reportedProvenance(row: AssayRow): string {
@@ -114,6 +141,10 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const [sortKey, setSortKey] = useState<SortKey>('time');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [tablePage, setTablePage] = useState(1);
+  const [entryOpen, setEntryOpen] = useState(false);
+  const entryFormId = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const narrow = useNarrowContainer(containerRef, NARROW_CONTAINER_WIDTH);
 
   // staleTime 0 keeps the read-on-open the tab always had: curation and screening imports
   // change these rows without invalidating these keys.
@@ -207,32 +238,57 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const firstDisplayedResult = (tablePage - 1) * TABLE_PAGE_SIZE + 1;
   const lastDisplayedResult = Math.min(tablePage * TABLE_PAGE_SIZE, rows.length);
 
-  function sortableHeader(key: SortKey, label: string, className?: string) {
+  function sortableHeader(key: SortKey, className?: string) {
     const active = key === sortKey;
+    const label = SORT_LABELS[key];
+    const SortIcon = !active ? IconArrowsSort : sortDir === 'asc' ? IconArrowUp : IconArrowDown;
     return (
-      <TableHead className={className}>
+      <TableHead
+        className={className}
+        aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
         <button
           type="button"
           onClick={() => toggleSort(key)}
-          className="flex items-center gap-1 font-medium hover:text-foreground"
+          className="flex items-center gap-1 rounded-sm font-medium outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           aria-label={`Sort by ${label}`}
         >
           {label}
-          {active &&
-            (sortDir === 'asc' ? (
-              <IconArrowUp className="size-3" />
-            ) : (
-              <IconArrowDown className="size-3" />
-            ))}
+          <SortIcon
+            aria-hidden="true"
+            className={cn('size-3', !active && 'text-muted-foreground/50')}
+          />
         </button>
       </TableHead>
     );
   }
 
+  const ready = !loading && !error;
+  // With no results the form is the tab's only content; once results exist it opens on demand.
+  // Hidden, not unmounted, so a half-typed entry survives closing the form.
+  const entryCollapsible = ready && rows.length > 0;
+
   return (
-    <div className="space-y-4">
-      {!loading && !error && (
-        <AssayEntryForm runId={runId} existingSamples={samples} onCreated={handleCreated} />
+    <div ref={containerRef} className="space-y-4">
+      {entryCollapsible && (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant={entryOpen ? 'secondary' : 'outline'}
+            size="sm"
+            aria-expanded={entryOpen}
+            aria-controls={entryFormId}
+            onClick={() => setEntryOpen((open) => !open)}
+          >
+            <IconPlus aria-hidden="true" />
+            Add assay result
+          </Button>
+        </div>
+      )}
+      {ready && (
+        <div id={entryFormId} hidden={entryCollapsible && !entryOpen}>
+          <AssayEntryForm runId={runId} existingSamples={samples} onCreated={handleCreated} />
+        </div>
       )}
 
       <Card>
@@ -265,48 +321,90 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
             </div>
           ) : (
             <div className="space-y-3">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    {sortableHeader('sample', 'Sample')}
-                    {sortableHeader('time', 'Time (h)')}
-                    {sortableHeader('analyte', 'Analyte')}
-                    {sortableHeader('value', 'Value')}
-                    <TableHead>Unit</TableHead>
-                    {showReported && (
-                      <TableHead className={SECONDARY_COLUMN}>Reported</TableHead>
-                    )}
-                    <TableHead className={SECONDARY_COLUMN}>Method</TableHead>
-                    <TableHead className={SECONDARY_COLUMN}>Dilution</TableHead>
-                    {sortableHeader('quality', 'Quality')}
-                    {sortableHeader('created', 'Created', SECONDARY_COLUMN)}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {displayedRows.map((row) => (
-                    <TableRow key={row.id}>
-                      <TableCell className="font-medium">{row.sampleCode}</TableCell>
-                      <TableCell>{row.sampleTime ?? '--'}</TableCell>
-                      <TableCell>{row.analyte}</TableCell>
-                      <TableCell>{displayValue(row)}</TableCell>
-                      <TableCell>{displayUnit(row)}</TableCell>
-                      {showReported && (
-                        <TableCell className={SECONDARY_COLUMN}>
-                          {reportedProvenance(row)}
-                        </TableCell>
+              {narrow ? (
+                <>
+                  <div className="flex items-center gap-2 text-sm">
+                    <Select
+                      value={sortKey}
+                      onValueChange={(key) => {
+                        setTablePage(1);
+                        setSortKey(key as SortKey);
+                      }}
+                    >
+                      <SelectTrigger size="sm" aria-label="Sort results by">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
+                          <SelectItem key={key} value={key}>
+                            {SORT_LABELS[key]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => toggleSort(sortKey)}
+                      aria-label={sortDir === 'asc' ? 'Ascending' : 'Descending'}
+                      title="Reverse sort order"
+                    >
+                      {sortDir === 'asc' ? (
+                        <IconArrowUp aria-hidden="true" />
+                      ) : (
+                        <IconArrowDown aria-hidden="true" />
                       )}
-                      <TableCell className={SECONDARY_COLUMN}>{row.method ?? '--'}</TableCell>
-                      <TableCell className={SECONDARY_COLUMN}>{row.dilution ?? '--'}</TableCell>
-                      <TableCell>
-                        <QualityBadge quality={row.quality} />
-                      </TableCell>
-                      <TableCell className={SECONDARY_COLUMN}>
-                        {formatTimestamp(row.createdAt)}
-                      </TableCell>
+                    </Button>
+                  </div>
+                  <ul aria-label="Assay results" className="divide-y border-y">
+                    {displayedRows.map((row) => (
+                      <AssayResultItem key={row.id} row={row} />
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      {sortableHeader('sample')}
+                      {sortableHeader('time')}
+                      {sortableHeader('analyte')}
+                      {sortableHeader('value')}
+                      <TableHead>Unit</TableHead>
+                      {showReported && <TableHead className={SECONDARY_COLUMN}>Reported</TableHead>}
+                      <TableHead className={SECONDARY_COLUMN}>Method</TableHead>
+                      <TableHead className={SECONDARY_COLUMN}>Dilution</TableHead>
+                      {sortableHeader('quality')}
+                      {sortableHeader('created', SECONDARY_COLUMN)}
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {displayedRows.map((row) => (
+                      <TableRow key={row.id}>
+                        <TableCell className="font-medium">{row.sampleCode}</TableCell>
+                        <TableCell>{row.sampleTime ?? '--'}</TableCell>
+                        <TableCell>{row.analyte}</TableCell>
+                        <TableCell>{displayValue(row)}</TableCell>
+                        <TableCell>{displayUnit(row)}</TableCell>
+                        {showReported && (
+                          <TableCell className={SECONDARY_COLUMN}>
+                            {reportedProvenance(row)}
+                          </TableCell>
+                        )}
+                        <TableCell className={SECONDARY_COLUMN}>{row.method ?? '--'}</TableCell>
+                        <TableCell className={SECONDARY_COLUMN}>{row.dilution ?? '--'}</TableCell>
+                        <TableCell>
+                          <QualityBadge quality={row.quality} />
+                        </TableCell>
+                        <TableCell className={SECONDARY_COLUMN}>
+                          {formatTimestamp(row.createdAt)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
 
               <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
                 <p aria-live="polite">
@@ -342,5 +440,56 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+// The phone row: analyte, value and unit lead; the sample, its time and the quality flag sit
+// beneath; everything the table puts in its secondary columns is one tap away.
+function AssayResultItem({ row }: { row: AssayRow }) {
+  const unit = shownUnit(row);
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="py-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="min-w-0 font-medium break-words">{row.analyte}</span>
+        <span className="ml-auto min-w-0 text-right break-words tabular-nums">
+          <span className="font-medium">{displayValue(row)}</span>
+          {unit && <span className="text-muted-foreground"> {unit}</span>}
+        </span>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <span>{row.sampleCode}</span>
+        {row.sampleTime != null && <span>{row.sampleTime} h</span>}
+        <QualityBadge quality={row.quality} />
+      </div>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger
+          className="mt-1 -ml-1 inline-flex min-h-8 items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          aria-label={`Details for ${row.analyte}, sample ${row.sampleCode}`}
+        >
+          <IconChevronRight
+            aria-hidden="true"
+            className={cn('size-3.5 transition-transform', open && 'rotate-90')}
+          />
+          Details
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+            {hasReportedProvenance(row) && (
+              <>
+                <dt className="text-muted-foreground">Reported</dt>
+                <dd>{reportedProvenance(row)}</dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">Method</dt>
+            <dd className="break-words">{row.method ?? '--'}</dd>
+            <dt className="text-muted-foreground">Dilution</dt>
+            <dd>{row.dilution ?? '--'}</dd>
+            <dt className="text-muted-foreground">Created</dt>
+            <dd>{formatTimestamp(row.createdAt)}</dd>
+          </dl>
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
   );
 }

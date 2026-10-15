@@ -1,25 +1,33 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { AssaysTab } from '../assays-tab';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({
-  metricsAPI: { list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({
+      metricsAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
+);
 
-vi.mock('@/lib/api/endpoints/samples', () => ({
-  samplesAPI: { listAllRun: vi.fn(), create: vi.fn() },
-  assayResultsAPI: { listAllRun: vi.fn(), create: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/samples')>);
+vi.mock(
+  '@/lib/api/endpoints/samples',
+  () =>
+    ({
+      samplesAPI: { listAllRun: vi.fn(), create: vi.fn() },
+      assayResultsAPI: { listAllRun: vi.fn(), create: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/samples')>
+);
 
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
@@ -98,6 +106,10 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture = vi.fn();
   Element.prototype.scrollIntoView = vi.fn();
 });
+
+async function openEntryForm(): Promise<void> {
+  await userEvent.click(await screen.findByRole('button', { name: 'Add assay result' }));
+}
 
 async function chooseAnalyte(name: string): Promise<void> {
   await userEvent.click(screen.getByLabelText('Analyte'));
@@ -317,7 +329,8 @@ describe('AssaysTab', () => {
       resolveResults({ items: results, total: 2, truncated: false });
     });
 
-    expect(await screen.findByRole('button', { name: 'Save assay result' })).toBeInTheDocument();
+    await openEntryForm();
+    expect(screen.getByRole('button', { name: 'Save assay result' })).toBeInTheDocument();
   });
 
   it('pages the rendered table at 100 rows and resets after sorting', async () => {
@@ -444,6 +457,7 @@ describe('AssaysTab', () => {
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     expect(await screen.findByText('Later-page glucose')).toBeInTheDocument();
+    await openEntryForm();
     await userEvent.type(screen.getByLabelText('Sample code'), 'S-501');
     await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
     await chooseAnalyte('Glucose');
@@ -489,7 +503,10 @@ describe('AssaysTab', () => {
       truncated: false,
     } as never);
     vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
-      items: [...samples, { ...samples[0], id: 's-new', sample_code: 'S-100', sample_time_hours: 48 }],
+      items: [
+        ...samples,
+        { ...samples[0], id: 's-new', sample_code: 'S-100', sample_time_hours: 48 },
+      ],
       total: 3,
       truncated: false,
     } as never);
@@ -505,7 +522,8 @@ describe('AssaysTab', () => {
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />, client);
 
-    await userEvent.type(await screen.findByLabelText('Sample code'), 'S-100');
+    await openEntryForm();
+    await userEvent.type(screen.getByLabelText('Sample code'), 'S-100');
     await userEvent.type(screen.getByLabelText('Sample time (h)'), '48');
     await chooseAnalyte('Glucose');
     await userEvent.type(screen.getByLabelText('Value'), '3.3');
@@ -516,5 +534,109 @@ describe('AssaysTab', () => {
     expect(screen.getByText('S-100')).toBeInTheDocument();
     expect(screen.getByText('Showing 1–3 of 3 loaded results (3 total)')).toBeInTheDocument();
     expect(client.getQueryState(countKey)?.isInvalidated).toBe(true);
+  });
+  it('keeps the entry form behind its button once results exist', async () => {
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    const toggle = await screen.findByRole('button', { name: 'Add assay result' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByLabelText('Sample code')).not.toBeVisible();
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.type(screen.getByLabelText('Sample code'), 'S-123');
+
+    await userEvent.click(toggle);
+    expect(screen.getByLabelText('Sample code')).not.toBeVisible();
+
+    await userEvent.click(toggle);
+    expect(screen.getByLabelText('Sample code')).toHaveValue('S-123');
+  });
+
+  it('shows the entry form directly when the run has no results', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [],
+      total: 0,
+      truncated: false,
+    } as never);
+
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    expect(await screen.findByLabelText('Sample code')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add assay result' })).not.toBeInTheDocument();
+  });
+
+  it('reports the sort state of every sortable header', async () => {
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
+    const sortStates = () =>
+      Object.fromEntries(
+        screen
+          .getAllByRole('columnheader')
+          .filter((head) => head.hasAttribute('aria-sort'))
+          .map((head) => [head.textContent, head.getAttribute('aria-sort')])
+      );
+    expect(sortStates()).toEqual({
+      Sample: 'none',
+      'Time (h)': 'ascending',
+      Analyte: 'none',
+      Value: 'none',
+      Quality: 'none',
+      Created: 'none',
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Analyte' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Analyte' }));
+    expect(sortStates()).toMatchObject({ 'Time (h)': 'none', Analyte: 'descending' });
+  });
+
+  describe('in a phone-width column', () => {
+    const desktopWidth = window.innerWidth;
+    beforeEach(() => {
+      window.innerWidth = 390;
+    });
+    afterEach(() => {
+      window.innerWidth = desktopWidth;
+    });
+
+    it('leads each result with analyte, value and unit, details one tap away', async () => {
+      vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+        items: [{ ...results[0], method: 'HPLC', dilution_factor: 20 }],
+        total: 1,
+        truncated: false,
+      } as never);
+
+      renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+      const list = await screen.findByRole('list', { name: 'Assay results' });
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      const [item] = within(list).getAllByRole('listitem');
+      expect(item).toHaveTextContent(/^Glucose4\.2 g\/L/);
+      expect(within(item).getByText('S-002')).toBeInTheDocument();
+      expect(within(item).getByText('24 h')).toBeInTheDocument();
+      expect(within(item).queryByText('HPLC')).not.toBeInTheDocument();
+
+      await userEvent.click(
+        within(item).getByRole('button', { name: 'Details for Glucose, sample S-002' })
+      );
+      expect(within(item).getByText('HPLC')).toBeInTheDocument();
+      expect(within(item).getByText('20')).toBeInTheDocument();
+    });
+
+    it('reverses the list from the sort direction button', async () => {
+      renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+      const list = await screen.findByRole('list', { name: 'Assay results' });
+      const analytes = () =>
+        within(list)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent?.match(/^(Glucose|Lactate)/)?.[0]);
+      expect(analytes()).toEqual(['Lactate', 'Glucose']);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Ascending' }));
+      expect(analytes()).toEqual(['Glucose', 'Lactate']);
+      expect(screen.getByRole('button', { name: 'Descending' })).toBeInTheDocument();
+    });
   });
 });
