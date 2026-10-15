@@ -29,6 +29,7 @@ export function MetricSearchList({
   const [debouncedSearch] = useDebounce(search, 250);
   const [offset, setOffset] = useState(0);
   const page = useMetricPage(debouncedSearch, offset, true);
+  const paging = page.isFetching || search !== debouncedSearch;
   const metrics = page.data?.metrics ?? [];
   const total = page.data?.total ?? 0;
 
@@ -75,7 +76,7 @@ export function MetricSearchList({
               type="button"
               size="sm"
               variant="outline"
-              disabled={page.isFetching || offset === 0}
+              disabled={paging || offset === 0}
               onClick={() => setOffset(Math.max(0, offset - METRIC_PAGE_SIZE))}
             >
               Previous
@@ -87,7 +88,7 @@ export function MetricSearchList({
               type="button"
               size="sm"
               variant="outline"
-              disabled={page.isFetching || offset + METRIC_PAGE_SIZE >= total}
+              disabled={paging || offset + METRIC_PAGE_SIZE >= total}
               onClick={() => setOffset(offset + METRIC_PAGE_SIZE)}
             >
               Next

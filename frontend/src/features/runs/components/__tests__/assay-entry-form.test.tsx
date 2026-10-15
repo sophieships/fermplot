@@ -180,6 +180,34 @@ describe('AssayEntryForm', () => {
     );
   });
 
+  it('pages the settled search and announces the highlighted analyte', async () => {
+    serveLargeCatalogue();
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await userEvent.click(screen.getByLabelText('Analyte'));
+    expect(await screen.findAllByRole('option')).toHaveLength(50);
+    const search = screen.getByLabelText('Search metrics');
+    await userEvent.type(search, 'od6');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    expect(screen.queryByRole('navigation', { name: 'Metric pages' })).not.toBeInTheDocument();
+
+    await userEvent.clear(search);
+    await userEvent.type(search, 'analyte');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('option', { name: /^Analyte 051/ })).toBeInTheDocument();
+    expect(metricsAPI.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'analyte', offset: 50 }),
+      expect.anything()
+    );
+
+    search.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    const active = search.getAttribute('aria-activedescendant');
+    expect(active && document.getElementById(active)).toHaveAccessibleName(/^Analyte 052/);
+  });
+
   it('finds a metric by an alternative name and posts its code', async () => {
     serveLargeCatalogue();
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);

@@ -66,7 +66,7 @@ export function PickerList({
 
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, []);
+  }, [activeIndex, matches]);
 
   const move = (delta: number) => {
     if (matches.length === 0) return;
@@ -92,6 +92,7 @@ export function PickerList({
           role="combobox"
           aria-expanded="true"
           aria-controls={listId}
+          aria-activedescendant={matches[activeIndex] ? `${listId}-${activeIndex}` : undefined}
           aria-label={searchLabel}
           value={query}
           placeholder={placeholder}
@@ -132,6 +133,7 @@ export function PickerList({
                 return (
                   <button
                     key={item.id}
+                    id={`${listId}-${index}`}
                     type="button"
                     role="option"
                     aria-selected={multiple ? Boolean(item.selected) : index === activeIndex}
