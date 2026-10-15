@@ -127,7 +127,7 @@ def _experiment_read(
 def list_experiments(
     request: Request,
     response: Response,
-    status: ExperimentStatus | None = Query(None),
+    status: list[ExperimentStatus] | None = Query(None),
     search: str | None = Query(None, min_length=1, max_length=255),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -137,8 +137,8 @@ def list_experiments(
     """List workspace experiments, newest first, with their run counts."""
     response.headers.update(NO_STORE)
     query = scope_workspace_query(db.query(Experiment), Experiment.workspace_id, actor)
-    if status is not None:
-        query = query.filter(Experiment.status == status)
+    if status:
+        query = query.filter(Experiment.status.in_(status))
     if search is not None:
         # Same escaping as run discovery: a literal `%` or `_` in a name is a character, not
         # a wildcard.

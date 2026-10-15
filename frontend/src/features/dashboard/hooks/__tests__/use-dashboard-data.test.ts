@@ -5,12 +5,13 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { activityAPI } from '@/lib/api/endpoints/activity';
+import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import {
-  pickExperiments,
   useDashboardActivity,
+  useDashboardExperiments,
   useNeedsAttention,
   utcDayKeys,
   windowStart,
@@ -70,29 +71,92 @@ function experiment(id: string, status: Experiment['status']): Experiment {
   return { id, status } as Experiment;
 }
 
-describe('pickExperiments', () => {
-  it('puts active experiments first and fills with the newest others, never archived', () => {
-    const active = [experiment('a1', 'active'), experiment('a2', 'active')];
-    const newest = [
-      experiment('n1', 'planned'),
-      experiment('a1', 'active'),
-      experiment('n2', 'archived'),
-      experiment('n3', 'completed'),
-      experiment('n4', 'planned'),
-    ];
+describe('useDashboardExperiments', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
-    expect(pickExperiments(active, newest, 4).map((item) => item.id)).toEqual([
+  it('lists a planned experiment behind ten newer archived ones when none is active', async () => {
+    const workspace = [
+      ...Array.from({ length: 10 }, (_, index) => experiment(`archived-${index}`, 'archived')),
+      experiment('planned-1', 'planned'),
+    ];
+    vi.mocked(experimentsAPI.list).mockImplementation(async (params) => {
+      const matching = workspace.filter(
+        (item) => !params?.status || params.status.includes(item.status)
+      );
+      return {
+        experiments: matching.slice(0, params?.limit),
+        total: matching.length,
+        limit: params?.limit ?? 50,
+        offset: 0,
+      };
+    });
+
+    const { result } = renderHook(() => useDashboardExperiments(), {
+      wrapper: withQueryClient(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(experimentsAPI.list).toHaveBeenCalledWith({ status: ['active'], limit: 5 });
+    expect(experimentsAPI.list).toHaveBeenCalledWith({
+      status: ['planned', 'completed', 'legacy'],
+      limit: 5,
+    });
+    expect(result.current.experiments.map((item) => item.id)).toEqual(['planned-1']);
+    expect(result.current.activeTotal).toBe(0);
+  });
+
+  it('puts active experiments first and stops at five', async () => {
+    vi.mocked(experimentsAPI.list).mockImplementation(async (params) => {
+      const ids = params?.status?.includes('active')
+        ? ['a1', 'a2', 'a3']
+        : ['p1', 'p2', 'p3', 'p4', 'p5'];
+      return {
+        experiments: ids.map((id) => experiment(id, id.startsWith('a') ? 'active' : 'planned')),
+        total: ids.length,
+        limit: 5,
+        offset: 0,
+      };
+    });
+
+    const { result } = renderHook(() => useDashboardExperiments(), {
+      wrapper: withQueryClient(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.experiments.map((item) => item.id)).toEqual([
       'a1',
       'a2',
-      'n1',
-      'n3',
+      'a3',
+      'p1',
+      'p2',
     ]);
   });
 
-  it('stops at the limit even when more experiments are active', () => {
-    const active = ['a1', 'a2', 'a3'].map((id) => experiment(id, 'active'));
+  it('lists an experiment once when it is in both snapshots', async () => {
+    vi.mocked(experimentsAPI.list).mockImplementation(async (params) => {
+      const ids = params?.status?.includes('active') ? ['p1'] : ['p1', 'p2', 'p3', 'p4', 'p5'];
+      return {
+        experiments: ids.map((id) => experiment(id, 'planned')),
+        total: ids.length,
+        limit: 5,
+        offset: 0,
+      };
+    });
 
-    expect(pickExperiments(active, [], 2).map((item) => item.id)).toEqual(['a1', 'a2']);
+    const { result } = renderHook(() => useDashboardExperiments(), {
+      wrapper: withQueryClient(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.experiments.map((item) => item.id)).toEqual([
+      'p1',
+      'p2',
+      'p3',
+      'p4',
+      'p5',
+    ]);
   });
 });
 

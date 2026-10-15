@@ -1,11 +1,18 @@
-import { type Icon, IconCalendar, IconFlask, IconTag, IconTags } from '@tabler/icons-react';
+import {
+  type Icon,
+  IconAlertTriangle,
+  IconCalendar,
+  IconFlask,
+  IconTag,
+  IconTags,
+} from '@tabler/icons-react';
 import { runStatusMeta } from '@/lib/status';
 import type { RunFacets } from '@/lib/validation/runs.schema';
 import { RunStatus } from '@/lib/run-status';
 import { EMPTY_RUN_FILTERS, type RunsFilterState } from '../types';
 import { experimentIdLabel } from './run-utils';
 
-export type FilterValueKind = 'status' | 'experiment' | 'date' | 'facet' | 'text';
+export type FilterValueKind = 'status' | 'experiment' | 'date' | 'facet' | 'text' | 'flag';
 
 export interface FilterAttribute {
   id: string;
@@ -55,6 +62,15 @@ export const FILTER_ATTRIBUTES: readonly FilterAttribute[] = [
       { id: 'after', label: 'on or after' },
       { id: 'before', label: 'on or before' },
     ],
+  },
+  {
+    id: 'flagged',
+    label: 'Flagged points',
+    group: 'Run',
+    icon: IconAlertTriangle,
+    kind: 'flag',
+    field: 'flagged',
+    operators: IS_ONLY,
   },
   {
     id: 'program',
@@ -227,6 +243,17 @@ export function filterChips(
       icon: IconCalendar,
       mono: true,
       clear: { startedBefore: '' },
+    });
+  }
+
+  if (filters.flagged) {
+    chips.push({
+      key: 'flagged',
+      attribute: 'Quality',
+      operator: 'has',
+      value: 'flagged points',
+      icon: IconAlertTriangle,
+      clear: { flagged: false },
     });
   }
 

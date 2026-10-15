@@ -864,3 +864,54 @@ describe('RunsView taking a metric column away', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('RunsView with flagged in the URL', () => {
+  it('asks the list and facets for flagged runs and shows a removable chip', async () => {
+    navigation.search = 'flagged=true';
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenCalledWith(
+        expect.objectContaining({ flagged: true }),
+        expect.anything()
+      )
+    );
+    expect(runsAPI.facets).toHaveBeenCalledWith(
+      expect.objectContaining({ flagged: true }),
+      expect.anything()
+    );
+    expect(await screen.findByTestId('filter-chip-flagged')).toHaveTextContent(
+      'Qualityhasflagged points'
+    );
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove filter: quality has flagged points' })
+    );
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ flagged: expect.anything() }),
+        expect.anything()
+      )
+    );
+  });
+
+  it('adds the flagged filter from the filter builder', async () => {
+    navigation.search = '';
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Flagged points/ }));
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ flagged: true }),
+        expect.anything()
+      )
+    );
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs?flagged=true'));
+  });
+});

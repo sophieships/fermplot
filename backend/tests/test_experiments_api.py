@@ -353,3 +353,49 @@ def test_experiment_reads_are_workspace_local(
         foreign_runs = client.get(f"/api/runs?experiment_id={ids['company']}")
         assert foreign_runs.status_code == 200
         assert foreign_runs.json()["total"] == 0
+
+
+@pytest.mark.integration
+def test_experiment_list_matches_any_of_the_repeated_statuses(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            rows = [
+                ("Planned", "planned", 1),
+                ("Completed", "completed", 2),
+                ("Active", "active", 3),
+                *((f"Archived {day}", "archived", day) for day in range(4, 15)),
+            ]
+            db.add_all(
+                Experiment(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    name=name,
+                    status=status,
+                    created_at=datetime(2026, 8, day, tzinfo=timezone.utc),
+                )
+                for name, status, day in rows
+            )
+            db.commit()
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        either = client.get("/api/experiments?status=planned&status=completed&limit=1")
+        assert either.status_code == 200, either.text
+        assert either.json()["total"] == 2
+        assert [item["name"] for item in either.json()["experiments"]] == ["Completed"]
+        next_page = client.get("/api/experiments?status=planned&status=completed&limit=1&offset=1")
+        assert [item["name"] for item in next_page.json()["experiments"]] == ["Planned"]
+
+        single = client.get("/api/experiments?status=active")
+        assert [item["name"] for item in single.json()["experiments"]] == ["Active"]
+
+        unfiltered = client.get("/api/experiments?limit=200")
+        assert unfiltered.json()["total"] == 14

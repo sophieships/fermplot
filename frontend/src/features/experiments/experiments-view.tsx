@@ -39,7 +39,7 @@ function ExperimentsViewContent() {
       limit: EXPERIMENTS_PAGE_SIZE,
       offset,
       ...(search ? { search } : {}),
-      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.status ? { status: [filters.status] } : {}),
     }),
     [filters.status, offset, search]
   );
