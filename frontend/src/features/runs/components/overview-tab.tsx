@@ -12,6 +12,7 @@ import {
   analysisErrorMessage,
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
+import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
 import { CORPUS_DETAILS, corpusValue } from '@/features/runs/lib/run-corpus';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import type { RunDetail } from '@/lib/validation/runs.schema';
@@ -39,7 +40,7 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
   } else {
     summary = (
       <span>
-        {latest.analysis_type} &middot; {latest.status} &middot;{' '}
+        {analysisRunLabel(latest)} &middot; {latest.status} &middot;{' '}
         {formatTimestamp(latest.created_at)}
         {warningCount > 0 && ` · ${countLabel(warningCount, 'warning')}`}
       </span>

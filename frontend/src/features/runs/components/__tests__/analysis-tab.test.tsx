@@ -415,6 +415,40 @@ describe('AnalysisTab', () => {
     expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
   });
 
+  it('does not offer a viewer a run with only study response calculations as missing metrics', async () => {
+    state.workspaceRole = 'viewer';
+    listRuns.mockResolvedValue(runsResponse([
+      analysisRun({ id: 'scalar-1', analysis_type: 'scientific_scalar', method_version: 'max:v1', quality_filter: ['good'] }),
+      analysisRun({ id: 'scalar-2', analysis_type: 'scientific_scalar', method_version: 'last:v1', quality_filter: ['good'] }),
+    ]));
+    renderTab();
+
+    expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
+      /^No derived metrics for this run\. Study response calculations do not produce them\.$/
+    );
+    expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good,suspect' });
+    expect(listDerived).not.toHaveBeenCalledWith(runId, { quality: 'good' });
+    expect(screen.getByRole('checkbox', { name: 'Suspect' })).toBeChecked();
+    const history = screen.getByTestId('analysis-run-history');
+    expect(within(history).getByText('Study response: Maximum')).toBeInTheDocument();
+    expect(within(history).getByText('Study response: Last observation')).toBeInTheDocument();
+  });
+
+  it('opens the filter of the latest derived-metric analysis, not a newer study response', async () => {
+    listRuns.mockResolvedValue(runsResponse([
+      analysisRun({ id: 'scalar-1', analysis_type: 'scientific_scalar', method_version: 'max:v1', quality_filter: ['good'] }),
+      analysisRun({ quality_filter: ['good', 'suspect', 'bad'] }),
+    ]));
+    listDerived.mockResolvedValue(derivedResponse([], ['good', 'suspect', 'bad']));
+    renderTab();
+
+    expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
+      'No derived metrics for quality good, suspect, bad. Run analysis to compute them.'
+    );
+    expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good,suspect,bad' });
+    expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
+  });
+
   it('marks a fresh metric current and raises no mismatch note', async () => {
     listDerived.mockResolvedValue(derivedResponse([metric({ stale: false })]));
     listRuns.mockResolvedValue(runsResponse([analysisRun()]));
