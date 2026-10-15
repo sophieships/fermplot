@@ -32,6 +32,7 @@ class RawRecord(TypedDict):
     source_offset: NotRequired[str | None]
     time_source: NotRequired[str]
     raw_metadata: dict[str, Any] | None
+    channel_descriptor: NotRequired[dict[str, str | None]]
 
 
 class ParseResult(TypedDict):

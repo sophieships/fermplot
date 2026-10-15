@@ -6,12 +6,13 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.ambr.producer import Ambr250Producer
 from app.core.csv_processor import CSVProcessor
 from app.core.record_producers import OriginKind, RecordProducer
 from app.core.source_interpretation import SourceInterpretation
 
 _PRODUCERS: dict[str, type[RecordProducer]] = {
-    producer.parser_version: producer for producer in (CSVProcessor,)
+    producer.parser_version: producer for producer in (CSVProcessor, Ambr250Producer)
 }
 
 
