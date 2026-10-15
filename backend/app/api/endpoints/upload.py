@@ -28,9 +28,11 @@ from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.api.command_routes import command_errors, run_scoped_command
+from app.core.ambr.options import plan_interpretation
+from app.core.ambr.refusal import AmbrRefusal
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -114,7 +116,11 @@ except OSError as exc:
 
 MAX_FILE_SIZE = 50 * 1024 * 1024
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
+AMBR_MIME_TYPES = {"application/zip"}
+AMBR_FILE_KIND = "ambr250_station"
+AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 STREAM_CHUNK_SIZE = 1024 * 1024
+UploadFileKind = Literal["timeseries", "assay", "ambr250_station"]
 
 
 def resolve_upload_path(relative_path: str) -> Path:
@@ -134,17 +140,81 @@ def _publish_staged_upload(staged: Path, destination: Path) -> None:
     fsync_directory(UPLOAD_STORAGE_DIR)
 
 
-def _validate_mime_type(file: UploadFile) -> None:
+def _validate_mime_type(
+    file: UploadFile, allowed: set[str] = ALLOWED_MIME_TYPES, expected: str = "CSV file"
+) -> None:
     """Validate file MIME type using libmagic."""
     header = file.file.read(2048)
     file.file.seek(0)
 
     detected_mime = magic.from_buffer(header, mime=True)
-    if detected_mime not in ALLOWED_MIME_TYPES:
+    if detected_mime not in allowed:
         raise HTTPException(
             status_code=415,
-            detail=f"Unsupported media type: {detected_mime}. Expected CSV file.",
+            detail=f"Unsupported media type: {detected_mime}. Expected {expected}.",
         )
+
+
+class AmbrInterval(BaseModel):
+    """A half-open ``[start, end)`` window of naive times in the declared clock."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: str
+    end: str
+
+
+class AmbrUploadOptions(BaseModel):
+    """The ``ambr_options`` form field of an ambr250 station upload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    channels: list[str] | None = None
+    interval: AmbrInterval | None = None
+
+
+def _ambr_refusal(exc: AmbrRefusal) -> HTTPException:
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail={**exc.context, "code": exc.code, "message": exc.message},
+    )
+
+
+def _parse_ambr_options(raw: str | None) -> AmbrUploadOptions:
+    if raw is None:
+        return AmbrUploadOptions()
+    if len(raw.encode("utf-8")) > AMBR_OPTIONS_MAX_BYTES:
+        raise _ambr_refusal(
+            AmbrRefusal(
+                "ambr_options_invalid",
+                f"ambr_options is longer than {AMBR_OPTIONS_MAX_BYTES} bytes",
+            )
+        )
+    try:
+        return AmbrUploadOptions.model_validate_json(raw)
+    except ValidationError as exc:
+        raise _ambr_refusal(
+            AmbrRefusal(
+                "ambr_options_invalid",
+                "ambr_options must be a JSON object with optional channels (a list of "
+                "VariableKeys) and interval ({start, end})",
+                {"errors": [error["msg"] for error in exc.errors()]},
+            )
+        ) from exc
+
+
+def _ambr_interpretation(
+    path: Path, timezone: str | None, options: AmbrUploadOptions
+) -> SourceInterpretation:
+    try:
+        return plan_interpretation(
+            path,
+            timezone,
+            options.channels,
+            None if options.interval is None else (options.interval.start, options.interval.end),
+        )
+    except AmbrRefusal as exc:
+        raise _ambr_refusal(exc) from exc
 
 
 def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
@@ -421,6 +491,7 @@ def _create_run_and_datasource(
         interpretation_timezone=interpretation.timezone,
         timestamp_policy=interpretation.timestamp_policy,
         parser_version=interpretation.parser_version,
+        interpretation_options=interpretation.options,
         source_name=safe_name,
         checksum=checksum,
         ingested_at=datetime.now(tz.utc),
@@ -467,6 +538,7 @@ def _attach_to_existing_run(
         interpretation_timezone=interpretation.timezone,
         timestamp_policy=interpretation.timestamp_policy,
         parser_version=interpretation.parser_version,
+        interpretation_options=interpretation.options,
         source_name=safe_name,
         checksum=checksum,
         ingested_at=datetime.now(tz.utc),
@@ -742,6 +814,7 @@ def _queue_destination_upload(
     checksum: str,
     interpretation: SourceInterpretation,
     file_kind: str,
+    source_kind: str,
     temp_file_path: Path,
     file_id: str,
     created_paths: list[Path],
@@ -791,14 +864,14 @@ def _queue_destination_upload(
             uploaded_file=uploaded,
             checksum=checksum,
             workspace_id=workspace_id,
-            source_kind=file_kind,
+            source_kind=source_kind,
         )
         stored_path = _build_durable_upload_path(str(source.id), safe_name)
         created_paths.append(stored_path)
         _publish_staged_upload(temp_file_path, stored_path)
         uploaded.file_path = f"{source.id}/{safe_name}"
         intent_id = uuid.uuid4()
-        enqueue = enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
+        enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
         job = enqueue(
             db,
             file_path=str(stored_path),
@@ -932,19 +1005,24 @@ def upload_file(
     run_id: str | None = Form(None),
     force_reprocess: bool = Form(False),
     timezone: str | None = Form(None),
-    file_kind: Literal["timeseries", "assay"] = Form("timeseries"),
+    file_kind: UploadFileKind = Form("timeseries"),
+    ambr_options: str | None = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
-    """Upload a CSV file, deduplicate existing run attachments, and start ingestion.
+    """Upload a source file, deduplicate existing run attachments, and start ingestion.
 
     ``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is
-    omitted. ``file_kind`` selects the parser: ``timeseries`` (default) or ``assay``.
+    omitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or
+    ``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name
+    ``channels`` (VariableKeys) and an ``interval`` (``{start, end}``).
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     """
+    is_ambr = file_kind == AMBR_FILE_KIND
+    source_kind = "timeseries" if is_ambr else file_kind
     if destination is not None and (run_id is not None or force_reprocess):
         raise HTTPException(422, detail={"code": "upload_destination_requires_new_run"})
     if destination is not None:
@@ -952,13 +1030,35 @@ def upload_file(
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
 
-    if not file.filename.lower().endswith(".csv"):
+    ambr_request = None
+    if is_ambr:
+        ambr_request = _parse_ambr_options(ambr_options)
+        if not timezone:
+            raise _ambr_refusal(
+                AmbrRefusal(
+                    "ambr_timezone_required",
+                    "An ambr250 station import needs a declared timezone",
+                )
+            )
+        if not file.filename.lower().endswith(".zip"):
+            raise HTTPException(400, "Only ZIP files are supported for an ambr250 station")
+    elif ambr_options is not None:
+        raise _ambr_refusal(
+            AmbrRefusal(
+                "ambr_options_invalid",
+                f"ambr_options applies only to file_kind {AMBR_FILE_KIND!r}",
+            )
+        )
+    elif not file.filename.lower().endswith(".csv"):
         raise HTTPException(400, "Only CSV files are supported")
 
     if file.size is not None and file.size > MAX_FILE_SIZE:
         raise HTTPException(413, detail={"code": "upload_too_large"})
 
-    _validate_mime_type(file)
+    if is_ambr:
+        _validate_mime_type(file, AMBR_MIME_TYPES, "ZIP file")
+    else:
+        _validate_mime_type(file)
 
     try:
         actor_name = resolve_audit_actor_name(actor, context="upload")
@@ -999,10 +1099,13 @@ def upload_file(
                 created_paths.append(temp_file_path)
                 checksum = _stream_upload_to_disk(file, buffer)
 
+            def interpretation_for(effective_timezone: str | None) -> SourceInterpretation:
+                if ambr_request is not None:
+                    return _ambr_interpretation(temp_file_path, effective_timezone, ambr_request)
+                return current_interpretation(file_kind, effective_timezone)
+
             if destination is not None:
-                interpretation = current_interpretation(
-                    file_kind, _resolve_effective_timezone(db, timezone)
-                )
+                interpretation = interpretation_for(_resolve_effective_timezone(db, timezone))
                 payload, stored_file_path = _queue_destination_upload(
                     request=request,
                     response=response,
@@ -1015,6 +1118,7 @@ def upload_file(
                     checksum=checksum,
                     interpretation=interpretation,
                     file_kind=file_kind,
+                    source_kind=source_kind,
                     temp_file_path=temp_file_path,
                     file_id=file_id,
                     created_paths=created_paths,
@@ -1026,7 +1130,7 @@ def upload_file(
 
             existing_run_id = str(existing_run.id) if existing_run is not None else None
             effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
-            interpretation = current_interpretation(file_kind, effective_timezone)
+            interpretation = interpretation_for(effective_timezone)
             if (
                 existing_run is not None
                 and existing_run.timezone is None
@@ -1043,7 +1147,7 @@ def upload_file(
                     interpretation.fingerprint,
                 )
 
-            if existing_duplicate is not None and existing_duplicate.source_kind != file_kind:
+            if existing_duplicate is not None and existing_duplicate.source_kind != source_kind:
                 raise HTTPException(
                     status_code=409,
                     detail={
@@ -1144,7 +1248,7 @@ def upload_file(
                     uploaded_file=db_file,
                     checksum=checksum,
                     workspace_id=workspace_id,
-                    source_kind=file_kind,
+                    source_kind=source_kind,
                 )
             else:
                 db_run = existing_run
@@ -1156,7 +1260,7 @@ def upload_file(
                         uploaded_file=db_file,
                         checksum=checksum,
                         workspace_id=workspace_id,
-                        source_kind=file_kind,
+                        source_kind=source_kind,
                         interpretation=interpretation,
                     )
                 except IntegrityError as exc:
@@ -1208,7 +1312,7 @@ def upload_file(
             db_file.file_size = stored_file_path.stat().st_size
 
             enqueue_job = (
-                enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
+                enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
             )
             queued_source_id = db_data_source.id
             try:

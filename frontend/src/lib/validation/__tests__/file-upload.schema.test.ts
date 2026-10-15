@@ -44,6 +44,20 @@ describe('File Upload Schemas', () => {
       expect(FileUploadResponseSchema.parse(baseResponse).is_duplicate).toBe(false);
     });
 
+    it('should keep the interpretation options of a station upload', () => {
+      const options = '{"adapter_version":"ambr250_pegasus003_v1","channels":["pH (pH)"]}';
+      const parsed = FileUploadResponseSchema.parse({
+        ...baseResponse,
+        interpretation: {
+          ...baseResponse.interpretation,
+          timestamp_policy: 'ambr_naive_iso8601_100ns_v1',
+          parser_version: 'ambr250_pegasus003_v1',
+          options,
+        },
+      });
+      expect(parsed.interpretation?.options).toBe(options);
+    });
+
     it('should reject a response missing data_source_id', () => {
       const withoutDataSource = Object.fromEntries(
         Object.entries(baseResponse).filter(([key]) => key !== 'data_source_id')

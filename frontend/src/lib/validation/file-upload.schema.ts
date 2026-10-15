@@ -14,6 +14,7 @@ const SourceInterpretationSchema = z.object({
   timezone: z.string().nullable(),
   timestamp_policy: z.string(),
   parser_version: z.string(),
+  options: z.string().nullable().optional(),
   fingerprint: z.string().length(64),
 });
 
