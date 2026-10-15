@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api';
+import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
@@ -37,8 +38,8 @@ export type { DestinationAccess } from '../hooks/use-destination-upload-section'
 export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
 
 const FILE_KINDS: { value: FileKind; label: string }[] = [
-  { value: 'timeseries', label: 'Time-series (continuous)' },
-  { value: 'assay', label: 'Offline assay' },
+  { value: 'timeseries', label: 'Time-series measurements' },
+  { value: 'assay', label: 'Sample and assay results' },
 ];
 
 const COMMON_TIMEZONES = [
@@ -93,7 +94,9 @@ export default function FileUpload({
   const [isDragOver, setIsDragOver] = useState(false);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
   const [timezoneStatus, setTimezoneStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [fileKind, setFileKind] = useState<FileKind>('timeseries');
+  // Null until the header identifies a kind or the person picks one: the kind picks the parser.
+  const [fileKind, setFileKind] = useState<FileKind | null>(null);
+  const [fileKindInferring, setFileKindInferring] = useState(false);
   const onUploadCompleteRef = useRef(onUploadComplete);
   const onUploadQueuedRef = useRef(onUploadQueued);
   onUploadCompleteRef.current = onUploadComplete;
@@ -132,7 +135,6 @@ export default function FileUpload({
     scopeKey,
     destinationAccess,
     initialDestination,
-    fileKind,
     selectedTimezone,
     ingestion,
     setSelectedFiles,
@@ -173,6 +175,24 @@ export default function FileUpload({
     };
   }, []);
 
+  const firstFile = selectedFiles[0] ?? null;
+  useEffect(() => {
+    setFileKind(null);
+    if (!firstFile) return;
+    const controller = new AbortController();
+    setFileKindInferring(true);
+    uploadAPI
+      .inferFileKind(firstFile, { signal: controller.signal })
+      .then((inference) => setFileKind((chosen) => chosen ?? inference.file_kind))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) logError(error, { operation: 'inferFileKind' });
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setFileKindInferring(false);
+      });
+    return () => controller.abort();
+  }, [firstFile]);
+
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>): void {
     if (!event.target.files) return;
     const files = Array.from(event.target.files);
@@ -208,7 +228,7 @@ export default function FileUpload({
     setIsDragOver(false);
   }, []);
 
-  async function uploadFile(file: File): Promise<void> {
+  async function uploadFile(file: File, fileKind: FileKind): Promise<void> {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('timezone', selectedTimezone);
@@ -272,11 +292,15 @@ export default function FileUpload({
       setUploadMessage('Select a data timezone before uploading.');
       return;
     }
-    if (destinationActive) {
-      await uploadToDestination(selectedFiles[0]);
+    if (!fileKind) {
+      setUploadMessage('Choose how to read the file before uploading.');
       return;
     }
-    await uploadFile(selectedFiles[0]);
+    if (destinationActive) {
+      await uploadToDestination(selectedFiles[0], fileKind);
+      return;
+    }
+    await uploadFile(selectedFiles[0], fileKind);
   }
 
   function removeFile(fileName: string): void {
@@ -368,79 +392,86 @@ export default function FileUpload({
 
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 space-y-4">
-          <div>
-            <label
-              htmlFor="file-kind-select"
-              className="block text-sm font-medium text-foreground mb-1"
-            >
-              File kind
-            </label>
-            <select
-              id="file-kind-select"
-              value={fileKind}
-              disabled={destinationLocked}
-              onChange={(e) => setFileKind(e.target.value as FileKind)}
-              className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-            >
-              {FILE_KINDS.map((kind) => (
-                <option key={kind.value} value={kind.value}>
-                  {kind.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label
-              htmlFor="timezone-select"
-              className="block text-sm font-medium text-foreground mb-1"
-            >
-              Data timezone
-            </label>
-            <select
-              id="timezone-select"
-              value={selectedTimezone}
-              onChange={(e) => setSelectedTimezone(e.target.value)}
-              disabled={timezoneStatus === 'loading' || destinationLocked}
-              aria-describedby={
-                timezoneStatus === 'loading'
-                  ? 'timezone-help'
-                  : timezoneStatus === 'error'
-                    ? 'timezone-status'
-                    : undefined
-              }
-              className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-            >
-              {!selectedTimezone && (
-                <option value="" disabled>
-                  Select a timezone
-                </option>
-              )}
-              {COMMON_TIMEZONES.map((tz) => (
-                <option key={tz.value} value={tz.value}>
-                  {tz.label}
-                </option>
-              ))}
-            </select>
-            {timezoneStatus === 'loading' && (
-              <p id="timezone-help" className="mt-1 text-xs text-muted-foreground">
-                Loading the workspace default timezone...
-              </p>
-            )}
-            {timezoneStatus === 'error' && (
-              <Alert
-                id="timezone-status"
-                variant="warning"
-                // assertive: this fires mid-form, and the select it describes cannot be used correctly until read.
-                role="alert"
-                className="mt-2 px-3 py-2 text-xs"
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label
+                htmlFor="file-kind-select"
+                className="block text-sm font-medium text-foreground mb-1"
               >
-                <AlertDescription className="block text-xs">
-                  {selectedTimezone
-                    ? `The workspace default could not be loaded. Using your explicit selection: ${selectedTimezone}.`
-                    : 'The workspace default timezone could not be loaded. Choose a timezone before uploading; UTC will only be used if you select it.'}
-                </AlertDescription>
-              </Alert>
-            )}
+                Read file as
+              </label>
+              <select
+                id="file-kind-select"
+                value={fileKind ?? ''}
+                disabled={destinationLocked}
+                onChange={(e) => setFileKind(e.target.value as FileKind)}
+                className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                {!fileKind && (
+                  <option value="" disabled>
+                    {fileKindInferring ? 'Reading the header…' : 'Choose how to read this file'}
+                  </option>
+                )}
+                {FILE_KINDS.map((kind) => (
+                  <option key={kind.value} value={kind.value}>
+                    {kind.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="timezone-select"
+                className="block text-sm font-medium text-foreground mb-1"
+              >
+                Data timezone
+              </label>
+              <select
+                id="timezone-select"
+                value={selectedTimezone}
+                onChange={(e) => setSelectedTimezone(e.target.value)}
+                disabled={timezoneStatus === 'loading' || destinationLocked}
+                aria-describedby={
+                  timezoneStatus === 'loading'
+                    ? 'timezone-help'
+                    : timezoneStatus === 'error'
+                      ? 'timezone-status'
+                      : undefined
+                }
+                className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                {!selectedTimezone && (
+                  <option value="" disabled>
+                    Select a timezone
+                  </option>
+                )}
+                {COMMON_TIMEZONES.map((tz) => (
+                  <option key={tz.value} value={tz.value}>
+                    {tz.label}
+                  </option>
+                ))}
+              </select>
+              {timezoneStatus === 'loading' && (
+                <p id="timezone-help" className="mt-1 text-xs text-muted-foreground">
+                  Loading the workspace default timezone...
+                </p>
+              )}
+              {timezoneStatus === 'error' && (
+                <Alert
+                  id="timezone-status"
+                  variant="warning"
+                  // assertive: this fires mid-form, and the select it describes cannot be used correctly until read.
+                  role="alert"
+                  className="mt-2 px-3 py-2 text-xs"
+                >
+                  <AlertDescription className="block text-xs">
+                    {selectedTimezone
+                      ? `The workspace default could not be loaded. Using your explicit selection: ${selectedTimezone}.`
+                      : 'The workspace default timezone could not be loaded. Choose a timezone before uploading; UTC will only be used if you select it.'}
+                  </AlertDescription>
+                </Alert>
+              )}
+            </div>
           </div>
           <div className="text-center">
             <Button
@@ -453,6 +484,7 @@ export default function FileUpload({
                 selectedFiles.length === 0 ||
                 timezoneStatus === 'loading' ||
                 !selectedTimezone ||
+                !fileKind ||
                 (destinationActive && (!destinationReady || destinationUpload.pending !== null))
               }
             >

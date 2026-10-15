@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 
 NON_FINITE_ERROR_CODE = "non_finite_value"
 REPORTED_SKIPPED_VALUE_LIMIT = 20
+# pandas suffixes duplicate headers with ".1", ".2"; both patterns accept that.
+TIME_HOURS_HEADER = re.compile(r"^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$", re.IGNORECASE)
+TIMESTAMP_HEADER = re.compile(r"^\s*timestamp(?:\.\d+)?\s*$", re.IGNORECASE)
 
 
 class NonFiniteValueError(ValueError):
@@ -149,11 +152,6 @@ class CSVProcessor:
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
         self.resolver = MetricResolver(db) if db else None
-        # pandas suffixes duplicate headers with ".1", ".2"; both patterns accept that.
-        self.time_hours_pattern = re.compile(
-            r"^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$", re.IGNORECASE
-        )
-        self.timestamp_pattern = re.compile(r"^\s*timestamp(?:\.\d+)?\s*$", re.IGNORECASE)
 
     def parse_to_raw(self, file_path: str) -> dict[str, Any]:
         """Parse CSV into raw measurement dicts without metric resolution.
@@ -400,11 +398,11 @@ class CSVProcessor:
         current_kind = None
 
         for i, col in enumerate(df.columns):
-            if self.time_hours_pattern.search(str(col)):
+            if TIME_HOURS_HEADER.search(str(col)):
                 current_time_col = i
                 current_kind = "hours"
                 time_groups[i] = {"kind": current_kind, "variables": []}
-            elif self.timestamp_pattern.search(str(col)):
+            elif TIMESTAMP_HEADER.search(str(col)):
                 current_time_col = i
                 current_kind = "timestamp"
                 time_groups[i] = {"kind": current_kind, "variables": []}

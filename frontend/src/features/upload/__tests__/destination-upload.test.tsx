@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   ingestionGet: vi.fn(),
   ingestionRetry: vi.fn(),
   toDestination: vi.fn(),
+  inferFileKind: vi.fn(),
   experimentList: vi.fn(),
   experimentGet: vi.fn(),
   units: vi.fn(),
@@ -24,7 +25,11 @@ vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: { get: mocks.ingestionGet, retry: mocks.ingestionRetry },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 vi.mock('@/lib/api/endpoints/upload', () => ({
-  uploadAPI: { limits: vi.fn(), toDestination: mocks.toDestination },
+  uploadAPI: {
+    limits: vi.fn(),
+    toDestination: mocks.toDestination,
+    inferFileKind: mocks.inferFileKind,
+  },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: mocks.experimentList, get: mocks.experimentGet },
@@ -185,11 +190,12 @@ function renderUpload(ui: ReactElement) {
   return { ...view, client };
 }
 
-function selectFile(name = 'data.csv'): void {
+async function selectFile(name = 'data.csv'): Promise<void> {
   const input = document.getElementById('file-browse-input') as HTMLInputElement;
   fireEvent.change(input, {
     target: { files: [new File(['a,b\n1,2'], name, { type: 'text/csv', lastModified: 5 })] },
   });
+  await act(async () => {});
 }
 
 async function chooseUnitDestination() {
@@ -211,6 +217,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   serveStudy(experiment(), [unit(unitId), unit(boundUnitId, { current_run_id: runId })]);
   mocks.toDestination.mockResolvedValue(receipt());
+  mocks.inferFileKind.mockResolvedValue({ file_kind: 'timeseries' });
   mocks.ingestionGet.mockResolvedValue(job('pending'));
 });
 
@@ -235,7 +242,7 @@ describe('Upload into a planned unit', () => {
   it('sends the closed destination with its key and exact If-Match, then reports queued', async () => {
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
-    selectFile();
+    await selectFile();
 
     await act(async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Upload into planned unit' }));
@@ -267,7 +274,7 @@ describe('Upload into a planned unit', () => {
       />
     );
     await chooseUnitDestination();
-    selectFile();
+    await selectFile();
     vi.useFakeTimers();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Upload into planned unit' }));
@@ -303,7 +310,7 @@ describe('Upload into a planned unit', () => {
     );
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
-    selectFile();
+    await selectFile();
     vi.useFakeTimers();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Upload into planned unit' }));
@@ -324,7 +331,7 @@ describe('Upload into a planned unit', () => {
     );
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
-    selectFile();
+    await selectFile();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Upload into planned unit' }));
     });
@@ -369,7 +376,7 @@ describe('Upload into a planned unit', () => {
     mocks.toDestination.mockRejectedValueOnce(error);
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
-    selectFile();
+    await selectFile();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Upload into planned unit' }));
     });
@@ -383,7 +390,7 @@ describe('Upload into a planned unit', () => {
     );
     const first = lastUploadCall();
     expect(screen.getByRole('button', { name: 'Remove data.csv' })).toBeDisabled();
-    expect(screen.getByLabelText('File kind')).toBeDisabled();
+    expect(screen.getByLabelText('Read file as')).toBeDisabled();
     expect(screen.getByRole('radio', { name: /Reactor A/ })).toBeDisabled();
     expect(screen.getByRole('radio', { name: 'A new run on its own' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Upload into planned unit' })).toBeDisabled();
@@ -407,7 +414,7 @@ describe('Upload into a planned unit', () => {
     );
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
-    selectFile();
+    await selectFile();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Upload into planned unit' }));
     });
@@ -421,7 +428,7 @@ describe('Upload into a planned unit', () => {
   it('clears the destination but keeps the file when the workspace hides the study', async () => {
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
-    selectFile();
+    await selectFile();
     mocks.toDestination.mockRejectedValueOnce(new APIError(404, 'Not Found'));
 
     await act(async () => {
@@ -437,7 +444,7 @@ describe('Upload into a planned unit', () => {
   it('holds the selection through a transient capability check and drops it on withdrawal', async () => {
     const view = renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
-    selectFile();
+    await selectFile();
 
     view.rerender(
       <FileUpload
@@ -494,7 +501,7 @@ describe('Upload into a planned unit', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Refresh context' }));
     });
-    selectFile();
+    await selectFile();
 
     expect(
       await screen.findByText('This planned unit already has an execution. Choose an empty unit.')
@@ -521,7 +528,7 @@ describe('Upload into a planned unit', () => {
       },
     });
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
-    selectFile();
+    await selectFile();
     await act(async () => {});
 
     await act(async () => {

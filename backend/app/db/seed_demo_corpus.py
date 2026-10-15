@@ -33,7 +33,7 @@ from http.cookiejar import CookieJar
 from pathlib import Path
 from typing import Any, Protocol
 
-from app.core.csv_processor import CSVProcessor
+from app.core.csv_processor import TIME_HOURS_HEADER
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.models.core import IN_FLIGHT_JOB_STATUSES
 
@@ -245,11 +245,10 @@ def run_duration_hours(path: Path) -> float:
         DemoCorpusError: If the file has no ``Time (h)`` column or a cell in one
             is not a number.
     """
-    pattern = CSVProcessor(require_db=False).time_hours_pattern
     with path.open(newline="", encoding="utf-8-sig") as handle:
         reader = csv.reader(handle)
         header = next(reader, [])
-        columns = [index for index, name in enumerate(header) if pattern.search(name)]
+        columns = [index for index, name in enumerate(header) if TIME_HOURS_HEADER.search(name)]
         if not columns:
             raise DemoCorpusError(f"{path.name} has no 'Time (h)' column.")
         longest: float | None = None

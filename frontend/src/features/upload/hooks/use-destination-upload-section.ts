@@ -41,7 +41,6 @@ export function useDestinationUploadSection({
   scopeKey,
   destinationAccess,
   initialDestination,
-  fileKind,
   selectedTimezone,
   ingestion,
   setSelectedFiles,
@@ -51,7 +50,6 @@ export function useDestinationUploadSection({
   scopeKey: string;
   destinationAccess?: DestinationAccess;
   initialDestination: DestinationSelection | null;
-  fileKind: FileKind;
   selectedTimezone: string;
   ingestion: ReturnType<typeof useUploadIngestion>;
   setSelectedFiles: (files: File[]) => void;
@@ -126,7 +124,7 @@ export function useDestinationUploadSection({
     setBoundDestination(null);
   }, [discardDestinationUpload, scopeKey, setBoundDestination]);
 
-  async function uploadToDestination(file: File): Promise<void> {
+  async function uploadToDestination(file: File, fileKind: FileKind): Promise<void> {
     if (!destinationAccess?.verified) {
       setUploadMessage(destinationAccess?.reason ?? 'Planned-unit uploads are unavailable.');
       return;

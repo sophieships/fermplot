@@ -26,6 +26,7 @@
   "GET /api/settings": {"scope": "global", "owner": "system settings", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/settings/timezone/default": {"scope": "global", "owner": "system settings", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/settings/{key}": {"scope": "global", "owner": "system settings", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
+  "POST /api/upload/file-kind": {"scope": "global", "owner": "upload parser header rules", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/upload/limits": {"scope": "global", "owner": "upload route constants", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/experiments": {"scope": "workspace", "owner": "Experiment.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/experiments/{experiment_id}": {"scope": "workspace", "owner": "Experiment.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},

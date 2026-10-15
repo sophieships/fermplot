@@ -66,6 +66,7 @@
   "GET /api/data/{file_id}": "workspace_viewer",
   "GET /api/data/normalized": "workspace_viewer",
   "POST /api/upload": "workspace_technician",
+  "POST /api/upload/file-kind": "authenticated",
   "GET /api/upload/limits": "authenticated",
   "GET /api/ingestions": "workspace_viewer",
   "GET /api/ingestions/{job_id}": "workspace_viewer",
