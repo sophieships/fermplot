@@ -253,14 +253,10 @@ def test_recompute_and_derived_metric_reads_stay_bounded_beside_a_dense_probe(
     assert hashed_rows and max(hashed_rows) <= 2 * SPARSE_POINTS + 1
 
 
-def test_derived_metrics_read_stale_when_another_metric_fills_a_role(
-    guarded_database, monkeypatch
-):
+def test_derived_metrics_read_stale_when_another_metric_fills_a_role(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    run_id, biomass_id, product_id = _seed_growth_run(
-        guarded_database.database_url, dense_points=0
-    )
+    run_id, biomass_id, product_id = _seed_growth_run(guarded_database.database_url, dense_points=0)
     with TestClient(app) as client:
         recomputed = client.post(f"/api/runs/{run_id}/derived-metrics/recompute", json={})
         assert recomputed.status_code == 200, recomputed.text
@@ -279,3 +275,65 @@ def test_derived_metrics_read_stale_when_another_metric_fills_a_role(
 
     assert metrics
     assert all(metric["stale"] for metric in metrics)
+
+
+def test_derived_metrics_list_every_computed_filter_past_a_page_of_newer_analysis_runs(
+    guarded_database, monkeypatch
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    run_id, _biomass_id, _product_id = _seed_growth_run(
+        guarded_database.database_url, dense_points=0
+    )
+    with TestClient(app) as client:
+        for quality in ("good,suspect", "good"):
+            recomputed = client.post(
+                f"/api/runs/{run_id}/derived-metrics/recompute", json={"quality": quality}
+            )
+            assert recomputed.status_code == 200, recomputed.text
+
+        engine = create_engine(guarded_database.database_url)
+        try:
+            with Session(engine) as db:
+                db.add_all(
+                    AnalysisRun(
+                        workspace_id=DEVELOPMENT_SANDBOX_ID,
+                        run_id=run_id,
+                        analysis_type="summary",
+                        method_version="test-v1",
+                        quality_filter=["good", "suspect"],
+                        status="completed",
+                    )
+                    for _ in range(21)
+                )
+                db.commit()
+        finally:
+            engine.dispose()
+
+        history = client.get("/api/analysis-runs", params={"run_id": str(run_id), "limit": 20})
+        listed = client.get(f"/api/runs/{run_id}/derived-metrics")
+
+    assert history.status_code == 200, history.text
+    assert history.json()["total"] == 23
+    assert {row["analysis_type"] for row in history.json()["analysis_runs"]} == {"summary"}
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert body["requested_quality_filter"] == ["good", "suspect"]
+    assert body["metrics"]
+    assert body["computed_quality_filters"] == [["good"], ["good", "suspect"]]
+
+
+def test_derived_metrics_list_no_computed_filters_for_an_unanalysed_run(
+    guarded_database, monkeypatch
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    run_id, _biomass_id, _product_id = _seed_growth_run(
+        guarded_database.database_url, dense_points=0
+    )
+    with TestClient(app) as client:
+        listed = client.get(f"/api/runs/{run_id}/derived-metrics")
+
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["metrics"] == []
+    assert listed.json()["computed_quality_filters"] == []

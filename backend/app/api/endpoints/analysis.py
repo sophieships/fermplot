@@ -217,7 +217,12 @@ def list_analysis_runs(
     if run_id is not None:
         query = query.filter(AnalysisRun.run_id == run_id)
     total = query.count()
-    runs = query.order_by(AnalysisRun.created_at.desc()).offset(offset).limit(limit).all()
+    runs = (
+        query.order_by(AnalysisRun.created_at.desc(), AnalysisRun.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
     return AnalysisRunListResponse(
         analysis_runs=[_analysis_run_read(analysis_run) for analysis_run in runs],
         total=total,
@@ -281,7 +286,7 @@ def list_run_derived_metrics(
             quality_filter,
             default=DEFAULT_QUALITY_FILTER,
         )
-        reads = derived_metric_service.latest_for_run(
+        latest = derived_metric_service.latest_for_run(
             db,
             run_id=run_id,
             quality_filter=requested_quality_filter,
@@ -289,22 +294,13 @@ def list_run_derived_metrics(
         )
     except AnalysisError as exc:
         raise _analysis_http_error(exc) from exc
-    current_hash = (
-        reads[0].current_lineage_hash
-        if reads
-        else derived_metric_service.current_lineage_hash(
-            db,
-            run_id=run_id,
-            quality_filter=requested_quality_filter,
-            workspace_id=run_record.workspace_id,
-        )
-    )
     return DerivedMetricListResponse(
         run_id=run_id,
         requested_quality_filter=list(requested_quality_filter),
-        current_lineage_hash=current_hash,
-        metrics=[_derived_metric_read(read) for read in reads],
-        total=len(reads),
+        computed_quality_filters=[list(f) for f in latest.computed_quality_filters],
+        current_lineage_hash=latest.current_lineage_hash,
+        metrics=[_derived_metric_read(read) for read in latest.metrics],
+        total=len(latest.metrics),
     )
 
 

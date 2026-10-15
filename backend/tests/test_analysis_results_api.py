@@ -27,6 +27,7 @@ from app.schemas.analysis_results import AnalysisRunCreate, DerivedMetricRecompu
 from app.services.analysis_results import AnalysisService
 from app.services.audit_context import AuditContext
 from app.services.derived_metrics import (
+    DerivedMetricLatest,
     DerivedMetricRead,
     DerivedMetricService,
     _advisory_lock_key,
@@ -1059,7 +1060,7 @@ def test_derived_metric_service_marks_latest_rows_stale():
         measurements=[measurement],
     )
 
-    reads = DerivedMetricService().latest_for_run(db, run_id=run_id)
+    reads = DerivedMetricService().latest_for_run(db, run_id=run_id).metrics
 
     stale_by_type = {read.metric.result_type: read.stale for read in reads}
     assert stale_by_type == {"growth_rate": True, "yield": False}
@@ -1088,10 +1089,14 @@ def test_derived_metric_latest_uses_default_recompute_filter():
         quality_filter=["good", "suspect"],
     )
 
-    reads = DerivedMetricService().latest_for_run(
-        FakeAnalysisDB(derived_metrics=[metric], measurements=measurements),
-        run_id=run_id,
-        quality_filter=None,
+    reads = (
+        DerivedMetricService()
+        .latest_for_run(
+            FakeAnalysisDB(derived_metrics=[metric], measurements=measurements),
+            run_id=run_id,
+            quality_filter=None,
+        )
+        .metrics
     )
 
     assert len(reads) == 1
@@ -1118,13 +1123,17 @@ def test_derived_metric_latest_filters_to_requested_quality():
         quality_filter=["good"],
     )
 
-    reads = DerivedMetricService().latest_for_run(
-        FakeAnalysisDB(
-            derived_metrics=[default_metric, good_metric],
-            measurements=measurements,
-        ),
-        run_id=run_id,
-        quality_filter=("good",),
+    reads = (
+        DerivedMetricService()
+        .latest_for_run(
+            FakeAnalysisDB(
+                derived_metrics=[default_metric, good_metric],
+                measurements=measurements,
+            ),
+            run_id=run_id,
+            quality_filter=("good",),
+        )
+        .metrics
     )
 
     assert [read.metric for read in reads] == [good_metric]
@@ -1143,13 +1152,17 @@ def test_derived_metric_latest_returns_empty_for_missing_quality_filter():
         quality_filter=["good", "suspect"],
     )
 
-    reads = DerivedMetricService().latest_for_run(
-        FakeAnalysisDB(
-            derived_metrics=[default_metric],
-            measurements=measurements,
-        ),
-        run_id=run_id,
-        quality_filter=("good",),
+    reads = (
+        DerivedMetricService()
+        .latest_for_run(
+            FakeAnalysisDB(
+                derived_metrics=[default_metric],
+                measurements=measurements,
+            ),
+            run_id=run_id,
+            quality_filter=("good",),
+        )
+        .metrics
     )
 
     assert reads == []
@@ -1172,15 +1185,61 @@ def test_derived_metric_latest_hides_legacy_null_quality_filter_rows():
     default_reads = service.latest_for_run(
         FakeAnalysisDB(derived_metrics=[legacy_metric], measurements=measurements),
         run_id=run_id,
-    )
+    ).metrics
     good_reads = service.latest_for_run(
         FakeAnalysisDB(derived_metrics=[legacy_metric], measurements=measurements),
         run_id=run_id,
         quality_filter=("good",),
-    )
+    ).metrics
 
     assert default_reads == []
     assert good_reads == []
+
+
+def test_derived_metric_latest_lists_computed_filters_newest_first():
+    run_id = uuid4()
+    measurements = [_lineage_measurement(run_id, uuid4(), 1.0, quality="good")]
+    tied_at = datetime(2026, 10, 15, 9, 0, tzinfo=timezone.utc)
+    rows = [
+        _derived_metric(
+            run_id,
+            quality_filter=["suspect", "good"],
+            created_at=datetime(2026, 10, 14, 9, 0, tzinfo=timezone.utc),
+        ),
+        _derived_metric(run_id, quality_filter=["good"], created_at=tied_at),
+        _derived_metric(run_id, quality_filter=["bad"], created_at=tied_at),
+        _derived_metric(
+            run_id,
+            quality_filter=["good", "suspect"],
+            created_at=datetime(2026, 10, 13, 9, 0, tzinfo=timezone.utc),
+        ),
+        _derived_metric(
+            run_id,
+            quality_filter=None,
+            created_at=datetime(2026, 10, 16, 9, 0, tzinfo=timezone.utc),
+        ),
+    ]
+
+    latest = DerivedMetricService().latest_for_run(
+        FakeAnalysisDB(derived_metrics=rows, measurements=measurements),
+        run_id=run_id,
+        quality_filter=("suspect",),
+    )
+
+    assert latest.metrics == []
+    assert latest.computed_quality_filters == [("bad",), ("good",), ("good", "suspect")]
+
+
+def test_derived_metric_latest_lists_no_filters_for_a_run_without_metrics():
+    run_id = uuid4()
+    measurements = [_lineage_measurement(run_id, uuid4(), 1.0, quality="good")]
+
+    latest = DerivedMetricService().latest_for_run(
+        FakeAnalysisDB(measurements=measurements),
+        run_id=run_id,
+    )
+
+    assert latest.computed_quality_filters == []
 
 
 def _unit_analysis_run(run_id, selected_variables):
@@ -1254,13 +1313,17 @@ def test_derived_metric_latest_labels_units_from_the_parent_analysis_run():
         variable_code="acetate",
     )
 
-    reads = DerivedMetricService().latest_for_run(
-        FakeAnalysisDB(
-            derived_metrics=[growth, yield_metric, orphaned],
-            analysis_runs=[analysis_run],
-            measurements=measurements,
-        ),
-        run_id=run_id,
+    reads = (
+        DerivedMetricService()
+        .latest_for_run(
+            FakeAnalysisDB(
+                derived_metrics=[growth, yield_metric, orphaned],
+                analysis_runs=[analysis_run],
+                measurements=measurements,
+            ),
+            run_id=run_id,
+        )
+        .metrics
     )
 
     units = {read.metric.variable_code: read.unit for read in reads}
@@ -1299,7 +1362,7 @@ def test_derived_metric_latest_resolves_each_analysis_run_once():
         measurements=measurements,
     )
 
-    DerivedMetricService().latest_for_run(db, run_id=run_id)
+    DerivedMetricService().latest_for_run(db, run_id=run_id).metrics
 
     assert db.get_calls == [(AnalysisRun, analysis_run.id)]
 
@@ -1324,13 +1387,17 @@ def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(capl
     )
 
     with caplog.at_level(logging.WARNING, logger="app.services.derived_metrics"):
-        reads = DerivedMetricService().latest_for_run(
-            FakeAnalysisDB(
-                derived_metrics=[unlabelled, dangling],
-                analysis_runs=[empty_run],
-                measurements=measurements,
-            ),
-            run_id=run_id,
+        reads = (
+            DerivedMetricService()
+            .latest_for_run(
+                FakeAnalysisDB(
+                    derived_metrics=[unlabelled, dangling],
+                    analysis_runs=[empty_run],
+                    measurements=measurements,
+                ),
+                run_id=run_id,
+            )
+            .metrics
         )
 
     assert {read.metric.result_type: read.unit for read in reads} == {
@@ -1463,16 +1530,20 @@ def test_list_run_derived_metrics_returns_freshness(monkeypatch, principal_facto
     monkeypatch.setattr(
         analysis.derived_metric_service,
         "latest_for_run",
-        lambda *args, **kwargs: [
-            DerivedMetricRead(
-                metric=metric,
-                stale=True,
-                current_lineage_hash="current-hash",
-                requested_quality_filter=("good", "suspect"),
-                computed_quality_filter=("good", "suspect"),
-                unit=None,
-            )
-        ],
+        lambda *args, **kwargs: DerivedMetricLatest(
+            current_lineage_hash="current-hash",
+            computed_quality_filters=[("good",), ("good", "suspect")],
+            metrics=[
+                DerivedMetricRead(
+                    metric=metric,
+                    stale=True,
+                    current_lineage_hash="current-hash",
+                    requested_quality_filter=("good", "suspect"),
+                    computed_quality_filter=("good", "suspect"),
+                    unit=None,
+                )
+            ],
+        ),
     )
 
     response = analysis.list_run_derived_metrics(
@@ -1517,32 +1588,36 @@ def test_list_run_derived_metrics_returns_unit_and_row_warnings(
     monkeypatch.setattr(
         analysis.derived_metric_service,
         "latest_for_run",
-        lambda *args, **kwargs: [
-            DerivedMetricRead(
-                metric=labelled,
-                stale=False,
-                current_lineage_hash="current-hash",
-                requested_quality_filter=("good", "suspect"),
-                computed_quality_filter=("good", "suspect"),
-                unit="g/L/(g/L)",
-            ),
-            DerivedMetricRead(
-                metric=unlabelled,
-                stale=False,
-                current_lineage_hash="current-hash",
-                requested_quality_filter=("good", "suspect"),
-                computed_quality_filter=("good", "suspect"),
-                unit=None,
-            ),
-            DerivedMetricRead(
-                metric=failed,
-                stale=False,
-                current_lineage_hash="current-hash",
-                requested_quality_filter=("good", "suspect"),
-                computed_quality_filter=("good", "suspect"),
-                unit="1/h",
-            ),
-        ],
+        lambda *args, **kwargs: DerivedMetricLatest(
+            current_lineage_hash="current-hash",
+            computed_quality_filters=[("good",), ("good", "suspect")],
+            metrics=[
+                DerivedMetricRead(
+                    metric=labelled,
+                    stale=False,
+                    current_lineage_hash="current-hash",
+                    requested_quality_filter=("good", "suspect"),
+                    computed_quality_filter=("good", "suspect"),
+                    unit="g/L/(g/L)",
+                ),
+                DerivedMetricRead(
+                    metric=unlabelled,
+                    stale=False,
+                    current_lineage_hash="current-hash",
+                    requested_quality_filter=("good", "suspect"),
+                    computed_quality_filter=("good", "suspect"),
+                    unit=None,
+                ),
+                DerivedMetricRead(
+                    metric=failed,
+                    stale=False,
+                    current_lineage_hash="current-hash",
+                    requested_quality_filter=("good", "suspect"),
+                    computed_quality_filter=("good", "suspect"),
+                    unit="1/h",
+                ),
+            ],
+        ),
     )
 
     response = analysis.list_run_derived_metrics(

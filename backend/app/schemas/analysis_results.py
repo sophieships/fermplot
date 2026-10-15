@@ -111,6 +111,10 @@ class DerivedMetricListResponse(BaseModel):
 
     run_id: UUID
     requested_quality_filter: list[str]
+    computed_quality_filters: list[list[str]] = Field(
+        ...,
+        description="Every filter the run has derived metrics under, newest first.",
+    )
     current_lineage_hash: str
     metrics: list[DerivedMetricRead]
     total: int = Field(..., ge=0)
