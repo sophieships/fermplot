@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import uuid
+import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timezone as tz
 from pathlib import Path
@@ -116,7 +117,7 @@ except OSError as exc:
 
 MAX_FILE_SIZE = 50 * 1024 * 1024
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
-AMBR_MIME_TYPES = {"application/zip"}
+ZIP_LOCAL_HEADER = b"PK\x03\x04"
 AMBR_FILE_KIND = "ambr250_station"
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 STREAM_CHUNK_SIZE = 1024 * 1024
@@ -140,19 +141,29 @@ def _publish_staged_upload(staged: Path, destination: Path) -> None:
     fsync_directory(UPLOAD_STORAGE_DIR)
 
 
-def _validate_mime_type(
-    file: UploadFile, allowed: set[str] = ALLOWED_MIME_TYPES, expected: str = "CSV file"
-) -> None:
+def _validate_mime_type(file: UploadFile) -> None:
     """Validate file MIME type using libmagic."""
     header = file.file.read(2048)
     file.file.seek(0)
 
     detected_mime = magic.from_buffer(header, mime=True)
-    if detected_mime not in allowed:
+    if detected_mime not in ALLOWED_MIME_TYPES:
         raise HTTPException(
             status_code=415,
-            detail=f"Unsupported media type: {detected_mime}. Expected {expected}.",
+            detail=f"Unsupported media type: {detected_mime}. Expected CSV file.",
         )
+
+
+def _validate_zip_upload(file: UploadFile) -> None:
+    """Refuse an upload that is not a ZIP archive from its first byte."""
+    # libmagic names a ZIP from its central directory, which the 2 KiB prefix it is given
+    # does not reach once the archive is larger than that.
+    signature = file.file.read(len(ZIP_LOCAL_HEADER))
+    file.file.seek(0)
+    is_zip = signature == ZIP_LOCAL_HEADER and zipfile.is_zipfile(file.file)
+    file.file.seek(0)
+    if not is_zip:
+        raise HTTPException(status_code=415, detail="Unsupported media type. Expected ZIP file.")
 
 
 class AmbrInterval(BaseModel):
@@ -1056,7 +1067,7 @@ def upload_file(
         raise HTTPException(413, detail={"code": "upload_too_large"})
 
     if is_ambr:
-        _validate_mime_type(file, AMBR_MIME_TYPES, "ZIP file")
+        _validate_zip_upload(file)
     else:
         _validate_mime_type(file)
 
