@@ -115,6 +115,36 @@ class UnitResolutionState(StrEnum):
 
 
 UNIT_RESOLUTION_STATES = tuple(state.value for state in UnitResolutionState)
+
+
+class ValueCondition(StrEnum):
+    """What the source reported for one observation's value, kept apart from its quality.
+
+    Only ``FINITE`` carries a numeric value; every other condition is an unavailable
+    observation that breaks plot continuity (``docs/contracts/run-data.md``, "Unavailable
+    observation amendment (2026-10-15)").
+    """
+
+    FINITE = "finite"
+    NAN = "nan"
+    POS_INF = "pos_inf"
+    NEG_INF = "neg_inf"
+    BLANK = "blank"
+    INVALID_LEXICAL = "invalid_lexical"
+
+
+def value_condition_checks(table: str) -> tuple[CheckConstraint, CheckConstraint]:
+    """Restrict ``value_condition`` and pair ``finite`` with a stored numeric value."""
+    return (
+        CheckConstraint(
+            vocabulary_check("value_condition", ValueCondition),
+            name=f"chk_{table}_value_condition",
+        ),
+        CheckConstraint(
+            "(value_condition = 'finite') = (value_numeric IS NOT NULL)",
+            name=f"chk_{table}_value_condition_numeric",
+        ),
+    )
 # `incompatible` is a normalized row's record of a conversion that was refused; a mapping
 # never holds it (docs/contracts/metric-identity.md, "Where the state is persisted").
 MAPPING_UNIT_RESOLUTION_STATES = tuple(
@@ -2082,7 +2112,8 @@ class MeasurementRaw(Base):
         time_hours: Parsed time in hours.
         ts_utc: Parsed absolute timestamp in UTC.
         value_raw: Original value string from CSV.
-        value_numeric: Parsed numeric value.
+        value_numeric: Parsed numeric value, present exactly when value_condition is finite.
+        value_condition: What the source reported for the value (``ValueCondition``).
         unit_raw: Unit string extracted from column header.
         raw_metadata: Additional raw parsing metadata.
         created_at: Record creation timestamp.
@@ -2098,6 +2129,7 @@ class MeasurementRaw(Base):
             no_infinity_check("value_numeric", nullable=True),
             name="chk_measurements_raw_value_numeric_not_infinite",
         ),
+        *value_condition_checks("measurements_raw"),
         Index("idx_raw_job_id", "job_id"),
         Index("idx_raw_data_source_id", "data_source_id"),
         Index("idx_raw_ds_col_time", "data_source_id", "column_name", "time_hours"),
@@ -2144,6 +2176,7 @@ class MeasurementRaw(Base):
     ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     value_raw = Column(String(500), nullable=True)
     value_numeric = Column(Float, nullable=True)
+    value_condition = Column(String(20), nullable=False, server_default=ValueCondition.FINITE.value)
     unit_raw = Column(String(50), nullable=True)
     raw_metadata = Column(JSONB, nullable=True)
     created_at = Column(
@@ -2182,6 +2215,7 @@ class MeasurementNormalized(Base):
         value_numeric: Numeric value.
         original_value: Numeric value captured before normalization.
         value_text: Text value for non-numeric data.
+        value_condition: Source value condition inherited from the raw row.
         quality: Locked quality indicator (`good`, `suspect`, `bad`) per
             ``docs/contracts/measurement-rw.md``.
         validation_flags: Validation results from the validate step.
@@ -2211,6 +2245,7 @@ class MeasurementNormalized(Base):
             no_infinity_check("value_numeric", nullable=True),
             name="chk_measurements_normalized_value_numeric_not_infinite",
         ),
+        *value_condition_checks("measurements_normalized"),
         Index(
             "idx_measurements_normalized_catalogue_fingerprint",
             text("((norm_metadata -> 'scientific_unit_evidence') ->> 'catalogue_fingerprint')"),
@@ -2302,6 +2337,7 @@ class MeasurementNormalized(Base):
     value_numeric = Column(Float, nullable=True)
     original_value = Column(Float, nullable=True)
     value_text = Column(Text, nullable=True)
+    value_condition = Column(String(20), nullable=False, server_default=ValueCondition.FINITE.value)
     quality = Column(String(20), nullable=False, server_default="good")
     validation_flags = Column(JSONB, nullable=True)
     norm_metadata = Column(JSONB, nullable=True)
