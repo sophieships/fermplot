@@ -39,6 +39,7 @@ from app.models.domain import (
     MeasurementType,
     ProcessPhase,
     Unit,
+    ValueCondition,
 )
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.schemas.auth import Principal
@@ -46,6 +47,8 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import measurement_ineligibility_reason
 
 GAP_FACTOR = 4
+CADENCE_GAP = "cadence"
+SOURCE_UNAVAILABLE_GAP = "source_unavailable"
 
 
 SERIES_COLUMNS = (
@@ -118,6 +121,8 @@ class RetainedMeasurementRow(RetainedSeriesIdentity):
     missing_absolute_count: int
     median_interval_hours: float | None = None
     gap_after: bool = False
+    gap_reason: str | None = None
+    terminal_gap_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -332,6 +337,16 @@ def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
             Measurement.time_hours.label("time_hours"),
             Measurement.ts_utc,
             Measurement.value_numeric.label("value_numeric"),
+            func.coalesce(
+                and_(
+                    MeasurementNormalized.value_condition != ValueCondition.FINITE.value,
+                    or_(
+                        Measurement.value_numeric.is_(None),
+                        Measurement.value_numeric == cast(literal("NaN"), Float),
+                    ),
+                ),
+                false(),
+            ).label("unavailable"),
             Measurement.quality,
             case(
                 (Measurement.acquisition_id.is_(None), literal("acquisition_unresolved")),
@@ -471,30 +486,101 @@ def _cadenced_cte(ordered):
     )
 
 
-def _gap_flagged_cte(decimated):
-    """Flag each retained point that a stored gap separates from the next retained one."""
-    next_gap_count = func.lead(decimated.c.preceding_gap_count).over(
-        partition_by=_series_columns(decimated),
-        order_by=(
-            decimated.c.time_hours,
-            *(decimated.c[name] for name in ORIGIN_COLUMNS),
-            decimated.c.measurement_id,
+SEQUENCE_COLUMNS = (*SERIES_COLUMNS, "time_hours", *ORIGIN_COLUMNS, "measurement_id")
+
+
+def _unavailable_counted_cte(decimated, filtered):
+    """Count the unavailable observations stored before each retained point.
+
+    Only the retained points and the unavailable observations are sorted together, so
+    the count costs nothing on a series the source reported in full.
+    """
+    unavailable = select(
+        *(filtered.c[name] for name in SEQUENCE_COLUMNS), literal(1).label("unavailable")
+    ).where(
+        filtered.c.unavailable,
+        filtered.c.ineligibility_reason.is_(None),
+        filtered.c.variable_name.isnot(None),
+        filtered.c.time_hours.isnot(None),
+    )
+    retained = select(
+        *(decimated.c[name] for name in SEQUENCE_COLUMNS), literal(0).label("unavailable")
+    )
+    sequence = union_all(retained, unavailable).subquery("plot_observation_sequence")
+    partition = _series_columns(sequence)
+    order = (
+        sequence.c.time_hours,
+        *(sequence.c[name] for name in ORIGIN_COLUMNS),
+        sequence.c.measurement_id,
+    )
+    counted = select(
+        sequence.c.measurement_id,
+        sequence.c.unavailable,
+        func.sum(sequence.c.unavailable)
+        .over(partition_by=partition, order_by=order, rows=(None, 0))
+        .label("preceding_unavailable_count"),
+        func.sum(sequence.c.unavailable)
+        .over(partition_by=partition)
+        .label("unavailable_count"),
+    ).subquery("counted_plot_observations")
+    return (
+        select(
+            decimated,
+            counted.c.preceding_unavailable_count,
+            counted.c.unavailable_count,
+        )
+        .join(counted, counted.c.measurement_id == decimated.c.measurement_id)
+        .where(counted.c.unavailable == 0)
+        .cte("sequenced_plot_measurements")
+    )
+
+
+def _gap_flagged_cte(decimated, filtered):
+    """Flag each retained point that a stored gap or unavailable value separates from the next."""
+    sequenced = _unavailable_counted_cte(decimated, filtered)
+    window = {
+        "partition_by": _series_columns(sequenced),
+        "order_by": (
+            sequenced.c.time_hours,
+            *(sequenced.c[name] for name in ORIGIN_COLUMNS),
+            sequenced.c.measurement_id,
         ),
+    }
+    next_gap_count = func.lead(sequenced.c.preceding_gap_count).over(**window)
+    next_unavailable_count = func.lead(sequenced.c.preceding_unavailable_count).over(**window)
+    # The last retained point has no successor, so lead() is null and no gap
+    # is claimed past the end of the series.
+    cadence_break = func.coalesce(next_gap_count > sequenced.c.preceding_gap_count, false())
+    unavailable_break = func.coalesce(
+        next_unavailable_count > sequenced.c.preceding_unavailable_count, false()
     )
     return select(
-        *(decimated.c[name] for name in BASE_POINT_COLUMNS),
-        decimated.c.median_interval_hours,
-        # The last retained point has no successor, so lead() is null and no gap
-        # is claimed past the end of the series.
-        func.coalesce(next_gap_count > decimated.c.preceding_gap_count, false()).label("gap_after"),
+        *(sequenced.c[name] for name in BASE_POINT_COLUMNS),
+        sequenced.c.median_interval_hours,
+        or_(cadence_break, unavailable_break).label("gap_after"),
+        case(
+            (unavailable_break, literal(SOURCE_UNAVAILABLE_GAP)),
+            (cadence_break, literal(CADENCE_GAP)),
+            else_=null(),
+        ).label("gap_reason"),
+        case(
+            (
+                and_(
+                    next_unavailable_count.is_(None),
+                    sequenced.c.unavailable_count > sequenced.c.preceding_unavailable_count,
+                ),
+                literal(SOURCE_UNAVAILABLE_GAP),
+            ),
+            else_=null(),
+        ).label("terminal_gap_reason"),
     ).cte("retained_plot_measurements")
 
 
 def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
     """Select the exact retained measurement IDs from the shared filtered relation.
 
-    `with_cadence` adds `median_interval_hours` and `gap_after` to the retained
-    rows. The run-summary sparkline publishes neither and reads a page of runs in
+    `with_cadence` adds `median_interval_hours`, `gap_after` and the gap reasons to
+    the retained rows. The run-summary sparkline publishes neither and reads a page of runs in
     one statement, so it opts out rather than pay for the median.
     """
     plottable = (
@@ -601,7 +687,7 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
     if not with_cadence:
         return union(*retained_branches).cte("retained_plot_measurements")
     decimated = union(*retained_branches).cte("decimated_plot_measurements")
-    return _gap_flagged_cte(decimated)
+    return _gap_flagged_cte(decimated, filtered)
 
 
 METADATA_RESULT_KIND = 0
@@ -646,6 +732,8 @@ def _run_data_statement(filters, max_points: int, *, unit_fingerprints: dict[str
         ("original_point_count", BigInteger),
         ("median_interval_hours", Float),
         ("gap_after", Boolean),
+        ("gap_reason", Text),
+        ("terminal_gap_reason", Text),
         ("acquisition", Text),
         ("acquisition_id", PostgresUUID(as_uuid=True)),
         ("measurement_type_id", PostgresUUID(as_uuid=True)),
@@ -680,6 +768,8 @@ def _run_data_statement(filters, max_points: int, *, unit_fingerprints: dict[str
             retained.c.original_point_count,
             retained.c.median_interval_hours,
             retained.c.gap_after,
+            retained.c.gap_reason,
+            retained.c.terminal_gap_reason,
             cast(_acquisition_payload(), Text),
             retained.c.acquisition_id,
             retained.c.measurement_type_id,
@@ -977,6 +1067,8 @@ def select_retained_measurements(
                     missing_absolute_count=int(row["missing_absolute_count"]),
                     median_interval_hours=row["median_interval_hours"],
                     gap_after=bool(row["gap_after"]),
+                    gap_reason=row["gap_reason"],
+                    terminal_gap_reason=row["terminal_gap_reason"],
                 )
             )
             continue

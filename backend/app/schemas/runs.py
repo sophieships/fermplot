@@ -418,6 +418,8 @@ class RunDataVariable(DescribedSeries):
     qualities: list[MeasurementQuality]
     median_interval_hours: Optional[FiniteFloat]
     gap_after: list[bool]
+    gap_reasons: list[Optional[Literal["cadence", "source_unavailable"]]]
+    terminal_gap_reason: Optional[Literal["source_unavailable"]] = None
     original_point_count: int
     downsampled: bool = False
 
@@ -431,6 +433,8 @@ class RunDataVariable(DescribedSeries):
             raise ValueError("times and qualities must have the same length")
         if len(self.times) != len(self.gap_after):
             raise ValueError("times and gap_after must have the same length")
+        if [reason is not None for reason in self.gap_reasons] != self.gap_after:
+            raise ValueError("gap_reasons must name a reason exactly where gap_after is true")
         if self.times != sorted(self.times):
             raise ValueError("times must be sorted in ascending order")
         if self.original_point_count < len(self.times):
