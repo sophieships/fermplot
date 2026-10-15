@@ -314,9 +314,7 @@ export default function CompareView() {
           <MetricChipBar
             metrics={metrics}
             selected={plottedMetrics}
-            slotColor={slotColor}
             onChange={params.setMetrics}
-            showSwatch={false}
             pickerLabel={`Search ${metrics.length} metrics in this cohort`}
           />
         </div>

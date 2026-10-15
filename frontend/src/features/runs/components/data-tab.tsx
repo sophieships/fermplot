@@ -5,6 +5,7 @@ import { EligibilityExclusionNotice } from '@/components/charts/eligibility-excl
 import {
   seriesCanUseRunAnnotations,
   seriesClockOriginMs,
+  seriesColorSlots,
   seriesCoordinateKey,
 } from '@/lib/series-identity';
 import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
@@ -218,6 +219,18 @@ export function DataTab({
     [data, selectedCodes, assayOverlay, selection.max_points]
   );
   const groups = useMemo(() => runPanelGroups(panels), [panels]);
+  const colorSlots = useMemo(
+    () =>
+      seriesColorSlots(panels.map((panel) => ({ key: panel.code, metricCode: panel.metricCode }))),
+    [panels]
+  );
+  const metricSwatch = useCallback(
+    (code: string) => {
+      const slot = colorSlots.metric.get(code);
+      return slot === undefined ? undefined : slotColor(slot);
+    },
+    [colorSlots, slotColor]
+  );
   const domain = groups.find((group) => group.domain)?.domain ?? null;
   const groupDomains = useMemo(
     () =>
@@ -255,7 +268,7 @@ export function DataTab({
           provenance: data
             ? {
                 series_representation: SERIES_REPRESENTATION,
-                series_descriptors: [panel.descriptor],
+                series_descriptors: panel.descriptors,
                 input_revisions: [{ run_id: data.run_id, data_revision: data.data_revision }],
                 catalog_fingerprint: data.catalog_fingerprint,
               }
@@ -272,7 +285,7 @@ export function DataTab({
             xDomain: panelDomain,
             xMode: panelOrigin === null ? 'relative' : plot.xMode,
             clockOriginMs: panelOrigin,
-            slot,
+            slot: colorSlots.series.get(panel.code) ?? slot,
             yScale: plot.logMetrics.has(panel.metricCode) ? 'log' : 'linear',
           },
         });
@@ -297,6 +310,7 @@ export function DataTab({
       band,
       plot.xMode,
       plot.logMetrics,
+      colorSlots,
     ]
   );
 
@@ -376,7 +390,7 @@ export function DataTab({
         <MetricChipBar
           metrics={metrics}
           selected={selectedMetrics}
-          slotColor={slotColor}
+          swatchColor={metricSwatch}
           onChange={(codes) =>
             plot.setMetrics([
               ...codes,
@@ -481,6 +495,7 @@ export function DataTab({
             samples={overlay.samples}
             events={events}
             slotColor={slotColor}
+            seriesSlots={colorSlots.series}
             onZoomChange={setVisibleWindow}
             logMetrics={plot.logMetrics}
             onMetricScaleChange={plot.setMetricScale}
@@ -504,6 +519,7 @@ export function DataTab({
                       events={seriesCanUseRunAnnotations(group.descriptor) ? markers : []}
                       productionBand={seriesCanUseRunAnnotations(group.descriptor) ? band : null}
                       slotColor={slotColor}
+                      seriesSlots={colorSlots.series}
                       onExportPanel={(slot) => void exportPanel(panels.indexOf(group.panels[slot]))}
                       onViewAsTable={(slot) => setTableSlot(panels.indexOf(group.panels[slot]))}
                       onZoomChange={groups.length === 1 ? setVisibleWindow : undefined}

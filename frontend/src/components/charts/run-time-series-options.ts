@@ -96,6 +96,25 @@ export function runChartNames(data: RunDataResponse, overlay?: RunAssayOverlay):
   return { series: named((entry) => entry.name), axis: named((entry) => entry.axisName) };
 }
 
+/**
+ * Colour by variable `series_id` or assay group key: the caller's `seriesColorSlots` when it
+ * gives them, so the overlay matches the chips and panels beside it, else plot position.
+ */
+export function runSeriesColors(
+  data: RunDataResponse,
+  theme: ChartTheme,
+  overlay?: RunAssayOverlay,
+  slots?: ReadonlyMap<string, number>
+): Map<string, string> {
+  const ids = [
+    ...data.variables.map((variable) => variable.series_id),
+    ...(overlay
+      ? assaySeriesForSnapshot(overlay.results, overlay.samples).series.map((group) => group.key)
+      : []),
+  ];
+  return new Map(ids.map((id, index) => [id, seriesColorFor(slots?.get(id) ?? index, theme)]));
+}
+
 function nameOf(names: ReadonlyMap<string, string>, id: string): string {
   return names.get(id) ?? id;
 }
@@ -134,13 +153,15 @@ export function buildRunAssayScatterSeries(
   data: RunDataResponse,
   theme: ChartTheme,
   layout: PlotLayout,
-  overlay: RunAssayOverlay
+  overlay: RunAssayOverlay,
+  slots?: ReadonlyMap<string, number>
 ): RunAssayChartSeries[] {
   const groups = assaySeriesForSnapshot(overlay.results, overlay.samples).series;
   const names = runChartNames(data, overlay).series;
+  const colors = runSeriesColors(data, theme, overlay, slots);
   const hidden = new Set(layout.hidden);
   const series: RunAssayChartSeries[] = [];
-  groups.forEach((group, index) => {
+  groups.forEach((group) => {
     const name = nameOf(names, group.key);
     if (hidden.has(group.key) || !layout.axes.some((axis) => axis.variables.includes(group.key)))
       return;
@@ -150,7 +171,7 @@ export function buildRunAssayScatterSeries(
       if (point.quality === 'good') good.push([point.hours, point.value]);
       else flagged.push(point);
     }
-    const color = seriesColorFor(data.variables.length + index, theme);
+    const color = colors.get(group.key)!;
     const axisIndex = placementOf(layout, group.key).axisIndex;
     if (good.length > 0)
       series.push({
@@ -187,16 +208,18 @@ export function buildRunFlaggedScatterSeries(
   data: RunDataResponse,
   theme: ChartTheme,
   layout: PlotLayout,
-  overlay?: RunAssayOverlay
+  overlay?: RunAssayOverlay,
+  slots?: ReadonlyMap<string, number>
 ): RunFlaggedScatterSeries[] {
   const hidden = new Set(layout.hidden);
   const names = runChartNames(data, overlay).series;
-  return data.variables.flatMap((variable, index) => {
+  const colors = runSeriesColors(data, theme, overlay, slots);
+  return data.variables.flatMap((variable) => {
     if (hidden.has(variable.series_id)) return [];
     return flaggedPointSeries(
       nameOf(names, variable.series_id),
       flaggedPointsOf(variable),
-      seriesColorFor(index, theme),
+      colors.get(variable.series_id)!,
       variable.series_id
     ).map((series) => ({
       ...series,
@@ -209,14 +232,17 @@ export function buildRunTimeSeriesSeries(
   data: RunDataResponse,
   theme: ChartTheme,
   layout: PlotLayout,
-  overlay?: RunAssayOverlay
+  overlay?: RunAssayOverlay,
+  slots?: ReadonlyMap<string, number>
 ): RunChartSeries[] {
   const hidden = new Set(layout.hidden);
   const names = runChartNames(data, overlay).series;
+  const colors = runSeriesColors(data, theme, overlay, slots);
   const lineSeries: RunChartSeries[] = [];
 
-  data.variables.forEach((variable, i) => {
+  data.variables.forEach((variable) => {
     if (hidden.has(variable.series_id)) return;
+    const color = colors.get(variable.series_id)!;
     const { axisIndex, seriesIndex } = placementOf(layout, variable.series_id);
     const nonNullCount = variable.values.reduce<number>(
       (count, value) => (value == null ? count : count + 1),
@@ -240,7 +266,7 @@ export function buildRunTimeSeriesSeries(
         }),
         symbolSize: 10,
         yAxisIndex: axisIndex,
-        itemStyle: { color: seriesColorFor(i, theme) },
+        itemStyle: { color },
         emphasis: { focus: 'series' },
       });
       return;
@@ -254,7 +280,7 @@ export function buildRunTimeSeriesSeries(
       showSymbol: showMarkers(nonNullCount),
       symbol: markerSymbolFor(axisIndex, seriesIndex),
       yAxisIndex: axisIndex,
-      itemStyle: { color: seriesColorFor(i, theme) },
+      itemStyle: { color },
       emphasis: { focus: 'series' as const },
       ...(presentation.gapSpans.length > 0
         ? {
@@ -276,7 +302,7 @@ export function buildRunTimeSeriesSeries(
   });
 
   if (!overlay) return lineSeries;
-  return [...lineSeries, ...buildRunAssayScatterSeries(data, theme, layout, overlay)];
+  return [...lineSeries, ...buildRunAssayScatterSeries(data, theme, layout, overlay, slots)];
 }
 
 /** What a log axis on the overlay leaves out, and what it still draws. */

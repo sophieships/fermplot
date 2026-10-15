@@ -29,6 +29,8 @@ import type { Quality } from '@/lib/validation/common.schema';
 
 export interface MetricPanelSpec {
   descriptor: SeriesDescriptor;
+  /** Every acquisition the panel draws; more than one only for a run's manual entries. */
+  descriptors: SeriesDescriptor[];
   observationOrigins: ObservationOrigin[];
   code: string;
   /** The metric this panel was built for; one metric can hold several panels. */
@@ -57,6 +59,8 @@ interface MetricPanelGridProps {
   events: readonly RunEventMarker[];
   productionBand: MetricPanelPhaseBand | null;
   slotColor: (slot: number) => string;
+  /** Colour slot by panel `code`, from `seriesColorSlots`. */
+  seriesSlots: ReadonlyMap<string, number>;
   onExportPanel: (slot: number) => void;
   onViewAsTable?: (slot: number) => void;
   onZoomChange?: (window: ChartWindow | null) => void;
@@ -79,6 +83,7 @@ export function MetricPanelGrid({
   events,
   productionBand,
   slotColor,
+  seriesSlots,
   onExportPanel,
   onViewAsTable,
   onZoomChange,
@@ -93,9 +98,13 @@ export function MetricPanelGrid({
 
   // A fresh `chart` prop each render would rebuild every panel's ECharts option and,
   // through `onEvents`, the instance itself.
+  const slotOf = useCallback(
+    (panel: MetricPanelSpec, index: number) => seriesSlots.get(panel.code) ?? index,
+    [seriesSlots]
+  );
   const charts = useMemo(
     () =>
-      panels.map((panel, slot) => ({
+      panels.map((panel, index) => ({
         metricName: panel.name,
         unit: panel.unit,
         points: panel.chartPoints,
@@ -107,10 +116,10 @@ export function MetricPanelGrid({
         xDomain,
         xMode,
         clockOriginMs,
-        slot,
+        slot: slotOf(panel, index),
         yScale: (logMetrics?.has(panel.metricCode) ? 'log' : 'linear') as YAxisScale,
       })),
-    [panels, events, productionBand, xDomain, xMode, clockOriginMs, logMetrics]
+    [panels, events, productionBand, xDomain, xMode, clockOriginMs, logMetrics, slotOf]
   );
 
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
@@ -127,7 +136,7 @@ export function MetricPanelGrid({
   const rows: MetricHoverRow[] =
     cursorHours === null
       ? []
-      : panels.map((panel, slot) => {
+      : panels.map((panel, index) => {
           const match =
             panel.points.length === 0
               ? nearestTemporalObservation(
@@ -155,7 +164,15 @@ export function MetricPanelGrid({
               : null,
             observationHours: match.observationHours,
             nearby: match.withinTolerance,
-            slot,
+            slot: slotOf(panel, index),
+            observation:
+              match.withinTolerance && isAssay
+                ? observationWithSameTime(
+                    observation.observation,
+                    panel.assayPoints,
+                    observation.hours
+                  )
+                : undefined,
             quality: !match.withinTolerance
               ? undefined
               : isAssay
@@ -185,7 +202,7 @@ export function MetricPanelGrid({
             <MetricPanelBoundary
               key={boundaryKey(panel.code)}
               metricName={panel.name}
-              slotColor={slotColor(slot)}
+              slotColor={slotColor(slotOf(panel, slot))}
               unit={panel.unit}
               onErrorChange={(error) => markFailed(panel.code, error !== null)}
             >
@@ -193,7 +210,11 @@ export function MetricPanelGrid({
                 groupId={groupId}
                 footnote={originLabel ? `${originLabel} · ${panel.footnote}` : panel.footnote}
                 chart={charts[slot]}
-                titleDetail={`Acquisition ${panel.descriptor.acquisition.id}`}
+                titleDetail={
+                  panel.descriptors.length > 1
+                    ? `Acquisitions ${panel.descriptors.map((entry) => entry.acquisition.id).join(', ')}`
+                    : `Acquisition ${panel.descriptor.acquisition.id}`
+                }
                 cursorHours={cursorHours}
                 onCursorChange={setCursorHours}
                 onZoomChange={onZoomChange}
@@ -219,4 +240,18 @@ export function MetricPanelGrid({
       </div>
     </div>
   );
+}
+
+/**
+ * The row shows one observation per panel; a manual group can hold several at one time, so
+ * the label counts the ones the row leaves out.
+ */
+function observationWithSameTime(
+  label: string | undefined,
+  points: readonly { hours: number }[],
+  hours: number
+): string | undefined {
+  const others = points.filter((point) => point.hours === hours).length - 1;
+  if (others === 0) return label;
+  return [label, `+${others} more at this time`].filter(Boolean).join(' ');
 }

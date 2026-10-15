@@ -80,6 +80,8 @@ export interface MetricPanelAssayPoint {
   /** Set when `value` is the analyte's canonical value: the unit it is in, and as reported. */
   unit?: string | null;
   reported?: { value: number; unit: string | null };
+  /** The sample the result was measured on, which tells points of one marker group apart. */
+  observation?: string;
 }
 
 export type MetricPanelFlaggedPoint = FlaggedPoint;

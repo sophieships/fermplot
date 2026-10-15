@@ -25,19 +25,14 @@ import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.sch
 import { FLAGGED_MARKER_SYMBOLS, flaggedMarkerSeriesId } from './flagged-markers';
 import { plottedTimeExtent, runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
 import { EVENT_LABEL_STRIP_PX } from './event-label-placement';
-import {
-  axisLayout,
-  axisTitle,
-  drawnAxes,
-  seriesColorFor,
-  UNMEASURED_WIDTH_PX,
-} from './run-time-series-layout';
+import { axisLayout, axisTitle, drawnAxes, UNMEASURED_WIDTH_PX } from './run-time-series-layout';
 import {
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
   isFlaggedScatterSeries,
   type RunChartSeries,
   runChartNames,
+  runSeriesColors,
   type RunAssayOverlay,
 } from './run-time-series-options';
 
@@ -86,6 +81,8 @@ export interface RunTooltipEntry {
   seriesId?: string;
   seriesName?: string;
   value?: unknown;
+  /** The point's index in its series' data. */
+  dataIndex?: number;
 }
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -125,13 +122,10 @@ export function formatRunTooltip(
     const id = entry.seriesId ?? '';
     const unit = unitBySeriesId.get(id) ?? null;
     const value = entryValue(entry);
-    const assay = assaysBySeriesId
-      .get(id)
-      ?.find(
-        (point) =>
-          Array.isArray(entry.value) && point.hours === entry.value[0] && point.value === value
-      );
+    const assay =
+      entry.dataIndex === undefined ? undefined : assaysBySeriesId.get(id)?.[entry.dataIndex];
     const reported = assay?.reported;
+    const sample = assay?.observation ? ` · ${assay.observation}` : '';
     const provenance =
       reported && (reported.value !== value || reported.unit !== unit)
         ? ` (reported ${formatMeasurement(reported.value, reported.unit)})`
@@ -146,7 +140,7 @@ export function formatRunTooltip(
       omitted === undefined
         ? formatMeasurement(value, unit)
         : `${formatMeasurement(omitted, unit)} · not drawn on log axis`;
-    return `${marker}${escapeHtml(name)}: ${escapeHtml(text)}${escapeHtml(provenance)}`;
+    return `${marker}${escapeHtml(name + sample)}: ${escapeHtml(text)}${escapeHtml(provenance)}`;
   });
   return [header, ...rows].join('<br/>');
 }
@@ -165,6 +159,8 @@ export interface RunTimeSeriesOptionInput {
   showLegend?: boolean;
   /** Fixed x bounds, so the chart ends at the same hour as the panels beside it. */
   xDomain?: readonly [number, number];
+  /** Colour slot by series id or assay group key, from `seriesColorSlots`. */
+  seriesSlots?: ReadonlyMap<string, number>;
 }
 
 interface LogAdjustedSeries {
@@ -271,6 +267,7 @@ export function buildRunTimeSeriesOption(
     axisScales,
     showLegend = true,
     xDomain,
+    seriesSlots,
   }: RunTimeSeriesOptionInput
 ): RunTimeSeriesOption {
   const axisColor = theme.axis;
@@ -284,9 +281,7 @@ export function buildRunTimeSeriesOption(
   const placedIds = visible.axes.map((_, index) => (index + 1) as AxisId);
   const placement = axisLayout(width, placedIds);
   const displayNames = runChartNames(data, overlay).axis;
-  const colorByVariable = new Map(
-    data.variables.map((variable, index) => [variable.series_id, seriesColorFor(index, theme)])
-  );
+  const colorByVariable = runSeriesColors(data, theme, overlay, seriesSlots);
   const unitBySeriesId = new Map(
     data.variables.map((variable) => [variable.series_id, variable.unit ?? null])
   );
@@ -294,16 +289,20 @@ export function buildRunTimeSeriesOption(
   const assayGroups = overlay
     ? assaySeriesForSnapshot(overlay.results, overlay.samples).series
     : [];
+  // Each drawn series' points in its data order, so a tooltip entry's `dataIndex` names its
+  // observation even when two points of one marker group share a time and value.
   const assaysBySeriesId = new Map<string, readonly MetricPanelAssayPoint[]>();
-  for (const [index, group] of assayGroups.entries()) {
-    colorByVariable.set(group.key, seriesColorFor(data.variables.length + index, theme));
-    const ids = [
-      group.key,
-      ...FLAGGED_MARKER_SYMBOLS.map(({ label }) => flaggedMarkerSeriesId(group.key, label)),
+  for (const group of assayGroups) {
+    const drawn: [string, MetricPanelAssayPoint[]][] = [
+      [group.key, group.points.filter((point) => point.quality === 'good')],
+      ...FLAGGED_MARKER_SYMBOLS.map(({ quality, label }): [string, MetricPanelAssayPoint[]] => [
+        flaggedMarkerSeriesId(group.key, label),
+        group.points.filter((point) => point.quality === quality),
+      ]),
     ];
-    for (const id of ids) {
+    for (const [id, points] of drawn) {
       unitBySeriesId.set(id, group.unit);
-      assaysBySeriesId.set(id, group.points);
+      assaysBySeriesId.set(id, points);
     }
   }
 
@@ -313,10 +312,10 @@ export function buildRunTimeSeriesOption(
     (axis) => axisScales?.get(axis.id) ?? 'linear'
   );
 
-  const variableSeries = buildRunTimeSeriesSeries(data, theme, visible, overlay);
+  const variableSeries = buildRunTimeSeriesSeries(data, theme, visible, overlay, seriesSlots);
   // Not in `variableSeries`: the legend is built from that list, and a hollow marker set is
   // an annotation on a curve, not a curve the reader toggles.
-  const flaggedSeries = buildRunFlaggedScatterSeries(data, theme, visible, overlay);
+  const flaggedSeries = buildRunFlaggedScatterSeries(data, theme, visible, overlay, seriesSlots);
   const drawn = applyLogScales([...variableSeries, ...flaggedSeries], scaleByAxisIndex);
   const legendNames = variableSeries
     .filter((entry) => !isFlaggedScatterSeries(entry))

@@ -91,21 +91,52 @@ export function seriesCanUseRunAnnotations(descriptor: SeriesDescriptor): boolea
 }
 
 /**
+ * The key one plotted assay marker group is drawn and coloured under. Each manual entry is
+ * its own acquisition (`docs/contracts/source-interpretation.md`), so keyed by acquisition a
+ * run's three glucose entries drew three one-point panels (#1265). Manual entries that agree
+ * on metric, unit, basis, catalogue and frame share a key. The method is left out: each entry
+ * records its own, and the issue's three entries (HPLC, YSI, none) are one analyte's series;
+ * each point carries its method in its observation label instead. Entries without a shared
+ * coordinate frame stay apart through the coordinate key.
+ */
+export function assayPlotKey(descriptor: SeriesDescriptor): string {
+  const { acquisition, ...meaning } = descriptor;
+  if (acquisition.native_origin.kind !== 'manual_entry')
+    return `assay:${descriptorIdentity(descriptor)}`;
+  return `assay:${JSON.stringify({
+    ...meaning,
+    method: undefined,
+    acquisition: {
+      run_id: acquisition.run_id,
+      source_kind: acquisition.source_kind,
+      native_origin: 'manual_entry',
+    },
+    coordinate: seriesCoordinateKey(descriptor),
+  })}`;
+}
+
+function acquisitionKindLabel(acquisition: SeriesDescriptor['acquisition']): string {
+  if (acquisition.native_origin.kind === 'manual_entry') return 'manual';
+  return acquisition.source_kind === 'assay' ? 'assay' : 'online';
+}
+
+/**
  * What tells two acquisitions of one metric apart in a panel title (#819). Recorded labels
  * (instrument, channel, replicate) come first, but ingestion rarely records any, so the
- * source kind separates an assay from an online series and unlabelled acquisitions of one
- * kind are numbered in plot order. The acquisition id stays in the title tooltip only.
+ * source kind separates manual entries, an imported assay and an online series, and
+ * unlabelled acquisitions of one kind are numbered in plot order. The acquisition id stays
+ * in the title tooltip only.
  */
 export function acquisitionTitleSuffixes(
   acquisitions: readonly SeriesDescriptor['acquisition'][]
 ): string[] {
-  const kinds = new Set(acquisitions.map((acquisition) => acquisition.source_kind));
+  const kinds = new Set(acquisitions.map(acquisitionKindLabel));
   const bases = acquisitions.map((acquisition) =>
     [
       acquisition.instrument_label,
       acquisition.channel_label,
       acquisition.technical_replicate_label,
-      kinds.size > 1 ? (acquisition.source_kind === 'assay' ? 'assay' : 'online') : null,
+      kinds.size > 1 ? acquisitionKindLabel(acquisition) : null,
     ]
       .filter(Boolean)
       .join(' · ')
@@ -151,4 +182,29 @@ export function acquisitionNameSuffixes(
 
 export function withSuffix(name: string, suffix: string): string {
   return suffix ? `${name} · ${suffix}` : name;
+}
+
+/** Colour slots for a chart's plotted series and the metrics that select them. */
+export interface SeriesColorSlots {
+  /** By variable `series_id` or `assayPlotKey`. */
+  series: ReadonlyMap<string, number>;
+  /** A metric takes the slot of its first plotted series. */
+  metric: ReadonlyMap<string, number>;
+}
+
+/**
+ * The one colour assignment chips, panels and the overlay share (#1266): each plotted series
+ * takes its position in `series`, so the order the caller plots is the order colours follow.
+ */
+export function seriesColorSlots(
+  series: readonly { key: string; metricCode: string }[]
+): SeriesColorSlots {
+  const bySeries = new Map<string, number>();
+  const byMetric = new Map<string, number>();
+  for (const entry of series) {
+    if (bySeries.has(entry.key)) continue;
+    bySeries.set(entry.key, bySeries.size);
+    if (!byMetric.has(entry.metricCode)) byMetric.set(entry.metricCode, bySeries.get(entry.key)!);
+  }
+  return { series: bySeries, metric: byMetric };
 }

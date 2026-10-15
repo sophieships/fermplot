@@ -73,6 +73,7 @@ function optionFor(
     axisScales?: ReadonlyMap<AxisId, YAxisScale>;
     showLegend?: boolean;
     xDomain?: [number, number];
+    seriesSlots?: ReadonlyMap<string, number>;
   } = {}
 ): RunTimeSeriesOption {
   return buildRunTimeSeriesOption(data, defaultAxisAssignment(data.variables), {
@@ -81,6 +82,7 @@ function optionFor(
     axisScales: overrides.axisScales,
     showLegend: overrides.showLegend,
     xDomain: overrides.xDomain,
+    seriesSlots: overrides.seriesSlots,
   });
 }
 
@@ -143,9 +145,7 @@ describe('buildRunTimeSeriesOption axes', () => {
   });
 
   it('falls back to variable names on the axis that absorbed the overflow', () => {
-    expect(yAxes(optionFor(sixUnitRun))[3].name).toBe(
-      'Temperature, Glucose, Agitation'
-    );
+    expect(yAxes(optionFor(sixUnitRun))[3].name).toBe('Temperature, Glucose, Agitation');
   });
 
   it('points every series at the axis holding its unit', () => {
@@ -558,6 +558,29 @@ describe('buildRunTimeSeriesOption flagged points', () => {
     expect(legendNames).not.toContain(hollow[0].name);
     expect(legendNames).not.toContain(hollow[1].name);
   });
+
+  it('names the sample of the hovered point when two share a time and value', () => {
+    const overlay = assayOverlay([
+      [24, 7, 'good'],
+      [24, 7, 'suspect'],
+    ]);
+    const group = assaySeriesForSnapshot(overlay.results, overlay.samples).series[0];
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    layout.axes[1].variables.push(group.key);
+    const option = buildRunTimeSeriesOption(fourUnitRun, layout, {
+      theme: TEST_CHART_THEME,
+      width: RENDER_WIDTH,
+      overlay,
+    });
+    const hollow = scatterSeries(option).find((entry) => entry.itemStyle?.color === 'transparent')!;
+    const { formatter } = option.tooltip as { formatter: (params: unknown) => string };
+
+    const html = formatter([
+      { axisValue: 24, seriesId: hollow.id, seriesName: 'pH', value: [24, 7], dataIndex: 0 },
+    ]);
+
+    expect(html).toContain('pH · S-1: 7 pH');
+  });
 });
 
 describe('buildRunTimeSeriesOption series names', () => {
@@ -613,6 +636,26 @@ describe('buildRunTimeSeriesOption axis colours', () => {
     expect(yAxes(option).map((axis) => axis.axisLine)).toMatchObject(
       seriesColors.map((color) => ({ lineStyle: { color } }))
     );
+  });
+
+  it('colours each series by the slot the chips and panels use, when given (#1266)', () => {
+    const ids = fourUnitRun.variables.map((variable) => variable.series_id);
+    const option = optionFor(fourUnitRun, {
+      width: RENDER_WIDTH,
+      seriesSlots: new Map([
+        [ids[0], 3],
+        [ids[1], 0],
+        [ids[2], 1],
+        [ids[3], 2],
+      ]),
+    });
+
+    expect(lineSeries(option).map((entry) => entry.itemStyle.color)).toEqual([
+      TEST_CHART_THEME.series[3],
+      TEST_CHART_THEME.series[0],
+      TEST_CHART_THEME.series[1],
+      TEST_CHART_THEME.series[2],
+    ]);
   });
 
   it('leaves a single axis the neutral theme colour', () => {
@@ -717,7 +760,7 @@ describe('buildRunTimeSeriesOption honesty', () => {
 describe('formatRunTooltip', () => {
   it('shows canonical assay units and reported provenance', () => {
     const html = formatRunTooltip(
-      { axisValue: 1, seriesId: 'assay:titer', seriesName: 'Titer', value: [1, 1] },
+      { axisValue: 1, seriesId: 'assay:titer', seriesName: 'Titer', value: [1, 1], dataIndex: 0 },
       new Map([['assay:titer', 'g/L']]),
       new Map([
         [
@@ -736,6 +779,24 @@ describe('formatRunTooltip', () => {
     );
     expect(html).toContain('1 g/L');
     expect(html).toContain('reported 1000 mg/L');
+  });
+
+  it('names the sample a manual entry was measured on (#1265)', () => {
+    const html = formatRunTooltip(
+      {
+        axisValue: 24,
+        seriesId: 'assay:glucose',
+        seriesName: 'Glucose',
+        value: [24, 0.12],
+        dataIndex: 0,
+      },
+      new Map([['assay:glucose', 'g/L']]),
+      new Map([
+        ['assay:glucose', [{ hours: 24, value: 0.12, quality: 'good', observation: 'S-24' }]],
+      ])
+    );
+
+    expect(html).toContain('Glucose · S-24: 0.12 g/L');
   });
 
   const units = new Map([['DO', '%']]);
