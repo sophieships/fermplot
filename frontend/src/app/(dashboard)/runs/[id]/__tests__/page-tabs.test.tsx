@@ -222,7 +222,7 @@ describe('run detail tab addressing', () => {
     renderPage();
 
     await screen.findByTestId('latest-analysis-summary');
-    expect(state.listAnalysisRuns).toHaveBeenCalledWith({ run_id: runId, limit: 1 });
+    expect(state.listAnalysisRuns).toHaveBeenCalledWith({ run_id: runId, limit: 1, offset: 0 });
   });
 
   it('names a warning count on the overview line', async () => {
