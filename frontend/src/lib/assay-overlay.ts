@@ -114,7 +114,7 @@ export function assaySeriesForSnapshot(
       ...(result.value_numeric == null
         ? {}
         : { reported: { value: result.value_numeric, unit: result.unit_symbol ?? null } }),
-      observation: sampleNames.get(result.sample_id),
+      observation: observationLabel(sampleNames.get(result.sample_id), result.descriptor),
       observationOrigin: result.observation_origin,
       resultId: result.id,
       acquisitionId: result.descriptor.acquisition.id,
@@ -123,4 +123,14 @@ export function assaySeriesForSnapshot(
   }
   for (const group of groups.values()) group.points.sort((left, right) => left.hours - right.hours);
   return { series: [...groups.values()], excluded: [...excluded.values()] };
+}
+
+/** Manual entries of one analyte share a marker group across methods, so their label names the method. */
+function observationLabel(
+  sample: string | undefined,
+  descriptor: SeriesDescriptor
+): string | undefined {
+  const method =
+    descriptor.acquisition.native_origin.kind === 'manual_entry' ? descriptor.method : null;
+  return [sample, method].filter(Boolean).join(' · ') || undefined;
 }

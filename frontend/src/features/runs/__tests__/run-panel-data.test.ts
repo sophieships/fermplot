@@ -420,8 +420,13 @@ describe('manual assay entries (#1265)', () => {
     { id: 's36', sample_code: 'S-36', sample_name: null, sample_time_hours: 36 },
   ] as SampleRead[];
 
-  function manualEntry(index: number, sampleId: string, value: number): AssayResultRead {
-    const descriptor = fixtureDescriptor('run-1', { unit_symbol: 'g/L' });
+  function manualEntry(
+    index: number,
+    sampleId: string,
+    value: number,
+    method: string | null = null
+  ): AssayResultRead {
+    const descriptor = fixtureDescriptor('run-1', { unit_symbol: 'g/L', method });
     descriptor.acquisition.id = `323e4567-e89b-42d3-a456-4266141740${index}0`;
     descriptor.acquisition.source_kind = 'assay';
     descriptor.acquisition.native_origin = {
@@ -451,10 +456,11 @@ describe('manual assay entries (#1265)', () => {
     };
   }
 
-  // Entered in the order the issue saw: the 24 h entry first, so it was "assay 1".
+  // Entered in the order the issue saw: the 24 h entry first, so it was "assay 1". Each
+  // entry records its own method, one of them none.
   const entries = () => [
-    manualEntry(0, 's24', 0.12),
-    manualEntry(1, 's12', 0.05),
+    manualEntry(0, 's24', 0.12, 'YSI 2950'),
+    manualEntry(1, 's12', 0.05, 'HPLC'),
     manualEntry(2, 's36', 0.08),
   ];
 
@@ -482,8 +488,8 @@ describe('manual assay entries (#1265)', () => {
     expect(
       manual.assayPoints.map((point) => [point.hours, point.value, point.observation])
     ).toEqual([
-      [12, 0.05, 'Feed check'],
-      [24, 0.12, 'S-24'],
+      [12, 0.05, 'Feed check · HPLC'],
+      [24, 0.12, 'S-24 · YSI 2950'],
       [36, 0.08, 'S-36'],
     ]);
     expect(manual.observationOrigins).toEqual([

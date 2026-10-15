@@ -94,11 +94,13 @@ export function seriesCanUseRunAnnotations(descriptor: SeriesDescriptor): boolea
  * The key one plotted assay marker group is drawn and coloured under. Each manual entry is
  * its own acquisition (`docs/contracts/source-interpretation.md`), so keyed by acquisition a
  * run's three glucose entries drew three one-point panels (#1265). Manual entries that agree
- * on everything but their entry share a key; each point keeps its own acquisition and
- * origin. Entries without a shared coordinate frame stay apart through the coordinate key.
+ * on metric, unit, basis, catalogue and frame share a key. The method is left out: each entry
+ * records its own, and the issue's three entries (HPLC, YSI, none) are one analyte's series;
+ * each point carries its method in its observation label instead. Entries without a shared
+ * coordinate frame stay apart through the coordinate key.
  */
 export function assayPlotKey(descriptor: SeriesDescriptor): string {
-  const { acquisition, ...meaning } = descriptor;
+  const { acquisition, method: _method, ...meaning } = descriptor;
   if (acquisition.native_origin.kind !== 'manual_entry')
     return `assay:${descriptorIdentity(descriptor)}`;
   return `assay:${JSON.stringify({
