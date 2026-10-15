@@ -133,6 +133,31 @@ describe('useDashboardExperiments', () => {
       'p2',
     ]);
   });
+
+  it('lists an experiment once when it is in both snapshots', async () => {
+    vi.mocked(experimentsAPI.list).mockImplementation(async (params) => {
+      const ids = params?.status?.includes('active') ? ['p1'] : ['p1', 'p2', 'p3', 'p4', 'p5'];
+      return {
+        experiments: ids.map((id) => experiment(id, 'planned')),
+        total: ids.length,
+        limit: 5,
+        offset: 0,
+      };
+    });
+
+    const { result } = renderHook(() => useDashboardExperiments(), {
+      wrapper: withQueryClient(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.experiments.map((item) => item.id)).toEqual([
+      'p1',
+      'p2',
+      'p3',
+      'p4',
+      'p5',
+    ]);
+  });
 });
 
 describe('useNeedsAttention', () => {

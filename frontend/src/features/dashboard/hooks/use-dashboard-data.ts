@@ -88,11 +88,16 @@ export function useDashboardExperiments() {
       }),
   });
 
+  // The two lists are separate snapshots, so an experiment that changed status between them
+  // can be in both.
+  const activeIds = new Set((active.data?.experiments ?? []).map((experiment) => experiment.id));
+  const experiments = [
+    ...(active.data?.experiments ?? []),
+    ...(others.data?.experiments ?? []).filter((experiment) => !activeIds.has(experiment.id)),
+  ].slice(0, DASHBOARD_LIST_LIMIT);
+
   return {
-    experiments: [...(active.data?.experiments ?? []), ...(others.data?.experiments ?? [])].slice(
-      0,
-      DASHBOARD_LIST_LIMIT
-    ),
+    experiments,
     activeTotal: active.data?.total,
     isLoading: active.isPending || others.isPending,
     isError: active.isError || others.isError,
