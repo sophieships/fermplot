@@ -446,6 +446,79 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
 
 
 @pytest.mark.integration
+def test_same_bytes_under_another_timezone_are_refused_while_the_source_is_active(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-reinterpreted-source-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    run_id = _create_run("reinterpreted-source-run")
+    csv_content = "Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-01-15T09:00:00,0.25\n"
+
+    first = _post_upload(client, api_key, "profile.csv", csv_content, run_id=run_id)
+    assert first.status_code == 202, first.text
+    source_id = first.json()["data_source_id"]
+    _run_next_ingestion()
+
+    refused = _post_upload(
+        client,
+        api_key,
+        "profile.csv",
+        csv_content,
+        timezone="America/Chicago",
+        run_id=run_id,
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {
+        "code": "source_interpretation_conflict",
+        "message": (
+            f"Source {source_id} in this run holds the same file under a different "
+            "interpretation. Upload this file to a new run instead."
+        ),
+        "data_source_id": source_id,
+    }
+
+    repeated = _post_upload(client, api_key, "profile.csv", csv_content, run_id=run_id)
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json()["is_duplicate"] is True
+    assert repeated.json()["data_source_id"] == source_id
+
+    with SessionLocal() as db:
+        sources = db.query(DataSource).filter(DataSource.run_id == run_id).all()
+        assert [str(source.id) for source in sources] == [source_id]
+        assert db.get(Run, run_id).data_revision == 1
+    assert len(list(tmp_path.rglob("profile.csv"))) == 1
+
+
+@pytest.mark.integration
+def test_same_bytes_under_another_timezone_are_accepted_after_the_source_failed(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-reinterpreted-failed-source-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    run_id = _create_run("reinterpreted-failed-source-run", timezone=None)
+    csv_content = "Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-01-15T09:00:00,0.25\n"
+
+    first = _post_upload(client, api_key, "naive.csv", csv_content, timezone=None, run_id=run_id)
+    assert first.status_code == 202, first.text
+    with pytest.raises(ValueError, match="declared no IANA timezone"):
+        _run_next_ingestion()
+
+    second = _post_upload(client, api_key, "naive.csv", csv_content, timezone="UTC", run_id=run_id)
+
+    assert second.status_code == 202, second.text
+    assert second.json()["is_duplicate"] is False
+    assert second.json()["data_source_id"] != first.json()["data_source_id"]
+    assert second.json()["interpretation"]["timezone"] == "UTC"
+
+
+@pytest.mark.integration
 def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
     requires_postgres, client, monkeypatch, tmp_path
 ):

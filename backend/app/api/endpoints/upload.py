@@ -24,6 +24,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -290,6 +291,36 @@ def _find_duplicate_datasource(
     ).first()
 
 
+def _find_reinterpreted_source(
+    db: Session,
+    run_id: uuid.UUID,
+    checksum: str,
+    interpretation_fingerprint: str,
+) -> DataSource | None:
+    """Return an active source holding the same bytes under another interpretation.
+
+    A source is active unless every ingestion job it has ended failed or dead-lettered;
+    a source written without jobs, as the corpus loader and screening publication do,
+    is active.
+    """
+    has_job = exists().where(IngestionJob.data_source_id == DataSource.id)
+    has_live_job = exists().where(
+        IngestionJob.data_source_id == DataSource.id,
+        IngestionJob.status.notin_(("failed", "dead_letter")),
+    )
+    return (
+        db.query(DataSource)
+        .filter(
+            DataSource.run_id == run_id,
+            DataSource.checksum == checksum,
+            DataSource.interpretation_fingerprint != interpretation_fingerprint,
+            or_(~has_job, has_live_job),
+        )
+        .order_by(DataSource.created_at, DataSource.id)
+        .first()
+    )
+
+
 def _get_run_or_404(db: Session, run_id: str) -> Run:
     """Fetch a run by ID or raise 404."""
     run_uuid = parse_id_or_not_found(run_id)
@@ -412,6 +443,20 @@ def _attach_to_existing_run(
     interpretation: SourceInterpretation,
 ) -> DataSource:
     """Create a new data source attached to an existing run."""
+    db.query(Run).filter(Run.id == run.id).with_for_update().first()
+    reinterpreted = _find_reinterpreted_source(db, run.id, checksum, interpretation.fingerprint)
+    if reinterpreted is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "source_interpretation_conflict",
+                "message": (
+                    f"Source {reinterpreted.id} in this run holds the same file under a "
+                    "different interpretation. Upload this file to a new run instead."
+                ),
+                "data_source_id": str(reinterpreted.id),
+            },
+        )
     db_data_source = DataSource(
         id=uploaded_file.id,
         workspace_id=workspace_id,
