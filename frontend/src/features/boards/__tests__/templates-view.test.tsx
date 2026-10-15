@@ -6,6 +6,7 @@ import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import TemplatesView from '../templates-view';
@@ -27,6 +28,9 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
+  responseInputAPI: { metrics: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { list: vi.fn() },
@@ -63,6 +67,9 @@ beforeEach(() => {
     total: 2,
   } as never);
   vi.mocked(runsAPI.acquisitions).mockResolvedValue({ acquisitions: [] } as never);
+  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+    metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
+  } as never);
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: [{ id: METRIC, display_name: 'Titer' }],
   } as never);
@@ -81,8 +88,8 @@ async function bind() {
 }
 
 async function pickMetric() {
-  await screen.findByRole('option', { name: 'Titer' });
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: /^Metric/ }), 'Titer');
+  await userEvent.click(await screen.findByRole('button', { name: /^Metric/ }));
+  await userEvent.click(await screen.findByRole('option', { name: /^Titer/ }));
 }
 
 async function completeBinding() {
