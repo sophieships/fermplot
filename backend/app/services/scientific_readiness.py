@@ -94,6 +94,21 @@ def _identity(value: UUID | None) -> str | None:
     return str(value) if value is not None else None
 
 
+def _unit_never_reported(record: ReadinessRecord) -> bool:
+    """Whether a curated row has no reported, effective or assumed unit and no unit review."""
+    normalized, raw, observation = record.normalized, record.raw, record.observation
+    return (
+        normalized.unit_resolution == "absent"
+        and normalized.original_unit_id is None
+        and normalized.unit_id is None
+        and observation.unit_id is None
+        and (normalized.norm_metadata or {}).get("unit_assumption") is None
+        and raw is not None
+        and not raw.unit_raw
+        and REVIEW_KEY not in (observation.measurement_metadata or {})
+    )
+
+
 def _same_number(left: float | None, right: float | None) -> bool:
     if left is None or right is None:
         return left is right
@@ -466,7 +481,9 @@ class ReadinessInventory:
 
         The recorded mapping decision must still describe the row and the current
         catalogue, and the retained raw value must re-resolve and re-convert to the
-        stored value under the approved current units.
+        stored value under the approved current units. A row whose source never reported
+        a unit and that carries no unit review is withheld as ``reported_unit_missing``
+        under every canonical target, so a changed target does not change its admission.
         """
         normalized = record.normalized
         approval = self.approvals.get(normalized.measurement_type_id)
@@ -474,17 +491,21 @@ class ReadinessInventory:
             return "outside_approved_pilot"
         metric = self.metrics[normalized.measurement_type_id]
         evidence = (normalized.norm_metadata or {}).get(EVIDENCE_KEY) or {}
+        unreported = _unit_never_reported(record)
         expected = {
             "schema_version": 1,
             "metric_id": str(normalized.measurement_type_id),
             "metric_version": normalized.measurement_type_version,
             "source_unit_id": _identity(normalized.original_unit_id),
             "effective_unit_id": _identity(normalized.unit_id),
-            "canonical_unit_id": _identity(metric.default_unit_id),
             "unit_resolution": normalized.unit_resolution,
         }
+        if not unreported:
+            expected["canonical_unit_id"] = _identity(metric.default_unit_id)
         if any(evidence.get(key) != value for key, value in expected.items()):
             return "unit_evidence_changed"
+        if unreported:
+            return None
         if not self._historical_measurement(record, approval):
             return "unit_evidence_changed"
         return None

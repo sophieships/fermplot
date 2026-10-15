@@ -498,3 +498,47 @@ def test_restamp_counts_stale_rows_without_a_curated_measurement(superseded):
     report = _restamp(workspace_id, plan, apply=True)
     assert (report["examined"], report["restamped"]) == (1, 1)
     assert report["still_stale"] == {"uncurated": 1}
+
+
+def test_unitless_rows_are_restamped_when_their_canonical_target_changes(superseded, client):
+    from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units
+    from app.services.scientific_catalog import workspace_has_stale_catalogue
+
+    _, workspace_id, _ = superseded
+    run_id = UUID(create_run("unitless-target-change"))
+    ingest(client, "test-unit-resolution-key", "unitless.csv",
+           "Time (h),OD 600,pH\n0,0.4,7.0\n1,0.8,6.9\n", str(run_id))
+    with SessionLocal() as db:
+        observations = db.scalars(
+            select(Measurement).where(Measurement.run_id == run_id).order_by(Measurement.id)
+        ).all()
+        reviewed = observations[0]
+        reviewed.measurement_metadata = {REVIEW_KEY: {"schema_version": 1, "decision": "safe",
+                                                      "dimensionless": True}}
+        for code in ("od_600", "ph"):
+            db.query(MeasurementType).filter_by(code=code).one().is_reviewed = True
+        db.commit()
+        adopt_canonical_units(db, CanonicalUnitPlan(
+            workspace_scope="all", units={"od_600": "1", "ph": "1"},
+        ), actor="Restamp test", apply=True)
+        db.commit()
+        dimensionless = db.query(Unit).filter_by(symbol="1").one()
+        payload = _glucose_plan(db).model_dump(mode="json")
+        for code in ("od_600", "ph"):
+            payload["metrics"].append({
+                "metric_id": str(db.query(MeasurementType).filter_by(code=code).one().id),
+                "canonical_unit_id": str(dimensionless.id), "dimensionless": False,
+                "source_unit_ids": [str(dimensionless.id)], "rationale": "Synthetic unit 1",
+                "conversions": [],
+            })
+        plan = PilotCataloguePlan.model_validate_json(json.dumps(payload))
+    report = _restamp(workspace_id, plan, apply=True)
+    assert (report["restamped"], report["still_stale"]) == (5, {"unit_evidence_changed": 1})
+    with SessionLocal() as db:
+        assert workspace_has_stale_catalogue(db, workspace_id) is True
+        reason = measurement_ineligibility_reason(
+            Measurement, MeasurementNormalized, unit_fingerprints=unit_evidence_fingerprints(db),
+        )
+        assert db.execute(select(reason).select_from(Measurement).join(
+            MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
+        ).where(Measurement.run_id == run_id)).scalars().all() == ["reported_unit_missing"] * 4

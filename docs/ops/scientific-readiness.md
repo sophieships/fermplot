@@ -100,8 +100,11 @@ A row is restamped with its metric's current fingerprint only when its metric is
 the approved plan, its recorded evidence (metric and version, source, effective and
 canonical unit, resolution) matches the row and the metric's current default unit, and
 its retained raw value re-resolves through current aliases and re-converts to the
-stored value under the current units. Every other row keeps its fingerprint, stays
-stale, and is counted under `still_stale` by reason; stale rows without a run
+stored value under the current units. A row whose source reported no unit (resolution
+`absent`, no source, effective or assumed unit, an empty raw unit) and that has no unit
+review is restamped even when its metric's default unit changed: it is withheld as
+`reported_unit_missing` under every canonical target. Every other row keeps its
+fingerprint, stays stale, and is counted under `still_stale` by reason; stale rows without a run
 (`run_lineage_missing`) or without a curated measurement (`uncurated`) are counted
 there too. Both modes walk the workspace's stale rows one run at a time, at most 1,000
 rows per page, one transaction each with the apply budget above; apply locks the page's
