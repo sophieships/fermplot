@@ -28,6 +28,7 @@ _CODE_SOURCES = (
     "core/ambr/options.py",
     "core/ambr/package.py",
     "core/ambr/producer.py",
+    "core/ambr/refusal.py",
     "core/csv_processor.py",
     "core/duplicate_timestamps.py",
     "core/strict_timestamp.py",
