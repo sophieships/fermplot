@@ -168,7 +168,22 @@ describe('AssayEntryForm', () => {
     ]);
   });
 
-  it('drops a chosen unit when the analyte changes', async () => {
+  it('reports a failed unit catalogue and loads it on retry', async () => {
+    vi.mocked(unitsAPI.list)
+      .mockRejectedValueOnce(new Error('units offline'))
+      .mockResolvedValueOnce(unitsResponse);
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    expect(await screen.findByText(/Units did not load: units offline/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await openAnalytes();
+    await chooseAnalyte('Glucose');
+
+    await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveTextContent('g/L'));
+    expect(screen.queryByText(/Units did not load/)).not.toBeInTheDocument();
+  });
+
+    it('drops a chosen unit when the analyte changes', async () => {
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
     await openAnalytes();

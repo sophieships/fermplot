@@ -25,7 +25,7 @@ import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
-import { useUnitSymbols } from '../hooks/use-unit-symbols';
+import { useUnitCatalogue } from '../hooks/use-unit-symbols';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
 const METRICS_PAGE_LIMIT = 200;
@@ -75,7 +75,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     void loadAnalytes();
   }, [loadAnalytes]);
 
-  const unitSymbols = useUnitSymbols();
+  const { symbols: unitSymbols, error: unitsError, refetch: retryUnits } = useUnitCatalogue();
   const unitOptions = [...unitSymbols.values()].sort((a, b) => a.localeCompare(b));
   const analyte = analytes?.find((entry) => entry.code === analyteCode);
   const canonicalUnitSymbol = analyte?.default_unit_id
@@ -239,6 +239,14 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
                 ))}
               </SelectContent>
             </Select>
+            {unitsError != null && (
+              <p className="text-sm text-destructive">
+                Units did not load: {getApiErrorMessage(unitsError)}{' '}
+                <button type="button" className="underline" onClick={retryUnits}>
+                  Retry
+                </button>
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-quality">Quality</Label>
