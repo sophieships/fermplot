@@ -119,7 +119,8 @@ describe('curation and metric mapping API clients', () => {
         total: 1,
         measurements: [
           {
-            id: measurementId,
+            id: '77777777-7777-7777-7777-777777777771',
+            measurement_id: measurementId,
             run_id: runId,
             measurement_type_id: mappingResponse.current_metric.id,
             variable_name: 'od_600',
@@ -140,7 +141,12 @@ describe('curation and metric mapping API clients', () => {
       expect.objectContaining({ method: 'GET' })
     );
     expect(result.measurements).toEqual([
-      expect.objectContaining({ id: measurementId, time_hours: 1.5, value_numeric: 0.4 }),
+      expect.objectContaining({
+        id: '77777777-7777-7777-7777-777777777771',
+        measurement_id: measurementId,
+        time_hours: 1.5,
+        value_numeric: 0.4,
+      }),
     ]);
   });
 
