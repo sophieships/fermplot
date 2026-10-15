@@ -1,7 +1,7 @@
 'use client';
 
 import { IconCircleCheck, IconRefresh } from '@tabler/icons-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MetricPicker } from '@/components/metric-picker';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
@@ -95,7 +95,10 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const latestLoad = useRef(0);
+
   const load = useCallback(async () => {
+    const generation = ++latestLoad.current;
     try {
       setLoading(true);
       setError(null);
@@ -103,12 +106,13 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         limit: MAPPINGS_PAGE_SIZE,
         offset,
       });
+      if (generation !== latestLoad.current) return;
       setMappings(response.mappings);
       setTotal(response.total);
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      if (generation === latestLoad.current) setError(getApiErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (generation === latestLoad.current) setLoading(false);
     }
   }, [runId, offset]);
 

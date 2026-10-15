@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CurationPanel } from '../components/curation-panel';
@@ -435,6 +435,43 @@ describe('MappingReviewPanel', () => {
 
     expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(rows[100].id);
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+  });
+
+  it('keeps the page last asked for when an earlier page answers late', async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      ...mapping,
+      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
+      original_column: `Column ${index + 1}`,
+    }));
+    const page = (offset: number) =>
+      ({
+        mappings: rows.slice(offset, offset + 100),
+        total: 101,
+        limit: 100,
+        offset,
+        has_more: offset === 0,
+      }) as never;
+    let answerPageTwo: (value: never) => void = () => undefined;
+    vi.mocked(metricMappingsAPI.listForRun).mockImplementation((_runId, params) =>
+      params?.offset === 100
+        ? new Promise((resolve) => {
+            answerPageTwo = resolve;
+          })
+        : Promise.resolve(page(0))
+    );
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    await user.click(screen.getByRole('button', { name: /Previous/ }));
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    await act(async () => answerPageTwo(page(100)));
+
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(screen.getByText('Column 1')).toBeInTheDocument();
+    expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
   });
 
   it('shows persisted unit resolution and original symbols without guessing dimensionlessness', async () => {
