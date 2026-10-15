@@ -35,6 +35,7 @@ from app.models.domain import (
     ArtifactMaterializationRequest,
     ArtifactVersion,
     AuditAction,
+    ScientificPreparationAdmission,
     TargetType,
 )
 from app.schemas.artifacts import ArtifactSpec
@@ -135,33 +136,10 @@ def claim_next_request(
         .all()
     )
     for workspace_id in workspaces:
-        request = db.execute(
-            select(ArtifactMaterializationRequest)
-            .where(
-                ArtifactMaterializationRequest.workspace_id == workspace_id,
-                ArtifactMaterializationRequest.state == "queued",
-                ArtifactMaterializationRequest.cancel_requested_at.is_(None),
-                ArtifactMaterializationRequest.attempt_count < MAX_ATTEMPTS,
-            )
-            .order_by(
-                ArtifactMaterializationRequest.created_at, ArtifactMaterializationRequest.id
-            )
-            .limit(1)
-            .with_for_update(skip_locked=True)
-        ).scalar_one_or_none()
-        if request is None:
+        claimed = _admit_next_request(db, workspace_id, wall_deadline_seconds)
+        if claimed is None:
             continue
-        try:
-            admission = admit_preparation(
-                db,
-                workspace_id=workspace_id,
-                principal_id=request.principal_id,
-                ttl_seconds=wall_deadline_seconds,
-            )
-        except AdmissionRefused:
-            db.rollback()
-            bound_control_session(db)
-            continue
+        request, admission = claimed
         moment = utc_now()
         attempt = ArtifactMaterializationAttempt(
             id=uuid4(),
@@ -204,6 +182,51 @@ def claim_next_request(
         return claim
     db.rollback()
     return None
+
+
+def _admit_next_request(
+    db: Session, workspace_id: UUID, ttl_seconds: int
+) -> tuple[ArtifactMaterializationRequest, ScientificPreparationAdmission] | None:
+    """Admit the workspace's oldest claimable request whose principal still has a slot.
+
+    A principal-scoped refusal passes over that principal's requests only; a
+    workspace-scoped one leaves every request in the workspace queued.
+    """
+    refused: set[UUID] = set()
+    while True:
+        request = db.execute(
+            select(ArtifactMaterializationRequest)
+            .where(
+                ArtifactMaterializationRequest.workspace_id == workspace_id,
+                ArtifactMaterializationRequest.state == "queued",
+                ArtifactMaterializationRequest.cancel_requested_at.is_(None),
+                ArtifactMaterializationRequest.attempt_count < MAX_ATTEMPTS,
+                ArtifactMaterializationRequest.principal_id.not_in(refused),
+            )
+            .order_by(
+                ArtifactMaterializationRequest.created_at, ArtifactMaterializationRequest.id
+            )
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        ).scalar_one_or_none()
+        if request is None:
+            return None
+        principal_id = request.principal_id
+        try:
+            admission = admit_preparation(
+                db,
+                workspace_id=workspace_id,
+                principal_id=principal_id,
+                ttl_seconds=ttl_seconds,
+            )
+        except AdmissionRefused as refusal:
+            db.rollback()
+            bound_control_session(db)
+            if refusal.detail.get("scope") != "principal":
+                return None
+            refused.add(principal_id)
+            continue
+        return request, admission
 
 
 def record_child_identity(
