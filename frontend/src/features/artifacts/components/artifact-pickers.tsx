@@ -2,10 +2,11 @@
 
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { MetricPicker } from '@/components/metric-picker';
 import { Input } from '@/components/ui/input';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
-import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
 import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
+import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -123,6 +124,13 @@ export function RunChecklist({
   );
 }
 
+function useMetricLabel(ids: readonly string[]) {
+  const chosen = useSelectedMetrics(ids);
+  return (id: string) =>
+    chosen.data.find((metric) => metric.id === id)?.display_name ??
+    (chosen.loading ? 'Loading metric…' : `Unavailable metric · ${id}`);
+}
+
 export function MetricChecklist({
   value,
   onChange,
@@ -130,24 +138,32 @@ export function MetricChecklist({
   value: string;
   onChange: (value: string) => void;
 }) {
-  const catalog = useMetricsCatalog();
-  const [search, setSearch] = useState('');
   const selected = idList(value);
-  const term = search.trim().toLowerCase();
-  const options = (catalog.data ?? [])
-    .filter(
-      (metric) => selected.includes(metric.id) || metric.display_name.toLowerCase().includes(term)
-    )
-    .map((metric) => ({ id: metric.id, name: metric.display_name }));
+  const label = useMetricLabel(selected);
+  const toggle = (id: string) =>
+    onChange(
+      joinIds(selected.includes(id) ? selected.filter((entry) => entry !== id) : [...selected, id])
+    );
   return (
-    <Checklist
-      legend="Metrics"
-      options={options}
-      value={value}
-      onChange={onChange}
-      search={search}
-      onSearch={setSearch}
-    />
+    <fieldset className="min-w-0">
+      <legend className="mb-1 text-sm font-medium">Metrics</legend>
+      <MetricPicker
+        ariaLabel="Find metrics"
+        label={undefined}
+        placeholder="Add metrics"
+        multiple
+        selectedIds={selected}
+        onSelect={(metric) => toggle(metric.id)}
+      />
+      <div className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+        {selected.map((id) => (
+          <label key={id} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked onChange={() => toggle(id)} />
+            <span className="truncate">{label(id)}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -158,20 +174,14 @@ export function MetricSelect({
   value: string;
   onChange: (value: string) => void;
 }) {
-  const catalog = useMetricsCatalog();
+  const label = useMetricLabel(value ? [value] : []);
   return (
-    <select
-      className={designSelectClass}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      <option value="">Select metric</option>
-      {(catalog.data ?? []).map((metric) => (
-        <option key={metric.id} value={metric.id}>
-          {metric.display_name}
-        </option>
-      ))}
-    </select>
+    <MetricPicker
+      label={value ? label(value) : undefined}
+      placeholder="Select metric"
+      selectedIds={value ? [value] : []}
+      onSelect={(metric) => onChange(metric.id)}
+    />
   );
 }
 

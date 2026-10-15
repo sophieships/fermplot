@@ -9,6 +9,10 @@ vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
+}));
+
 vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
@@ -78,14 +82,52 @@ const metricsResponse = {
   ],
 };
 
-// Radix builds its listbox on open, so the analyte options exist only while the trigger is expanded.
 async function openAnalytes(): Promise<void> {
   await userEvent.click(screen.getByLabelText('Analyte'));
-  await screen.findByRole('option', { name: 'Glucose' });
+  await screen.findByRole('option', { name: /^Glucose/ });
 }
 
 async function chooseAnalyte(name: string): Promise<void> {
-  await userEvent.click(await screen.findByRole('option', { name }));
+  await userEvent.click(await screen.findByRole('option', { name: new RegExp(`^${name}`) }));
+}
+
+function catalogueMetric(code: string, displayName: string, alternativeNames: string[] = []) {
+  return {
+    id: `metric-${code}`,
+    code,
+    display_name: displayName,
+    alternative_names: alternativeNames,
+    measurement_category: 'offline_assay',
+    default_unit_id: null,
+    is_timeseries: false,
+    is_active: true,
+    is_reviewed: true,
+    updated_at: '2026-06-01T00:00:00Z',
+  };
+}
+
+// 200 metrics sort before Optical Density, so it is the 201st and on no first page.
+const largeCatalogue = [
+  ...Array.from({ length: 200 }, (_, index) =>
+    catalogueMetric(`analyte_${index + 1}`, `Analyte ${String(index + 1).padStart(3, '0')}`)
+  ),
+  catalogueMetric('optical_density', 'Optical Density', ['OD600', 'OD 600']),
+];
+
+function serveLargeCatalogue(): void {
+  vi.mocked(metricsAPI.list).mockImplementation(async (params) => {
+    const needle = params?.search?.toLowerCase() ?? '';
+    const matches = largeCatalogue.filter((metric) =>
+      [metric.display_name, metric.code, ...metric.alternative_names].some((name) =>
+        name.toLowerCase().includes(needle)
+      )
+    );
+    const offset = params?.offset ?? 0;
+    return {
+      total: matches.length,
+      metrics: matches.slice(offset, offset + (params?.limit ?? 50)),
+    } as never;
+  });
 }
 
 async function fillRequiredFields() {
@@ -121,16 +163,77 @@ describe('AssayEntryForm', () => {
     } as never);
   });
 
-  it('offers every active metric, offline and time-series, sorted by name', async () => {
+  it('finds a metric past the first page by typing its name', async () => {
+    serveLargeCatalogue();
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
-    await openAnalytes();
+    await userEvent.click(screen.getByLabelText('Analyte'));
+    expect(await screen.findAllByRole('option')).toHaveLength(50);
+    expect(screen.queryByRole('option', { name: /^Optical Density/ })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Search metrics'), 'optical');
+    await chooseAnalyte('Optical Density');
 
-    expect(metricsAPI.list).toHaveBeenCalledWith({ limit: 200 });
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'Dissolved Oxygen',
-      'Glucose',
-    ]);
+    expect(screen.getByLabelText('Analyte')).toHaveTextContent('Optical Density');
+    expect(metricsAPI.list).not.toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 200 }),
+      expect.anything()
+    );
+  });
+
+  it('pages the settled search and announces the highlighted analyte', async () => {
+    serveLargeCatalogue();
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await userEvent.click(screen.getByLabelText('Analyte'));
+    expect(await screen.findAllByRole('option')).toHaveLength(50);
+    const search = screen.getByLabelText('Search metrics');
+    await userEvent.type(search, 'od6');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    expect(screen.queryByRole('navigation', { name: 'Metric pages' })).not.toBeInTheDocument();
+
+    await userEvent.clear(search);
+    await userEvent.type(search, 'analyte');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('option', { name: /^Analyte 051/ })).toBeInTheDocument();
+    expect(metricsAPI.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'analyte', offset: 50 }),
+      expect.anything()
+    );
+
+    search.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    const active = search.getAttribute('aria-activedescendant');
+    expect(active && document.getElementById(active)).toHaveAccessibleName(/^Analyte 052/);
+  });
+
+  it('finds a metric by an alternative name and posts its code', async () => {
+    serveLargeCatalogue();
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Sample code'), 'S-004');
+    await userEvent.type(screen.getByLabelText('Sample time (h)'), '12');
+    await userEvent.click(screen.getByLabelText('Analyte'));
+    await userEvent.type(screen.getByLabelText('Search metrics'), 'OD600');
+    await waitFor(() =>
+      expect(metricsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'OD600', offset: 0 }),
+        expect.anything()
+      )
+    );
+    await chooseAnalyte('Optical Density');
+    await userEvent.type(screen.getByLabelText('Value'), '3.1');
+    await chooseUnit('1');
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
+    expect(assayResultsAPI.create).toHaveBeenCalledWith(SAMPLE_ID, {
+      measurement_type_code: 'optical_density',
+      unit_symbol: '1',
+      value_numeric: 3.1,
+      quality: 'good',
+    });
   });
 
   it('posts a time-series metric code when one is chosen', async () => {
@@ -191,7 +294,7 @@ describe('AssayEntryForm', () => {
     await chooseUnit('1');
     expect(screen.getByLabelText('Unit')).toHaveTextContent('1');
 
-    await userEvent.click(screen.getByLabelText('Analyte'));
+    await openAnalytes();
     await chooseAnalyte('Dissolved Oxygen');
     await userEvent.type(screen.getByLabelText('Sample code'), 'S-003');
     await userEvent.type(screen.getByLabelText('Sample time (h)'), '6');
@@ -200,20 +303,6 @@ describe('AssayEntryForm', () => {
 
     expect(await screen.findByText('Select a unit.')).toBeInTheDocument();
     expect(assayResultsAPI.create).not.toHaveBeenCalled();
-  });
-
-  it('explains where to add a metric when none is active', async () => {
-    vi.mocked(metricsAPI.list).mockResolvedValue({
-      total: 1,
-      metrics: [metricsResponse.metrics[2]],
-    } as never);
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
-
-    expect(
-      await screen.findByText(
-        'No active metrics. Add one on the Metrics page.'
-      )
-    ).toBeInTheDocument();
   });
 
   it('creates a sample then posts the assay result and refreshes', async () => {

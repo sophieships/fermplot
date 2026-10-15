@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CurationPanel } from '../components/curation-panel';
@@ -397,8 +397,8 @@ describe('MappingReviewPanel', () => {
     render(<MappingReviewPanel runId={runId} />);
 
     await waitFor(() => expect(screen.getByText('Needs mapping')).toBeInTheDocument());
-    await user.click(screen.getByRole('combobox', { name: 'Metric for OD 600 (AU)' }));
-    await user.click(await screen.findByRole('option', { name: 'Glucose' }));
+    await user.click(screen.getByRole('button', { name: 'Metric for OD 600 (AU)' }));
+    await user.click(await screen.findByRole('option', { name: /^Glucose/ }));
 
     expect(metricMappingsAPI.update).toHaveBeenCalledWith(unresolved.id, {
       measurement_type_code: 'glucose',
@@ -407,13 +407,87 @@ describe('MappingReviewPanel', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Confirm it, then reprocess the source');
   });
 
-  it('says the catalog is empty rather than offering an empty picker', async () => {
+  it('says the catalogue is empty when the server has no metric to offer', async () => {
+    const user = userEvent.setup();
     vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 } as never);
 
     render(<MappingReviewPanel runId={runId} />);
 
-    expect(await screen.findByText(/The metric catalog is empty/)).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Metric for OD 600 (AU)' })).toBeDisabled();
+    await user.click(await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' }));
+    expect(await screen.findByText('No metrics in the catalogue.')).toBeInTheDocument();
+  });
+
+  it('pages a run with 101 mappings and confirms the one on page 2', async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      ...mapping,
+      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
+      original_column: `Column ${index + 1}`,
+    }));
+    vi.mocked(metricMappingsAPI.listForRun).mockImplementation(async (_runId, params) => {
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? 100;
+      return {
+        mappings: rows.slice(offset, offset + limit),
+        total: rows.length,
+        limit,
+        offset,
+        has_more: offset + limit < rows.length,
+      } as never;
+    });
+    vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
+      ...rows[100],
+      is_confirmed: true,
+    } as never);
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    expect(await screen.findByText('Column 101')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(rows[100].id);
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+  });
+
+  it('keeps the page last asked for when an earlier page answers late', async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      ...mapping,
+      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
+      original_column: `Column ${index + 1}`,
+    }));
+    const page = (offset: number) =>
+      ({
+        mappings: rows.slice(offset, offset + 100),
+        total: 101,
+        limit: 100,
+        offset,
+        has_more: offset === 0,
+      }) as never;
+    let answerPageTwo: (value: never) => void = () => undefined;
+    vi.mocked(metricMappingsAPI.listForRun).mockImplementation((_runId, params) =>
+      params?.offset === 100
+        ? new Promise((resolve) => {
+            answerPageTwo = resolve;
+          })
+        : Promise.resolve(page(0))
+    );
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    await user.click(screen.getByRole('button', { name: /Previous/ }));
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    await act(async () => answerPageTwo(page(100)));
+
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(screen.getByText('Column 1')).toBeInTheDocument();
+    expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
   });
 
   it('shows persisted unit resolution and original symbols without guessing dimensionlessness', async () => {

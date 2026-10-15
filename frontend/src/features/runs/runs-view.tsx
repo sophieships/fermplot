@@ -29,7 +29,6 @@ import { AddColumnPicker } from './components/add-column-picker';
 import { useDockedSelectionBar } from './hooks/use-docked-selection-bar';
 import { useExperimentNames } from './hooks/use-experiment-names';
 import { useFontGeneration } from './hooks/use-font-generation';
-import { useMetricsCatalog } from './hooks/use-metrics-catalog';
 import { useRunsSummary } from './hooks/use-runs-summary';
 import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
@@ -421,20 +420,7 @@ function RunsViewContent() {
     selectionCount > 0
   );
 
-  const catalog = useMetricsCatalog();
   const unitSymbols = useUnitSymbols();
-  const pickerMetrics = useMemo(
-    () =>
-      (catalog.data ?? [])
-        .filter((metric) => metric.is_active)
-        .map((metric) => ({
-          code: metric.code,
-          name: metric.display_name,
-          unit: metric.default_unit_id ? (unitSymbols.get(metric.default_unit_id) ?? null) : null,
-          category: metric.measurement_category ?? null,
-        })),
-    [catalog.data, unitSymbols]
-  );
 
   // Stable: the table memoises its column model on it.
   const compareOneRun = useCallback((run: RunView) => openCompare([run.id]), [openCompare]);
@@ -578,7 +564,7 @@ function RunsViewContent() {
               showExport={selectionCount === 0}
               addColumn={
                 <AddColumnPicker
-                  metrics={pickerMetrics}
+                  unitSymbols={unitSymbols}
                   columns={metricColumns}
                   onToggle={toggleMetricColumn}
                 />

@@ -7,6 +7,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import ValidationError
+from sqlalchemy import case, cast, exists, func, literal, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -233,6 +235,26 @@ def _build_metric_response(db: Session, metric: MeasurementType) -> MetricRespon
     return response
 
 
+def _alternative_name_matches(pattern: str):
+    """Match a metric whose alternative names include the escaped ILIKE pattern."""
+    names = MeasurementType.alternative_names
+    alternative_names = (
+        func.jsonb_array_elements_text(
+            case(
+                (func.jsonb_typeof(names) == "array", names),
+                else_=cast(literal("[]"), JSONB),
+            )
+        )
+        .table_valued("value")
+        .alias("alternative_name")
+    )
+    return exists(
+        select(1)
+        .select_from(alternative_names)
+        .where(alternative_names.c.value.ilike(pattern, escape="\\"))
+    )
+
+
 @router.get(
     "/metrics",
     response_model=MetricListResponse,
@@ -268,14 +290,19 @@ def list_metrics(
             (MeasurementType.name.ilike(search_pattern, escape="\\"))
             | (MeasurementType.code.ilike(search_pattern, escape="\\"))
             | (MeasurementType.description.ilike(search_pattern, escape="\\"))
+            | _alternative_name_matches(search_pattern)
         )
 
     total = query.count()
-    items = query.order_by(MeasurementType.name).offset(offset).limit(limit).all()
+    items = (
+        query.order_by(MeasurementType.name, MeasurementType.id).offset(offset).limit(limit).all()
+    )
 
     return MetricListResponse(
         metrics=[MetricListItem.model_validate(item) for item in items],
         total=total,
+        limit=limit,
+        offset=offset,
     )
 
 

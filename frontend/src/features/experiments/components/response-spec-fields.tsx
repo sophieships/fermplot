@@ -1,7 +1,10 @@
 'use client';
 
+import { MetricPicker } from '@/components/metric-picker';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import {
   type EventSelection,
@@ -22,8 +25,6 @@ import {
   rateChoiceMatches,
 } from '../lib/response-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
-import { ResponseMetricPicker } from './response-metric-picker';
-import { useSelectedResponseMetrics } from '../hooks/use-response-metrics';
 
 const WINDOW_LABELS: Record<WindowKind, string> = {
   all: 'Every observation',
@@ -51,18 +52,21 @@ export function ResponseSpecFields({
 }) {
   const set = <K extends keyof SpecDraft>(field: K, value: SpecDraft[K]) =>
     onChange({ ...draft, [field]: value });
-  const selectedMetric = useSelectedResponseMetrics(draft.metricId ? [draft.metricId] : []);
-  const metric =
-    selectedMetric.data.find((row) => row.id === draft.metricId) ??
-    metrics.find((row) => row.id === draft.metricId);
+  const selectedMetric = useSelectedMetrics(draft.metricId ? [draft.metricId] : []);
+  const chosenMetric = selectedMetric.data.find((row) => row.id === draft.metricId);
+  const metric = chosenMetric ?? metrics.find((row) => row.id === draft.metricId);
   const defaultUnitType = metric?.default_unit_id
     ? units.find((unit) => unit.id === metric.default_unit_id)?.unit_type
     : undefined;
   const compatibleUnits = defaultUnitType
     ? units.filter((unit) => unit.unit_type === defaultUnitType)
     : units;
-  const rateChoices =
-    selectedMetric.data.find((row) => row.id === draft.metricId)?.rate_choices ?? [];
+  const metricLabel = !draft.metricId
+    ? undefined
+    : chosenMetric
+      ? `${chosenMetric.display_name} (${chosenMetric.code})${chosenMetric.is_active ? '' : ' · Inactive'}`
+      : `${selectedMetric.loading ? 'Loading selected metric' : 'Selected metric unavailable'} · ${draft.metricId}`;
+  const rateChoices = chosenMetric?.rate_choices ?? [];
   const isRate = draft.method === 'rate:v1';
   const approvedRate = rateChoices.some((choice) => rateChoiceMatches(draft, choice));
   const basisKey = (choice: (typeof rateChoices)[number]) =>
@@ -149,18 +153,36 @@ export function ResponseSpecFields({
             ))}
           </select>
         </div>
-        <ResponseMetricPicker
-          id={`${id}-metric`}
-          value={draft.metricId}
-          disabled={disabled}
-          onChange={(value) =>
-            onChange({
-              ...draft,
-              metricId: value,
-              ...(isRate ? { inputBasisChoice: '', outputChoice: '' } : {}),
-            })
-          }
-        />
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-metric`}>Metric</Label>
+          <MetricPicker
+            id={`${id}-metric`}
+            label={metricLabel}
+            placeholder="Choose a metric"
+            disabled={disabled}
+            selectedIds={draft.metricId ? [draft.metricId] : []}
+            onSelect={(row) =>
+              onChange({
+                ...draft,
+                metricId: row.id,
+                ...(isRate ? { inputBasisChoice: '', outputChoice: '' } : {}),
+              })
+            }
+          />
+          {selectedMetric.error && (
+            <p role="alert" className="text-xs">
+              Could not load metric labels.{' '}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void selectedMetric.refetch()}
+              >
+                Retry metrics
+              </Button>
+            </p>
+          )}
+        </div>
         {draft.sourceKind === 'assay_results' && (
           <div>
             <Label htmlFor={`${id}-assay-method`}>Assay method (exact, optional)</Label>

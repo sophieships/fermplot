@@ -127,7 +127,7 @@ async function openEntryForm(): Promise<void> {
 
 async function chooseAnalyte(name: string): Promise<void> {
   await userEvent.click(screen.getByLabelText('Analyte'));
-  await userEvent.click(await screen.findByRole('option', { name }));
+  await userEvent.click(await screen.findByRole('option', { name: new RegExp(`^${name}`) }));
 }
 
 describe('AssaysTab', () => {

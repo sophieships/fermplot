@@ -24,12 +24,14 @@ const CATEGORY_ORDER: (MeasurementCategory | null)[] = [
   null,
 ];
 
-export interface MetricGroup {
+export interface MetricGroup<Metric extends PlottableMetric = PlottableMetric> {
   label: string;
-  metrics: PlottableMetric[];
+  metrics: Metric[];
 }
 
-export function groupMetricsByCategory(metrics: readonly PlottableMetric[]): MetricGroup[] {
+export function groupMetricsByCategory<Metric extends PlottableMetric>(
+  metrics: readonly Metric[]
+): MetricGroup<Metric>[] {
   return CATEGORY_ORDER.map((category) => ({
     label: category === null ? UNCATEGORISED_LABEL : METRIC_CATEGORY_LABEL[category],
     metrics: metrics.filter((metric) => (metric.category ?? null) === category),

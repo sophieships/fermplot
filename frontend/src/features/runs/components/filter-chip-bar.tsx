@@ -20,7 +20,7 @@ import {
 import { experimentIdLabel } from '../lib/run-utils';
 import type { RunStatus } from '@/lib/run-status';
 import type { RunsFilterState } from '../types';
-import { type PickerItem, PickerList } from './picker-list';
+import { type PickerItem, PickerList } from '@/components/picker-list';
 
 interface FilterChipBarProps {
   filters: RunsFilterState;

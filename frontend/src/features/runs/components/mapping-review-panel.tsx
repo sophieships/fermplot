@@ -1,19 +1,12 @@
 'use client';
 
 import { IconCircleCheck, IconRefresh } from '@tabler/icons-react';
-import { useCallback, useEffect, useState } from 'react';
-import { toast } from 'sonner';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MetricPicker } from '@/components/metric-picker';
+import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -24,18 +17,15 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
-import type { MetricListItem } from '@/lib/validation/metrics.schema';
 
 interface MappingReviewPanelProps {
   runId: string;
 }
 
-/** Metrics offered in the assignment control. The catalog is a few hundred entries. */
-const METRICS_PAGE_LIMIT = 200;
+const MAPPINGS_PAGE_SIZE = 100;
 
 function methodLabel(value: string): string {
   return value.replaceAll('_', ' ');
@@ -71,12 +61,10 @@ function UnitCell({ mapping }: { mapping: MetricMapping }): React.ReactElement {
 
 function MetricCell({
   mapping,
-  metrics,
   disabled,
   onAssign,
 }: {
   mapping: MetricMapping;
-  metrics: MetricListItem[];
   disabled: boolean;
   onAssign: (code: string) => void;
 }): React.ReactElement {
@@ -85,66 +73,48 @@ function MetricCell({
       {mapping.current_metric && (
         <div className="text-xs text-muted-foreground">{mapping.current_metric.code}</div>
       )}
-      <Select
-        value={mapping.current_metric?.code ?? ''}
-        onValueChange={onAssign}
-        disabled={disabled || metrics.length === 0}
-      >
-        <SelectTrigger
-          className="w-full min-w-[12rem]"
-          aria-label={`Metric for ${mapping.original_column}`}
-        >
-          <SelectValue placeholder="Assign metric…" />
-        </SelectTrigger>
-        <SelectContent>
-          {metrics.map((metric) => (
-            <SelectItem key={metric.code} value={metric.code}>
-              {metric.display_name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <MetricPicker
+        className="min-w-[12rem]"
+        ariaLabel={`Metric for ${mapping.original_column}`}
+        label={mapping.current_metric?.display_name}
+        placeholder="Assign metric…"
+        disabled={disabled}
+        selectedIds={mapping.current_metric ? [mapping.current_metric.id] : []}
+        onSelect={(metric) => onAssign(metric.code)}
+      />
     </div>
   );
 }
 
 export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   const [mappings, setMappings] = useState<MetricMapping[]>([]);
-  const [metrics, setMetrics] = useState<MetricListItem[]>([]);
-  const [metricsLoaded, setMetricsLoaded] = useState(false);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const latestLoad = useRef(0);
+
   const load = useCallback(async () => {
+    const generation = ++latestLoad.current;
     try {
       setLoading(true);
       setError(null);
-      // The catalog failure is not fatal: the table is still shown without the picker's options.
-      const [response, catalog] = await Promise.all([
-        metricMappingsAPI.listForRun(runId, { limit: 200 }),
-        metricsAPI
-          .list({ limit: METRICS_PAGE_LIMIT })
-          .then((result) => result.metrics.filter((metric) => metric.is_active))
-          .catch((catalogError: unknown) => {
-            toast.error(`The metric list could not be read: ${getApiErrorMessage(catalogError)}`);
-            return null;
-          }),
-      ]);
+      const response = await metricMappingsAPI.listForRun(runId, {
+        limit: MAPPINGS_PAGE_SIZE,
+        offset,
+      });
+      if (generation !== latestLoad.current) return;
       setMappings(response.mappings);
-      if (catalog) {
-        setMetrics(
-          [...catalog].sort((left, right) => left.display_name.localeCompare(right.display_name))
-        );
-        setMetricsLoaded(true);
-      }
+      setTotal(response.total);
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      if (generation === latestLoad.current) setError(getApiErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (generation === latestLoad.current) setLoading(false);
     }
-  }, [runId]);
+  }, [runId, offset]);
 
   useEffect(() => {
     load();
@@ -170,8 +140,6 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
     []
   );
 
-  const emptyCatalog = metricsLoaded && metrics.length === 0;
-
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -184,17 +152,9 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
       <CardContent className="space-y-3">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
-        {emptyCatalog && (
-          <Alert variant="warning" className="px-3 py-2">
-            <AlertDescription className="block">
-              The metric catalog is empty — an administrator must seed it before columns can be
-              mapped.
-            </AlertDescription>
-          </Alert>
-        )}
         {loading ? (
           <Skeleton className="h-56 w-full" />
-        ) : mappings.length === 0 ? (
+        ) : mappings.length === 0 && offset === 0 ? (
           <div className="py-12 text-center text-sm text-muted-foreground">
             No metric mappings recorded for this run.
           </div>
@@ -218,7 +178,6 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                   <TableCell>
                     <MetricCell
                       mapping={mapping}
-                      metrics={metrics}
                       disabled={pendingId !== null}
                       onAssign={(code) =>
                         void applyToRow(
@@ -266,6 +225,13 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
             </TableBody>
           </Table>
         )}
+        <TablePagination
+          offset={offset}
+          limit={MAPPINGS_PAGE_SIZE}
+          total={total}
+          onOffsetChange={setOffset}
+          label="Mapping pages"
+        />
       </CardContent>
     </Card>
   );

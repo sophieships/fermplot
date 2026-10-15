@@ -219,6 +219,8 @@ class MetricListResponse(BaseModel):
 
     metrics: list[MetricListItem]
     total: int = Field(..., ge=0)
+    limit: int
+    offset: int
 
 
 class MetricResolveRequest(BaseModel):

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { isAccessRefusal } from '@/lib/api/errors';
-import { useSelectedResponseMetrics } from '../hooks/use-response-metrics';
+import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import type {
   ResponseBatch,
@@ -168,7 +168,7 @@ function ResponsesPanel({
   const activeQuery = useResponseDefinitions(experiment.id, 0, false, active);
   const catalog = useDesignCatalog(active);
   const [drafts, setDrafts] = useState<ResponseDraft[] | null>(null);
-  const metrics = useSelectedResponseMetrics(
+  const metrics = useSelectedMetrics(
     [...(query.data?.data.responses ?? []), ...(activeQuery.data?.data.responses ?? [])]
       .map((row) => row.active_spec.metric_id)
       .concat(drafts?.map((row) => row.spec.metricId) ?? []),
