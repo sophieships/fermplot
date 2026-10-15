@@ -269,7 +269,7 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
         client,
         api_key,
         "quality-tab-targets.csv",
-        "Time (h),Glucose (g/L),Mystery (furlongs)\n0,13.0,1\n2,15.0,2\n",
+        "Time (h),Glucose (g/L),pH (furlongs)\n0,13.0,1\n2,15.0,2\n",
         run_id,
     )
 
@@ -284,7 +284,7 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
         (0.0, 13.0),
         (2.0, 15.0),
     ]
-    uncurated = [row for row in rows if row["variable_display_name"] == "Mystery (furlongs)"]
+    uncurated = [row for row in rows if row["variable_display_name"] == "pH (furlongs)"]
     assert [row["measurement_id"] for row in uncurated] == [None, None]
 
     suspect = client.post(
