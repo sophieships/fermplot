@@ -249,6 +249,9 @@ export function CohortPanelGrid({
                     }
                     plotLabel={`${panel.name}: ${panel.series.length} independent series in ${countLabel(runCount, 'run')} against ${panel.coordinateLabel}`}
                     footnote={footnote}
+                    cursorHours={
+                      hovered?.coordinateKey === panel.coordinateKey ? cursorHours : null
+                    }
                     onCursorChange={setCursorHours}
                     onExportPng={() => onExportPanel(panel.code, scales[index])}
                     onExportCsv={() => onExportCsv(panel.code)}

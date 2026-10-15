@@ -1,29 +1,34 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type ChartEvents = Record<string, (event?: unknown) => void>;
-
-const chartEvents = vi.hoisted(() => ({ latest: null as ChartEvents | null }));
 // The live instance: its zoom as ECharts reports it, and the actions the panel dispatches.
 const instance = vi.hoisted(() => ({
   zoom: { start: 0, end: 100 },
   dispatched: [] as unknown[],
+  events: {} as Record<string, (event: unknown) => void>,
 }));
 
-// Mocked: happy-dom cannot paint a canvas, and these tests read the panel chrome and play
-// the instance's events by hand.
+// Mocked: happy-dom cannot paint a canvas, and these tests read the panel chrome and the
+// actions the panel dispatches.
 vi.mock('echarts-for-react/lib/core', async () => {
   const { forwardRef, useImperativeHandle } = await import('react');
   return {
-    default: forwardRef(function Chart({ onEvents }: { onEvents: ChartEvents }, ref) {
-      chartEvents.latest = onEvents;
+    default: forwardRef(function Chart(
+      { onEvents }: { onEvents: Record<string, (event: unknown) => void> },
+      ref
+    ) {
+      instance.events = onEvents;
       useImperativeHandle(ref, () => ({
         getEchartsInstance: () => ({
           isDisposed: () => false,
           getOption: () => ({ dataZoom: [instance.zoom] }),
           setOption: () => undefined,
           dispatchAction: (action: unknown) => instance.dispatched.push(action),
+          // 10 px an hour across a 120 px grid from the 54 px y gutter (182 px plot, below).
+          containPixel: (_finder: unknown, [x]: number[]) => x >= 54 && x <= 174,
+          convertFromPixel: (_finder: unknown, x: number) => (x - 54) / 10,
+          convertToPixel: (_finder: unknown, hours: number) => hours * 10 + 54,
         }),
       }));
       return <div data-testid="metric-panel-chart" />;
@@ -58,8 +63,18 @@ function chart(
 
 function renderPanel(props: Partial<MetricPanelProps> = {}) {
   return render(
-    <MetricPanel chart={chart()} groupId="panels" footnote="showing 2 points" {...props} />
+    <MetricPanel
+      chart={chart()}
+      groupId="panels"
+      footnote="showing 2 points"
+      cursorHours={null}
+      {...props}
+    />
   );
+}
+
+function zoomActions() {
+  return instance.dispatched.filter((action) => (action as { type: string }).type === 'dataZoom');
 }
 
 async function openMenu() {
@@ -117,10 +132,15 @@ describe('MetricPanel y axis scale (#803)', () => {
     const { rerender } = renderPanel();
 
     rerender(
-      <MetricPanel chart={chart({ yScale: 'log' })} groupId="panels" footnote="showing 2 points" />
+      <MetricPanel
+        chart={chart({ yScale: 'log' })}
+        groupId="panels"
+        footnote="showing 2 points"
+        cursorHours={null}
+      />
     );
 
-    expect(instance.dispatched).toEqual([{ type: 'dataZoom', start: 25, end: 75 }]);
+    expect(zoomActions()).toEqual([{ type: 'dataZoom', start: 25, end: 75 }]);
   });
 
   it('starts unzoomed when the x domain changes (#895)', () => {
@@ -129,10 +149,15 @@ describe('MetricPanel y axis scale (#803)', () => {
     const { rerender } = renderPanel();
 
     rerender(
-      <MetricPanel chart={chart({ xDomain: [0, 24] })} groupId="panels" footnote="showing 2 points" />
+      <MetricPanel
+        chart={chart({ xDomain: [0, 24] })}
+        groupId="panels"
+        footnote="showing 2 points"
+        cursorHours={null}
+      />
     );
 
-    expect(instance.dispatched).toEqual([]);
+    expect(zoomActions()).toEqual([]);
   });
 
   it('tags the header while the axis is logarithmic', () => {
@@ -144,6 +169,7 @@ describe('MetricPanel y axis scale (#803)', () => {
         chart={chart({ yScale: 'log' })}
         groupId="panels"
         footnote="showing 2 points"
+        cursorHours={null}
       />
     );
     expect(screen.getByTitle('Logarithmic y axis, base 10')).toHaveTextContent('log');
@@ -182,35 +208,81 @@ describe('MetricPanel y axis scale (#803)', () => {
   });
 });
 
-describe('MetricPanel shared cursor (#587)', () => {
-  function emit(name: string, event?: unknown) {
-    chartEvents.latest?.[name]?.(event);
+describe('MetricPanel shared cursor (#587, #1267)', () => {
+  function plot() {
+    return screen.getByRole('img', { name: 'OD600 against elapsed hours' });
   }
 
-  const atSixHours = { axesInfo: [{ axisDim: 'x', value: 6 }] };
+  let plotBox: ReturnType<typeof vi.spyOn>;
 
-  it('leaves the cursor alone while the pointer is over another panel', () => {
-    const onCursorChange = vi.fn();
-    renderPanel({ onCursorChange });
-
-    emit('updateAxisPointer', atSixHours);
-    emit('updateAxisPointer', { axesInfo: [] });
-    emit('globalout');
-
-    expect(onCursorChange).not.toHaveBeenCalled();
+  beforeEach(() => {
+    plotBox = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 182, height: 200 })
+    );
   });
 
-  it('moves the cursor while the pointer is over this panel and clears it on leaving', () => {
+  afterEach(() => {
+    plotBox.mockRestore();
+  });
+
+  it('reports the plotted time nearest the pointer and clears it on leaving', () => {
     const onCursorChange = vi.fn();
     renderPanel({ onCursorChange });
-    const plot = screen.getByRole('img', { name: 'OD600 against elapsed hours' });
 
-    fireEvent.pointerEnter(plot);
-    emit('updateAxisPointer', atSixHours);
-    fireEvent.pointerLeave(plot);
-    emit('globalout');
-    emit('updateAxisPointer', atSixHours);
+    fireEvent.pointerMove(plot(), { clientX: 74, clientY: 40 });
+    fireEvent.pointerMove(plot(), { clientX: 30, clientY: 40 });
+    fireEvent.pointerMove(plot(), { clientX: 164, clientY: 40 });
+    fireEvent.pointerLeave(plot());
 
-    expect(onCursorChange.mock.calls).toEqual([[6], [null]]);
+    expect(onCursorChange.mock.calls).toEqual([[0], [null], [12], [null]]);
+  });
+
+  it('snaps only to readings inside the zoomed window', () => {
+    const onCursorChange = vi.fn();
+    renderPanel({
+      onCursorChange,
+      chart: chart({
+        points: [
+          [-10, 0.2],
+          [7, 0.9],
+        ],
+      }),
+    });
+
+    fireEvent.pointerMove(plot(), { clientX: 56, clientY: 40 });
+
+    expect(onCursorChange.mock.calls).toEqual([[7]]);
+  });
+
+  it('clears the cursor when the window zooms under it', () => {
+    const onCursorChange = vi.fn();
+    renderPanel({ onCursorChange });
+
+    fireEvent.pointerMove(plot(), { clientX: 164, clientY: 40 });
+    act(() => instance.events.datazoom({ start: 25, end: 75 }));
+
+    expect(onCursorChange.mock.calls).toEqual([[12], [null]]);
+  });
+
+  it('draws the group’s cursor time, whichever panel the pointer is over', () => {
+    instance.dispatched = [];
+    const { rerender } = renderPanel({ cursorHours: 24 });
+
+    expect(instance.dispatched.at(-1)).toMatchObject({
+      type: 'updateAxisPointer',
+      x: 294,
+      axesInfo: [{ axisDim: 'x', axisIndex: 0, value: 24 }],
+    });
+
+    rerender(
+      <MetricPanel
+        chart={chart()}
+        groupId="panels"
+        footnote="showing 2 points"
+        cursorHours={null}
+      />
+    );
+
+    expect(instance.dispatched.at(-1)).toEqual({ type: 'updateAxisPointer', currTrigger: 'leave' });
   });
 });

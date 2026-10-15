@@ -9,7 +9,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="metric-panel-chart" />,
 }));
 
-import '../metric-panel';
+import { showPanelCursor } from '../metric-panel';
 import { formatElapsedHours } from '@/lib/format-measurement';
 import {
   estimatedTextLengthPx,
@@ -21,6 +21,7 @@ import {
   buildMetricPanelOption,
   type MetricPanelInput,
   metricPanelLogOmissions,
+  nearestPlottedHours,
   PANEL_CHART_HEIGHT_PX,
   PANEL_WIDTH,
   PANEL_X_AXIS_BAND_PX,
@@ -459,6 +460,45 @@ describe('buildMetricPanelOption', () => {
     expect(pointer.label.color).toBe(TEST_CHART_THEME.primaryForeground);
   });
 
+  it('draws one cursor time on every linked panel, whatever each panel sampled (#1267)', () => {
+    const charts = [
+      input({
+        points: [
+          [0, 7],
+          [23, 6.9],
+          [48, 6.8],
+        ],
+      }),
+      input({ points: [], assayPoints: [{ hours: 12, value: 0.1, quality: 'good' }] }),
+      input({ points: [], assayPoints: [{ hours: 36, value: 0.4, quality: 'good' }] }),
+    ].map((panelInput) => {
+      const chart = echarts.init(document.createElement('div'), undefined, {
+        renderer: 'svg',
+        width: PANEL_WIDTH,
+        height: PANEL_CHART_HEIGHT_PX,
+      });
+      chart.setOption(buildMetricPanelOption(panelInput));
+      chart.group = 'linked-1267';
+      return chart;
+    });
+    echarts.connect('linked-1267');
+    const pointer = (chart: echarts.ECharts) =>
+      (chart.getOption().xAxis as { axisPointer: { value?: number; status?: string } }[])[0]
+        .axisPointer;
+    try {
+      for (const chart of charts) showPanelCursor(chart, 24);
+      expect(charts.map((chart) => pointer(chart))).toEqual(
+        Array(3).fill(expect.objectContaining({ value: 24, status: 'show' }))
+      );
+
+      for (const chart of charts) showPanelCursor(chart, null);
+      expect(charts.map((chart) => pointer(chart).status)).toEqual(['hide', 'hide', 'hide']);
+    } finally {
+      echarts.disconnect('linked-1267');
+      for (const chart of charts) chart.dispose();
+    }
+  });
+
   it('puts the t = 0 label right of its rule and a label at the domain end left of its own', () => {
     const geometry = eventGeometry(
       renderSvg(
@@ -683,6 +723,41 @@ describe('zonedClockLabel', () => {
         timeZone: 'America/Los_Angeles',
       })
     ).toBe('Jan 2, 01:00 AM PST');
+  });
+});
+
+describe('nearestPlottedHours (#1267)', () => {
+  it('snaps to the nearest drawn reading or assay and skips gaps', () => {
+    const panel = input({
+      points: [
+        [0, 7],
+        [10, null],
+        [20, 6.9],
+      ],
+      assayPoints: [{ hours: 13, value: 6.95, quality: 'good' }],
+    });
+
+    expect([9, 11, 17, 40].map((hours) => nearestPlottedHours(panel, hours, [0, 48]))).toEqual([
+      13, 13, 20, 20,
+    ]);
+  });
+
+  it('ignores readings outside the visible window', () => {
+    const panel = input({
+      points: [
+        [0, 7],
+        [10, 6.9],
+        [20, 6.8],
+        [30, 6.7],
+      ],
+    });
+
+    expect(nearestPlottedHours(panel, 12.5, [12, 24])).toBe(20);
+    expect(nearestPlottedHours(panel, 25, [24, 26])).toBe(25);
+  });
+
+  it('keeps the pointer time on a panel that plots nothing', () => {
+    expect(nearestPlottedHours(input({ points: [] }), 7.25, [0, 48])).toBe(7.25);
   });
 });
 

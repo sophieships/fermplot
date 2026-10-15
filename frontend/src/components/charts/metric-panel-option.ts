@@ -21,6 +21,7 @@ import {
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import { niceExtent, numericExtent } from '@/lib/numeric-extent';
+import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import {
@@ -167,6 +168,24 @@ export function metricPanelSeriesInputs(
       flaggedPoints: input.flaggedPoints,
     },
   ];
+}
+
+/**
+ * The time of the panel's plotted observation nearest `hours` within the visible `window`;
+ * `hours` when the window holds none.
+ */
+export function nearestPlottedHours(
+  input: MetricPanelSeriesSource,
+  hours: number,
+  window: readonly [number, number]
+): number {
+  const times = metricPanelSeriesInputs(input)
+    .flatMap((entry) => [
+      ...entry.points.filter(([, value]) => value !== null).map(([at]) => at),
+      ...(entry.assayPoints ?? []).map((point) => point.hours),
+    ])
+    .filter((at) => at >= window[0] && at <= window[1]);
+  return nearestTemporalObservation(times, hours, 0, (at) => at).observationHours ?? hours;
 }
 
 /** What a log axis would leave out of this panel, and what it would still draw. */
@@ -503,10 +522,14 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       bottom: PANEL_X_AXIS_BAND_PX,
       containLabel: false,
     },
-    // No content: the grid renders its own hover card in React.
+    // No content: the grid renders its own hover card in React. No mouse trigger: a linked
+    // group re-dispatches the hovered panel's pointer to each panel by that panel's own
+    // series and data index, so each panel lands on its own data (#1267); `showPanelCursor`
+    // draws the shared time on every panel instead.
     tooltip: {
       trigger: 'axis',
       showContent: false,
+      triggerOn: 'none',
     },
     // Shift-scroll only: a plain wheel over the grid must scroll the page.
     dataZoom: [
@@ -547,7 +570,9 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       axisPointer: {
         show: true,
         type: 'line',
-        snap: true,
+        // The hovered panel snaps the shared time itself (`nearestPlottedHours`); snapping here
+        // would move every other panel to its own nearest point.
+        snap: false,
         lineStyle: { color: theme.primary, width: 1, type: 'solid' },
         label: {
           show: true,
