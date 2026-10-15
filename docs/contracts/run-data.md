@@ -799,11 +799,13 @@ run and workspace.
 
 ## Manual assay marker groups and series colours (2026-10-14)
 
-A run's manual assay entries for one analyte that agree on metric, version, unit, method,
-basis, catalogue fingerprint and coordinate frame are drawn as one marker group: one panel
-and one legend entry (`assayPlotKey` in `frontend/src/lib/series-identity.ts`). Each entry
-stays its own acquisition and series. Every point keeps its acquisition id, observation
-origin and sample name, and the hover card and overlay tooltip name the sample. The group
+A run's manual assay entries for one analyte that agree on metric, version, unit, basis,
+catalogue fingerprint and coordinate frame are drawn as one marker group: one panel and one
+legend entry (`assayPlotKey` in `frontend/src/lib/series-identity.ts`). Each entry records
+its own method, so entries measured by different methods share the group. Each entry stays
+its own acquisition and series. Every point keeps its acquisition id, observation origin,
+sample name and method, and the hover card and overlay tooltip name the sample and method.
+The group
 draws independent points only; nothing is reduced or joined across entries. Entries with
 no shared coordinate frame stay in separate groups.
 
