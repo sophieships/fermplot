@@ -9,7 +9,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="metric-panel-chart" />,
 }));
 
-import '../metric-panel';
+import { showPanelCursor } from '../metric-panel';
 import { formatElapsedHours } from '@/lib/format-measurement';
 import {
   estimatedTextLengthPx,
@@ -445,6 +445,45 @@ describe('buildMetricPanelOption', () => {
     expect(pointer.lineStyle.type).toBe('solid');
     expect(pointer.label.backgroundColor).toBe(TEST_CHART_THEME.primary);
     expect(pointer.label.color).toBe(TEST_CHART_THEME.primaryForeground);
+  });
+
+  it('draws one cursor time on every linked panel, whatever each panel sampled (#1267)', () => {
+    const charts = [
+      input({
+        points: [
+          [0, 7],
+          [23, 6.9],
+          [48, 6.8],
+        ],
+      }),
+      input({ points: [], assayPoints: [{ hours: 12, value: 0.1, quality: 'good' }] }),
+      input({ points: [], assayPoints: [{ hours: 36, value: 0.4, quality: 'good' }] }),
+    ].map((panelInput) => {
+      const chart = echarts.init(document.createElement('div'), undefined, {
+        renderer: 'svg',
+        width: PANEL_WIDTH,
+        height: PANEL_CHART_HEIGHT_PX,
+      });
+      chart.setOption(buildMetricPanelOption(panelInput));
+      chart.group = 'linked-1267';
+      return chart;
+    });
+    echarts.connect('linked-1267');
+    const pointer = (chart: echarts.ECharts) =>
+      (chart.getOption().xAxis as { axisPointer: { value?: number; status?: string } }[])[0]
+        .axisPointer;
+    try {
+      for (const chart of charts) showPanelCursor(chart, 24);
+      expect(charts.map((chart) => pointer(chart))).toEqual(
+        Array(3).fill(expect.objectContaining({ value: 24, status: 'show' }))
+      );
+
+      for (const chart of charts) showPanelCursor(chart, null);
+      expect(charts.map((chart) => pointer(chart).status)).toEqual(['hide', 'hide', 'hide']);
+    } finally {
+      echarts.disconnect('linked-1267');
+      for (const chart of charts) chart.dispose();
+    }
   });
 
   it('puts the t = 0 label right of its rule and a label at the domain end left of its own', () => {

@@ -499,10 +499,14 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       bottom: PANEL_X_AXIS_BAND_PX,
       containLabel: false,
     },
-    // No content: the grid renders its own hover card in React.
+    // No content: the grid renders its own hover card in React. No mouse trigger: a linked
+    // group re-dispatches the hovered panel's pointer to each panel by that panel's own
+    // series index, so every panel would land on its own data (#1267); `showPanelCursor`
+    // places every panel's cursor at the shared time instead.
     tooltip: {
       trigger: 'axis',
       showContent: false,
+      triggerOn: 'none',
     },
     // Shift-scroll only: a plain wheel over the grid must scroll the page.
     dataZoom: [
@@ -543,7 +547,8 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       axisPointer: {
         show: true,
         type: 'line',
-        snap: true,
+        // One time across the linked panels; the hover card names each row's nearest observation.
+        snap: false,
         lineStyle: { color: theme.primary, width: 1, type: 'solid' },
         label: {
           show: true,

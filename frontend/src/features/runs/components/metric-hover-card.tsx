@@ -111,6 +111,10 @@ export function MetricHoverCard({
   widthPx = HOVER_CARD_WIDTH_PX,
   ref,
 }: MetricHoverCardProps) {
+  const timeLabel = (at: number) =>
+    xMode === 'clock' && clockOriginMs !== null
+      ? clockLabel(at, clockOriginMs)
+      : formatElapsedHours(at);
   const flagged = rows.filter(
     (row): row is MetricHoverRow & { quality: Exclude<Quality, 'good'> } =>
       row.nearby && row.quality !== undefined && row.quality !== 'good'
@@ -152,63 +156,63 @@ export function MetricHoverCard({
           // Rendered, not a `title`: the card follows the cursor, so a native tooltip on it
           // never opens, and #637 asks for the reported value to be shown.
           const reportedLabel =
-            row.reported && reportedUnit !== unit
+            row.nearby && row.value !== null && row.reported && reportedUnit !== unit
               ? `reported ${formatMeasurementValue(row.reported.value)}${
                   reportedUnit ? ` ${reportedUnit}` : ''
                 }`
               : null;
           const quality = row.nearby && row.quality ? QUALITY_META[row.quality] : null;
           const observationTime =
-            row.observationHours === null
-              ? null
-              : xMode === 'clock' && clockOriginMs !== null
-                ? `@ ${clockLabel(row.observationHours, clockOriginMs)}`
-                : `@ ${row.observationHours.toFixed(1)} h`;
-          const differsFromCursor = row.observationHours !== null && row.observationHours !== hours;
-          const missingLabel = `no nearby observation · ${
-            observationTime === null ? 'no observations in series' : `nearest ${observationTime}`
-          }`;
+            row.observationHours === null ? null : `@ ${timeLabel(row.observationHours)}`;
+          const detail = row.nearby
+            ? [
+                row.value !== null && observationTime !== `@ ${timeLabel(hours)}`
+                  ? observationTime
+                  : null,
+                reportedLabel,
+              ]
+                .filter((part) => part !== null)
+                .join(' · ')
+            : `no nearby observation · ${
+                observationTime === null
+                  ? 'no observations in series'
+                  : `nearest ${observationTime}`
+              }`;
           return (
             <div key={row.code} className="contents">
               <span
                 aria-hidden="true"
-                className="h-[3px] w-3 self-center rounded-[2px]"
+                className="mt-[9px] h-[3px] w-3 self-start rounded-[2px]"
                 style={{ backgroundColor: slotColor(row.slot) }}
               />
+              {/* Wrapped, never truncated: rows that share a prefix differ only at the end. */}
+              <span className="min-w-0 py-[2px] leading-[17px] break-words">{row.name}</span>
               <span
-                className="flex h-[21px] min-w-0 items-center gap-1"
-                title={row.nearby ? undefined : `${row.name} · ${missingLabel}`}
-              >
-                {/* The name identifies the row, so the message yields the width. */}
-                <span className="min-w-[40%] truncate">{row.name}</span>
-                {!row.nearby && (
-                  <span className="truncate text-muted-foreground">· {missingLabel}</span>
-                )}
-              </span>
-              <span
-                className="h-[21px] self-center text-right font-mono text-[13px] leading-[21px] tabular-nums whitespace-nowrap"
+                className="h-[21px] text-right font-mono text-[13px] leading-[21px] tabular-nums whitespace-nowrap"
                 data-testid={`hover-row-value-${row.code}`}
               >
                 {row.nearby && formatMeasurementValue(row.value)}
-                {row.nearby && row.value !== null && (unit || differsFromCursor) && (
-                  <span className="text-xs text-muted-foreground">
-                    {unit ? ` ${unit}` : ''}
-                    {differsFromCursor ? ` ${observationTime}` : ''}
-                  </span>
-                )}
-                {row.nearby && row.value !== null && reportedLabel && (
-                  <span className="text-xs text-muted-foreground"> ({reportedLabel})</span>
+                {row.nearby && row.value !== null && unit && (
+                  <span className="text-xs text-muted-foreground"> {unit}</span>
                 )}
               </span>
               {quality ? (
                 <span
-                  className={`self-center text-center font-mono text-xs font-bold ${quality.textClass}`}
+                  className={`text-center font-mono text-xs leading-[21px] font-bold ${quality.textClass}`}
                 >
                   <span aria-hidden="true">{quality.glyph}</span>
                   <span className="sr-only">{quality.label}</span>
                 </span>
               ) : (
                 <span />
+              )}
+              {detail && (
+                <span
+                  className="col-start-2 col-end-5 -mt-[2px] pb-[2px] leading-[15px] text-muted-foreground"
+                  data-testid={`hover-row-detail-${row.code}`}
+                >
+                  {detail}
+                </span>
               )}
             </div>
           );

@@ -300,7 +300,7 @@ describe('MetricHoverCard', () => {
 
   // #894: a grid per row sized its value track from that row alone, and a name that would
   // not shrink pushed the value out of the card and over the name.
-  it('gives the values one column of their own and truncates a long name', () => {
+  it('gives the values one column of their own', () => {
     renderCard(
       [
         {
@@ -334,12 +334,9 @@ describe('MetricHoverCard', () => {
       expect(value.parentElement).toHaveClass('contents');
       expect(value.parentElement?.parentElement).toBe(rows);
     }
-    expect(screen.getByText('ECP101-SCL01-U08 continuous feed, replicate two')).toHaveClass(
-      'truncate'
-    );
   });
 
-  it('keeps the unit and appends the observation time in the value row', async () => {
+  it('keeps the unit with the value and puts the observation time on the line below', async () => {
     const user = userEvent.setup();
     renderGrid([
       panel('Titer', {
@@ -353,7 +350,8 @@ describe('MetricHoverCard', () => {
     fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
     await user.click(screen.getByTestId('metric-panel'));
 
-    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent('4.2 g/L @ 48.0 h');
+    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent(/^4\.2 g\/L$/);
+    expect(screen.getByTestId('hover-row-detail-titer')).toHaveTextContent(/^@ 48\.0 h$/);
   });
 
   it('resolves sibling decimated series at their own kept timestamps', async () => {
@@ -366,8 +364,10 @@ describe('MetricHoverCard', () => {
     fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
     await user.click(screen.getAllByTestId('metric-panel')[0]);
 
-    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent('4.2 g/L');
-    expect(screen.getByTestId('hover-row-value-acidity')).toHaveTextContent('6.9 g/L @ 56.0 h');
+    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent(/^4\.2 g\/L$/);
+    expect(screen.queryByTestId('hover-row-detail-titer')).not.toBeInTheDocument();
+    expect(screen.getByTestId('hover-row-value-acidity')).toHaveTextContent(/^6\.9 g\/L$/);
+    expect(screen.getByTestId('hover-row-detail-acidity')).toHaveTextContent(/^@ 56\.0 h$/);
   });
 
   it('names the curated point’s own quality, not the series’ first', async () => {

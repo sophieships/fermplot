@@ -53,6 +53,8 @@ export interface MetricPanelProps {
   chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
   groupId: string;
   footnote: React.ReactNode;
+  /** The linked group's cursor time, drawn on this panel whichever panel the pointer is over. */
+  cursorHours: number | null;
   onCursorChange?: (hours: number | null) => void;
   onZoomChange?: (window: ChartWindow | null) => void;
   onExportPng?: () => void;
@@ -80,8 +82,25 @@ interface SavedZoom {
   xDomain: readonly [number, number];
 }
 
-interface UpdateAxisPointerEvent {
-  axesInfo?: { axisDim: string; value: number }[];
+type CursorTarget = Pick<ECharts, 'convertToPixel' | 'dispatchAction'>;
+
+/** Draws the panel's cursor at `hours`, or hides it. */
+export function showPanelCursor(instance: CursorTarget, hours: number | null): void {
+  if (hours === null) {
+    instance.dispatchAction({ type: 'updateAxisPointer', currTrigger: 'leave' }, { silent: true });
+    return;
+  }
+  // `x` and `y` must name a point inside the grid or ECharts hides the pointer; the value
+  // itself comes from `axesInfo`. Silent, so the linked group does not re-dispatch it.
+  instance.dispatchAction(
+    {
+      type: 'updateAxisPointer',
+      x: instance.convertToPixel({ xAxisIndex: 0 }, hours),
+      y: PANEL_CHART_HEIGHT_PX / 2,
+      axesInfo: [{ axisDim: 'x', axisIndex: 0, value: hours }],
+    },
+    { silent: true }
+  );
 }
 
 /** One metric on one axis, in one card (#568). */
@@ -89,6 +108,7 @@ export function MetricPanel({
   chart,
   groupId,
   footnote,
+  cursorHours,
   onCursorChange,
   onZoomChange,
   onExportPng,
@@ -194,23 +214,33 @@ export function MetricPanel({
   zoomRef.current = onZoomChange;
   const domainRef = useRef(chart.xDomain);
   domainRef.current = chart.xDomain;
-  // Every panel in the connected group emits `updateAxisPointer`, and one with no curve
-  // emits it with no x value; only the panel under the pointer may move the shared
-  // cursor (#587). Leaving clears it from `pointerleave`, not ECharts' `globalout`, which
-  // arrives after `pointerleave` has already marked the panel as not hovered.
-  const hoveredRef = useRef(false);
   const events = useMemo(
     () => ({
-      updateAxisPointer: (event: UpdateAxisPointerEvent) => {
-        if (!hoveredRef.current) return;
-        const x = event.axesInfo?.find((axis) => axis.axisDim === 'x');
-        cursorRef.current?.(x ? Number(x.value) : null);
-      },
       datazoom: (event: DataZoomEvent) =>
         zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
     }),
     []
   );
+
+  const trackCursor = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const instance = chartRef.current?.getEchartsInstance();
+    if (!instance) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const point = [event.clientX - box.left, event.clientY - box.top];
+    cursorRef.current?.(
+      instance.containPixel({ gridIndex: 0 }, point)
+        ? Number(instance.convertFromPixel({ xAxisIndex: 0 }, point[0]))
+        : null
+    );
+  }, []);
+
+  // After the chart component applies a rebuilt option, which drops the pointer, and before
+  // the frame is painted.
+  useLayoutEffect(() => {
+    const instance = chartRef.current?.getEchartsInstance();
+    if (!instance || instance.isDisposed()) return;
+    showPanelCursor(instance, cursorHours);
+  }, [cursorHours, option]);
 
   return (
     <section
@@ -306,13 +336,8 @@ export function MetricPanel({
           role="img"
           aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}
           style={{ height: PANEL_CHART_HEIGHT_PX }}
-          onPointerEnter={() => {
-            hoveredRef.current = true;
-          }}
-          onPointerLeave={() => {
-            hoveredRef.current = false;
-            cursorRef.current?.(null);
-          }}
+          onPointerMove={trackCursor}
+          onPointerLeave={() => cursorRef.current?.(null)}
         >
           <ReactEChartsCore
             ref={chartRef}

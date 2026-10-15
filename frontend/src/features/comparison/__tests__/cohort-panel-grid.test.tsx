@@ -207,15 +207,13 @@ describe('CohortPanelGrid hover', () => {
     });
     await user.click(metricPanel);
 
-    const message = screen.getByText(/no nearby observation · nearest @ 54\.0 h/);
-    expect(message).toBeInTheDocument();
+    // #1267: the message is its own line, so the name beside it is never cut.
+    expect(screen.getByTestId('hover-row-detail-run-a')).toHaveTextContent(
+      /^no nearby observation · nearest @ 54\.0 h$/
+    );
+    expect(screen.getByText('run_a')).toHaveTextContent(/^run_a$/);
     expect(screen.getByTestId('hover-row-value-run-a')).toBeEmptyDOMElement();
     expect(screen.queryByText('Suspect')).not.toBeInTheDocument();
-    // The row identifies itself by name, so the message is what gives way.
-    expect(message).toHaveClass('truncate');
-    expect(screen.getByText('run_a')).toHaveClass('min-w-[40%]', 'truncate');
-    // #894: `shrink-0` kept the name at its full width and printed the value over it.
-    expect(screen.getByText('run_a')).not.toHaveClass('shrink-0');
   });
 
   it('keeps the card inside the hovered panel rather than over its neighbour', async () => {
