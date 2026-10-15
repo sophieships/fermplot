@@ -59,7 +59,12 @@ from app.services.assay_csv import (
     resolve_sample_metadata,
     summarize_assay_csv,
 )
-from app.services.acquisitions import ASSAY_CHANNEL, ensure_source_segment, source_cell_origin
+from app.services.acquisitions import (
+    ASSAY_CHANNEL,
+    ChannelTokenCollision,
+    ensure_source_segment,
+    source_cell_origin,
+)
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
     read_catalog_epoch,
@@ -135,6 +140,7 @@ class IngestionPipeline:
         self._db = db
         self._progress = progress
         self._parsed_catalogue_epoch: int | None = None
+        self._column_labels: dict[str, str] = {}
 
     def _publish_progress(self, job: IngestionJob) -> None:
         """Commit the attempt's step state outside the scientific transaction.
@@ -952,12 +958,19 @@ class IngestionPipeline:
         for rec in raw_records:
             channel = rec["column_name"]
             if channel not in segments:
-                segments[channel] = ensure_source_segment(
-                    self._db, data_source, channel_key=channel, channel_kind="parser_column",
-                    coordinate_frame=rec["coordinate_frame"],
-                    column_position=rec["column_position"],
-                    time_column_position=rec["time_column_position"],
-                )
+                try:
+                    segments[channel] = ensure_source_segment(
+                        self._db, data_source, channel_key=channel, channel_kind="parser_column",
+                        coordinate_frame=rec["coordinate_frame"],
+                        column_position=rec["column_position"],
+                        time_column_position=rec["time_column_position"],
+                        channel_descriptor=rec.get("channel_descriptor"),
+                    )
+                except ChannelTokenCollision as exc:
+                    self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
+                    raise CodedIngestionInputError(
+                        str(exc), code=exc.code, context=exc.context
+                    ) from exc
             segment = segments[channel]
             raw_batch.append(
                 MeasurementRaw(
@@ -1047,6 +1060,7 @@ class IngestionPipeline:
         unit_resolver = load_unit_resolver(self._db)
 
         column_names = sorted({r.column_name for r in raw_rows})
+        self._column_labels = {name: producer.column_label(name) for name in column_names}
         mapping_cache: dict[str, MetricMapping] = {}
 
         for col_name in column_names:
@@ -1105,7 +1119,7 @@ class IngestionPipeline:
                 unit_id = mt.default_unit_id
                 unit_state = UnitResolutionState.ABSENT_DEFAULT
 
-            resolve_result = resolver.resolve(col_name)
+            resolve_result = resolver.resolve(producer.column_label(col_name))
             confidence = resolve_result.confidence
 
             candidates_json = None
@@ -1503,7 +1517,11 @@ class IngestionPipeline:
                     quality=norm.quality,
                     measurement_metadata={
                         "variable_name": mt.code if mt else "",
-                        "variable_display_name": raw.column_name if raw else "",
+                        "variable_display_name": (
+                            self._column_labels.get(raw.column_name, raw.column_name)
+                            if raw
+                            else ""
+                        ),
                         "unit_symbol": unit_symbol,
                     },
                     normalized_measurement_id=norm.id,

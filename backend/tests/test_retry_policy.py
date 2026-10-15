@@ -23,9 +23,15 @@ _APP = Path(__file__).resolve().parents[1] / "app"
 
 # Every module that can put a code on `IngestionJob.error_detail`.
 _CODE_SOURCES = (
+    "core/ambr/catalog.py",
+    "core/ambr/history.py",
+    "core/ambr/options.py",
+    "core/ambr/package.py",
+    "core/ambr/producer.py",
     "core/csv_processor.py",
     "core/duplicate_timestamps.py",
     "core/strict_timestamp.py",
+    "services/acquisitions.py",
     "services/assay_csv.py",
     "services/curation/remap_handler.py",
     "services/curation_errors.py",

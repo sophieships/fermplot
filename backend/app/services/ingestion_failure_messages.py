@@ -17,6 +17,12 @@ GENERIC_FAILURE_MESSAGE = (
 
 SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
     {
+        "ambr_timezone_required": (
+            "The ambr250 station upload has no declared time zone."
+        ),
+        "channel_token_collision": (
+            "Two source channels share one channel token with different descriptions."
+        ),
         "assay_csv_encoding_invalid": "The assay file is not valid UTF-8 text.",
         "assay_csv_invalid": "The assay file could not be processed.",
         "assay_header_duplicate": "The assay file repeats a column heading.",

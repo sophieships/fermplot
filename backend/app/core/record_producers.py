@@ -80,6 +80,10 @@ class RecordProducer(Protocol):
         """Return the reported unit symbol for a record's ``column_name``."""
         ...
 
+    def column_label(self, column_name: str) -> str:
+        """Return the source's own name for a record's ``column_name``."""
+        ...
+
 
 def unsupported_interpretation_result(interpretation: SourceInterpretation) -> ParseResult:
     """Reject a stored parser profile this runtime cannot reproduce."""

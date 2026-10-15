@@ -441,6 +441,10 @@ class CSVProcessor:
         kinds = {group["kind"] for group in time_groups.values()}
         return "relative_frame" if kinds == {"hours"} else None
 
+    def column_label(self, column_name: str) -> str:
+        """Return the CSV header, which is already the column's own name."""
+        return column_name
+
     def extract_unit(self, column_name: str) -> Optional[str]:
         """Extract the unit symbol from the first parenthetical in a column header.
 
