@@ -368,7 +368,17 @@ describe('buildMetricPanelOption', () => {
     // as the suspect circle is separable only in the hover card and the table.
     expect(scatters[1].symbol).not.toBe(scatters[2].symbol);
     expect(scatters[1].itemStyle).toMatchObject({ color: 'transparent' });
-    expect(scatters[1].symbolSize).toBeGreaterThan(Number(scatters[0].symbolSize));
+  });
+
+  it('draws a good assay point at least 8 px across, so an assay-only panel reads at a glance', () => {
+    const option = buildMetricPanelOption(
+      input({ assayPoints: [{ hours: 6, value: 7, quality: 'good' }] })
+    );
+    const [scatter] = seriesOf(option).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+
+    expect(Number(scatter.symbolSize)).toBeGreaterThanOrEqual(8);
   });
 
   it('draws an invalidated point on its own symbol, in the slot colour', () => {
