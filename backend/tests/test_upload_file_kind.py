@@ -17,6 +17,7 @@ def _infer(api_client, principal_factory, content: bytes):
         (b"Time (h),pH,DO (%)\n0,7.0,40\n", "timeseries"),
         (b"\xef\xbb\xbfTimestamp,Temperature (C)\n2026-01-01T00:00:00Z,37\n", "timeseries"),
         (b"Time (h),pH,Time (h),OD600\n0,7.0,0,0.1\n", "timeseries"),
+        (b"\n\nTime (h),pH\n0,7\n", "timeseries"),
         (
             b"sample_code,sample_time_hours,analyte,value,unit\nS-1,4,glucose,12.5,g/L\n",
             "assay",
@@ -41,6 +42,8 @@ def test_a_header_that_fits_one_parser_names_that_kind(
         b"Time (h),sample_code,sample_time_hours,analyte,value,unit\n",
         b"",
         b"\xff\xfe\x00\x01binary",
+        b"\nsample_code,sample_time_hours,analyte,value,unit\nS-1,4,glucose,12.5,g/L\n",
+        b"sample_code,sample_time_hours,analyte,value,unit",
     ],
 )
 def test_a_header_that_fits_both_parsers_or_neither_leaves_the_choice_open(
@@ -59,3 +62,13 @@ def test_only_the_start_of_the_file_is_read(api_client, principal_factory):
     response = _infer(api_client, principal_factory, header + body)
 
     assert response.json() == {"file_kind": "assay"}
+
+
+def test_a_header_cut_off_by_the_sample_limit_leaves_the_choice_open(
+    api_client, principal_factory
+):
+    header = b"x" * 65_527 + b",Time (h)_note,sample_code,sample_time_hours,analyte,value,unit\n"
+
+    response = _infer(api_client, principal_factory, header + b"S-1,4,glucose,12.5,g/L\n")
+
+    assert response.json() == {"file_kind": None}

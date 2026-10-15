@@ -198,6 +198,21 @@ describe('FileUpload durable ingestion progress', () => {
     expect(formData.get('file_kind')).toBe('assay');
   });
 
+  it('keeps a kind chosen while the header is still being read', async () => {
+    let answer: (value: { file_kind: 'timeseries' }) => void = () => {};
+    inferFileKind.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    selectFile();
+    await act(async () => {});
+
+    const kind = screen.getByRole('combobox', { name: 'Read file as' });
+    expect(kind).toHaveDisplayValue('Reading the header…');
+    fireEvent.change(kind, { target: { value: 'assay' } });
+    await act(async () => answer({ file_kind: 'timeseries' }));
+
+    expect(kind).toHaveDisplayValue('Sample and assay results');
+  });
+
   it('leaves the kind unchosen when the header cannot be checked', async () => {
     inferFileKind.mockRejectedValue(new APIError(500, 'Internal Server Error', {}));
     renderUpload(<FileUpload scopeKey="user:workspace" />);

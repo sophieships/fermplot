@@ -11,12 +11,27 @@ from app.services.assay_csv import header_has_assay_columns
 from app.services.csv_reader import CsvStructureError, normalize_headers
 
 
-def _first_row(text: str) -> list[str] | None:
-    """Return the first CSV record of ``text``, or None when it has none or is not CSV."""
+def _header_rows(text: str) -> tuple[list[str] | None, list[str] | None]:
+    """Return the first record and the first non-blank record, each only when it is complete.
+
+    The assay reader takes the first record as its header; pandas, which reads time series,
+    skips blank lines first. A record that runs to the end of a truncated sample is dropped,
+    because its last cell may be cut short.
+    """
+    buffer = io.StringIO(text, newline="")
+    reader = csv.reader(buffer)
+    first: list[str] | None = None
     try:
-        return next(csv.reader(io.StringIO(text, newline="")), None)
+        for row in reader:
+            if text[buffer.tell() - 1] not in "\r\n":
+                return first, None
+            if first is None:
+                first = row
+            if any(cell.strip() for cell in row):
+                return first, row
     except csv.Error:
-        return None
+        return first, None
+    return first, None
 
 
 def _is_assay_header(row: list[str]) -> bool:
@@ -33,13 +48,11 @@ def infer_file_kind(text: str) -> SourceKind | None:
 
     A header that fits both parsers, or neither, identifies no kind: the person chooses.
     """
-    row = _first_row(text)
-    if not row:
-        return None
-    is_timeseries = any(
-        TIME_HOURS_HEADER.search(cell) or TIMESTAMP_HEADER.search(cell) for cell in row
+    first, header = _header_rows(text)
+    is_timeseries = header is not None and any(
+        TIME_HOURS_HEADER.search(cell) or TIMESTAMP_HEADER.search(cell) for cell in header
     )
-    is_assay = _is_assay_header(row)
+    is_assay = first is not None and _is_assay_header(first)
     if is_timeseries == is_assay:
         return None
     return "timeseries" if is_timeseries else "assay"
