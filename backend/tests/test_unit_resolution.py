@@ -110,6 +110,22 @@ class TestDimensionalCompatibility:
         assert identity == "mg/L[1/1000,0]>g/L|g/L"
 
 
+class TestAcceptedSymbols:
+    def test_a_canonical_unit_accepts_only_its_dimension(self, catalog):
+        resolver = UnitResolver(catalog.values())
+        metric = MeasurementType(
+            id=uuid4(), code="glucose", name="Glucose", default_unit_id=catalog["mg/L"].id
+        )
+
+        assert resolver.accepted_symbols(metric) == ["g/L", "mg/L", f"{GREEK_MU}g/L"]
+
+    def test_without_a_canonical_unit_every_catalog_symbol_is_accepted(self, catalog):
+        resolver = UnitResolver(catalog.values(), aliases=[("grams/L", catalog["g/L"])])
+        metric = MeasurementType(id=uuid4(), code="od_600", name="OD")
+
+        assert resolver.accepted_symbols(metric) == ["RPM", "g/L", "mg/L", f"{GREEK_MU}g/L"]
+
+
 class TestAssayCanonicalValue:
     def test_converts_exactly_to_the_analytes_canonical_unit(self, catalog):
         metric = MeasurementType(id=uuid4(), code="glucose", name="Glucose")

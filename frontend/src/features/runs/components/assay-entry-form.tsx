@@ -21,9 +21,11 @@ import {
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
+import { useUnitCatalogue } from '../hooks/use-unit-symbols';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
 const METRICS_PAGE_LIMIT = 200;
@@ -44,7 +46,8 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
   const [sampleCode, setSampleCode] = useState('');
   const [sampleTime, setSampleTime] = useState('');
   const [analyteCode, setAnalyteCode] = useState('');
-  const [unitSymbol, setUnitSymbol] = useState('');
+  // null follows the chosen analyte's canonical unit; a string is the scientist's own pick.
+  const [chosenUnitSymbol, setChosenUnitSymbol] = useState<string | null>(null);
   const [value, setValue] = useState('');
   const [method, setMethod] = useState('');
   const [preparation, setPreparation] = useState('');
@@ -71,6 +74,19 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
   useEffect(() => {
     void loadAnalytes();
   }, [loadAnalytes]);
+
+  const { symbols: unitSymbols, error: unitsError, refetch: retryUnits } = useUnitCatalogue();
+  const unitOptions = [...unitSymbols.values()].sort((a, b) => a.localeCompare(b));
+  const analyte = analytes?.find((entry) => entry.code === analyteCode);
+  const canonicalUnitSymbol = analyte?.default_unit_id
+    ? unitSymbols.get(analyte.default_unit_id)
+    : undefined;
+  const unitSymbol = chosenUnitSymbol ?? canonicalUnitSymbol ?? '';
+
+  function chooseAnalyte(code: string) {
+    setAnalyteCode(code);
+    setChosenUnitSymbol(null);
+  }
 
   function resetValueFields() {
     setValue('');
@@ -106,8 +122,8 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
       setError('Select an analyte.');
       return;
     }
-    if (!unitSymbol.trim()) {
-      setError('Unit is required.');
+    if (!unitSymbol) {
+      setError('Select a unit.');
       return;
     }
     const numericValue = Number(value);
@@ -126,7 +142,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
 
     const payload: AssayResultCreateRequest = {
       measurement_type_code: analyteCode,
-      unit_symbol: unitSymbol.trim(),
+      unit_symbol: unitSymbol,
       value_numeric: numericValue,
       quality,
     };
@@ -179,7 +195,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-analyte">Analyte</Label>
-            <Select value={analyteCode} onValueChange={setAnalyteCode}>
+            <Select value={analyteCode} onValueChange={chooseAnalyte}>
               <SelectTrigger id="assay-analyte" className="w-full">
                 <SelectValue placeholder="e.g. Glucose" />
               </SelectTrigger>
@@ -210,12 +226,27 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-unit">Unit</Label>
-            <Input
-              id="assay-unit"
-              value={unitSymbol}
-              onChange={(event) => setUnitSymbol(event.target.value)}
-              placeholder="e.g. g/L"
-            />
+            <Select value={unitSymbol} onValueChange={setChosenUnitSymbol}>
+              <SelectTrigger id="assay-unit" className="w-full">
+                <SelectValue placeholder="e.g. g/L" />
+              </SelectTrigger>
+              <SelectContent>
+                {unitOptions.map((symbol) => (
+                  <SelectItem key={symbol} value={symbol}>
+                    {formatUnitSymbol(symbol)}
+                    {symbol === canonicalUnitSymbol && ' (canonical)'}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {unitsError != null && (
+              <p className="text-sm text-destructive">
+                Units did not load: {getApiErrorMessage(unitsError)}{' '}
+                <button type="button" className="underline" onClick={retryUnits}>
+                  Retry
+                </button>
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-quality">Quality</Label>

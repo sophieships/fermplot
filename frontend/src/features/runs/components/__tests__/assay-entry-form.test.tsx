@@ -1,11 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render as renderElement, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssayEntryForm } from '../assay-entry-form';
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+
+vi.mock('@/lib/api/endpoints/units', () => ({
+  unitsAPI: { list: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
 
 vi.mock('@/lib/api/endpoints/samples', () => ({
   samplesAPI: { create: vi.fn() },
@@ -14,10 +20,24 @@ vi.mock('@/lib/api/endpoints/samples', () => ({
 
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
+import { unitsAPI } from '@/lib/api/endpoints/units';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+
+const GRAMS_PER_LITRE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+
+const unitsResponse = [
+  { id: GRAMS_PER_LITRE_ID, symbol: 'g/L', name: 'Grams per litre', unit_type: 'concentration' },
+  { id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', symbol: '%', name: 'Percent', unit_type: 'ratio' },
+  { id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', symbol: '1', name: 'Dimensionless', unit_type: 'dimensionless' },
+];
+
+function render(element: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderElement(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+}
 
 const metricsResponse = {
   total: 3,
@@ -27,7 +47,7 @@ const metricsResponse = {
       code: 'glucose',
       display_name: 'Glucose',
       measurement_category: 'offline_assay',
-      default_unit_id: null,
+      default_unit_id: GRAMS_PER_LITRE_ID,
       is_timeseries: false,
       is_active: true,
       is_reviewed: true,
@@ -74,7 +94,11 @@ async function fillRequiredFields() {
   await openAnalytes();
   await chooseAnalyte('Glucose');
   await userEvent.type(screen.getByLabelText('Value'), '4.2');
-  await userEvent.type(screen.getByLabelText('Unit'), 'g/L');
+}
+
+async function chooseUnit(name: string): Promise<void> {
+  await userEvent.click(screen.getByLabelText('Unit'));
+  await userEvent.click(await screen.findByRole('option', { name }));
 }
 
 beforeAll(() => {
@@ -89,6 +113,7 @@ describe('AssayEntryForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(metricsAPI.list).mockResolvedValue(metricsResponse as never);
+    vi.mocked(unitsAPI.list).mockResolvedValue(unitsResponse);
     vi.mocked(samplesAPI.create).mockResolvedValue({ id: SAMPLE_ID } as never);
     vi.mocked(assayResultsAPI.create).mockResolvedValue({
       id: 'r1',
@@ -116,7 +141,7 @@ describe('AssayEntryForm', () => {
     await openAnalytes();
     await chooseAnalyte('Dissolved Oxygen');
     await userEvent.type(screen.getByLabelText('Value'), '41');
-    await userEvent.type(screen.getByLabelText('Unit'), '%');
+    await chooseUnit('%');
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
     await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
@@ -126,6 +151,55 @@ describe('AssayEntryForm', () => {
       value_numeric: 41,
       quality: 'good',
     });
+  });
+
+  it('defaults the unit to the analyte canonical unit and lists the catalogue', async () => {
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await openAnalytes();
+    await chooseAnalyte('Glucose');
+
+    expect(screen.getByLabelText('Unit')).toHaveTextContent('g/L');
+    await userEvent.click(screen.getByLabelText('Unit'));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      '%',
+      '1',
+      'g/L (canonical)',
+    ]);
+  });
+
+  it('reports a failed unit catalogue and loads it on retry', async () => {
+    vi.mocked(unitsAPI.list)
+      .mockRejectedValueOnce(new Error('units offline'))
+      .mockResolvedValueOnce(unitsResponse);
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    expect(await screen.findByText(/Units did not load: units offline/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await openAnalytes();
+    await chooseAnalyte('Glucose');
+
+    await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveTextContent('g/L'));
+    expect(screen.queryByText(/Units did not load/)).not.toBeInTheDocument();
+  });
+
+    it('drops a chosen unit when the analyte changes', async () => {
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await openAnalytes();
+    await chooseAnalyte('Glucose');
+    await chooseUnit('1');
+    expect(screen.getByLabelText('Unit')).toHaveTextContent('1');
+
+    await userEvent.click(screen.getByLabelText('Analyte'));
+    await chooseAnalyte('Dissolved Oxygen');
+    await userEvent.type(screen.getByLabelText('Sample code'), 'S-003');
+    await userEvent.type(screen.getByLabelText('Sample time (h)'), '6');
+    await userEvent.type(screen.getByLabelText('Value'), '41');
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    expect(await screen.findByText('Select a unit.')).toBeInTheDocument();
+    expect(assayResultsAPI.create).not.toHaveBeenCalled();
   });
 
   it('explains where to add a metric when none is active', async () => {

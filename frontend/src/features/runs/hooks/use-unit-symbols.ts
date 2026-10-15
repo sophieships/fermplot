@@ -5,13 +5,23 @@ import { unitsAPI } from '@/lib/api/endpoints/units';
 
 const NO_SYMBOLS: ReadonlyMap<string, string> = new Map();
 
+interface UnitCatalogue {
+  symbols: ReadonlyMap<string, string>;
+  error: unknown;
+  refetch: () => void;
+}
+
 // No workspace in the key: units are global (`docs/contracts/workspace-ownership.md`).
-export function useUnitSymbols(): ReadonlyMap<string, string> {
-  const { data } = useQuery({
+export function useUnitCatalogue(): UnitCatalogue {
+  const { data, error, refetch } = useQuery({
     queryKey: ['units'],
     queryFn: () => unitsAPI.list(),
     staleTime: 30 * 60 * 1000,
     select: (units) => new Map(units.map((unit) => [unit.id, unit.symbol])),
   });
-  return data ?? NO_SYMBOLS;
+  return { symbols: data ?? NO_SYMBOLS, error, refetch: () => void refetch() };
+}
+
+export function useUnitSymbols(): ReadonlyMap<string, string> {
+  return useUnitCatalogue().symbols;
 }

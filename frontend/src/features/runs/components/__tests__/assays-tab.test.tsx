@@ -8,12 +8,26 @@ import { AssaysTab } from '../assays-tab';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
+const GRAMS_PER_LITRE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+
 vi.mock(
   '@/lib/api/endpoints/metrics',
   () =>
     ({
       metricsAPI: { list: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
+);
+
+vi.mock(
+  '@/lib/api/endpoints/units',
+  () =>
+    ({
+      unitsAPI: {
+        list: vi.fn(async () => [
+          { id: GRAMS_PER_LITRE_ID, symbol: 'g/L', name: 'Grams per litre', unit_type: 'concentration' },
+        ]),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
 );
 
 vi.mock(
@@ -444,7 +458,7 @@ describe('AssaysTab', () => {
           code: 'glucose',
           display_name: 'Glucose',
           measurement_category: 'offline_assay',
-          default_unit_id: null,
+          default_unit_id: GRAMS_PER_LITRE_ID,
           is_timeseries: false,
           is_active: true,
           is_reviewed: true,
@@ -462,12 +476,14 @@ describe('AssaysTab', () => {
     await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
     await chooseAnalyte('Glucose');
     await userEvent.type(screen.getByLabelText('Value'), '3.3');
-    await userEvent.type(screen.getByLabelText('Unit'), 'g/L');
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
     await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalled());
     expect(samplesAPI.create).not.toHaveBeenCalled();
-    expect(assayResultsAPI.create).toHaveBeenCalledWith('s501', expect.any(Object));
+    expect(assayResultsAPI.create).toHaveBeenCalledWith(
+      's501',
+      expect.objectContaining({ unit_symbol: 'g/L' })
+    );
   });
 
   it('shows the saved assay, refreshes the tab count and notifies the parent', async () => {
@@ -479,7 +495,7 @@ describe('AssaysTab', () => {
           code: 'glucose',
           display_name: 'Glucose',
           measurement_category: 'offline_assay',
-          default_unit_id: null,
+          default_unit_id: GRAMS_PER_LITRE_ID,
           is_timeseries: false,
           is_active: true,
           is_reviewed: true,
@@ -527,7 +543,6 @@ describe('AssaysTab', () => {
     await userEvent.type(screen.getByLabelText('Sample time (h)'), '48');
     await chooseAnalyte('Glucose');
     await userEvent.type(screen.getByLabelText('Value'), '3.3');
-    await userEvent.type(screen.getByLabelText('Unit'), 'g/L');
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
     await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledWith('11'));

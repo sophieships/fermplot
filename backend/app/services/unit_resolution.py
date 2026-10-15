@@ -164,6 +164,24 @@ class UnitResolver:
             )
         return unit
 
+    def accepted_symbols(self, metric: MeasurementType) -> list[str]:
+        """Return the catalog symbols an assay of this analyte can be entered in, sorted.
+
+        With a canonical unit these are the units that share its dimension; without one
+        every catalog unit is accepted. Aliases are left out: they are alternative
+        spellings of the symbols listed.
+
+        Raises:
+            ValueError: the metric's canonical unit is missing from the catalog, or a unit
+                chain is cyclic.
+        """
+        canonical = self.canonical_unit(metric)
+        return sorted(
+            unit.symbol
+            for unit in self._by_id.values()
+            if canonical is None or units_share_dimension(unit, canonical)
+        )
+
 
 def load_unit_resolver(db: Session) -> UnitResolver:
     """Build a resolver over the whole unit catalog and its controlled aliases."""
