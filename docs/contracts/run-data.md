@@ -796,3 +796,18 @@ and `GET /api/runs/{run_id}/derived-metrics` resolve the role metrics the same w
 `DerivedMetricRead` no longer carry `input_measurement_ids`. The ids stay in
 `analysis_runs` and `derived_metrics`, where the database checks each one against the
 run and workspace.
+
+## Manual assay marker groups and series colours (2026-10-14)
+
+A run's manual assay entries for one analyte that agree on metric, version, unit, method,
+basis, catalogue fingerprint and coordinate frame are drawn as one marker group: one panel
+and one legend entry (`assayPlotKey` in `frontend/src/lib/series-identity.ts`). Each entry
+stays its own acquisition and series. Every point keeps its acquisition id, observation
+origin and sample name, and the hover card and overlay tooltip name the sample. The group
+draws independent points only; nothing is reduced or joined across entries. Entries with
+no shared coordinate frame stay in separate groups.
+
+Chips, panels, the panel export and the overlay take colours from one assignment,
+`seriesColorSlots`: each plotted series takes its position in the run's panel order, and a
+chip takes the colour of its metric's first series. The overlay lists every plotted series
+or marker group in its legend.

@@ -20,6 +20,7 @@ const converted: MetricHoverRow = {
 function panel(assayPoints: MetricPanelSpec['assayPoints']): MetricPanelSpec {
   return {
     descriptor: fixtureDescriptor(),
+    descriptors: [fixtureDescriptor()],
     observationOrigins: assayPoints.map((_, index) => fixtureOrigin(index)),
     code: 'glucose',
     metricCode: 'glucose',

@@ -1,6 +1,6 @@
 import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
 import { sampleElapsedHours } from '@/lib/sample-elapsed-hours';
-import { descriptorIdentity, seriesClockOriginMs } from '@/lib/series-identity';
+import { assayPlotKey, seriesClockOriginMs } from '@/lib/series-identity';
 import { metricNameWithoutUnit } from '@/lib/units';
 import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
@@ -8,11 +8,15 @@ import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schem
 export interface AssaySeriesPoint extends MetricPanelAssayPoint {
   observationOrigin: ObservationOrigin;
   resultId: string;
+  acquisitionId: string;
 }
 
+/** One plotted marker group: an imported acquisition, or a run's manual entries of one analyte. */
 export interface AssaySeries {
   key: string;
+  /** The first member's descriptor; `descriptors` lists every member acquisition's. */
   descriptor: SeriesDescriptor;
+  descriptors: SeriesDescriptor[];
   metricCode: string;
   metricName: string;
   unit: string | null;
@@ -42,6 +46,9 @@ export function assaySeriesForSnapshot(
   const groups = new Map<string, AssaySeries>();
   const excluded = new Map<string, AssayOverlayExclusion>();
   const timesByOrigin = new Map<number | null, Map<string, number>>();
+  const sampleNames = new Map(
+    samples.map((sample) => [sample.id, sample.sample_name || sample.sample_code])
+  );
   function exclude(result: AssayResultRead, reason: AssayExclusionReason) {
     const key = JSON.stringify([result.metric_code, reason]);
     const entry = excluded.get(key) ?? {
@@ -87,15 +94,18 @@ export function assaySeriesForSnapshot(
       exclude(result, 'no_sample_time');
       continue;
     }
-    const key = descriptorIdentity(result.descriptor);
+    const key = assayPlotKey(result.descriptor);
     const group = groups.get(key) ?? {
-      key: `assay:${key}`,
+      key,
       descriptor: result.descriptor,
+      descriptors: [],
       metricCode: result.metric_code,
       metricName: metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol),
       unit: result.descriptor.unit_symbol,
       points: [],
     };
+    if (!group.descriptors.some((entry) => entry.acquisition.id === result.acquisition_id))
+      group.descriptors.push(result.descriptor);
     group.points.push({
       hours,
       value,
@@ -104,8 +114,10 @@ export function assaySeriesForSnapshot(
       ...(result.value_numeric == null
         ? {}
         : { reported: { value: result.value_numeric, unit: result.unit_symbol ?? null } }),
+      observation: sampleNames.get(result.sample_id),
       observationOrigin: result.observation_origin,
       resultId: result.id,
+      acquisitionId: result.descriptor.acquisition.id,
     });
     groups.set(key, group);
   }

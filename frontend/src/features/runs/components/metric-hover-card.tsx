@@ -22,6 +22,8 @@ export interface MetricHoverRow {
   quality?: Quality;
   /** An assay result's value and unit as reported, when `value` is a converted one. */
   reported?: { value: number; unit: string | null };
+  /** The sample a matched assay point was measured on. */
+  observation?: string;
 }
 
 interface MetricHoverCardProps {
@@ -166,6 +168,7 @@ export function MetricHoverCard({
             row.observationHours === null ? null : `@ ${timeLabel(row.observationHours)}`;
           const detail = row.nearby
             ? [
+                row.observation ?? null,
                 row.value !== null && observationTime !== `@ ${timeLabel(hours)}`
                   ? observationTime
                   : null,

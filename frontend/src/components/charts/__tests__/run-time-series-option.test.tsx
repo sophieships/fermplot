@@ -73,6 +73,7 @@ function optionFor(
     axisScales?: ReadonlyMap<AxisId, YAxisScale>;
     showLegend?: boolean;
     xDomain?: [number, number];
+    seriesSlots?: ReadonlyMap<string, number>;
   } = {}
 ): RunTimeSeriesOption {
   return buildRunTimeSeriesOption(data, defaultAxisAssignment(data.variables), {
@@ -81,6 +82,7 @@ function optionFor(
     axisScales: overrides.axisScales,
     showLegend: overrides.showLegend,
     xDomain: overrides.xDomain,
+    seriesSlots: overrides.seriesSlots,
   });
 }
 
@@ -615,6 +617,26 @@ describe('buildRunTimeSeriesOption axis colours', () => {
     );
   });
 
+  it('colours each series by the slot the chips and panels use, when given (#1266)', () => {
+    const ids = fourUnitRun.variables.map((variable) => variable.series_id);
+    const option = optionFor(fourUnitRun, {
+      width: RENDER_WIDTH,
+      seriesSlots: new Map([
+        [ids[0], 3],
+        [ids[1], 0],
+        [ids[2], 1],
+        [ids[3], 2],
+      ]),
+    });
+
+    expect(lineSeries(option).map((entry) => entry.itemStyle.color)).toEqual([
+      TEST_CHART_THEME.series[3],
+      TEST_CHART_THEME.series[0],
+      TEST_CHART_THEME.series[1],
+      TEST_CHART_THEME.series[2],
+    ]);
+  });
+
   it('leaves a single axis the neutral theme colour', () => {
     expect(yAxes(optionFor(singleUnitRun))[0].axisLine).toMatchObject({
       lineStyle: { color: TEST_CHART_THEME.axis },
@@ -736,6 +758,18 @@ describe('formatRunTooltip', () => {
     );
     expect(html).toContain('1 g/L');
     expect(html).toContain('reported 1000 mg/L');
+  });
+
+  it('names the sample a manual entry was measured on (#1265)', () => {
+    const html = formatRunTooltip(
+      { axisValue: 24, seriesId: 'assay:glucose', seriesName: 'Glucose', value: [24, 0.12] },
+      new Map([['assay:glucose', 'g/L']]),
+      new Map([
+        ['assay:glucose', [{ hours: 24, value: 0.12, quality: 'good', observation: 'S-24' }]],
+      ])
+    );
+
+    expect(html).toContain('Glucose · S-24: 0.12 g/L');
   });
 
   const units = new Map([['DO', '%']]);

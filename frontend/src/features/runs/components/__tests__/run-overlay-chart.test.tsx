@@ -48,6 +48,7 @@ const slotColor = (slot: number) => `rgb(${slot}, 0, 0)`;
 interface OverlayOptions {
   logMetrics?: ReadonlySet<string>;
   onMetricScaleChange?: (codes: readonly string[], scale: 'linear' | 'log') => void;
+  seriesSlots?: ReadonlyMap<string, number>;
 }
 
 function renderOverlay(variables: RunDataVariable[], options: OverlayOptions = {}) {
@@ -78,6 +79,7 @@ function renderOverlay(variables: RunDataVariable[], options: OverlayOptions = {
       assayResults={[]}
       samples={[]}
       slotColor={slotColor}
+      seriesSlots={options.seriesSlots ?? new Map()}
       logMetrics={options.logMetrics}
       onMetricScaleChange={options.onMetricScaleChange}
     />
@@ -114,17 +116,23 @@ describe('RunOverlayChart colour order', () => {
     expect(rendered).toHaveAttribute('data-hidden', 'temperature');
   });
 
-  it('gives each axis the swatch its own first curve wears', async () => {
-    renderOverlay([variable('titer', 'g/L'), variable('viability', '%')]);
+  it('keys every plotted series in the legend, in the colour its chip and panel wear (#1266)', async () => {
+    renderOverlay([variable('titer', 'g/L'), variable('viability', '%')], {
+      seriesSlots: new Map([
+        ['titer', 2],
+        ['viability', 0],
+      ]),
+    });
     await chart();
 
-    const swatches = screen
-      .getByRole('region', { name: /Overlay/ })
-      .querySelectorAll('header span[aria-hidden="true"]');
-
-    expect(swatches).toHaveLength(2);
-    expect(swatches[0]).toHaveStyle({ backgroundColor: 'rgb(0, 0, 0)' });
-    expect(swatches[1]).toHaveStyle({ backgroundColor: 'rgb(1, 0, 0)' });
+    const entries = within(screen.getByTestId('overlay-legend')).getAllByRole('listitem');
+    expect(entries.map((entry) => entry.textContent)).toEqual(['TITERleft', 'VIABILITYright']);
+    expect(
+      entries.map(
+        (entry) =>
+          (entry.querySelector('[aria-hidden="true"]') as HTMLElement).style.backgroundColor
+      )
+    ).toEqual(['rgb(2, 0, 0)', 'rgb(0, 0, 0)']);
   });
 });
 

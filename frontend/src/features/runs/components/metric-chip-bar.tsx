@@ -9,9 +9,9 @@ import { formatUnitSymbol } from '@/lib/units';
 interface MetricChipBarProps {
   metrics: readonly PlottableMetric[];
   selected: readonly PlottableMetric[];
-  slotColor: (slot: number) => string;
+  /** The colour of the metric's series on the chart; omitted or undefined draws no swatch. */
+  swatchColor?: (code: string) => string | undefined;
   onChange: (codes: string[]) => void;
-  showSwatch?: boolean;
   pickerLabel?: string;
   children?: ReactNode;
 }
@@ -19,9 +19,8 @@ interface MetricChipBarProps {
 export function MetricChipBar({
   metrics,
   selected,
-  slotColor,
+  swatchColor,
   onChange,
-  showSwatch = true,
   pickerLabel,
   children,
 }: MetricChipBarProps) {
@@ -32,19 +31,20 @@ export function MetricChipBar({
       className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-0.5"
       data-testid="metric-chip-bar"
     >
-      {selected.map((metric, slot) => {
+      {selected.map((metric) => {
         const unit = formatUnitSymbol(metric.unit);
+        const color = swatchColor?.(metric.code);
         return (
           <span
             key={metric.code}
             className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm border bg-card pr-1 pl-2 text-xs font-medium whitespace-nowrap"
             data-testid="metric-chip"
           >
-            {showSwatch && (
+            {color && (
               <span
                 aria-hidden="true"
                 className="h-[3px] w-3 shrink-0 rounded-[2px]"
-                style={{ backgroundColor: slotColor(slot) }}
+                style={{ backgroundColor: color }}
               />
             )}
             {metric.name}

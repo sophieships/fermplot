@@ -9,7 +9,7 @@ import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option
 import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import { acquisitionTitleSuffixes } from '@/lib/series-identity';
+import { acquisitionTitleSuffixes, seriesColorSlots } from '@/lib/series-identity';
 import {
   buildRunMetricPanels,
   runPanelGroups,
@@ -404,6 +404,142 @@ describe('acquisition panels', () => {
     expect(panels.map((panel) => panel.name)).toEqual([
       'Acidity (pH) · online',
       'Acidity (pH) · assay',
+    ]);
+  });
+});
+
+describe('manual assay entries (#1265)', () => {
+  const ENTRY_IDS = [
+    '223e4567-e89b-42d3-a456-426614174001',
+    '223e4567-e89b-42d3-a456-426614174002',
+    '223e4567-e89b-42d3-a456-426614174003',
+  ];
+  const samples = [
+    { id: 's24', sample_code: 'S-24', sample_name: null, sample_time_hours: 24 },
+    { id: 's12', sample_code: 'S-12', sample_name: 'Feed check', sample_time_hours: 12 },
+    { id: 's36', sample_code: 'S-36', sample_name: null, sample_time_hours: 36 },
+  ] as SampleRead[];
+
+  function manualEntry(index: number, sampleId: string, value: number): AssayResultRead {
+    const descriptor = fixtureDescriptor('run-1', { unit_symbol: 'g/L' });
+    descriptor.acquisition.id = `323e4567-e89b-42d3-a456-4266141740${index}0`;
+    descriptor.acquisition.source_kind = 'assay';
+    descriptor.acquisition.native_origin = {
+      schema_version: 1,
+      kind: 'manual_entry',
+      entry_id: ENTRY_IDS[index],
+    };
+    return {
+      id: ENTRY_IDS[index],
+      sample_id: sampleId,
+      run_id: 'run-1',
+      measurement_type_id: 'measurement-1',
+      metric_code: 'glucose',
+      metric_display_name: 'Glucose concentration',
+      value_numeric: value,
+      unit_symbol: 'g/L',
+      canonical_value_numeric: value,
+      canonical_unit_symbol: 'g/L',
+      canonical_status: 'converted',
+      quality: 'good',
+      acquisition_id: descriptor.acquisition.id,
+      acquisition_source_segment_id: null,
+      descriptor,
+      observation_origin: { kind: 'manual_entry', entry_id: ENTRY_IDS[index] },
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    };
+  }
+
+  // Entered in the order the issue saw: the 24 h entry first, so it was "assay 1".
+  const entries = () => [
+    manualEntry(0, 's24', 0.12),
+    manualEntry(1, 's12', 0.05),
+    manualEntry(2, 's36', 0.08),
+  ];
+
+  function onlineGlucose(): RunDataVariable {
+    const online = variable({ series_id: 'glucose-online', variable_name: 'glucose' });
+    online.variable_display_name = 'Glucose';
+    online.descriptor = fixtureDescriptor('run-1', { unit_symbol: 'g/L' });
+    online.unit = 'g/L';
+    return online;
+  }
+
+  it("draws one analyte's entries on one panel, each point keeping its entry and sample", () => {
+    const panels = buildRunMetricPanels(
+      response({ variables: [onlineGlucose()] }),
+      ['glucose'],
+      assaySeriesForSnapshot(entries(), samples),
+      2000
+    );
+
+    expect(panels.map((panel) => panel.name)).toEqual([
+      'Glucose · online',
+      'Glucose concentration · manual',
+    ]);
+    const manual = panels[1];
+    expect(
+      manual.assayPoints.map((point) => [point.hours, point.value, point.observation])
+    ).toEqual([
+      [12, 0.05, 'Feed check'],
+      [24, 0.12, 'S-24'],
+      [36, 0.08, 'S-36'],
+    ]);
+    expect(manual.observationOrigins).toEqual([
+      { kind: 'manual_entry', entry_id: '223e4567-e89b-42d3-a456-426614174002' },
+      { kind: 'manual_entry', entry_id: '223e4567-e89b-42d3-a456-426614174001' },
+      { kind: 'manual_entry', entry_id: '223e4567-e89b-42d3-a456-426614174003' },
+    ]);
+    expect(manual.descriptors.map((descriptor) => descriptor.acquisition.id)).toEqual([
+      '323e4567-e89b-42d3-a456-426614174000',
+      '323e4567-e89b-42d3-a456-426614174010',
+      '323e4567-e89b-42d3-a456-426614174020',
+    ]);
+    expect(runPanelGroups(panels)).toHaveLength(1);
+  });
+
+  it('keeps entries apart when no run origin puts them on one time axis', () => {
+    const unplaced = entries();
+    for (const entry of unplaced) {
+      entry.descriptor!.view.run_origin_ts_utc = null;
+      entry.descriptor!.view.run_origin_kind = null;
+    }
+
+    expect(assaySeriesForSnapshot(unplaced, samples).series).toHaveLength(3);
+  });
+
+  it('keeps an imported assay acquisition apart from the manual entries', () => {
+    const imported = manualEntry(0, 's24', 0.2);
+    imported.id = 'imported-1';
+    imported.descriptor!.acquisition.native_origin = {
+      schema_version: 1,
+      kind: 'sample_collection',
+    };
+    imported.observation_origin = fixtureOrigin();
+
+    const series = assaySeriesForSnapshot([...entries(), imported], samples).series;
+
+    expect(series.map((entry) => entry.points.length)).toEqual([3, 1]);
+  });
+});
+
+describe('seriesColorSlots (#1266)', () => {
+  it('colours each plotted series by plot position, and a metric by its first series', () => {
+    const slots = seriesColorSlots([
+      { key: 'glucose-online', metricCode: 'glucose' },
+      { key: 'assay:glucose-manual', metricCode: 'glucose' },
+      { key: 'lactate-online', metricCode: 'lactate' },
+    ]);
+
+    expect([...slots.series]).toEqual([
+      ['glucose-online', 0],
+      ['assay:glucose-manual', 1],
+      ['lactate-online', 2],
+    ]);
+    expect([...slots.metric]).toEqual([
+      ['glucose', 0],
+      ['lactate', 2],
     ]);
   });
 });

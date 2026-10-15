@@ -38,6 +38,7 @@ function panel(name: string, overrides: Partial<MetricPanelSpec>): MetricPanelSp
   const points = overrides.points ?? [];
   return {
     descriptor: fixtureDescriptor(),
+    descriptors: [fixtureDescriptor()],
     observationOrigins: points.map((_, index) => fixtureOrigin(index)),
     code: name.toLowerCase(),
     metricCode: name.toLowerCase(),
@@ -80,7 +81,7 @@ function renderGridAndHoverGlucose() {
         }),
         panel('pH', {
           unit: null,
-          assayPoints: [{ hours: 6, value: 6.8, quality: 'good' }],
+          assayPoints: [{ hours: 6, value: 6.8, quality: 'good', observation: 'S-06' }],
         }),
       ]}
       groupId="test-group"
@@ -90,6 +91,12 @@ function renderGridAndHoverGlucose() {
       events={[]}
       productionBand={null}
       slotColor={(slot) => `rgb(${slot}, 0, 0)`}
+      seriesSlots={
+        new Map([
+          ['glucose', 3],
+          ['ph', 5],
+        ])
+      }
       onExportPanel={vi.fn()}
     />
   );
@@ -155,6 +162,20 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
     expect(within(card).getByTestId('hover-row-detail-glucose')).toHaveTextContent(/^@ 5\.0 h$/);
     expect(within(card).getByTestId('hover-row-value-ph')).toHaveTextContent(/^6\.8$/);
     expect(within(card).queryByTestId('hover-row-detail-ph')).not.toBeInTheDocument();
+  });
+
+  it('names the sample of the matched assay point and colours rows by series slot (#1265, #1266)', () => {
+    renderGridAndHoverGlucose();
+
+    const card = screen.getByTestId('metric-hover-card');
+    expect(within(card).getByTestId('hover-row-detail-ph')).toHaveTextContent(/^S-06$/);
+    const swatches = screen
+      .getByTestId('hover-card-rows')
+      .querySelectorAll('span[aria-hidden="true"][style]');
+    expect([...swatches].map((swatch) => (swatch as HTMLElement).style.backgroundColor)).toEqual([
+      'rgb(3, 0, 0)',
+      'rgb(5, 0, 0)',
+    ]);
   });
 
   it('hides the card when the pointer leaves the hovered panel', () => {

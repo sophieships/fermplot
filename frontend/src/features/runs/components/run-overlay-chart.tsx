@@ -15,7 +15,7 @@ import {
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { buildRunMetricPanels, runPanelGroups } from '@/features/runs/lib/run-panel-data';
 import {
-  descriptorIdentity,
+  assayPlotKey,
   seriesCanUseRunAnnotations,
   seriesCoordinateKey,
 } from '@/lib/series-identity';
@@ -42,6 +42,8 @@ interface RunOverlayChartProps {
   samples: SampleRead[];
   events?: readonly RunEventSummary[];
   slotColor: (slot: number) => string;
+  /** Colour slot by series id or assay group key, from `seriesColorSlots`. */
+  seriesSlots: ReadonlyMap<string, number>;
   onZoomChange?: (window: ChartWindow | null) => void;
   logMetrics?: ReadonlySet<string>;
   onMetricScaleChange?: (codes: readonly string[], scale: YAxisScale) => void;
@@ -56,6 +58,7 @@ export function RunOverlayChart({
   samples,
   events,
   slotColor,
+  seriesSlots,
   onZoomChange,
   logMetrics,
   onMetricScaleChange,
@@ -78,7 +81,7 @@ export function RunOverlayChart({
   for (const result of assayResults) {
     if (result.descriptor)
       metricNames.set(
-        `assay:${descriptorIdentity(result.descriptor)}`,
+        assayPlotKey(result.descriptor),
         metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol)
       );
   }
@@ -110,7 +113,7 @@ export function RunOverlayChart({
           (result) =>
             result.descriptor &&
             seriesCoordinateKey(result.descriptor) === group.key &&
-            selected.has(`assay:${descriptorIdentity(result.descriptor)}`)
+            selected.has(assayPlotKey(result.descriptor))
         );
         const times = [
           ...new Set(
@@ -184,31 +187,7 @@ export function RunOverlayChart({
               <span className="flex-1" />
               {axes.map((axis, index) => (
                 <div key={index} className="flex items-center gap-1.5 text-xs">
-                  <span
-                    aria-hidden="true"
-                    className="h-[3px] w-3 rounded-sm"
-                    style={{
-                      backgroundColor: slotColor(
-                        axis[0].code.startsWith('assay:')
-                          ? groupVariables.length +
-                              assays.series
-                                .filter(
-                                  (series) => seriesCoordinateKey(series.descriptor) === group.key
-                                )
-                                .findIndex((series) => series.key === axis[0].code)
-                          : groupVariables.findIndex(
-                              (variable) => variable.series_id === axis[0].code
-                            )
-                      ),
-                    }}
-                  />
-                  {[...new Set(axis.map((panel) => metricNames.get(panel.code)))].join(', ')} ·{' '}
-                  {new Set(axis.map((panel) => panel.descriptor.acquisition.id)).size}{' '}
-                  {new Set(axis.map((panel) => panel.descriptor.acquisition.id)).size === 1
-                    ? 'acquisition'
-                    : 'acquisitions'}
-                  {axis[0].unit ? ` · ${formatUnitSymbol(axis[0].unit)}` : ''} ·{' '}
-                  {index === 0 ? 'left' : 'right'}
+                  {labelOf(axisInfo[index].id)} · {index === 0 ? 'left' : 'right'}
                   {onMetricScaleChange && (
                     <ToggleGroup
                       type="single"
@@ -239,6 +218,33 @@ export function RunOverlayChart({
                 </div>
               ))}
             </header>
+            <ul
+              className="mt-1 flex flex-wrap gap-x-3.5 gap-y-1 text-xs"
+              aria-label="Legend"
+              data-testid="overlay-legend"
+            >
+              {axes.flatMap((axis, index) =>
+                axis.map((panel) => (
+                  <li key={panel.code} className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={
+                        panel.chartPoints.length > 0
+                          ? 'h-[3px] w-3 rounded-sm'
+                          : 'size-2 rounded-full'
+                      }
+                      style={{ backgroundColor: slotColor(seriesSlots.get(panel.code) ?? 0) }}
+                    />
+                    {panel.name}
+                    {axes.length > 1 && (
+                      <span className="text-muted-foreground">
+                        {index === 0 ? 'left' : 'right'}
+                      </span>
+                    )}
+                  </li>
+                ))
+              )}
+            </ul>
             <RunTimeSeriesChart
               data={plottedData}
               layout={layout}
@@ -249,6 +255,7 @@ export function RunOverlayChart({
               axisScales={axisScales}
               showLegend={false}
               xDomain={xDomains?.get(group.key)}
+              seriesSlots={seriesSlots}
             />
             {logNotes.length > 0 && (
               <p

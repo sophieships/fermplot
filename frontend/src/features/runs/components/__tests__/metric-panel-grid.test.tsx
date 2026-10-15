@@ -58,6 +58,7 @@ function panel(name: string, overrides: Partial<MetricPanelSpec> = {}): MetricPa
   ];
   return {
     descriptor: fixtureDescriptor(),
+    descriptors: [fixtureDescriptor()],
     observationOrigins: (overrides.assayPoints ?? points).map((_, index) => fixtureOrigin(index)),
     code: name.toLowerCase(),
     metricCode: name.toLowerCase(),
@@ -75,7 +76,11 @@ function panel(name: string, overrides: Partial<MetricPanelSpec> = {}): MetricPa
   };
 }
 
-function renderGrid(panels: MetricPanelSpec[], logMetrics?: ReadonlySet<string>) {
+function renderGrid(
+  panels: MetricPanelSpec[],
+  logMetrics?: ReadonlySet<string>,
+  seriesSlots: ReadonlyMap<string, number> = new Map()
+) {
   return render(
     <MetricPanelGrid
       panels={panels}
@@ -88,6 +93,7 @@ function renderGrid(panels: MetricPanelSpec[], logMetrics?: ReadonlySet<string>)
       productionBand={null}
       // A real colour per slot: an invalid value is dropped from the style attribute.
       slotColor={(slot) => `rgb(${slot}, 0, 0)`}
+      seriesSlots={seriesSlots}
       onExportPanel={vi.fn()}
     />
   );
@@ -140,6 +146,14 @@ describe('MetricPanelGrid partial failure', () => {
     const failed = await screen.findByTestId('metric-panel-failed');
     expect(failed).toHaveTextContent('g/L');
     expect(failed.querySelector('[style*="rgb(1, 0, 0)"]')).not.toBeNull();
+  });
+
+  it('takes the swatch from the shared series slot, not the place in this grid (#1266)', async () => {
+    state.throwFor = new Set(['Titer']);
+    renderGrid([panel('Glucose'), panel('Titer')], undefined, new Map([['titer', 4]]));
+
+    const failed = await screen.findByTestId('metric-panel-failed');
+    expect(failed.querySelector('[style*="rgb(4, 0, 0)"]')).not.toBeNull();
   });
 
   it('has no banner when every panel drew', () => {
