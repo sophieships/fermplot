@@ -15,6 +15,28 @@ from tests.value_fidelity_oracle import FILE_SPECS, FIXTURE_DIR, observe_file
 pytestmark = pytest.mark.core
 
 EXPECTED = json.loads((FIXTURE_DIR / "expected.json").read_text(encoding="utf-8"))["files"]
+NO_BREAKS = {
+    ("relative.csv", "glucose"): {
+        "gap_reasons": [None, None, None, None, None],
+        "terminal_gap_reason": None,
+    },
+    ("relative.csv", "temperature"): {
+        "gap_reasons": [None, None, None, None, None],
+        "terminal_gap_reason": None,
+    },
+    ("timestamped.csv", "glucose"): {
+        "gap_reasons": [None, None],
+        "terminal_gap_reason": None,
+    },
+    ("timestamped.csv", "product"): {
+        "gap_reasons": [None, None, None, None],
+        "terminal_gap_reason": None,
+    },
+    ("timestamped.csv", "temperature"): {
+        "gap_reasons": [None, None, None, None],
+        "terminal_gap_reason": None,
+    },
+}
 
 
 def _row_key(filename: str, row: dict[str, object]) -> tuple[str, str, int]:
@@ -121,6 +143,13 @@ def _assert_run_data(filename: str, actual: dict[str, object]) -> None:
         if row["variable_name"] != "od_600"
     }
     assert actual_variables.keys() == expected_variables.keys()
+    assert {
+        (filename, variable_name): {
+            "gap_reasons": variable["gap_reasons"],
+            "terminal_gap_reason": variable["terminal_gap_reason"],
+        }
+        for variable_name, variable in actual_variables.items()
+    } == {key: breaks for key, breaks in NO_BREAKS.items() if key[0] == filename}
     for variable_name, expected_variable in expected_variables.items():
         actual_variable = actual_variables[variable_name]
         _assert_series_provenance(actual_variable, actual_variable["observation_origins"])
@@ -133,6 +162,8 @@ def _assert_run_data(filename: str, actual: dict[str, object]) -> None:
                 "series_id",
                 "acquisition_id",
                 "observation_origins",
+                "gap_reasons",
+                "terminal_gap_reason",
             }
         }
         actual_without_values = {
