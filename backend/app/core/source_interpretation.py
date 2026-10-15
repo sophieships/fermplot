@@ -40,11 +40,10 @@ class SourceInterpretation:
 
     @property
     def is_current(self) -> bool:
-        """Return whether the running parser implements this exact profile."""
-        return (
-            self.timestamp_policy == CURRENT_TIMESTAMP_POLICY
-            and self.parser_version == CURRENT_PARSER_VERSION
-        )
+        """Return whether a registered record producer implements this exact profile."""
+        from app.core.record_producer_registry import declared_timestamp_policy
+
+        return declared_timestamp_policy(self.parser_version) == self.timestamp_policy
 
     def as_dict(self) -> dict[str, str | None]:
         """Serialize the applied interpretation for API and audit responses."""

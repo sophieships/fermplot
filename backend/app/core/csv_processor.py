@@ -5,19 +5,21 @@ import logging
 import math
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 
 import pandas as pd
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.duplicate_timestamps import DuplicateTimestampError
-from app.core.source_interpretation import SourceInterpretation, current_interpretation
-from app.core.strict_timestamp import (
-    SOURCE_INTERPRETATION_UNSUPPORTED,
-    TimestampParseError,
-    parse_timestamp,
+from app.core.record_producers import OriginKind, ParseResult, unsupported_interpretation_result
+from app.core.source_interpretation import (
+    CURRENT_PARSER_VERSION,
+    CURRENT_TIMESTAMP_POLICY,
+    SourceInterpretation,
+    current_interpretation,
 )
+from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 from app.models.domain import MeasurementType
 from app.services.metric_resolver import MetricResolver
 
@@ -135,6 +137,9 @@ def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
 class CSVProcessor:
     """Parse bioprocess CSV files with multiple time columns and sampling rates."""
 
+    parser_version = CURRENT_PARSER_VERSION
+    timestamp_policy = CURRENT_TIMESTAMP_POLICY
+
     def __init__(
         self,
         db: Optional[Session] = None,
@@ -143,7 +148,7 @@ class CSVProcessor:
         allow_metric_creation: bool = True,
         interpretation: SourceInterpretation | None = None,
         origin_ts_utc: datetime | None = None,
-        origin_kind: Literal["declared", "derived"] | None = None,
+        origin_kind: OriginKind | None = None,
     ):
         self.db = db
         self.require_db = require_db
@@ -153,7 +158,25 @@ class CSVProcessor:
         self.origin_kind = origin_kind
         self.resolver = MetricResolver(db) if db else None
 
-    def parse_to_raw(self, file_path: str) -> dict[str, Any]:
+    @classmethod
+    def for_interpretation(
+        cls,
+        db: Session,
+        interpretation: SourceInterpretation,
+        origin_ts_utc: datetime | None,
+        origin_kind: OriginKind | None,
+    ) -> "CSVProcessor":
+        """Build the ingestion pipeline's parser and column resolver for one source."""
+        return cls(
+            db=db,
+            require_db=True,
+            allow_metric_creation=False,
+            interpretation=interpretation,
+            origin_ts_utc=origin_ts_utc,
+            origin_kind=origin_kind,
+        )
+
+    def parse_to_raw(self, file_path: str) -> ParseResult:
         """Parse CSV into raw measurement dicts without metric resolution.
 
         Returns:
@@ -163,7 +186,7 @@ class CSVProcessor:
         """
         try:
             if not self.interpretation.is_current:
-                return self._unsupported_interpretation_result()
+                return unsupported_interpretation_result(self.interpretation)
             df = pd.read_csv(file_path, encoding="utf-8-sig")
             # pandas turns the first column into the index when data rows carry one more
             # field than the header; the loop below reads index labels as row positions.
@@ -372,24 +395,6 @@ class CSVProcessor:
                 "raw_records": [],
                 "metadata": {},
             }
-
-    def _unsupported_interpretation_result(self) -> dict[str, Any]:
-        """Reject a stored parser profile this runtime cannot reproduce."""
-        return {
-            "success": False,
-            "error": (
-                "Stored source interpretation requires unavailable parser profile "
-                f"{self.interpretation.parser_version!r}/"
-                f"{self.interpretation.timestamp_policy!r}"
-            ),
-            "error_code": SOURCE_INTERPRETATION_UNSUPPORTED,
-            "error_context": {
-                "parser_version": self.interpretation.parser_version,
-                "timestamp_policy": self.interpretation.timestamp_policy,
-            },
-            "metadata": {},
-            "raw_records": [],
-        }
 
     def _identify_time_groups(self, df: pd.DataFrame) -> dict[int, dict[str, Any]]:
         """Map time columns to their dependent measurement columns."""

@@ -132,6 +132,14 @@ def test_interpretation_fingerprint_changes_for_every_identity_dimension():
     assert len(variants) == 5
 
 
+def test_csv_interpretation_fingerprint_keeps_its_stored_bytes():
+    profile = current_interpretation("timeseries", "Europe/Berlin")
+
+    assert profile.fingerprint == (
+        "4a581adbfcbc3345c7ace07c2d638fa02b4166974ab705527963a69b66499374"
+    )
+
+
 def test_unavailable_stored_parser_profile_is_coded_before_parsing(tmp_path):
     path = tmp_path / "legacy.csv"
     path.write_text("Time (h),OD 600\n0,0.1\n", encoding="utf-8")
