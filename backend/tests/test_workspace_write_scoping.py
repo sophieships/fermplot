@@ -16,7 +16,9 @@ from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_development, seed_metrics
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
+    COMPANY_SCIENTIST_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
+    membership_id,
 )
 from app.core.rate_limit import limiter
 from app.main import app
@@ -32,9 +34,11 @@ from app.models.domain import (
     MetricMapping,
     ProcessPhase,
     Run,
+    Role,
     RunEvent,
     Sample,
     UploadedFile,
+    WorkspaceMembership,
 )
 from app.workers.ingestion import IngestionWorker
 
@@ -534,6 +538,49 @@ def test_run_rename_and_archive_stay_workspace_local(
             assert audit_rows[2].after_json["status"] == "completed"
     finally:
         engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("role", ["viewer", "technician"])
+def test_curation_write_below_scientist_is_refused(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+    role: str,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    _seed_catalog(guarded_database.database_url)
+
+    with TestClient(app) as client:
+        uploaded = _upload(client, "company-curation.csv", headers=COMPANY_HEADERS)
+        assert uploaded.status_code == 202, uploaded.text
+        _run_next_ingestion()
+
+        engine = create_engine(guarded_database.database_url)
+        try:
+            with Session(engine) as db:
+                measurement_id = _bundle(db, uploaded.json())["measurements"][0].id
+                membership = db.get(
+                    WorkspaceMembership,
+                    membership_id(COMPANY_SCIENTIST_USER_ID, COMPANY_HISTORY_ID),
+                )
+                membership.role_id = db.query(Role.id).filter_by(name=role).scalar()
+                db.commit()
+                actions_before = db.query(CurationAction).count()
+
+            refused = client.post(
+                "/api/curation/measurements/mark-suspect",
+                headers=COMPANY_HEADERS,
+                json={"measurement_ids": [str(measurement_id)], "reason": "Review"},
+            )
+            assert refused.status_code == 403, refused.text
+            assert refused.json()["detail"] == {"code": "workspace_permission_denied"}
+
+            with Session(engine) as db:
+                assert db.get(Measurement, measurement_id).quality == "good"
+                assert db.query(CurationAction).count() == actions_before
+        finally:
+            engine.dispose()
 
 
 @pytest.mark.integration

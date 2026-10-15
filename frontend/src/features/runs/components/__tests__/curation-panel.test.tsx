@@ -1,31 +1,47 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import type { ReactElement, ReactNode } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CurationPanel } from '../curation-panel';
+import { createTestQueryClient } from "@/__tests__/query-client";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement, ReactNode } from "react";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { APIError } from "@/lib/api/errors";
+import { CurationPanel } from "../curation-panel";
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
+const state = vi.hoisted(() => ({ workspaceRole: null as string | null }));
 
-vi.mock('@/lib/api/endpoints/curation', () => ({
-  curationAPI: {
-    listRunActions: vi.fn(),
-    listRunMeasurements: vi.fn(),
-    markInvalid: vi.fn(),
-    markSuspect: vi.fn(),
-    restoreQuality: vi.fn(),
-    addDeviationNote: vi.fn(),
-    editValue: vi.fn(),
-    reverseAction: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
+vi.mock("@/providers/auth-provider", () => ({
+  useCurrentUser: () => ({
+    scopeKey: "principal:workspace",
+    principal: {
+      active_workspace: state.workspaceRole
+        ? { role: state.workspaceRole }
+        : null,
+    },
+  }),
+}));
 
-import { curationAPI } from '@/lib/api/endpoints/curation';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+vi.mock(
+  "@/lib/api/endpoints/curation",
+  () =>
+    ({
+      curationAPI: {
+        listRunActions: vi.fn(),
+        listRunMeasurements: vi.fn(),
+        markInvalid: vi.fn(),
+        markSuspect: vi.fn(),
+        restoreQuality: vi.fn(),
+        addDeviationNote: vi.fn(),
+        editValue: vi.fn(),
+        reverseAction: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import("@/lib/api/endpoints/curation")>,
+);
 
-const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+import { curationAPI } from "@/lib/api/endpoints/curation";
+import type { ApiModuleMock } from "@/__tests__/api-module-mock";
+
+const runId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const measurementId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
 
 function renderPanel(ui: ReactElement) {
   const client = createTestQueryClient();
@@ -42,11 +58,11 @@ beforeAll(() => {
 });
 
 const curationAction = {
-  id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-  action_type: 'mark_suspect',
-  status: 'applied',
-  actor: 'curator',
-  reason: 'Review point',
+  id: "dddddddd-dddd-dddd-dddd-dddddddddddd",
+  action_type: "mark_suspect",
+  status: "applied",
+  actor: "curator",
+  reason: "Review point",
   note: null,
   affected_count: 1,
   affected_measurement_ids: [measurementId],
@@ -56,14 +72,15 @@ const curationAction = {
   audit_target_metadata: { run_ids: [runId] },
   reversed_action_id: null,
   reversed_by_action_id: null,
-  created_at: '2026-05-10T00:00:00Z',
-  updated_at: '2026-05-10T00:00:00Z',
-  run_data_revisions: [{ run_id: runId, data_revision: '7' }],
+  created_at: "2026-05-10T00:00:00Z",
+  updated_at: "2026-05-10T00:00:00Z",
+  run_data_revisions: [{ run_id: runId, data_revision: "7" }],
 };
 
-describe('CurationPanel reversal UX', () => {
+describe("CurationPanel reversal UX", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.workspaceRole = "scientist";
     vi.mocked(curationAPI.listRunActions).mockResolvedValue({
       run_id: runId,
       total: 1,
@@ -74,51 +91,76 @@ describe('CurationPanel reversal UX', () => {
       measurements: [
         {
           id: measurementId,
-          measurement_type_id: '99999999-9999-9999-9999-999999999991',
-          variable_display_name: 'OD 600 (AU)',
-          unit: 'AU',
+          measurement_type_id: "99999999-9999-9999-9999-999999999991",
+          variable_display_name: "OD 600 (AU)",
+          unit: "AU",
           time_hours: 1,
           value_numeric: 0.5,
         },
       ],
     } as never);
-    vi.mocked(curationAPI.markSuspect).mockResolvedValue(curationAction as never);
+    vi.mocked(curationAPI.markSuspect).mockResolvedValue(
+      curationAction as never,
+    );
     vi.mocked(curationAPI.reverseAction).mockResolvedValue({
       ...curationAction,
-      action_type: 'reverse_action',
-      status: 'reversed',
+      action_type: "reverse_action",
+      status: "reversed",
     } as never);
   });
 
-  it('rejects empty reversal reasons before calling the API', async () => {
+  it("rejects empty reversal reasons before calling the API", async () => {
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
-    await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
+    await waitFor(() =>
+      expect(screen.getByText("mark suspect")).toBeInTheDocument(),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reverse mark suspect" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Reverse curation action",
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Reverse action" }),
+    );
 
     expect(curationAPI.reverseAction).not.toHaveBeenCalled();
-    expect(screen.getByText('Reason must be at least 3 characters.')).toBeInTheDocument();
+    expect(
+      screen.getByText("Reason must be at least 3 characters."),
+    ).toBeInTheDocument();
   });
 
-  it('reverses with the captured user reason', async () => {
+  it("reverses with the captured user reason", async () => {
     const onRunDataChanged = vi.fn();
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    renderPanel(
+      <CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />,
+    );
 
-    await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
-    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
+    await waitFor(() =>
+      expect(screen.getByText("mark suspect")).toBeInTheDocument(),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reverse mark suspect" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Reverse curation action",
+    });
+    await userEvent.type(
+      within(dialog).getByLabelText("Reason"),
+      "Entered on wrong row",
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Reverse action" }),
+    );
 
     expect(curationAPI.reverseAction).toHaveBeenCalledWith(curationAction.id, {
-      reason: 'Entered on wrong row',
+      reason: "Entered on wrong row",
     });
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith("7"));
   });
 
-  it('shows stale-data banner after mutation succeeds but reload fails', async () => {
+  it("shows stale-data banner after mutation succeeds but reload fails", async () => {
     const onRunDataChanged = vi.fn();
     vi.mocked(curationAPI.listRunActions)
       .mockResolvedValueOnce({
@@ -127,69 +169,141 @@ describe('CurationPanel reversal UX', () => {
         actions: [],
         has_more: false,
       } as never)
-      .mockRejectedValueOnce(new Error('backend unavailable'));
+      .mockRejectedValueOnce(new Error("backend unavailable"));
 
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    renderPanel(
+      <CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />,
+    );
 
     await waitFor(() =>
-      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
+      expect(
+        screen.getByText("No curation actions recorded for this run."),
+      ).toBeInTheDocument(),
     );
-    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
-    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
-    await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
-    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Metric" }));
+    await userEvent.click(screen.getByRole("option", { name: "OD 600 (AU)" }));
+    await userEvent.type(screen.getByLabelText("Reason"), "Review point");
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(curationAPI.markSuspect).toHaveBeenCalledWith(
-      expect.objectContaining({ measurement_ids: [measurementId], reason: 'Review point' })
+      expect.objectContaining({
+        measurement_ids: [measurementId],
+        reason: "Review point",
+      }),
     );
-    expect(await screen.findByText('Curation action applied.')).toBeInTheDocument();
-    expect(await screen.findByText('Data may be stale; please refresh.')).toBeInTheDocument();
+    expect(
+      await screen.findByText("Curation action applied."),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Data may be stale; please refresh."),
+    ).toBeInTheDocument();
     expect(onRunDataChanged).not.toHaveBeenCalled();
   });
 
   it("shows the newly selected run's history after a run switch", async () => {
-    const otherRunId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-    vi.mocked(curationAPI.listRunActions).mockImplementation(async (id: string) => ({
-      run_id: id,
-      total: 1,
-      actions: [
-        id === runId
-          ? curationAction
-          : { ...curationAction, id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', action_type: 'mark_invalid' },
-      ],
-      has_more: false,
-    }) as never);
-    const view = renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
-    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    const otherRunId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    vi.mocked(curationAPI.listRunActions).mockImplementation(
+      async (id: string) =>
+        ({
+          run_id: id,
+          total: 1,
+          actions: [
+            id === runId
+              ? curationAction
+              : {
+                  ...curationAction,
+                  id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+                  action_type: "mark_invalid",
+                },
+          ],
+          has_more: false,
+        }) as never,
+    );
+    const view = renderPanel(
+      <CurationPanel runId={runId} onRunDataChanged={vi.fn()} />,
+    );
+    expect(await screen.findByText("mark suspect")).toBeInTheDocument();
 
-    view.rerender(<CurationPanel runId={otherRunId} onRunDataChanged={vi.fn()} />);
+    view.rerender(
+      <CurationPanel runId={otherRunId} onRunDataChanged={vi.fn()} />,
+    );
 
-    expect(await screen.findByText('mark invalid')).toBeInTheDocument();
-    expect(screen.queryByText('mark suspect')).not.toBeInTheDocument();
+    expect(await screen.findByText("mark invalid")).toBeInTheDocument();
+    expect(screen.queryByText("mark suspect")).not.toBeInTheDocument();
   });
 
-  it('lists the new action and reports the revision after a mutation', async () => {
+  it("lists the new action and reports the revision after a mutation", async () => {
     const onRunDataChanged = vi.fn();
     vi.mocked(curationAPI.listRunActions)
-      .mockResolvedValueOnce({ run_id: runId, total: 0, actions: [], has_more: false } as never)
+      .mockResolvedValueOnce({
+        run_id: runId,
+        total: 0,
+        actions: [],
+        has_more: false,
+      } as never)
       .mockResolvedValue({
         run_id: runId,
         total: 1,
         actions: [curationAction],
         has_more: false,
       } as never);
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    renderPanel(
+      <CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />,
+    );
 
     await waitFor(() =>
-      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
+      expect(
+        screen.getByText("No curation actions recorded for this run."),
+      ).toBeInTheDocument(),
     );
-    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
-    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
-    await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
-    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Metric" }));
+    await userEvent.click(screen.getByRole("option", { name: "OD 600 (AU)" }));
+    await userEvent.type(screen.getByLabelText("Reason"), "Review point");
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
 
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-    expect(screen.getByText('mark suspect')).toBeInTheDocument();
-    expect(screen.queryByText('No curation actions recorded for this run.')).not.toBeInTheDocument();
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith("7"));
+    expect(screen.getByText("mark suspect")).toBeInTheDocument();
+    expect(
+      screen.queryByText("No curation actions recorded for this run."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("disables every curation write for a viewer and says which role it needs", async () => {
+    state.workspaceRole = "viewer";
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    expect(await screen.findByText("mark suspect")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Action" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit value" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Reverse mark suspect" }),
+    ).toBeDisabled();
+    const reason =
+      "Curating data quality needs the scientist role in this workspace.";
+    expect(screen.getAllByTitle(reason)).toHaveLength(3);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+  });
+
+  it("reports a refused curation write with the role it needs", async () => {
+    state.workspaceRole = null;
+    vi.mocked(curationAPI.markSuspect).mockRejectedValue(
+      new APIError(403, "Forbidden", {
+        detail: { code: "workspace_permission_denied" },
+      }),
+    );
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    expect(await screen.findByText("mark suspect")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Metric" }));
+    await userEvent.click(screen.getByRole("option", { name: "OD 600 (AU)" }));
+    await userEvent.type(screen.getByLabelText("Reason"), "Review point");
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(
+      await screen.findByText(
+        "Curating data quality needs the scientist role in this workspace.",
+      ),
+    ).toBeInTheDocument();
   });
 });
