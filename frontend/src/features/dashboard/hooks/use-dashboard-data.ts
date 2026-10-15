@@ -5,7 +5,6 @@ import { activityAPI } from '@/lib/api/endpoints/activity';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { Experiment } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 // Every query key embeds scopeKey so a workspace switch cannot serve the previous workspace's cache.
@@ -71,21 +70,7 @@ export const ACTIVITY_EVENT_LIMIT = 6;
 
 const FAILED_INGESTION_STATUSES = ['failed', 'dead_letter'] as const;
 
-/** Active experiments first, then the newest others; archived ones never. */
-export function pickExperiments(
-  active: readonly Experiment[],
-  newest: readonly Experiment[],
-  limit: number
-): Experiment[] {
-  const picked = active.slice(0, limit);
-  const seen = new Set(picked.map((experiment) => experiment.id));
-  for (const experiment of newest) {
-    if (picked.length >= limit) break;
-    if (seen.has(experiment.id) || experiment.status === 'archived') continue;
-    picked.push(experiment);
-  }
-  return picked;
-}
+const OTHER_LISTED_EXPERIMENT_STATUSES = ['planned', 'completed', 'legacy'] as const;
 
 export function useDashboardExperiments() {
   const { scopeKey } = useCurrentUser();
@@ -94,23 +79,26 @@ export function useDashboardExperiments() {
     queryKey: ['dashboard', scopeKey, 'experiments', 'active'],
     queryFn: () => experimentsAPI.list({ status: 'active', limit: DASHBOARD_LIST_LIMIT }),
   });
-  const newest = useQuery({
-    queryKey: ['dashboard', scopeKey, 'experiments', 'newest'],
-    queryFn: () => experimentsAPI.list({ limit: DASHBOARD_LIST_LIMIT * 2 }),
+  const others = useQuery({
+    queryKey: ['dashboard', scopeKey, 'experiments', 'others'],
+    queryFn: () =>
+      experimentsAPI.list({
+        status: OTHER_LISTED_EXPERIMENT_STATUSES,
+        limit: DASHBOARD_LIST_LIMIT,
+      }),
   });
 
   return {
-    experiments: pickExperiments(
-      active.data?.experiments ?? [],
-      newest.data?.experiments ?? [],
+    experiments: [...(active.data?.experiments ?? []), ...(others.data?.experiments ?? [])].slice(
+      0,
       DASHBOARD_LIST_LIMIT
     ),
     activeTotal: active.data?.total,
-    isLoading: active.isPending || newest.isPending,
-    isError: active.isError || newest.isError,
-    error: active.error ?? newest.error,
+    isLoading: active.isPending || others.isPending,
+    isError: active.isError || others.isError,
+    error: active.error ?? others.error,
     refetch: () => {
-      void Promise.all([active.refetch(), newest.refetch()]);
+      void Promise.all([active.refetch(), others.refetch()]);
     },
   };
 }

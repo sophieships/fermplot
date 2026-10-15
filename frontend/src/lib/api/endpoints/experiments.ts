@@ -15,7 +15,7 @@ import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
 export interface ExperimentsListParams {
-  status?: ExperimentStatusFilter;
+  status?: readonly ExperimentStatusFilter[];
   search?: string;
   limit?: number;
   offset?: number;
