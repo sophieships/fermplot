@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from app.core.csv_processor import CSVProcessor
+from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
@@ -26,7 +27,7 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.services.unit_resolution import UnitResolver
 from app.services.audit_context import AuditContext
 
@@ -207,6 +208,103 @@ class TestStepParse:
         assert all(row.acquisition_source_segment_id is not None for row in batches[0])
         assert "parse" in job.step_details
         assert job.step_details["parse"]["rows_parsed"] == 2
+
+    @staticmethod
+    def _source_and_pipeline(run_origin=None):
+        db = MagicMock()
+        source = DataSource(
+            id=uuid4(), run_id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID,
+            source_kind="timeseries", interpretation_timezone="Europe/Berlin",
+            parser_version="fermplot_csv_v2", timestamp_policy="strict_iso8601_v1",
+        )
+        run = Run(
+            id=source.run_id,
+            origin_ts_utc=run_origin,
+            origin_kind="declared" if run_origin is not None else None,
+        )
+        db.get.side_effect = lambda model, _id: source if model is DataSource else run
+        db.scalar.return_value = None
+        job = IngestionJob(id=uuid4(), data_source_id=source.id, status="running", step_details={})
+        return source, job, IngestionPipeline(db)
+
+    @pytest.mark.parametrize(
+        ("csv_text", "run_origin", "expected"),
+        [
+            ("Time (h),OD 600\n0.5,0.1\n", None, [None]),
+            (
+                "Time (h),OD 600\n0.5,0.1\n",
+                datetime(2025, 1, 15, 6, tzinfo=timezone.utc),
+                [{"time_source": "projected"}],
+            ),
+            (
+                "Timestamp,OD 600\n2025-01-15T08:00:00,0.1\n2025-01-15T10:00:00+02:00,0.2\n",
+                None,
+                [
+                    {"timestamp_timezone": "Europe/Berlin", "source_offset": None},
+                    {"timestamp_timezone": None, "source_offset": "+02:00"},
+                ],
+            ),
+        ],
+    )
+    def test_parse_persists_the_raw_metadata_of_each_record(
+        self, write_csv, csv_text, run_origin, expected
+    ):
+        source, job, pipeline = self._source_and_pipeline(run_origin)
+
+        batches, patcher = _capture_bulk_inserts()
+        with patcher:
+            pipeline._step_parse(
+                job,
+                write_csv(csv_text),
+                str(source.id),
+                current_interpretation("timeseries", "Europe/Berlin"),
+            )
+
+        assert [row.raw_metadata for row in batches[0]] == expected
+
+    @pytest.mark.parametrize(
+        ("parser_version", "timestamp_policy", "message"),
+        [
+            (
+                "fermplot_csv_v9",
+                "strict_iso8601_v1",
+                "Stored source interpretation requires unavailable parser profile "
+                "'fermplot_csv_v9'/'strict_iso8601_v1'",
+            ),
+            (
+                "fermplot_csv_v2",
+                "strict_iso8601_v9",
+                "Stored source interpretation requires unavailable parser profile "
+                "'fermplot_csv_v2'/'strict_iso8601_v9'",
+            ),
+        ],
+    )
+    def test_parse_refuses_a_profile_no_registered_producer_implements(
+        self, write_csv, parser_version, timestamp_policy, message
+    ):
+        source, job, pipeline = self._source_and_pipeline()
+        profile = SourceInterpretation(
+            kind="timeseries",
+            timezone="UTC",
+            timestamp_policy=timestamp_policy,
+            parser_version=parser_version,
+        )
+
+        batches, patcher = _capture_bulk_inserts()
+        with patcher, pytest.raises(CodedIngestionInputError) as refused:
+            pipeline._step_parse(
+                job, write_csv("Time (h),OD 600\n0,0.1\n"), str(source.id), profile
+            )
+
+        assert refused.value.code == "source_interpretation_unsupported"
+        assert job.error_detail == {
+            "step": "parse",
+            "message": message,
+            "code": "source_interpretation_unsupported",
+            "parser_version": parser_version,
+            "timestamp_policy": timestamp_policy,
+        }
+        assert batches == []
 
     def test_parse_fails_on_bad_csv(self, write_csv):
         db = MagicMock()

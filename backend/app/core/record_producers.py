@@ -1,0 +1,98 @@
+"""The record contract every parser family implements for the ingestion parse step."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal, NotRequired, Protocol, Self, TypedDict
+
+from sqlalchemy.orm import Session
+
+from app.core.source_interpretation import SourceInterpretation
+from app.core.strict_timestamp import SOURCE_INTERPRETATION_UNSUPPORTED
+
+OriginKind = Literal["declared", "derived"]
+
+
+class RawRecord(TypedDict):
+    """One source observation, persisted as one ``measurements_raw`` row."""
+
+    row_index: int
+    column_name: str
+    column_position: int
+    time_column_position: int
+    coordinate_frame: str
+    time_raw: str
+    time_hours: float
+    ts_utc: datetime | None
+    value_raw: str
+    value_numeric: float
+    unit_raw: str | None
+    timestamp_timezone: NotRequired[str | None]
+    source_offset: NotRequired[str | None]
+    time_source: NotRequired[str]
+    raw_metadata: dict[str, Any] | None
+
+
+class ParseResult(TypedDict):
+    """The outcome of parsing one source file; a failure carries a coded error."""
+
+    success: bool
+    raw_records: list[RawRecord]
+    metadata: dict[str, Any]
+    error: NotRequired[str]
+    error_code: NotRequired[str]
+    error_context: NotRequired[dict[str, Any]]
+
+
+class RecordProducer(Protocol):
+    """A parser family registered under the ``parser_version`` it implements.
+
+    Attributes:
+        parser_version: The stored ``data_sources.parser_version`` this producer reads.
+        timestamp_policy: The only ``timestamp_policy`` this producer reproduces.
+    """
+
+    parser_version: str
+    timestamp_policy: str
+
+    @classmethod
+    def for_interpretation(
+        cls,
+        db: Session,
+        interpretation: SourceInterpretation,
+        origin_ts_utc: datetime | None,
+        origin_kind: OriginKind | None,
+    ) -> Self:
+        """Build a producer for one stored source interpretation and run origin."""
+        ...
+
+    def parse_to_raw(self, file_path: str) -> ParseResult:
+        """Parse the stored source file into raw records without metric resolution."""
+        ...
+
+    def resolve_variable(self, column_name: str) -> tuple[str, str, list[str] | None]:
+        """Resolve a record's ``column_name`` to a metric code, status and candidates."""
+        ...
+
+    def extract_unit(self, column_name: str) -> str | None:
+        """Return the reported unit symbol for a record's ``column_name``."""
+        ...
+
+
+def unsupported_interpretation_result(interpretation: SourceInterpretation) -> ParseResult:
+    """Reject a stored parser profile this runtime cannot reproduce."""
+    return {
+        "success": False,
+        "error": (
+            "Stored source interpretation requires unavailable parser profile "
+            f"{interpretation.parser_version!r}/"
+            f"{interpretation.timestamp_policy!r}"
+        ),
+        "error_code": SOURCE_INTERPRETATION_UNSUPPORTED,
+        "error_context": {
+            "parser_version": interpretation.parser_version,
+            "timestamp_policy": interpretation.timestamp_policy,
+        },
+        "metadata": {},
+        "raw_records": [],
+    }
