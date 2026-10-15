@@ -58,7 +58,7 @@ beforeEach(() => {
   instances.dispatched = [];
 });
 
-function renderGridAndHoverGlucose(clientX = 60) {
+function renderGridAndHoverGlucose() {
   render(
     <MetricPanelGrid
       panels={[
@@ -85,8 +85,8 @@ function renderGridAndHoverGlucose(clientX = 60) {
   );
   const plot = screen.getByRole('img', { name: 'Glucose against elapsed hours' });
 
-  fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX, clientY: 40 });
-  fireEvent.pointerMove(plot, { clientX, clientY: 40 });
+  fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 60, clientY: 40 });
+  fireEvent.pointerMove(plot, { clientX: 60, clientY: 40 });
   return plot;
 }
 
@@ -108,14 +108,43 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
     expect(within(card).getByTestId('hover-row-value-ph')).toHaveTextContent('6.8');
   });
 
-  it('draws the hovered time on every panel and names each row’s nearest observation (#1267)', () => {
-    renderGridAndHoverGlucose(75);
+  it('draws the hovered panel’s time on every panel and names each row’s nearest observation (#1267)', () => {
+    render(
+      <MetricPanelGrid
+        panels={[
+          panel('Glucose', {
+            points: [
+              [0, 1],
+              [5, 2],
+            ],
+          }),
+          panel('pH', {
+            unit: null,
+            assayPoints: [{ hours: 6, value: 6.8, quality: 'good' }],
+          }),
+        ]}
+        groupId="test-group"
+        xDomain={[0, 12]}
+        xMode="relative"
+        clockOriginMs={null}
+        events={[]}
+        productionBand={null}
+        slotColor={(slot) => `rgb(${slot}, 0, 0)`}
+        onExportPanel={vi.fn()}
+      />
+    );
+    const plot = screen.getByRole('img', { name: 'pH against elapsed hours' });
+
+    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 80, clientY: 40 });
+    fireEvent.pointerMove(plot, { clientX: 80, clientY: 40 });
 
     const card = screen.getByTestId('metric-hover-card');
-    expect(card).toHaveTextContent('7.5 h');
-    expect([lastCursorHours(0), lastCursorHours(1)]).toEqual([7.5, 7.5]);
-    expect(within(card).getByTestId('hover-row-detail-glucose')).toHaveTextContent('@ 6.0 h');
-    expect(within(card).getByTestId('hover-row-detail-ph')).toHaveTextContent('@ 6.0 h');
+    expect(card).toHaveTextContent('6.0 h');
+    expect([lastCursorHours(0), lastCursorHours(1)]).toEqual([6, 6]);
+    expect(within(card).getByTestId('hover-row-value-glucose')).toHaveTextContent(/^2 g\/L$/);
+    expect(within(card).getByTestId('hover-row-detail-glucose')).toHaveTextContent(/^@ 5\.0 h$/);
+    expect(within(card).getByTestId('hover-row-value-ph')).toHaveTextContent(/^6\.8$/);
+    expect(within(card).queryByTestId('hover-row-detail-ph')).not.toBeInTheDocument();
   });
 
   it('hides the card when the pointer leaves the hovered panel', () => {

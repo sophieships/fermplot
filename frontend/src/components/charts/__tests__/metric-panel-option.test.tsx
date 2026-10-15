@@ -21,6 +21,7 @@ import {
   buildMetricPanelOption,
   type MetricPanelInput,
   metricPanelLogOmissions,
+  nearestPlottedHours,
   PANEL_CHART_HEIGHT_PX,
   PANEL_WIDTH,
   PANEL_X_AXIS_BAND_PX,
@@ -710,6 +711,27 @@ describe('zonedClockLabel', () => {
         timeZone: 'America/Los_Angeles',
       })
     ).toBe('Jan 2, 01:00 AM PST');
+  });
+});
+
+describe('nearestPlottedHours (#1267)', () => {
+  it('snaps to the nearest drawn reading or assay and skips gaps', () => {
+    const panel = input({
+      points: [
+        [0, 7],
+        [10, null],
+        [20, 6.9],
+      ],
+      assayPoints: [{ hours: 13, value: 6.95, quality: 'good' }],
+    });
+
+    expect([9, 11, 17, 40].map((hours) => nearestPlottedHours(panel, hours))).toEqual([
+      13, 13, 20, 20,
+    ]);
+  });
+
+  it('keeps the pointer time on a panel that plots nothing', () => {
+    expect(nearestPlottedHours(input({ points: [] }), 7.25)).toBe(7.25);
   });
 });
 

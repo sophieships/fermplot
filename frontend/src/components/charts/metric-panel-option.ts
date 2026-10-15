@@ -21,6 +21,7 @@ import {
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import { niceExtent, numericExtent } from '@/lib/numeric-extent';
+import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import {
@@ -163,6 +164,15 @@ export function metricPanelSeriesInputs(
       flaggedPoints: input.flaggedPoints,
     },
   ];
+}
+
+/** The time of the panel's plotted observation nearest `hours`; `hours` when it plots none. */
+export function nearestPlottedHours(input: MetricPanelSeriesSource, hours: number): number {
+  const times = metricPanelSeriesInputs(input).flatMap((entry) => [
+    ...entry.points.filter(([, value]) => value !== null).map(([at]) => at),
+    ...(entry.assayPoints ?? []).map((point) => point.hours),
+  ]);
+  return nearestTemporalObservation(times, hours, 0, (at) => at).observationHours ?? hours;
 }
 
 /** What a log axis would leave out of this panel, and what it would still draw. */
@@ -501,8 +511,8 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
     },
     // No content: the grid renders its own hover card in React. No mouse trigger: a linked
     // group re-dispatches the hovered panel's pointer to each panel by that panel's own
-    // series index, so every panel would land on its own data (#1267); `showPanelCursor`
-    // places every panel's cursor at the shared time instead.
+    // series and data index, so each panel lands on its own data (#1267); `showPanelCursor`
+    // draws the shared time on every panel instead.
     tooltip: {
       trigger: 'axis',
       showContent: false,
@@ -547,7 +557,8 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       axisPointer: {
         show: true,
         type: 'line',
-        // One time across the linked panels; the hover card names each row's nearest observation.
+        // The hovered panel snaps the shared time itself (`nearestPlottedHours`); snapping here
+        // would move every other panel to its own nearest point.
         snap: false,
         lineStyle: { color: theme.primary, width: 1, type: 'solid' },
         label: {

@@ -208,16 +208,16 @@ describe('MetricPanel shared cursor (#587, #1267)', () => {
     return screen.getByRole('img', { name: 'OD600 against elapsed hours' });
   }
 
-  it('reports the time under the pointer and clears it on leaving', () => {
+  it('reports the plotted time nearest the pointer and clears it on leaving', () => {
     const onCursorChange = vi.fn();
     renderPanel({ onCursorChange });
 
-    fireEvent.pointerMove(plot(), { clientX: 60, clientY: 40 });
+    fireEvent.pointerMove(plot(), { clientX: 20, clientY: 40 });
     fireEvent.pointerMove(plot(), { clientX: 200, clientY: 40 });
-    fireEvent.pointerMove(plot(), { clientX: 75, clientY: 40 });
+    fireEvent.pointerMove(plot(), { clientX: 110, clientY: 40 });
     fireEvent.pointerLeave(plot());
 
-    expect(onCursorChange.mock.calls).toEqual([[6], [null], [7.5], [null]]);
+    expect(onCursorChange.mock.calls).toEqual([[0], [null], [12], [null]]);
   });
 
   it('draws the group’s cursor time, whichever panel the pointer is over', () => {

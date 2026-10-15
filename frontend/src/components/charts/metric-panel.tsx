@@ -32,6 +32,7 @@ import {
   buildMetricPanelOption,
   type MetricPanelInput,
   metricPanelLogOmissions,
+  nearestPlottedHours,
   PANEL_CHART_HEIGHT_PX,
   PANEL_WIDTH,
   panelSlotColor,
@@ -222,17 +223,19 @@ export function MetricPanel({
     []
   );
 
-  const trackCursor = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    const instance = chartRef.current?.getEchartsInstance();
-    if (!instance) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const point = [event.clientX - box.left, event.clientY - box.top];
-    cursorRef.current?.(
-      instance.containPixel({ gridIndex: 0 }, point)
-        ? Number(instance.convertFromPixel({ xAxisIndex: 0 }, point[0]))
-        : null
-    );
-  }, []);
+  const trackCursor = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const instance = chartRef.current?.getEchartsInstance();
+      if (!instance) return;
+      const box = event.currentTarget.getBoundingClientRect();
+      const point = [event.clientX - box.left, event.clientY - box.top];
+      const hours = Number(instance.convertFromPixel({ xAxisIndex: 0 }, point[0]));
+      cursorRef.current?.(
+        instance.containPixel({ gridIndex: 0 }, point) ? nearestPlottedHours(chart, hours) : null
+      );
+    },
+    [chart]
+  );
 
   // After the chart component applies a rebuilt option, which drops the pointer, and before
   // the frame is painted.
