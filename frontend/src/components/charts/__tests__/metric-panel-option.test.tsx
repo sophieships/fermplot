@@ -1,8 +1,7 @@
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
-// @ts-expect-error zrender's package exports omit this path; vitest resolves it, tsc does not.
-import { platformApi } from 'zrender/lib/core/platform';
+import { platformApi } from 'zrender/lib/core/platform.js';
 import { describe, expect, it, vi } from 'vitest';
 
 // Mocked: happy-dom cannot paint a canvas. The panel import is only for its echarts.use().
@@ -220,33 +219,38 @@ describe('buildMetricPanelOption', () => {
     expect(yTickLabels(svg)).toEqual(['0', '10', '20', '30']);
   });
 
-  it('prints a five-glyph decimal tick whole instead of cutting it to an ellipsis', () => {
+  it('prints five- and six-glyph decimal ticks whole instead of cutting them to an ellipsis', () => {
     // happy-dom has no canvas, so zrender would measure a mono glyph at 1em; the browser's
-    // JetBrains Mono advance is 0.6em (7.2px at 12px).
+    // JetBrains Mono advance is 0.6em (7.2px at 12px). A font only this test uses keeps
+    // zrender's width cache from carrying these widths into other tests.
+    const theme = { ...TEST_CHART_THEME, mono: "'Browser Mono', monospace" };
     const measureText = platformApi.measureText;
     echarts.setPlatformAPI({
       measureText: (text: string, font?: string) =>
-        /mono/i.test(font ?? '')
-          ? ({ width: 0.6 * Number(/(\d+)px/.exec(font ?? '')?.[1]) * text.length } as TextMetrics)
+        font?.includes('Browser Mono')
+          ? ({ width: 0.6 * Number(/(\d+)px/.exec(font)?.[1]) * text.length } as TextMetrics)
           : measureText(text, font),
     });
-    let svg: string;
-    try {
-      svg = renderSvg(
-        buildMetricPanelOption(
-          input({
-            points: [
-              [12, 0.052],
-              [36, 0.058],
-            ],
-          })
+    const ticks = (low: number, high: number) =>
+      yTickLabels(
+        renderSvg(
+          buildMetricPanelOption(
+            input({
+              theme,
+              points: [
+                [12, low],
+                [36, high],
+              ],
+            })
+          )
         )
       );
+    try {
+      expect(ticks(0.052, 0.058)).toEqual(['0.052', '0.054', '0.056', '0.058', '0.06']);
+      expect(ticks(0.0125, 0.0135)).toEqual(['0.0125', '0.013', '0.0135', '0.014']);
     } finally {
       echarts.setPlatformAPI({ measureText });
     }
-
-    expect(yTickLabels(svg)).toEqual(['0.052', '0.054', '0.056', '0.058', '0.06']);
   });
 
   it('names the x axis after what the hours count from, and the y axis after the unit', () => {

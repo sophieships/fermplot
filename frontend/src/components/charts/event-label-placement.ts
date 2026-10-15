@@ -1,9 +1,10 @@
 import type { RunEventMarker } from './run-event-markers';
 
-// 52, not the design's 34: a narrow range nices to six-glyph ticks (`0.0125`, `36.985`), and
+// 54, not the design's 34: a narrow range nices to six-glyph ticks (`0.0125`, `36.985`), and
 // with `containLabel: false` a narrower gutter cuts them to `0…` or clips them into a
-// different number (`6.98`). At 44 a 12px mono `0.055` already lost its digits.
-export const PANEL_Y_GUTTER_PX = 52;
+// different number (`6.98`). Six 12px mono glyphs are 43.2px; zrender truncates at the
+// allowance (gutter minus the 8px margin) minus 1px.
+export const PANEL_Y_GUTTER_PX = 54;
 export const PANEL_RIGHT_PX = 8;
 export const PANEL_LABEL_SIZE_PX = 12;
 
