@@ -399,9 +399,11 @@ def _queue_for_colleague(series_study, artifact_id):
     """Queue a refresh of ``artifact_id`` initiated by a second principal in the workspace."""
     colleague_id = uuid4()
     with Session(series_study.engine) as db:
-        template = db.query(ArtifactMaterializationRequest).order_by(
-            ArtifactMaterializationRequest.created_at
-        ).first()
+        template = (
+            db.query(ArtifactMaterializationRequest)
+            .order_by(ArtifactMaterializationRequest.created_at)
+            .first()
+        )
         request = ArtifactMaterializationRequest(
             id=uuid4(),
             workspace_id=template.workspace_id,
@@ -454,8 +456,7 @@ def test_a_principal_at_its_limit_does_not_hold_back_a_colleagues_newer_request(
         admission = db.get(ScientificPreparationAdmission, claim.admission_id)
         assert admission.principal_id == colleague_id
         states = {
-            row.principal_id: row.state
-            for row in db.query(ArtifactMaterializationRequest).all()
+            row.principal_id: row.state for row in db.query(ArtifactMaterializationRequest).all()
         }
     assert states == {DEVELOPER_USER_ID: "queued", colleague_id: "running"}
     assert _claim(series_study.engine) is None
