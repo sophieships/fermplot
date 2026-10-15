@@ -150,8 +150,6 @@ function MemberTable({
   unit: string | null;
 }) {
   const ranked = response.members.some((member) => member.rank !== null);
-  const shares = (rank: number | null) =>
-    rank !== null && response.members.filter((member) => member.rank === rank).length > 1;
   const context = (runId: string) => runs.find((run) => run.id === runId);
   if (!response.members.length)
     return (
@@ -214,7 +212,7 @@ function MemberTable({
                   <>
                     <td className="px-3 py-2 font-mono tabular-nums">
                       {member.rank ?? NO_VALUE}
-                      {shares(member.rank) && (
+                      {member.tied && (
                         <span className="text-muted-foreground ml-2 font-sans text-xs">tied</span>
                       )}
                     </td>

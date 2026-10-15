@@ -136,6 +136,27 @@ describe('Descriptive study summary', () => {
     expect(within(table).getByRole('row', { name: /Run A/ })).toHaveTextContent('13.5');
   });
 
+  it('marks a rank tied from the server even when its equal falls on another page', async () => {
+    const base = summary();
+    const [first, second] = base.responses[0].members;
+    summaryRead.mockResolvedValue({
+      ...base,
+      responses: [
+        {
+          ...base.responses[0],
+          members: [
+            { ...first, rank: 50, tied: true },
+            { ...second, value: 12, score: '12', rank: 51, tied: false },
+          ],
+        },
+      ],
+    });
+    await openSummary();
+    const table = screen.getByRole('region', { name: /Eligible runs for Peak titer/ });
+    expect(within(table).getAllByText('tied')).toHaveLength(1);
+    expect(within(table).getByRole('row', { name: /Run A/ })).toHaveTextContent('50tied');
+  });
+
   it('sends a factor and its condition source together, and neither when cleared', async () => {
     const user = await openSummary();
     await user.selectOptions(screen.getByLabelText('Group by factor'), ids.factor);
@@ -288,6 +309,7 @@ describe('Descriptive study summary', () => {
             ...member,
             rank: null,
             score: null,
+            tied: false,
           })),
         },
       ],
@@ -316,6 +338,7 @@ describe('Descriptive study summary', () => {
             ...member,
             rank: null,
             score: null,
+            tied: false,
           })),
         },
       ],

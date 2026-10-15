@@ -494,3 +494,10 @@ excess refuses the whole request without point truncation or decimation. This pr
 adds no observation read, method, retained store, artifact kind or query kind. Historical
 summary fields absent from retained data remain absent on serialization; existing artifact
 payloads and completion snapshots are not rewritten.
+
+## Summary member ties (2026-10-15)
+
+Each summary member carries `tied`, true when another eligible member of the complete
+ranked cohort has the same dense rank and false for unranked objectives. It is computed
+before member paging, so a tie that straddles a page boundary is reported on both pages;
+viewers read the field rather than comparing ranks within a page.

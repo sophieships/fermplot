@@ -436,6 +436,7 @@ export function summary(overrides: Partial<PreparedSummary> = {}): PreparedSumma
             input_manifest_id: ids.manifest,
             rank: 1,
             score: '13.5',
+            tied: true,
           },
           {
             run_id: ids.secondRun,
@@ -445,6 +446,7 @@ export function summary(overrides: Partial<PreparedSummary> = {}): PreparedSumma
             input_manifest_id: ids.manifest,
             rank: 1,
             score: '13.5',
+            tied: true,
           },
         ],
       },

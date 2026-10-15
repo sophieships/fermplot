@@ -109,6 +109,7 @@ const SummaryMemberSchema = z
     input_manifest_id: UuidSchema,
     rank: z.number().int().min(1).nullable(),
     score: z.string().nullable(),
+    tied: z.boolean(),
   })
   .strict();
 
