@@ -127,9 +127,11 @@ def test_interpretation_fingerprint_changes_for_every_identity_dimension():
         replace(base, timezone="America/Los_Angeles").fingerprint,
         replace(base, timestamp_policy="strict_iso8601_v2").fingerprint,
         replace(base, parser_version="fermplot_csv_v3").fingerprint,
+        replace(base, options='{"channels":["pH (pH)"]}').fingerprint,
+        replace(base, options='{"channels":["DO (% air sat.)"]}').fingerprint,
     }
 
-    assert len(variants) == 5
+    assert len(variants) == 7
 
 
 def test_csv_interpretation_fingerprint_keeps_its_stored_bytes():

@@ -19,6 +19,7 @@ class InterpretationSource(Protocol):
     interpretation_timezone: str | None
     timestamp_policy: str
     parser_version: str
+    interpretation_options: str | None
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class SourceInterpretation:
     timezone: str | None
     timestamp_policy: str = CURRENT_TIMESTAMP_POLICY
     parser_version: str = CURRENT_PARSER_VERSION
+    options: str | None = None
 
     @property
     def fingerprint(self) -> str:
@@ -36,6 +38,8 @@ class SourceInterpretation:
         identity = "\x1f".join(
             (self.kind, self.timezone or "", self.timestamp_policy, self.parser_version)
         )
+        if self.options is not None:
+            identity += "\x1f" + self.options
         return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
     @property
@@ -52,6 +56,7 @@ class SourceInterpretation:
             "timezone": self.timezone,
             "timestamp_policy": self.timestamp_policy,
             "parser_version": self.parser_version,
+            "options": self.options,
             "fingerprint": self.fingerprint,
         }
 
@@ -76,4 +81,5 @@ def stored_interpretation(source: InterpretationSource) -> SourceInterpretation:
             getattr(source, "timestamp_policy", None) or CURRENT_TIMESTAMP_POLICY
         ),
         parser_version=getattr(source, "parser_version", None) or CURRENT_PARSER_VERSION,
+        options=getattr(source, "interpretation_options", None),
     )

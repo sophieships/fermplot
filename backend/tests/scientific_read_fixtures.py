@@ -5,8 +5,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import delete, select
-from sqlalchemy.orm import make_transient
+from sqlalchemy import delete, insert, select
+from sqlalchemy.orm import defer, make_transient
 
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
@@ -74,19 +74,27 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
         if previous:
             assert len({row.acquisition_id for row in previous}) == 1
             segment = db.get(AcquisitionSourceSegment, previous[0].acquisition_source_segment_id)
-            source = db.get(DataSource, segment.data_source_id)
+            source = db.get(
+                DataSource, segment.data_source_id, options=[defer(DataSource.interpretation_options)]
+            )
             job = db.get(IngestionJob, previous[0].ingestion_job_id)
             origin_offset = max(row.observation_origin["row_index"] for row in previous) + 1
         else:
-            source = DataSource(
-                id=uuid4(),
-                workspace_id=observations[0].workspace_id,
-                run_id=run_id,
-                source_kind="timeseries",
-                source_type="csv_upload",
+            # A Core insert names only these columns and the load defers the options, so the
+            # fixture still loads at migration revisions before interpretation_options exists.
+            source_id = uuid4()
+            db.execute(
+                insert(DataSource).values(
+                    id=source_id,
+                    workspace_id=observations[0].workspace_id,
+                    run_id=run_id,
+                    source_kind="timeseries",
+                    source_type="csv_upload",
+                )
             )
-            db.add(source)
-            db.flush()
+            source = db.get(
+                DataSource, source_id, options=[defer(DataSource.interpretation_options)]
+            )
             segment = ensure_source_segment(
                 db,
                 source,
