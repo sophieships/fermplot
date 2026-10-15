@@ -540,14 +540,17 @@ describe('AssaysTab', () => {
 
     const toggle = await screen.findByRole('button', { name: 'Add assay result' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByLabelText('Sample code')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Sample code')).not.toBeVisible();
 
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Sample code')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Sample code'), 'S-123');
 
     await userEvent.click(toggle);
-    expect(screen.queryByLabelText('Sample code')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Sample code')).not.toBeVisible();
+
+    await userEvent.click(toggle);
+    expect(screen.getByLabelText('Sample code')).toHaveValue('S-123');
   });
 
   it('shows the entry form directly when the run has no results', async () => {
@@ -609,7 +612,7 @@ describe('AssaysTab', () => {
       const list = await screen.findByRole('list', { name: 'Assay results' });
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
       const [item] = within(list).getAllByRole('listitem');
-      expect(item.firstElementChild?.textContent).toBe('Glucose4.2 g/L');
+      expect(item).toHaveTextContent(/^Glucose4\.2 g\/L/);
       expect(within(item).getByText('S-002')).toBeInTheDocument();
       expect(within(item).getByText('24 h')).toBeInTheDocument();
       expect(within(item).queryByText('HPLC')).not.toBeInTheDocument();
@@ -628,7 +631,7 @@ describe('AssaysTab', () => {
       const analytes = () =>
         within(list)
           .getAllByRole('listitem')
-          .map((item) => item.firstElementChild?.firstElementChild?.textContent);
+          .map((item) => item.textContent?.match(/^(Glucose|Lactate)/)?.[0]);
       expect(analytes()).toEqual(['Lactate', 'Glucose']);
 
       await userEvent.click(screen.getByRole('button', { name: 'Ascending' }));

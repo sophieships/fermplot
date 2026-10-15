@@ -265,8 +265,8 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
 
   const ready = !loading && !error;
   // With no results the form is the tab's only content; once results exist it opens on demand.
+  // Hidden, not unmounted, so a half-typed entry survives closing the form.
   const entryCollapsible = ready && rows.length > 0;
-  const showEntryForm = ready && (!entryCollapsible || entryOpen);
 
   return (
     <div ref={containerRef} className="space-y-4">
@@ -277,7 +277,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
             variant={entryOpen ? 'secondary' : 'outline'}
             size="sm"
             aria-expanded={entryOpen}
-            aria-controls={entryOpen ? entryFormId : undefined}
+            aria-controls={entryFormId}
             onClick={() => setEntryOpen((open) => !open)}
           >
             <IconPlus aria-hidden="true" />
@@ -285,8 +285,8 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
           </Button>
         </div>
       )}
-      {showEntryForm && (
-        <div id={entryFormId}>
+      {ready && (
+        <div id={entryFormId} hidden={entryCollapsible && !entryOpen}>
           <AssayEntryForm runId={runId} existingSamples={samples} onCreated={handleCreated} />
         </div>
       )}
@@ -450,9 +450,9 @@ function AssayResultItem({ row }: { row: AssayRow }) {
   const [open, setOpen] = useState(false);
   return (
     <li className="py-3">
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span className="min-w-0 font-medium break-words">{row.analyte}</span>
-        <span className="shrink-0 text-right tabular-nums">
+        <span className="ml-auto min-w-0 text-right break-words tabular-nums">
           <span className="font-medium">{displayValue(row)}</span>
           {unit && <span className="text-muted-foreground"> {unit}</span>}
         </span>
