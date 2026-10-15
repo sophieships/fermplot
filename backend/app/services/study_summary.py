@@ -165,6 +165,7 @@ def _members(response, entries, selection):
             order = -score if response.objective == "maximize" else score
             scored.append((order, run, cell, value, score))
     scored.sort(key=lambda item: (item[0], item[1].id) if ranked else (item[1].id,))
+    shared = Counter(order for order, *_ in scored)
     members, previous, rank = [], None, 0
     for order, run, cell, value, score in scored:
         if previous is None or order != previous:
@@ -179,6 +180,7 @@ def _members(response, entries, selection):
                 input_manifest_id=cell.input_manifest_id,
                 rank=rank if ranked else None,
                 score=format(score, "f") if ranked else None,
+                tied=ranked and shared[order] > 1,
             )
         )
     return members[selection.offset : selection.offset + selection.limit]

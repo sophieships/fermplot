@@ -127,6 +127,7 @@ class SummaryMember(ClosedStrict):
     input_manifest_id: UUID
     rank: int | None = Field(ge=1)
     score: str | None
+    tied: bool
 
 
 class SummaryPlotCondition(ClosedStrict):

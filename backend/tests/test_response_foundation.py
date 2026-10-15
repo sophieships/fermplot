@@ -643,6 +643,7 @@ def test_summary_preserves_blocks_roles_and_complete_dense_ranks_before_paging()
     )
     assert [item.value for item in summary.members] == [200, 100, 10, 6, 6, 4, 2]
     assert [item.rank for item in summary.members] == [1, 2, 3, 4, 4, 5, 6]
+    assert [item.tied for item in summary.members] == [False, False, False, True, True, False, False]
     assert [item.run_id for item in summary.members[3:5]] == sorted([rows[2].id, rows[-1].id])
     page = summarize_study(prepared.model_copy(update={
         "selection": PreparedSelection(offset=3, limit=2),
@@ -651,6 +652,25 @@ def test_summary_preserves_blocks_roles_and_complete_dense_ranks_before_paging()
     assert page.members == summary.members[3:5]
     assert full.totals.unexecuted_units == 3
     assert {run.replicate_kind for run in full.runs} == {"technical"}
+
+
+def test_summary_marks_ties_across_the_member_page_boundary():
+    from app.schemas.prepared_study import PreparedSelection
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, _, _ = _summary_fixture()
+    rows = [row(float(value)) for value in range(100, 51, -1)] + [row(1.0), row(1.0)]
+    prepared = study(rows)
+    first = summarize_study(prepared, SummaryOptions()).responses[0].members
+    second = summarize_study(prepared.model_copy(update={
+        "selection": PreparedSelection(offset=50, limit=50),
+    }), SummaryOptions()).responses[0].members
+    assert len(first) == 50 and len(second) == 1
+    assert (first[-1].value, first[-1].rank, first[-1].tied) == (1.0, 50, True)
+    assert (second[0].value, second[0].rank, second[0].tied) == (1.0, 50, True)
+    assert (first[0].value, first[0].rank, first[0].tied) == (100.0, 1, False)
+    assert (first[-2].value, first[-2].rank, first[-2].tied) == (52.0, 49, False)
 
 
 def test_summary_exclusion_accounting_is_disjoint_and_keeps_empty_blocks_visible():
@@ -713,7 +733,7 @@ def test_summary_target_ties_exact_range_boundaries_and_descriptive_have_explici
     descriptive = definition.model_copy(update={"objective": ResponseObjective.DESCRIPTIVE})
     result = summarize_study(study(rows, descriptive), SummaryOptions()).responses[0]
     assert result.blocks[0].range_counts is None
-    assert all(member.rank is None for member in result.members)
+    assert all(member.rank is None and not member.tied for member in result.members)
 
 
 def test_summary_factor_source_has_no_recorded_to_planned_fallback():
