@@ -55,6 +55,7 @@ def normalized_row(time_hours, value_numeric):
         SimpleNamespace(column_name="Glucose"),
         SimpleNamespace(code="glucose"),
         SimpleNamespace(symbol="g/L"),
+        uuid4(),
     )
 
 
@@ -146,6 +147,7 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
             SimpleNamespace(column_name="Glucose"),
             SimpleNamespace(code="glucose"),
             SimpleNamespace(symbol="g/L"),
+            uuid4(),
         ),
         (
             SimpleNamespace(
@@ -167,6 +169,7 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
             SimpleNamespace(column_name="Glucose"),
             SimpleNamespace(code="glucose"),
             SimpleNamespace(symbol="g/L"),
+            uuid4(),
         ),
     ]
 
