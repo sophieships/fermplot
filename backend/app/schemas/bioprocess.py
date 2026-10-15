@@ -34,6 +34,7 @@ class SourceInterpretationResponse(BaseModel):
     timezone: Optional[str] = None
     timestamp_policy: str
     parser_version: str
+    options: Optional[str] = None
     fingerprint: str = Field(min_length=64, max_length=64)
 
 

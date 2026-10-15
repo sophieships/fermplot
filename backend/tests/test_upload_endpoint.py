@@ -94,6 +94,7 @@ def _call_upload(
         force_reprocess=force_reprocess,
         timezone=timezone,
         file_kind=file_kind,
+        ambr_options=None,
         destination=None,
         idempotency_key=None,
         if_match=None,

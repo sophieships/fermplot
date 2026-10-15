@@ -31,6 +31,7 @@ GATE_DEFINITION = (
 # Root scripts whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
+    "scripts/pack_ambr_station.py",
 )
 
 # Contract files the backend tests read; the rest of docs/ is prose no test reads.

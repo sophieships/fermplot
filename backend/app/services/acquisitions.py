@@ -14,6 +14,33 @@ from app.models.domain import Acquisition, AcquisitionSourceSegment, DataSource,
 CoordinateFrame = Literal["absolute_utc", "source_relative", "sample_collection"]
 ChannelKind = Literal["parser_column", "assay_results"]
 ASSAY_CHANNEL = "assay_results"
+CHANNEL_TOKEN_COLLISION = "channel_token_collision"
+
+
+class ChannelTokenCollision(ValueError):
+    """A source channel token already names a channel with another descriptor.
+
+    Attributes:
+        code: ``channel_token_collision``.
+        context: The token and both descriptors.
+    """
+
+    code = CHANNEL_TOKEN_COLLISION
+
+    def __init__(
+        self,
+        channel_key: str,
+        stored: dict[str, Any] | None,
+        declared: dict[str, Any] | None,
+    ) -> None:
+        self.context = {
+            "channel": channel_key,
+            "stored_descriptor": stored,
+            "declared_descriptor": declared,
+        }
+        super().__init__(
+            f"Channel token {channel_key!r} already names a channel with another descriptor"
+        )
 
 
 def source_cell_origin(source_id: UUID | str, row_index: int, column_name: str) -> dict:
@@ -52,6 +79,7 @@ def ensure_source_segment(
     technical_replicate_label: str | None = None,
     placement: dict[str, Any] | None = None,
     acquired_ts_utc: datetime | None = None,
+    channel_descriptor: dict[str, Any] | None = None,
 ) -> AcquisitionSourceSegment:
     """Reuse a source channel or assign it to a new or explicitly declared acquisition.
 
@@ -63,6 +91,12 @@ def ensure_source_segment(
     of one sample; a well a culture grew in is a placement and nothing else.
     ``acquired_ts_utc`` is when the source says the stream was read, which is the
     acquisition's own time and never the sample's collection time.
+    ``channel_descriptor`` is the readable identity a hashed channel token stands for;
+    a token that already names a channel with another descriptor is refused.
+
+    Raises:
+        ChannelTokenCollision: When the stored segment's descriptor differs.
+        ValueError: When the channel, frame, mapping or placement is inconsistent.
     """
     if not channel_key or len(channel_key) > 255:
         raise ValueError("An acquisition channel needs a parser token of at most 255 characters")
@@ -97,6 +131,9 @@ def ensure_source_segment(
         AcquisitionSourceSegment.channel_key == channel_key,
     ))
     if existing is not None:
+        stored_descriptor = (existing.segment_metadata or {}).get("channel_descriptor")
+        if stored_descriptor != channel_descriptor:
+            raise ChannelTokenCollision(channel_key, stored_descriptor, channel_descriptor)
         acquisition = db.get(Acquisition, existing.acquisition_id)
         if acquisition is None:
             raise ValueError("Acquisition mapping references a missing stream")
@@ -150,7 +187,9 @@ def ensure_source_segment(
         metadata["column_position"] = column_position
     if time_column_position is not None:
         metadata["time_column_position"] = time_column_position
-    segment = AcquisitionSourceSegment(
+    if channel_descriptor is not None:
+        metadata["channel_descriptor"] = channel_descriptor
+    segment =AcquisitionSourceSegment(
         id=uuid4(), workspace_id=source.workspace_id, run_id=source.run_id,
         acquisition_id=acquisition.id, data_source_id=source.id,
         channel_key=channel_key, channel_kind=channel_kind,
