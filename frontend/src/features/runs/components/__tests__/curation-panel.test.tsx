@@ -21,7 +21,8 @@ vi.mock('@/providers/auth-provider', () => ({
 vi.mock('@/lib/api/endpoints/curation', () => ({
   curationAPI: {
     listRunActions: vi.fn(),
-    listRunMeasurements: vi.fn(),
+    listRunCurationMetrics: vi.fn(),
+    listMetricMeasurements: vi.fn(),
     markInvalid: vi.fn(),
     markSuspect: vi.fn(),
     restoreQuality: vi.fn(),
@@ -36,6 +37,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const metricId = '99999999-9999-9999-9999-999999999991';
 
 function renderPanel(ui: ReactElement) {
   const client = createTestQueryClient();
@@ -79,14 +81,18 @@ describe('CurationPanel reversal UX', () => {
       run_id: runId,
       total: 1,
       actions: [curationAction],
-      has_more: false,
+      limit: 50,
+      offset: 0,
     } as never);
-    vi.mocked(curationAPI.listRunMeasurements).mockResolvedValue({
+    vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({
+      metrics: [{ id: metricId, label: 'OD 600 (AU)', count: 1 }],
+    });
+    vi.mocked(curationAPI.listMetricMeasurements).mockResolvedValue({
       measurements: [
         {
           id: '77777777-7777-7777-7777-777777777771',
           measurement_id: measurementId,
-          measurement_type_id: '99999999-9999-9999-9999-999999999991',
+          measurement_type_id: metricId,
           variable_display_name: 'OD 600 (AU)',
           unit: 'AU',
           time_hours: 1,
@@ -137,7 +143,8 @@ describe('CurationPanel reversal UX', () => {
         run_id: runId,
         total: 0,
         actions: [],
-        has_more: false,
+        limit: 50,
+      offset: 0,
       } as never)
       .mockRejectedValueOnce(new Error('backend unavailable'));
 
@@ -169,7 +176,8 @@ describe('CurationPanel reversal UX', () => {
           ? curationAction
           : { ...curationAction, id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', action_type: 'mark_invalid' },
       ],
-      has_more: false,
+      limit: 50,
+      offset: 0,
     }) as never);
     const view = renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
     expect(await screen.findByText('mark suspect')).toBeInTheDocument();
@@ -193,7 +201,8 @@ describe('CurationPanel reversal UX', () => {
           status: 'reversed',
         },
       ],
-      has_more: false,
+      limit: 50,
+      offset: 0,
     } as never);
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
@@ -208,12 +217,13 @@ describe('CurationPanel reversal UX', () => {
   it('lists the new action and reports the revision after a mutation', async () => {
     const onRunDataChanged = vi.fn();
     vi.mocked(curationAPI.listRunActions)
-      .mockResolvedValueOnce({ run_id: runId, total: 0, actions: [], has_more: false } as never)
+      .mockResolvedValueOnce({ run_id: runId, total: 0, limit: 50, offset: 0, actions: [] } as never)
       .mockResolvedValue({
         run_id: runId,
         total: 1,
         actions: [curationAction],
-        has_more: false,
+        limit: 50,
+      offset: 0,
       } as never);
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
@@ -265,5 +275,64 @@ describe('CurationPanel reversal UX', () => {
     expect(
       await screen.findByText('Curating data quality needs the scientist role in this workspace.')
     ).toBeInTheDocument();
+  });
+
+  it('reads no measurements for a viewer', async () => {
+    state.workspaceRole = 'viewer';
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    expect(curationAPI.listRunCurationMetrics).not.toHaveBeenCalled();
+    expect(curationAPI.listMetricMeasurements).not.toHaveBeenCalled();
+  });
+
+  it("reads only the chosen metric's rows in the window, and shows history meanwhile", async () => {
+    vi.mocked(curationAPI.listMetricMeasurements).mockReturnValue(new Promise(() => {}));
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    expect(curationAPI.listMetricMeasurements).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByLabelText('From (h)'), '1');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
+    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
+
+    await waitFor(() =>
+      expect(curationAPI.listMetricMeasurements).toHaveBeenCalledWith(runId, {
+        measurementTypeId: metricId,
+        startHours: 1,
+        endHours: null,
+      })
+    );
+    expect(screen.getByText('mark suspect')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
+
+  it('pages history to the 51st action and lets it be reversed', async () => {
+    const page = Array.from({ length: 50 }, (_, index) => ({
+      ...curationAction,
+      id: `dddddddd-dddd-dddd-dddd-${String(index).padStart(12, '0')}`,
+    }));
+    const oldest = {
+      ...curationAction,
+      id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+      action_type: 'mark_invalid',
+    };
+    vi.mocked(curationAPI.listRunActions).mockImplementation(async (id, { limit, offset }) => ({
+      run_id: id,
+      total: 51,
+      limit,
+      offset,
+      actions: offset === 0 ? page : [oldest],
+    }) as never);
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    expect(await screen.findAllByText('mark suspect')).toHaveLength(50);
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }));
+
+    expect(await screen.findByText('mark invalid')).toBeInTheDocument();
+    expect(curationAPI.listRunActions).toHaveBeenLastCalledWith(runId, { limit: 50, offset: 50 });
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reverse mark invalid' })).toBeEnabled();
   });
 });

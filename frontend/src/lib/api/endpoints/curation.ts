@@ -3,6 +3,8 @@ import {
   type CurationActionListResponse,
   CurationActionListResponseSchema,
   CurationActionSchema,
+  type CurationMetricListResponse,
+  CurationMetricListResponseSchema,
   type CurationMutationResponse,
   CurationMutationResponseSchema,
   type DeviationNoteRequest,
@@ -28,17 +30,32 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 }
 
 export const curationAPI = {
-  listRunActions: (runId: string) =>
+  listRunActions: (runId: string, page: { limit: number; offset: number }) =>
     apiClient.get<CurationActionListResponse>(
       `/runs/${encodeURIComponent(runId)}/curation-actions`,
       {
+        params: page,
         schema: CurationActionListResponseSchema,
       }
     ),
 
-  listRunMeasurements: (runId: string) =>
+  listRunCurationMetrics: (runId: string) =>
+    apiClient.get<CurationMetricListResponse>(
+      `/runs/${encodeURIComponent(runId)}/curation-metrics`,
+      { schema: CurationMetricListResponseSchema }
+    ),
+
+  listMetricMeasurements: (
+    runId: string,
+    window: { measurementTypeId: string; startHours: number | null; endHours: number | null }
+  ) =>
     apiClient.get<NormalizedMeasurementsResponse>('/data/normalized', {
-      params: { run_id: runId },
+      params: {
+        run_id: runId,
+        measurement_type_id: window.measurementTypeId,
+        start_hours: window.startHours ?? undefined,
+        end_hours: window.endHours ?? undefined,
+      },
       schema: NormalizedMeasurementsResponseSchema,
     }),
 

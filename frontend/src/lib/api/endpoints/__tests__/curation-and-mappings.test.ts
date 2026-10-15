@@ -134,10 +134,14 @@ describe('curation and metric mapping API clients', () => {
       })
     );
 
-    const result = await curationAPI.listRunMeasurements(runId);
+    const result = await curationAPI.listMetricMeasurements(runId, {
+      measurementTypeId: mappingResponse.current_metric.id,
+      startHours: 1,
+      endHours: null,
+    });
 
     expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/data/normalized?run_id=${runId}`,
+      `http://localhost:3100/api/data/normalized?run_id=${runId}&measurement_type_id=${mappingResponse.current_metric.id}&start_hours=1`,
       expect.objectContaining({ method: 'GET' })
     );
     expect(result.measurements).toEqual([

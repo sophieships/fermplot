@@ -2,7 +2,8 @@
 
 import { IconDeviceFloppy, IconRotate, IconShieldExclamation } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { TablePagination } from '@/components/table-pagination';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -38,6 +39,7 @@ import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type {
   CurationAction,
+  CurationMetric,
   CurationMutationResponse,
   NormalizedMeasurement,
 } from '@/lib/validation/curation.schema';
@@ -49,7 +51,9 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { CURATION_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
+const HISTORY_PAGE_SIZE = 50;
 const NO_ACTIONS: CurationAction[] = [];
+const NO_METRICS: CurationMetric[] = [];
 type CuratableMeasurement = NormalizedMeasurement & { measurement_id: string };
 
 const NO_MEASUREMENTS: CuratableMeasurement[] = [];
@@ -70,22 +74,6 @@ function mutationRevision(
   runId: string
 ): DataRevision | undefined {
   return response.run_data_revisions?.find((entry) => entry.run_id === runId)?.data_revision;
-}
-
-interface MetricOption {
-  id: string;
-  label: string;
-}
-
-function metricOptions(measurements: CuratableMeasurement[]): MetricOption[] {
-  const labels = new Map<string, string>();
-  for (const measurement of measurements) {
-    if (!labels.has(measurement.measurement_type_id))
-      labels.set(measurement.measurement_type_id, measurement.variable_display_name);
-  }
-  return [...labels]
-    .map(([id, label]) => ({ id, label }))
-    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 function parseHours(value: string): number | null {
@@ -213,38 +201,42 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const [editValue, setEditValue] = useState('');
   const [editOpen, setEditOpen] = useState(false);
 
+  const [historyOffset, setHistoryOffset] = useState(0);
+
   // staleTime 0 keeps the read-on-open the tab always had: assay entry and other screens
-  // change these rows without invalidating this key.
-  const curation = useQuery({
-    queryKey: ['curation', scopeKey, runId],
-    queryFn: async () => {
-      const [actionList, measurementList] = await Promise.all([
-        curationAPI.listRunActions(runId),
-        curationAPI.listRunMeasurements(runId),
-      ]);
-      return {
-        actions: actionList.actions,
-        measurements: measurementList.measurements.filter(isCuratable),
-      };
-    },
+  // change these rows without invalidating these keys.
+  const history = useQuery({
+    queryKey: ['curation-actions', scopeKey, runId, historyOffset],
+    queryFn: () =>
+      curationAPI.listRunActions(runId, { limit: HISTORY_PAGE_SIZE, offset: historyOffset }),
     staleTime: 0,
   });
-  const { refetch: refetchCuration } = curation;
-  const actions = curation.data?.actions ?? NO_ACTIONS;
-  const measurements = curation.data?.measurements ?? NO_MEASUREMENTS;
-  const shownError = error ?? (curation.error ? getApiErrorMessage(curation.error) : null);
-
-  const metrics = useMemo(() => metricOptions(measurements), [measurements]);
-  const selected = useMemo(() => {
-    const start = parseHours(startHours);
-    const end = parseHours(endHours);
-    return measurements.filter(
-      (measurement) =>
-        measurement.measurement_type_id === metricId &&
-        (start === null || measurement.time_hours >= start) &&
-        (end === null || measurement.time_hours <= end)
-    );
-  }, [measurements, metricId, startHours, endHours]);
+  const metricList = useQuery({
+    queryKey: ['curation-metrics', scopeKey, runId],
+    queryFn: () => curationAPI.listRunCurationMetrics(runId),
+    enabled: canCurate,
+    staleTime: 0,
+  });
+  const rowWindow = {
+    measurementTypeId: metricId,
+    startHours: parseHours(startHours),
+    endHours: parseHours(endHours),
+  };
+  const rows = useQuery({
+    queryKey: ['curation-rows', scopeKey, runId, rowWindow],
+    queryFn: async () =>
+      (await curationAPI.listMetricMeasurements(runId, rowWindow)).measurements.filter(isCuratable),
+    enabled: canCurate && metricId !== '',
+    staleTime: 0,
+  });
+  const { refetch: refetchHistory } = history;
+  const { refetch: refetchMetrics } = metricList;
+  const { refetch: refetchRows } = rows;
+  const actions = history.data?.actions ?? NO_ACTIONS;
+  const metrics = metricList.data?.metrics ?? NO_METRICS;
+  const selected = rows.data ?? NO_MEASUREMENTS;
+  const readError = history.error ?? metricList.error ?? rows.error;
+  const shownError = error ?? (readError ? getApiErrorMessage(readError) : null);
 
   const finishMutation = useCallback(
     async (successMessage: string, dataRevision?: DataRevision) => {
@@ -252,14 +244,18 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setReason('');
       setNote('');
       try {
-        await refetchCuration({ throwOnError: true });
+        await Promise.all([
+          refetchHistory({ throwOnError: true }),
+          refetchMetrics({ throwOnError: true }),
+          ...(metricId ? [refetchRows({ throwOnError: true })] : []),
+        ]);
         if (dataRevision) onRunDataChanged(dataRevision);
       } catch (refetchError) {
         logError(refetchError);
         setError('Data may be stale; please refresh.');
       }
     },
-    [refetchCuration, onRunDataChanged]
+    [refetchHistory, refetchMetrics, refetchRows, metricId, onRunDataChanged]
   );
 
   async function submitSelectionAction() {
@@ -439,7 +435,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 {/* title goes on the wrapper span: `disabled:pointer-events-none` suppresses
                     hover on the button, so a title on the button itself never fires. */}
                 <span title={writeBlockedReason}>
-                  <Button onClick={submitSelectionAction} disabled={submitting}>
+                  <Button onClick={submitSelectionAction} disabled={submitting || rows.isFetching}>
                     <IconDeviceFloppy className="mr-2 size-4" />
                     Apply
                   </Button>
@@ -447,7 +443,10 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 <Dialog open={editOpen} onOpenChange={setEditOpen}>
                   <span title={writeBlockedReason}>
                     <DialogTrigger asChild>
-                      <Button variant="outline" disabled={submitting || selected.length === 0}>
+                      <Button
+                        variant="outline"
+                        disabled={submitting || rows.isFetching || selected.length === 0}
+                      >
                         <IconShieldExclamation className="mr-2 size-4" />
                         Edit value
                       </Button>
@@ -529,7 +528,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           <CardTitle>Curation history</CardTitle>
         </CardHeader>
         <CardContent>
-          {curation.isPending ? (
+          {history.isPending ? (
             <Skeleton className="h-40 w-full" />
           ) : actions.length === 0 ? (
             <div className="py-10 text-center text-sm text-muted-foreground">
@@ -571,6 +570,15 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 ))}
               </TableBody>
             </Table>
+          )}
+          {history.data && (
+            <TablePagination
+              offset={historyOffset}
+              limit={HISTORY_PAGE_SIZE}
+              total={history.data.total}
+              onOffsetChange={setHistoryOffset}
+              label="Curation history pages"
+            />
           )}
         </CardContent>
       </Card>
