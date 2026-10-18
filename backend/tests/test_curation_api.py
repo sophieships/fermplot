@@ -324,6 +324,70 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
 
 
 @pytest.mark.integration
+def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """A curated edit shows on the Quality tab listing beside the unchanged source row (#1286)."""
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Quality tab curated values")
+    ingest(
+        client,
+        api_key,
+        "quality-tab-curated.csv",
+        "Time (h),Glucose (g/L),pH (furlongs)\n0,13.0,1\n2,15.0,2\n",
+        run_id,
+    )
+
+    def listing():
+        response = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()["measurements"]
+
+    glucose_before = sorted(
+        (row for row in listing() if row["variable_display_name"] == "Glucose (g/L)"),
+        key=lambda row: row["time_hours"],
+    )
+    edited_id = glucose_before[0]["measurement_id"]
+    suspect = client.post(
+        "/api/curation/measurements/mark-suspect",
+        json={"measurement_ids": [edited_id], "reason": "Probe drift"},
+        headers=headers,
+    )
+    assert suspect.status_code == 200, suspect.text
+    edit = client.post(
+        f"/api/curation/measurements/{edited_id}/edit-value",
+        json={"reason": "Transcription error", "value_numeric": 12.5},
+        headers=headers,
+    )
+    assert edit.status_code == 200, edit.text
+
+    rows = listing()
+    glucose = sorted(
+        (row for row in rows if row["variable_display_name"] == "Glucose (g/L)"),
+        key=lambda row: row["time_hours"],
+    )
+    assert [
+        (
+            row["time_hours"],
+            row["value_numeric"],
+            row["quality"],
+            row["curated_value_numeric"],
+            row["curated_quality"],
+        )
+        for row in glucose
+    ] == [
+        (0.0, 13.0, "good", 12.5, "suspect"),
+        (2.0, 15.0, "good", 15.0, "good"),
+    ]
+    uncurated = [row for row in rows if row["variable_display_name"] == "pH (furlongs)"]
+    assert [(row["curated_value_numeric"], row["curated_quality"]) for row in uncurated] == [
+        (None, None),
+        (None, None),
+    ]
+
+
+@pytest.mark.integration
 def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
     requires_postgres, client, monkeypatch, tmp_path
 ):

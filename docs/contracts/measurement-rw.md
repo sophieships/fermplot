@@ -236,3 +236,14 @@ Reopen this decision when a user needs to correct an entered assay value. The
 correction then goes through the curation journal with before/after snapshots and
 reversal, which needs a new target type and taxonomy on `CurationAction` and an
 appended migration extending its `action_type` check.
+
+## Quality review listing amendment (2026-10-17)
+
+Decided 2026-10-17 for issue #1286. The quality review listing,
+`GET /api/data/normalized`, reads `MeasurementNormalized` and returns each row's
+curated `Measurement` beside it: `measurement_id`, `curated_value_numeric` and
+`curated_quality`. The three are null for a normalized row with no curated row. The
+normalized `value_numeric`, `quality` and `validation_flags` stay on every row as rule
+output, and the `quality` filter applies to the normalized quality. A curation target
+picker labels each row with its curated value and quality, since curation writes the
+curated row.
