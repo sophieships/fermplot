@@ -142,14 +142,48 @@ not reachable; ask the container (`docker/README.md`).
 
 ### Upload and file data
 
-`POST /api/upload` (multipart `file`, optional `run_id`, `force_reprocess`, `timezone`)
-validates the MIME type with libmagic (`_validate_mime_type`), stores the source file under
+`POST /api/upload` (multipart `file`, optional `run_id`, `force_reprocess`, `timezone`,
+`file_kind`, `ambr_options`) checks the file type, stores the source file under
 `UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`, one directory per data source, the
 sanitised original filename inside), attaches to `run_id` or creates a run, and enqueues
 an ingestion job. A checksum already attached to the target run short-circuits with
 `is_duplicate: true` and the existing ids unless `force_reprocess=true`. Response model
 `FileUploadResponse` (`backend/app/schemas/bioprocess.py`). `file_kind` (`timeseries`, the
-default, or `assay`) picks the parser.
+default, `assay` or `ambr250_station`) picks the parser. A `timeseries` or `assay` upload
+is a `.csv` file whose MIME type libmagic reports as CSV or plain text
+(`_validate_mime_type`); any other type is `415`.
+
+`file_kind=ambr250_station` imports one ambr250 station from a `.zip` built by
+`scripts/pack_ambr_station.py`: `VariableIdentifiers.txt`, `ambr250 Experiment.txt` and the
+station's `*.all.csv` history members. The route checks the ZIP structure (the local-header
+signature and a readable central directory, `_validate_zip_upload`) instead of libmagic and
+answers `415` when it is not a ZIP. `timezone` is required and names the IANA zone of the
+station's naive clock; without it the upload is `422 ambr_timezone_required`, and a name
+that is not an IANA zone is `422 ambr_timezone_invalid`. The optional `ambr_options` form
+field is a JSON object of at most 64 KiB:
+
+```json
+{"channels": ["pH (pH)", "Temperature (°C)"],
+ "interval": {"start": "REDACTED", "end": "REDACTED"}}
+```
+
+`channels` lists the VariableKeys to import; without it the import takes the channels of
+`CORE_CHANNELS` (`backend/app/core/ambr/options.py`) that are present and importable.
+`interval` is half-open, `[start, end)`: a row is kept when `start <= time < end`, with
+both bounds naive ISO-8601 times in the declared clock (up to seven fractional digits) and
+`start` before `end`. An unknown key at either level, a wrong type or invalid JSON is
+`422 ambr_options_invalid`, and so is `ambr_options` sent with another `file_kind`.
+
+The route opens the ZIP and plans the import before it creates a data source, so a refused
+package or option set creates none and answers `422` with a `detail` object holding `code`
+(an `ambr_*` code), `message` and context fields that name what was refused, for example
+`member` or `basename` for a ZIP member, `refused_channels` (`[{"variable_key", "code"}]`,
+such as `ambr_channel_setpoint`) for requested channels, `duplicates` for a repeated
+channel, and `start` and `end` for an interval. The codes are raised in `backend/app/core/ambr/`. A
+refusal found while reading rows, such as `ambr_value_invalid`, fails the ingestion job
+permanently with that code as its `error_code`. The same ZIP with the same options on the
+same run is a duplicate (`is_duplicate: true`); the same ZIP with different options is
+`409 source_interpretation_conflict`.
 
 `POST /api/upload/file-kind` (multipart `file`, the first 64 KiB of a CSV is enough) answers
 `{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or
