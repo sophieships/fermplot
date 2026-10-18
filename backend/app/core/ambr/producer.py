@@ -56,6 +56,8 @@ class Ambr250Producer:
 
     parser_version = ADAPTER_VERSION
     timestamp_policy = TIMESTAMP_POLICY
+    source_format = "ambr250"
+    column_noun = "channels"
 
     def __init__(
         self,

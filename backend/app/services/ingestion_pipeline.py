@@ -22,7 +22,7 @@ from app.core.duplicate_timestamps import (
 )
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.quality import build_validation_flag
-from app.core.record_producer_registry import record_producer
+from app.core.record_producer_registry import record_producer, record_producer_type
 from app.core.record_producers import unsupported_interpretation_result
 from app.core.source_interpretation import (
     SourceInterpretation,
@@ -476,9 +476,12 @@ class IngestionPipeline:
         unresolved_columns = normalize.get("unresolved_columns")
         if not isinstance(unresolved_columns, list):
             unresolved_columns = []
+        producer_type = record_producer_type(
+            stored_interpretation(self._db.get(DataSource, job.data_source_id))
+        )
         message = (
-            f"No CSV columns matched the metric catalog; "
-            f"0 of {rows_parsed} rows normalized"
+            f"No {producer_type.source_format} {producer_type.column_noun} matched "
+            f"the metric catalog; 0 of {rows_parsed} rows normalized"
         )
         if catalog_size == 0:
             message += (
@@ -486,7 +489,8 @@ class IngestionPipeline:
                 "'python -m app.db.seeds.runner metrics'"
             )
         elif unresolved_columns:
-            message += f". Unmatched columns: {', '.join(unresolved_columns)}"
+            labels = (self._column_labels.get(name, name) for name in unresolved_columns)
+            message += f". Unmatched {producer_type.column_noun}: {', '.join(labels)}"
         return message, {
             "step": "normalize",
             "code": EMPTY_NORMALIZATION_CODE,
