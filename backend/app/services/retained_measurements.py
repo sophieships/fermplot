@@ -425,7 +425,12 @@ BASE_POINT_COLUMNS = (
     "original_point_count",
     "missing_absolute_count",
 )
-CADENCE_POINT_COLUMNS = ("median_interval_hours", "preceding_gap_count")
+CADENCE_POINT_COLUMNS = (
+    "median_interval_hours",
+    "preceding_gap_count",
+    "preceding_unavailable_count",
+    "unavailable_count",
+)
 
 
 def _cadenced_cte(ordered):
@@ -486,27 +491,12 @@ def _cadenced_cte(ordered):
     )
 
 
-SEQUENCE_COLUMNS = (*SERIES_COLUMNS, "time_hours", *ORIGIN_COLUMNS, "measurement_id")
+def _unavailable_counted_cte(sequence):
+    """Count the unavailable observations stored before each plottable point.
 
-
-def _unavailable_counted_cte(decimated, filtered):
-    """Count the unavailable observations stored before each retained point.
-
-    Only the retained points and the unavailable observations are sorted together, so
-    the count costs nothing on a series the source reported in full.
+    Two retained points are separated by an unavailable value exactly when their counts
+    differ, so decimation cannot hide one and no unavailable row is carried further.
     """
-    unavailable = select(
-        *(filtered.c[name] for name in SEQUENCE_COLUMNS), literal(1).label("unavailable")
-    ).where(
-        filtered.c.unavailable,
-        filtered.c.ineligibility_reason.is_(None),
-        filtered.c.variable_name.isnot(None),
-        filtered.c.time_hours.isnot(None),
-    )
-    retained = select(
-        *(decimated.c[name] for name in SEQUENCE_COLUMNS), literal(0).label("unavailable")
-    )
-    sequence = union_all(retained, unavailable).subquery("plot_observation_sequence")
     partition = _series_columns(sequence)
     order = (
         sequence.c.time_hours,
@@ -514,49 +504,45 @@ def _unavailable_counted_cte(decimated, filtered):
         sequence.c.measurement_id,
     )
     counted = select(
-        sequence.c.measurement_id,
+        *(column for column in sequence.c if column.name != "unavailable"),
         sequence.c.unavailable,
-        func.sum(sequence.c.unavailable)
+        func.count()
+        .filter(sequence.c.unavailable)
         .over(partition_by=partition, order_by=order, rows=(None, 0))
         .label("preceding_unavailable_count"),
-        func.sum(sequence.c.unavailable)
+        func.count()
+        .filter(sequence.c.unavailable)
         .over(partition_by=partition)
         .label("unavailable_count"),
     ).subquery("counted_plot_observations")
     return (
-        select(
-            decimated,
-            counted.c.preceding_unavailable_count,
-            counted.c.unavailable_count,
-        )
-        .join(counted, counted.c.measurement_id == decimated.c.measurement_id)
-        .where(counted.c.unavailable == 0)
-        .cte("sequenced_plot_measurements")
+        select(*(column for column in counted.c if column.name != "unavailable"))
+        .where(~counted.c.unavailable)
+        .cte("plot_measurements")
     )
 
 
-def _gap_flagged_cte(decimated, filtered):
+def _gap_flagged_cte(decimated):
     """Flag each retained point that a stored gap or unavailable value separates from the next."""
-    sequenced = _unavailable_counted_cte(decimated, filtered)
     window = {
-        "partition_by": _series_columns(sequenced),
+        "partition_by": _series_columns(decimated),
         "order_by": (
-            sequenced.c.time_hours,
-            *(sequenced.c[name] for name in ORIGIN_COLUMNS),
-            sequenced.c.measurement_id,
+            decimated.c.time_hours,
+            *(decimated.c[name] for name in ORIGIN_COLUMNS),
+            decimated.c.measurement_id,
         ),
     }
-    next_gap_count = func.lead(sequenced.c.preceding_gap_count).over(**window)
-    next_unavailable_count = func.lead(sequenced.c.preceding_unavailable_count).over(**window)
+    next_gap_count = func.lead(decimated.c.preceding_gap_count).over(**window)
+    next_unavailable_count = func.lead(decimated.c.preceding_unavailable_count).over(**window)
     # The last retained point has no successor, so lead() is null and no gap
     # is claimed past the end of the series.
-    cadence_break = func.coalesce(next_gap_count > sequenced.c.preceding_gap_count, false())
+    cadence_break = func.coalesce(next_gap_count > decimated.c.preceding_gap_count, false())
     unavailable_break = func.coalesce(
-        next_unavailable_count > sequenced.c.preceding_unavailable_count, false()
+        next_unavailable_count > decimated.c.preceding_unavailable_count, false()
     )
     return select(
-        *(sequenced.c[name] for name in BASE_POINT_COLUMNS),
-        sequenced.c.median_interval_hours,
+        *(decimated.c[name] for name in BASE_POINT_COLUMNS),
+        decimated.c.median_interval_hours,
         or_(cadence_break, unavailable_break).label("gap_after"),
         case(
             (unavailable_break, literal(SOURCE_UNAVAILABLE_GAP)),
@@ -567,7 +553,7 @@ def _gap_flagged_cte(decimated, filtered):
             (
                 and_(
                     next_unavailable_count.is_(None),
-                    sequenced.c.unavailable_count > sequenced.c.preceding_unavailable_count,
+                    decimated.c.unavailable_count > decimated.c.preceding_unavailable_count,
                 ),
                 literal(SOURCE_UNAVAILABLE_GAP),
             ),
@@ -583,25 +569,32 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
     the retained rows. The run-summary sparkline publishes neither and reads a page of runs in
     one statement, so it opts out rather than pay for the median.
     """
-    plottable = (
-        select(
-            filtered.c.measurement_id,
-            *_series_columns(filtered),
-            *(filtered.c[name] for name in ORIGIN_COLUMNS),
-            filtered.c.variable_name,
-            filtered.c.time_hours,
-            filtered.c.ts_utc,
-            filtered.c.value_numeric,
-        )
-        .where(
-            filtered.c.ineligibility_reason.is_(None),
-            filtered.c.variable_name.isnot(None),
-            filtered.c.time_hours.isnot(None),
-            filtered.c.value_numeric.isnot(None),
-            filtered.c.value_numeric != cast(literal("NaN"), Float),
-        )
-        .cte("plot_measurements")
+    eligible = and_(
+        filtered.c.ineligibility_reason.is_(None),
+        filtered.c.variable_name.isnot(None),
+        filtered.c.time_hours.isnot(None),
     )
+    usable = and_(
+        filtered.c.value_numeric.isnot(None),
+        filtered.c.value_numeric != cast(literal("NaN"), Float),
+    )
+    point_values = (
+        filtered.c.measurement_id,
+        *_series_columns(filtered),
+        *(filtered.c[name] for name in ORIGIN_COLUMNS),
+        filtered.c.variable_name,
+        filtered.c.time_hours,
+        filtered.c.ts_utc,
+        filtered.c.value_numeric,
+    )
+    if with_cadence:
+        plottable = _unavailable_counted_cte(
+            select(*point_values, filtered.c.unavailable)
+            .where(eligible, or_(usable, filtered.c.unavailable))
+            .subquery("plot_observation_sequence")
+        )
+    else:
+        plottable = select(*point_values).where(eligible, usable).cte("plot_measurements")
     series_partition = _series_columns(plottable)
     source_order = (
         plottable.c.time_hours,
@@ -687,7 +680,7 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
     if not with_cadence:
         return union(*retained_branches).cte("retained_plot_measurements")
     decimated = union(*retained_branches).cte("decimated_plot_measurements")
-    return _gap_flagged_cte(decimated, filtered)
+    return _gap_flagged_cte(decimated)
 
 
 METADATA_RESULT_KIND = 0

@@ -102,7 +102,9 @@ def test_nan_between_finite_observations_breaks_the_line(client, monkeypatch, na
     with SessionLocal() as db:
         raw, normalized = (
             db.query(MeasurementRaw, MeasurementNormalized)
-            .join(MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
+            .join(
+                MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id
+            )
             .filter(
                 MeasurementRaw.data_source_id == UUID(accepted["data_source_id"]),
                 MeasurementRaw.row_index == 3,
@@ -168,3 +170,38 @@ def test_decimation_keeps_the_unavailable_break_apart_from_a_cadence_gap(
     assert before_nan < 100 < after_nan
     assert gap_reason == "cadence"
     assert before_gap <= 199 and after_gap >= 300
+
+
+PLOTTED_FIELDS = (
+    "times",
+    "values",
+    "qualities",
+    "median_interval_hours",
+    "gap_after",
+    "gap_reasons",
+    "terminal_gap_reason",
+    "original_point_count",
+    "downsampled",
+)
+
+
+def test_a_run_of_unavailable_values_is_one_break(client, monkeypatch, nan_producer):
+    single = _ingest(client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (501, 0.2)]))
+    run = _ingest(
+        client,
+        monkeypatch,
+        _csv([(0, 0.1)] + [(hour, UNAVAILABLE_SENTINEL) for hour in range(1, 501)] + [(501, 0.2)]),
+    )
+
+    single_variable = _variable(client, single["run_id"])
+    run_variable = _variable(client, run["run_id"])
+
+    assert run_variable["times"] == [0.0, 501.0]
+    assert run_variable["values"] == [0.1, 0.2]
+    assert run_variable["gap_after"] == [True, False]
+    assert run_variable["gap_reasons"] == ["source_unavailable", None]
+    assert run_variable["terminal_gap_reason"] is None
+    assert run_variable["original_point_count"] == 2
+    assert {field: run_variable[field] for field in PLOTTED_FIELDS} == {
+        field: single_variable[field] for field in PLOTTED_FIELDS
+    }
