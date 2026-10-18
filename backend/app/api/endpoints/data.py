@@ -207,9 +207,10 @@ def get_normalized_data(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """Return normalized rows for quality review and rule diagnostics.
+    """Return normalized rows for quality review and diagnostics, each beside its curated row.
 
-    The metric and the inclusive hour bounds, when given, narrow the rows in SQL.
+    The quality filter applies to the normalized quality. The metric and the inclusive
+    hour bounds, when given, narrow the rows in SQL.
     """
     allowed_qualities = _parse_requested_qualities(quality)
     filters = []
@@ -224,13 +225,23 @@ def get_normalized_data(
 
     rows = (
         curation_rows_query(db, actor, run_id)
+        .add_columns(Measurement.value_numeric, Measurement.quality)
         .filter(*filters)
         .order_by(MeasurementType.code, MeasurementNormalized.time_hours)
         .all()
     )
 
     measurements = []
-    for normalized, data_source, raw, measurement_type, unit, measurement_id in rows:
+    for (
+        normalized,
+        data_source,
+        raw,
+        measurement_type,
+        unit,
+        measurement_id,
+        curated_value_numeric,
+        curated_quality,
+    ) in rows:
         if not quality_matches_filter(normalized.quality, allowed_qualities):
             continue
         measurements.append(
@@ -255,6 +266,10 @@ def get_normalized_data(
                 value_text=normalized.value_text,
                 quality=normalized.quality,
                 validation_flags=normalized.validation_flags,
+                curated_value_numeric=(
+                    curated_value_numeric if _is_reading(curated_value_numeric) else None
+                ),
+                curated_quality=curated_quality,
             )
         )
 

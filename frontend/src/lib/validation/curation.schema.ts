@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RunDataRevisionSchema, UuidSchema } from './common.schema';
+import { QualitySchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
 
 const CurationActionTypeSchema = z.enum([
   'mark_invalid',
@@ -62,6 +62,8 @@ const NormalizedMeasurementSchema = z.object({
   unit: z.string().nullable().optional(),
   time_hours: z.number(),
   value_numeric: z.number().nullable().optional(),
+  curated_value_numeric: z.number().nullable().optional(),
+  curated_quality: QualitySchema.nullable().optional(),
 });
 
 export const NormalizedMeasurementsResponseSchema = z.object({

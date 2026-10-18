@@ -94,7 +94,9 @@ class NormalizedMeasurementPoint(BaseModel):
     """Normalized measurement row for quality review and diagnostics.
 
     ``measurement_id`` is the curated row that curation writes target; it is null
-    for a normalized row that was never curated (an unresolved unit).
+    for a normalized row that was never curated (an unresolved unit), and so are
+    ``curated_value_numeric`` and ``curated_quality``, the curated row's current value
+    and quality after any curation edits.
     """
 
     id: str
@@ -115,6 +117,8 @@ class NormalizedMeasurementPoint(BaseModel):
     value_text: Optional[str] = None
     quality: Optional[Literal["good", "suspect", "bad"]] = None
     validation_flags: Optional[list[ValidationFlagResponse]] = None
+    curated_value_numeric: Optional[FiniteFloat] = None
+    curated_quality: Optional[Literal["good", "suspect", "bad"]] = None
 
 
 class NormalizedMeasurementsResponse(BaseModel):
