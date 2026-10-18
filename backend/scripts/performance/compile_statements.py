@@ -134,13 +134,12 @@ def _run_data_shape(shape: str, request: str, *, run_count: int, max_points: int
         _stand_in_actor(),
         run_ids=_stand_in_run_ids(run_count),
         metric_codes=None,
-        qualities=None,
         start_hours=None,
         end_hours=None,
         phase_type=None,
     )
     sql, parameters = _compile(
-        _run_data_statement(filters, max_points, unit_fingerprints={})
+        _run_data_statement(filters, max_points, unit_fingerprints={}, qualities=None)
     )
     return CompiledStatement(
         shape=shape,

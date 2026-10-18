@@ -24,6 +24,7 @@ from sqlalchemy import (
     null,
     or_,
     select,
+    true,
     union,
     union_all,
 )
@@ -205,7 +206,6 @@ def _domain_filters(
     *,
     run_ids: Sequence[str | UUID],
     metric_codes: Sequence[str] | None,
-    qualities: Sequence[str] | None,
     start_hours: float | None,
     end_hours: float | None,
     phase_type: str | None,
@@ -217,8 +217,6 @@ def _domain_filters(
     ]
     if acquisition_ids is not None:
         filters.append(Measurement.acquisition_id.in_(acquisition_ids))
-    if qualities is not None:
-        filters.append(Measurement.quality.in_(qualities))
     if metric_codes is not None:
         bindable_codes = [code for code in metric_codes if "\x00" not in code]
         if bindable_codes:
@@ -318,6 +316,19 @@ def _origin_columns():
     )
 
 
+def _unavailable_expression():
+    return func.coalesce(
+        and_(
+            MeasurementNormalized.value_condition != ValueCondition.FINITE.value,
+            or_(
+                Measurement.value_numeric.is_(None),
+                Measurement.value_numeric == cast(literal("NaN"), Float),
+            ),
+        ),
+        false(),
+    )
+
+
 def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
     """Keep native partition and origin-order columns in the shared filtered relation."""
     variable_name = metric_code_expression()
@@ -337,16 +348,7 @@ def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
             Measurement.time_hours.label("time_hours"),
             Measurement.ts_utc,
             Measurement.value_numeric.label("value_numeric"),
-            func.coalesce(
-                and_(
-                    MeasurementNormalized.value_condition != ValueCondition.FINITE.value,
-                    or_(
-                        Measurement.value_numeric.is_(None),
-                        Measurement.value_numeric == cast(literal("NaN"), Float),
-                    ),
-                ),
-                false(),
-            ).label("unavailable"),
+            _unavailable_expression().label("unavailable"),
             Measurement.quality,
             case(
                 (Measurement.acquisition_id.is_(None), literal("acquisition_unresolved")),
@@ -401,6 +403,7 @@ def _series_metadata_statement(filtered):
             .filter(plottable, filtered.c.ts_utc.is_(None))
             .label("missing_absolute_count"),
         )
+        .where(filtered.c.quality_selected)
         .group_by(
             *_series_columns(filtered),
             filtered.c.variable_name,
@@ -425,7 +428,12 @@ BASE_POINT_COLUMNS = (
     "original_point_count",
     "missing_absolute_count",
 )
-CADENCE_POINT_COLUMNS = ("median_interval_hours", "preceding_gap_count")
+CADENCE_POINT_COLUMNS = (
+    "median_interval_hours",
+    "preceding_gap_count",
+    "preceding_unavailable_count",
+    "unavailable_count",
+)
 
 
 def _cadenced_cte(ordered):
@@ -486,27 +494,12 @@ def _cadenced_cte(ordered):
     )
 
 
-SEQUENCE_COLUMNS = (*SERIES_COLUMNS, "time_hours", *ORIGIN_COLUMNS, "measurement_id")
+def _unavailable_counted_cte(sequence):
+    """Count the unavailable observations stored before each plottable point.
 
-
-def _unavailable_counted_cte(decimated, filtered):
-    """Count the unavailable observations stored before each retained point.
-
-    Only the retained points and the unavailable observations are sorted together, so
-    the count costs nothing on a series the source reported in full.
+    Two retained points are separated by an unavailable value exactly when their counts
+    differ, so decimation cannot hide one and no unavailable row is carried further.
     """
-    unavailable = select(
-        *(filtered.c[name] for name in SEQUENCE_COLUMNS), literal(1).label("unavailable")
-    ).where(
-        filtered.c.unavailable,
-        filtered.c.ineligibility_reason.is_(None),
-        filtered.c.variable_name.isnot(None),
-        filtered.c.time_hours.isnot(None),
-    )
-    retained = select(
-        *(decimated.c[name] for name in SEQUENCE_COLUMNS), literal(0).label("unavailable")
-    )
-    sequence = union_all(retained, unavailable).subquery("plot_observation_sequence")
     partition = _series_columns(sequence)
     order = (
         sequence.c.time_hours,
@@ -514,49 +507,45 @@ def _unavailable_counted_cte(decimated, filtered):
         sequence.c.measurement_id,
     )
     counted = select(
-        sequence.c.measurement_id,
+        *(column for column in sequence.c if column.name != "unavailable"),
         sequence.c.unavailable,
-        func.sum(sequence.c.unavailable)
+        func.count()
+        .filter(sequence.c.unavailable)
         .over(partition_by=partition, order_by=order, rows=(None, 0))
         .label("preceding_unavailable_count"),
-        func.sum(sequence.c.unavailable)
+        func.count()
+        .filter(sequence.c.unavailable)
         .over(partition_by=partition)
         .label("unavailable_count"),
     ).subquery("counted_plot_observations")
     return (
-        select(
-            decimated,
-            counted.c.preceding_unavailable_count,
-            counted.c.unavailable_count,
-        )
-        .join(counted, counted.c.measurement_id == decimated.c.measurement_id)
-        .where(counted.c.unavailable == 0)
-        .cte("sequenced_plot_measurements")
+        select(*(column for column in counted.c if column.name != "unavailable"))
+        .where(~counted.c.unavailable)
+        .cte("plot_measurements")
     )
 
 
-def _gap_flagged_cte(decimated, filtered):
+def _gap_flagged_cte(decimated):
     """Flag each retained point that a stored gap or unavailable value separates from the next."""
-    sequenced = _unavailable_counted_cte(decimated, filtered)
     window = {
-        "partition_by": _series_columns(sequenced),
+        "partition_by": _series_columns(decimated),
         "order_by": (
-            sequenced.c.time_hours,
-            *(sequenced.c[name] for name in ORIGIN_COLUMNS),
-            sequenced.c.measurement_id,
+            decimated.c.time_hours,
+            *(decimated.c[name] for name in ORIGIN_COLUMNS),
+            decimated.c.measurement_id,
         ),
     }
-    next_gap_count = func.lead(sequenced.c.preceding_gap_count).over(**window)
-    next_unavailable_count = func.lead(sequenced.c.preceding_unavailable_count).over(**window)
+    next_gap_count = func.lead(decimated.c.preceding_gap_count).over(**window)
+    next_unavailable_count = func.lead(decimated.c.preceding_unavailable_count).over(**window)
     # The last retained point has no successor, so lead() is null and no gap
     # is claimed past the end of the series.
-    cadence_break = func.coalesce(next_gap_count > sequenced.c.preceding_gap_count, false())
+    cadence_break = func.coalesce(next_gap_count > decimated.c.preceding_gap_count, false())
     unavailable_break = func.coalesce(
-        next_unavailable_count > sequenced.c.preceding_unavailable_count, false()
+        next_unavailable_count > decimated.c.preceding_unavailable_count, false()
     )
     return select(
-        *(sequenced.c[name] for name in BASE_POINT_COLUMNS),
-        sequenced.c.median_interval_hours,
+        *(decimated.c[name] for name in BASE_POINT_COLUMNS),
+        decimated.c.median_interval_hours,
         or_(cadence_break, unavailable_break).label("gap_after"),
         case(
             (unavailable_break, literal(SOURCE_UNAVAILABLE_GAP)),
@@ -567,7 +556,7 @@ def _gap_flagged_cte(decimated, filtered):
             (
                 and_(
                     next_unavailable_count.is_(None),
-                    sequenced.c.unavailable_count > sequenced.c.preceding_unavailable_count,
+                    decimated.c.unavailable_count > decimated.c.preceding_unavailable_count,
                 ),
                 literal(SOURCE_UNAVAILABLE_GAP),
             ),
@@ -583,25 +572,32 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
     the retained rows. The run-summary sparkline publishes neither and reads a page of runs in
     one statement, so it opts out rather than pay for the median.
     """
-    plottable = (
-        select(
-            filtered.c.measurement_id,
-            *_series_columns(filtered),
-            *(filtered.c[name] for name in ORIGIN_COLUMNS),
-            filtered.c.variable_name,
-            filtered.c.time_hours,
-            filtered.c.ts_utc,
-            filtered.c.value_numeric,
-        )
-        .where(
-            filtered.c.ineligibility_reason.is_(None),
-            filtered.c.variable_name.isnot(None),
-            filtered.c.time_hours.isnot(None),
-            filtered.c.value_numeric.isnot(None),
-            filtered.c.value_numeric != cast(literal("NaN"), Float),
-        )
-        .cte("plot_measurements")
+    eligible = and_(
+        filtered.c.ineligibility_reason.is_(None),
+        filtered.c.variable_name.isnot(None),
+        filtered.c.time_hours.isnot(None),
     )
+    usable = and_(
+        filtered.c.value_numeric.isnot(None),
+        filtered.c.value_numeric != cast(literal("NaN"), Float),
+    )
+    point_values = (
+        filtered.c.measurement_id,
+        *_series_columns(filtered),
+        *(filtered.c[name] for name in ORIGIN_COLUMNS),
+        filtered.c.variable_name,
+        filtered.c.time_hours,
+        filtered.c.ts_utc,
+        filtered.c.value_numeric,
+    )
+    if with_cadence:
+        plottable = _unavailable_counted_cte(
+            select(*point_values, filtered.c.unavailable)
+            .where(eligible, or_(usable, filtered.c.unavailable))
+            .subquery("plot_observation_sequence")
+        )
+    else:
+        plottable = select(*point_values).where(eligible, usable).cte("plot_measurements")
     series_partition = _series_columns(plottable)
     source_order = (
         plottable.c.time_hours,
@@ -687,18 +683,30 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
     if not with_cadence:
         return union(*retained_branches).cte("retained_plot_measurements")
     decimated = union(*retained_branches).cte("decimated_plot_measurements")
-    return _gap_flagged_cte(decimated, filtered)
+    return _gap_flagged_cte(decimated)
 
 
 METADATA_RESULT_KIND = 0
 ROW_RESULT_KIND = 1
 
 
-def _run_data_statement(filters, max_points: int, *, unit_fingerprints: dict[str, str]):
+def _run_data_statement(
+    filters,
+    max_points: int,
+    *,
+    unit_fingerprints: dict[str, str],
+    qualities: Sequence[str] | None,
+):
     """Return retained observations and bounded metadata from one filtered scan."""
-    filtered = measurement_series_statement(filters, unit_fingerprints=unit_fingerprints).cte(
-        "filtered_measurements"
-    )
+    quality_selected = true() if qualities is None else Measurement.quality.in_(qualities)
+    statement = measurement_series_statement(
+        filters, unit_fingerprints=unit_fingerprints
+    ).add_columns(quality_selected.label("quality_selected"))
+    if qualities is not None:
+        # Validation skips an unavailable observation, so its quality is not a judgement
+        # of the value; filtering on it would hide the break between two kept points.
+        statement = statement.where(or_(quality_selected, _unavailable_expression()))
+    filtered = statement.cte("filtered_measurements")
     metadata = _series_metadata_statement(filtered).cte("series_metadata")
     retained = retained_cte(filtered, max_points)
     metadata_payload = cast(
@@ -889,7 +897,6 @@ def count_discovered_series(
             actor,
             run_ids=run_ids,
             metric_codes=metric_codes,
-            qualities=None,
             start_hours=start_hours,
             end_hours=end_hours,
             phase_type=phase_type,
@@ -960,18 +967,6 @@ def select_retained_measurements(
         actor,
         run_ids=run_ids,
         metric_codes=metric_codes,
-        qualities=qualities,
-        start_hours=start_hours,
-        end_hours=end_hours,
-        phase_type=phase_type,
-        acquisition_ids=acquisition_ids,
-    )
-    unfiltered = _domain_filters(
-        db,
-        actor,
-        run_ids=run_ids,
-        metric_codes=metric_codes,
-        qualities=None,
         start_hours=start_hours,
         end_hours=end_hours,
         phase_type=phase_type,
@@ -980,7 +975,7 @@ def select_retained_measurements(
     excluded = []
     eligibility_exclusions = []
     unit_fingerprints = unit_evidence_fingerprints(db)
-    domain = measurement_series_statement(unfiltered, unit_fingerprints=unit_fingerprints).cte(
+    domain = measurement_series_statement(filters, unit_fingerprints=unit_fingerprints).cte(
         "unfiltered_plot_domain"
     )
     if qualities is not None:
@@ -1050,7 +1045,9 @@ def select_retained_measurements(
     metadata_incomplete_counts: dict[str, int] = {}
     acquisitions: dict[str, AcquisitionRead] = {}
     for row in db.execute(
-        _run_data_statement(filters, max_points, unit_fingerprints=unit_fingerprints)
+        _run_data_statement(
+            filters, max_points, unit_fingerprints=unit_fingerprints, qualities=qualities
+        )
     ).mappings():
         if row["result_kind"] == ROW_RESULT_KIND:
             rows.append(
