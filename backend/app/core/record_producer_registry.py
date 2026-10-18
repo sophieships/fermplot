@@ -22,6 +22,20 @@ def declared_timestamp_policy(parser_version: str) -> str | None:
     return producer.timestamp_policy if producer is not None else None
 
 
+def record_producer_type(interpretation: SourceInterpretation) -> type[RecordProducer]:
+    """Return the registered producer class for a stored source interpretation.
+
+    Raises:
+        ValueError: If no registered producer implements the interpretation.
+    """
+    if not interpretation.is_current:
+        raise ValueError(
+            "No record producer implements parser profile "
+            f"{interpretation.parser_version!r}/{interpretation.timestamp_policy!r}"
+        )
+    return _PRODUCERS[interpretation.parser_version]
+
+
 def record_producer(
     db: Session,
     interpretation: SourceInterpretation,
@@ -33,11 +47,6 @@ def record_producer(
     Raises:
         ValueError: If no registered producer implements the interpretation.
     """
-    if not interpretation.is_current:
-        raise ValueError(
-            "No record producer implements parser profile "
-            f"{interpretation.parser_version!r}/{interpretation.timestamp_policy!r}"
-        )
-    return _PRODUCERS[interpretation.parser_version].for_interpretation(
+    return record_producer_type(interpretation).for_interpretation(
         db, interpretation, origin_ts_utc, origin_kind
     )

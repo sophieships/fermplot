@@ -52,10 +52,14 @@ class RecordProducer(Protocol):
     Attributes:
         parser_version: The stored ``data_sources.parser_version`` this producer reads.
         timestamp_policy: The only ``timestamp_policy`` this producer reproduces.
+        source_format: The source format's name in messages, such as ``CSV``.
+        column_noun: The plural name messages give the source's columns.
     """
 
     parser_version: str
     timestamp_policy: str
+    source_format: str
+    column_noun: str
 
     @classmethod
     def for_interpretation(

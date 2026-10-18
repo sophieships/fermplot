@@ -139,6 +139,8 @@ class CSVProcessor:
 
     parser_version = CURRENT_PARSER_VERSION
     timestamp_policy = CURRENT_TIMESTAMP_POLICY
+    source_format = "CSV"
+    column_noun = "columns"
 
     def __init__(
         self,

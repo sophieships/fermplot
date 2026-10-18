@@ -321,6 +321,28 @@ def test_our_simple_keeps_its_catalog_unit_verbatim_and_stays_unmapped(
     assert {row.unit_raw for row in rows} == {"mmol/L/h"}
 
 
+def test_a_channel_matching_no_metric_is_named_by_its_variable_key_in_the_failure(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-our-only")
+    response = _upload(
+        client, ingest_env, ambr_station_zip(), run_id, options={"channels": [OUR_KEY]}
+    )
+    assert response.status_code == 202, response.text
+
+    _run_worker()
+
+    detail = _job(client, ingest_env, response.json()["job_id"])
+    assert detail["status"] == "dead_letter"
+    assert detail["error_code"] == "no_columns_matched_metric_catalog"
+    with SessionLocal() as db:
+        job = db.get(IngestionJob, UUID(response.json()["job_id"]))
+        assert job.error_message == (
+            "No ambr250 channels matched the metric catalog; 0 of 300 rows normalized. "
+            "Unmatched channels: OUR (simple) (mmol/L/h)"
+        )
+
+
 def test_a_nan_between_readings_breaks_the_plotted_line(ingest_env, client, ambr_station_zip):
     run_id = create_run("ambr-nan-break")
     temperature = _member(TEMPERATURE).replace(

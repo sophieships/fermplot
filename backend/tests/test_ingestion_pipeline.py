@@ -1146,8 +1146,9 @@ class TestEmptyIngestionFinalisation:
         self._finalize(pipeline, job)
 
         assert job.status == "failed"
-        assert job.error_message.startswith(
-            "No CSV columns matched the metric catalog; 0 of 2021 rows normalized"
+        assert job.error_message == (
+            "No CSV columns matched the metric catalog; 0 of 2021 rows normalized. "
+            "Unmatched columns: DO (%), pH"
         )
         assert job.error_detail["code"] == "no_columns_matched_metric_catalog"
         assert job.error_detail["unresolved_columns"] == ["DO (%)", "pH"]
