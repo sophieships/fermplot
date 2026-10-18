@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useExperiment } from '@/features/experiments/hooks/use-experiment';
+import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { useQueryWriter } from '@/hooks/use-query-writer';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { logError } from '@/lib/error-utils';
@@ -16,10 +17,10 @@ import { SCREENING_MAX_FILE_BYTES, SCREENING_MAX_ROWS } from '@/lib/validation/s
 import { ScreeningBatchStatus } from './components/screening-batch-status';
 import { ScreeningMappingForm } from './components/screening-mapping-form';
 import { ScreeningPreviewReview } from './components/screening-preview-review';
-import { useScreeningMetrics, useScreeningUnits } from './hooks/use-screening-catalog';
+import { useScreeningUnits } from './hooks/use-screening-catalog';
 import { useScreeningImport } from './hooks/use-screening-import';
 import { buildMapping, EMPTY_MAPPING_DRAFT, type MappingDraft } from './lib/mapping-draft';
-import { previewFailureMessage } from './lib/screening-import';
+import { metricLabel, previewFailureMessage } from './lib/screening-import';
 import { readScreeningCsv, type ScreeningFileRead } from './lib/screening-file';
 
 const BATCH_PARAM = 'batch';
@@ -45,17 +46,10 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
   const importer = useScreeningImport(experimentId, {
     onDenied: useCallback(() => setDenied(true), []),
   });
-  const metrics = useScreeningMetrics('', true);
+  const chosenMetrics = useSelectedMetrics(draft.columns.map((column) => column.metricId));
   const units = useScreeningUnits(true);
-  const metricNames = useMemo(
-    () =>
-      Object.fromEntries(
-        (metrics.data?.metrics ?? []).map((metric) => [
-          metric.id,
-          `${metric.display_name} (${metric.code})`,
-        ])
-      ),
-    [metrics.data]
+  const metricNames = Object.fromEntries(
+    chosenMetrics.data.map((metric) => [metric.id, metricLabel(metric)])
   );
   const unitNames = useMemo(
     () =>
@@ -161,6 +155,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
               file={file}
               read={read}
               disabled={!mayPreview || importer.busy}
+              metricNames={metricNames}
               onDraftChange={setDraft}
               onFileChange={(next) => void chooseFile(next)}
             />

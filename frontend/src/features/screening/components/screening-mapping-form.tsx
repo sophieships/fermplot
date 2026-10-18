@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { MetricPicker } from '@/components/metric-picker';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -9,7 +11,8 @@ import {
   ScreeningModeSchema,
   ScreeningQualitySchema,
 } from '@/lib/validation/screening.schema';
-import { SCREENING_MODE_LABEL, SCREENING_MODE_MEANING } from '../lib/screening-import';
+import type { MetricListItem } from '@/lib/validation/metrics.schema';
+import { metricLabel, SCREENING_MODE_LABEL, SCREENING_MODE_MEANING } from '../lib/screening-import';
 import {
   type ColumnDraft,
   type MappingDraft,
@@ -17,7 +20,7 @@ import {
   reservedColumns,
 } from '../lib/mapping-draft';
 import { mappableHeaders, type ScreeningFileRead } from '../lib/screening-file';
-import { useScreeningMetrics, useScreeningUnits } from '../hooks/use-screening-catalog';
+import { useScreeningUnits } from '../hooks/use-screening-catalog';
 
 const selectClass =
   'border-input bg-background focus-visible:ring-ring h-9 w-full rounded-md border px-2 text-sm focus-visible:ring-2 disabled:opacity-60';
@@ -26,21 +29,23 @@ function ColumnRow({
   header,
   draft,
   disabled,
-  metrics,
+  metricNames,
   units,
   onChange,
 }: {
   header: string;
   draft: ColumnDraft | undefined;
   disabled: boolean;
-  metrics: readonly { id: string; code: string; display_name: string }[];
+  metricNames: Readonly<Record<string, string>>;
   units: readonly { id: string; symbol: string; name: string }[];
   onChange: (next: ColumnDraft | null) => void;
 }) {
-  const [selectedMetric, setSelectedMetric] = useState<(typeof metrics)[number] | null>(null);
-  const options = selectedMetric && !metrics.some((metric) => metric.id === selectedMetric.id)
-    ? [selectedMetric, ...metrics]
-    : metrics;
+  const [picked, setPicked] = useState<MetricListItem | null>(null);
+  const metricId = draft?.metricId ?? '';
+  const label = metricId
+    ? (metricNames[metricId] ??
+      (picked?.id === metricId ? metricLabel(picked) : 'Loading metric…'))
+    : undefined;
   const id = `screening-column-${header}`;
   return (
     <tr className="border-b last:border-b-0">
@@ -48,28 +53,33 @@ function ColumnRow({
         {header}
       </th>
       <td className="px-3 py-2">
-        <Label htmlFor={id} className="sr-only">{`Metric for ${header}`}</Label>
-        <select
-          id={id}
-          className={selectClass}
-          disabled={disabled}
-          value={draft?.metricId ?? ''}
-          onChange={(event) => {
-            setSelectedMetric(options.find((metric) => metric.id === event.target.value) ?? null);
-            onChange(
-              event.target.value === ''
-                ? null
-                : { column: header, metricId: event.target.value, unitId: draft?.unitId ?? '' }
-            );
-          }}
-        >
-          <option value="">Not imported</option>
-          {options.map((metric) => (
-            <option key={metric.id} value={metric.id}>
-              {metric.display_name} ({metric.code})
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2">
+          <Label htmlFor={id} className="sr-only">{`Metric for ${header}`}</Label>
+          <MetricPicker
+            id={id}
+            className="min-w-[12rem]"
+            label={label}
+            placeholder="Not imported"
+            disabled={disabled}
+            selectedIds={metricId ? [metricId] : []}
+            onSelect={(metric) => {
+              setPicked(metric);
+              onChange({ column: header, metricId: metric.id, unitId: draft?.unitId ?? '' });
+            }}
+          />
+          {draft && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={disabled}
+              aria-label={`Do not import ${header}`}
+              onClick={() => onChange(null)}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
       </td>
       <td className="px-3 py-2">
         <Label htmlFor={`${id}-unit`} className="sr-only">{`Source unit for ${header}`}</Label>
@@ -103,6 +113,7 @@ export function ScreeningMappingForm({
   file,
   read,
   disabled,
+  metricNames,
   onDraftChange,
   onFileChange,
 }: {
@@ -110,11 +121,10 @@ export function ScreeningMappingForm({
   file: File | null;
   read: ScreeningFileRead | null;
   disabled: boolean;
+  metricNames: Readonly<Record<string, string>>;
   onDraftChange: (next: MappingDraft) => void;
   onFileChange: (file: File | null) => void;
 }) {
-  const [search, setSearch] = useState('');
-  const metrics = useScreeningMetrics(search, !disabled);
   const units = useScreeningUnits(!disabled);
   const headers = useMemo(
     () => (read && draft.mode !== '' ? mappableHeaders(read, reservedColumns(draft.mode)) : []),
@@ -191,23 +201,6 @@ export function ScreeningMappingForm({
           <p className="text-muted-foreground text-sm" data-testid="structural-columns">
             The parser owns {structural.join(', ')} in this mode; a mapping cannot claim one.
           </p>
-          <div className="space-y-1">
-            <Label htmlFor="screening-metric-search">Search metrics</Label>
-            <Input
-              id="screening-metric-search"
-              value={search}
-              maxLength={200}
-              disabled={disabled}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          {metrics.data && (
-            <p className="text-muted-foreground text-sm" role="status">
-              Showing {metrics.data.metrics.length} of {metrics.data.total} matching metrics.
-              {metrics.data.total > metrics.data.metrics.length &&
-                ' Narrow your search to find metrics beyond these results.'}
-            </p>
-          )}
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full min-w-[36rem] text-sm">
               <caption className="text-muted-foreground px-3 py-2 text-left text-xs">
@@ -231,7 +224,7 @@ export function ScreeningMappingForm({
                   <ColumnRow
                     key={header}
                     header={header}
-                    metrics={metrics.data?.metrics ?? []}
+                    metricNames={metricNames}
                     units={units.data ?? []}
                     disabled={disabled}
                     draft={draft.columns.find((column) => column.column === header)}
