@@ -307,6 +307,33 @@ describe('CurationPanel reversal UX', () => {
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
 
+  it('labels an edited measurement with its curated value and quality', async () => {
+    vi.mocked(curationAPI.listMetricMeasurements).mockResolvedValue({
+      measurements: [
+        {
+          id: '77777777-7777-7777-7777-777777777771',
+          measurement_id: measurementId,
+          measurement_type_id: metricId,
+          variable_display_name: 'OD 600 (AU)',
+          unit: 'AU',
+          time_hours: 1,
+          value_numeric: 0.5,
+          curated_value_numeric: 12.5,
+          curated_quality: 'suspect',
+        },
+      ],
+    });
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Metric' }));
+    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit value' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Measurement' }));
+
+    expect(screen.getByRole('option', { name: '1.0 h · 12.5 AU · suspect' })).toBeInTheDocument();
+  });
+
   it('pages history to the 51st action and lets it be reversed', async () => {
     const page = Array.from({ length: 50 }, (_, index) => ({
       ...curationAction,

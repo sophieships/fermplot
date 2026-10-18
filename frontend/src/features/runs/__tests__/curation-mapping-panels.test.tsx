@@ -71,6 +71,8 @@ function normalized(
     unit: 'AU',
     time_hours: hours,
     value_numeric: value,
+    curated_value_numeric: curatedId === null ? null : value,
+    curated_quality: curatedId === null ? null : ('good' as const),
   };
 }
 
@@ -312,7 +314,7 @@ describe('CurationPanel', () => {
     const dialog = screen.getByRole('dialog', { name: 'Confirm value edit' });
     expect(dialog).toBeInTheDocument();
 
-    await choose(user, 'Measurement', '5.0 h · 2 AU');
+    await choose(user, 'Measurement', '5.0 h · 2 AU · good');
     await user.type(within(dialog).getByLabelText('Numeric value'), '42.5');
     await user.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
@@ -333,7 +335,7 @@ describe('CurationPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Edit value' }));
     const dialog = screen.getByRole('dialog', { name: 'Confirm value edit' });
 
-    await choose(user, 'Measurement', '1.0 h · 0.5 AU');
+    await choose(user, 'Measurement', '1.0 h · 0.5 AU · good');
     await user.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 

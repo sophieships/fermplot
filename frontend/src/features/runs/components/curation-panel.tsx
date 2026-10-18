@@ -81,10 +81,11 @@ function parseHours(value: string): number | null {
 }
 
 function measurementLabel(measurement: CuratableMeasurement): string {
-  return `${formatElapsedHours(measurement.time_hours)} · ${formatMeasurement(
-    measurement.value_numeric,
+  const label = `${formatElapsedHours(measurement.time_hours)} · ${formatMeasurement(
+    measurement.curated_value_numeric,
     measurement.unit
   )}`;
+  return measurement.curated_quality ? `${label} · ${measurement.curated_quality}` : label;
 }
 
 function actionLabel(actionType: string): string {
