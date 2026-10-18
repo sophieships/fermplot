@@ -25,6 +25,9 @@ vi.mock('@/lib/api/endpoints/screening-imports', () => ({
 vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
+  responseInputAPI: { metrics: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
 vi.mock('@/lib/api/endpoints/units', () => ({
   unitsAPI: { list: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
@@ -52,25 +55,45 @@ const CULTURE_CSV = 'plate_key,well,sample_code,OD600\nP1,A01,s-1,0.4\nP1,A02,s-
 const ASSAY_CSV =
   'sample_id,assay_plate_key,well,technical_replicate_id,Titre\nS-1,AP1,A01,r1,3\nS-1,AP1,A02,r2,4\n';
 
-async function loadMetrics() {
+const OPTICAL_DENSITY = {
+  id: ids.metric,
+  code: 'od600',
+  display_name: 'Optical density',
+  measurement_category: 'offline_assay',
+  default_unit_id: null,
+  is_timeseries: false,
+  is_active: true,
+  is_reviewed: true,
+  updated_at: '2026-09-01T00:00:00Z',
+} as const;
+
+/** Serves the catalogue the way the server does: one searched page, and chosen ids by exact id. */
+async function serveCatalogue(catalogue: readonly (typeof OPTICAL_DENSITY | Record<string, unknown>)[]) {
   const { metricsAPI } = await import('@/lib/api/endpoints/metrics');
-  const { unitsAPI } = await import('@/lib/api/endpoints/units');
-  vi.mocked(metricsAPI.list).mockResolvedValue({
-    metrics: [
-      {
-        id: ids.metric,
-        code: 'od600',
-        display_name: 'Optical density',
-        measurement_category: 'offline_assay',
-        default_unit_id: null,
-        is_timeseries: false,
-        is_active: true,
-        is_reviewed: true,
-        updated_at: '2026-09-01T00:00:00Z',
-      },
-    ],
-    total: 1,
+  const { responseInputAPI } = await import('@/lib/api/endpoints/response-input-discovery');
+  const rows = catalogue as (typeof OPTICAL_DENSITY)[];
+  vi.mocked(metricsAPI.list).mockImplementation(async (params) => {
+    const term = params?.search?.toLowerCase();
+    const matches = term
+      ? rows.filter((metric) => metric.display_name.toLowerCase().includes(term))
+      : rows;
+    const offset = params?.offset ?? 0;
+    return { metrics: matches.slice(offset, offset + (params?.limit ?? 50)), total: matches.length };
   });
+  vi.mocked(responseInputAPI.metrics).mockImplementation(async (chosen) => ({
+    metrics: rows.filter((metric) => chosen.includes(metric.id)),
+    catalogue_epoch: '1',
+  }) as never);
+}
+
+async function chooseMetric(user: ReturnType<typeof userEvent.setup>, header: string, name: string) {
+  await user.click(await screen.findByLabelText(`Metric for ${header}`));
+  await user.click(await screen.findByRole('option', { name: new RegExp(`^${name}`) }));
+}
+
+async function loadMetrics() {
+  const { unitsAPI } = await import('@/lib/api/endpoints/units');
+  await serveCatalogue([OPTICAL_DENSITY]);
   vi.mocked(unitsAPI.list).mockResolvedValue([
     { id: ids.unitOfMeasure, symbol: 'g/L', name: 'grams per litre', unit_type: 'concentration' },
   ]);
@@ -86,8 +109,8 @@ async function compose(csv: string, mode: string) {
   await user.click(screen.getByRole('radio', { name: '96 wells' }));
   const file = new File([csv], 'plate.csv', { type: 'text/csv' });
   await user.upload(screen.getByLabelText('Plate file (CSV)'), file);
-  const metricSelect = await screen.findByLabelText(/^Metric for /);
-  await user.selectOptions(metricSelect, ids.metric);
+  const header = mode === 'Culture endpoint' ? 'OD600' : 'Titre';
+  await chooseMetric(user, header, 'Optical density');
   return { user, file };
 }
 
@@ -405,7 +428,7 @@ it('submits file B with B lineage when equal-sized file A finishes reading last'
   await user.upload(screen.getByLabelText('Plate file (CSV)'), fileB);
   expect(screen.getByTestId('screening-preview-submit')).toBeDisabled();
   await act(async () => finishB(ASSAY_CSV.replaceAll('S-1', 'S-B')));
-  await user.selectOptions(await screen.findByLabelText('Metric for Titre'), ids.metric);
+  await chooseMetric(user, 'Titre', 'Optical density');
   await act(async () => finishA(ASSAY_CSV.replaceAll('S-1', 'S-A')));
   await user.click(screen.getByTestId('screening-preview-submit'));
   await screen.findByTestId('screening-preview');
@@ -415,58 +438,66 @@ it('submits file B with B lineage when equal-sized file A finishes reading last'
   );
 });
 
-it('discloses 50 of 51 metrics and finds the omitted metric by narrower search', async () => {
+it('names a column mapped to the 51st metric in the review', async () => {
   const { metricsAPI } = await import('@/lib/api/endpoints/metrics');
-  const metric = (await metricsAPI.list()).metrics[0];
-  const omitted = { ...metric, id: ids.unitOfMeasure, code: 'titre', display_name: 'Titre' };
-  vi.mocked(metricsAPI.list).mockImplementation(async (params) => params?.search
-    ? { metrics: [omitted], total: 1 }
-    : { metrics: Array.from({ length: 50 }, (_, index) => ({ ...metric, id: `${index}` })), total: 51 }
-  );
+  await serveCatalogue([
+    ...Array.from({ length: 50 }, (_, index) => ({
+      ...OPTICAL_DENSITY,
+      id: `00000000-0000-4000-8000-0000000000${String(index).padStart(2, '0')}`,
+      code: `analyte-${index + 1}`,
+      display_name: `Analyte ${String(index + 1).padStart(3, '0')}`,
+    })),
+    { ...OPTICAL_DENSITY, id: ids.unitOfMeasure, code: 'titre', display_name: 'Titre' },
+  ]);
+  vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
   view();
   const user = userEvent.setup();
   await user.click(screen.getByRole('radio', { name: /Culture endpoint/i }));
+  await user.click(screen.getByRole('radio', { name: '96 wells' }));
   await user.upload(screen.getByLabelText('Plate file (CSV)'), new File([CULTURE_CSV], 'plate.csv'));
-  expect(await screen.findByText(/Showing 50 of 51 matching metrics/)).toHaveTextContent(
-    'Narrow your search to find metrics beyond these results.'
-  );
+  await user.click(await screen.findByLabelText('Metric for OD600'));
+  expect(within(await screen.findByRole('listbox')).getAllByRole('option')).toHaveLength(50);
+  expect(screen.queryByRole('option', { name: /^Titre/ })).toBeNull();
   await user.type(screen.getByLabelText('Search metrics'), 'Titre');
-  await user.selectOptions(await screen.findByLabelText('Metric for OD600'), omitted.id);
-  expect(screen.getByLabelText('Metric for OD600')).toHaveValue(omitted.id);
-  expect(screen.getByText(/Showing 1 of 1 matching metrics/)).toBeVisible();
+  // The search settles on wall-clock time, which this suite holds still.
+  vi.setSystemTime(new Date('2026-09-07T09:00:01Z'));
+  await user.click(await screen.findByRole('option', { name: /^Titre/ }));
   expect(metricsAPI.list).toHaveBeenCalledWith(
-    expect.objectContaining({ search: 'Titre', offset: 0, limit: 50 }), expect.anything()
+    expect.objectContaining({ search: 'Titre', offset: 0 }), expect.anything()
   );
+  expect(screen.getByLabelText('Metric for OD600')).toHaveTextContent('Titre (titre)');
+  await user.click(screen.getByTestId('screening-preview-submit'));
+  await screen.findByTestId('screening-preview');
+  expect(screen.getByTestId('mapping-review')).toHaveTextContent('Titre (titre)');
+  expect(screen.getByTestId('mapping-review')).not.toHaveTextContent(ids.unitOfMeasure);
 });
 
-it('keeps each column selection visible through disjoint metric searches', async () => {
-  const { metricsAPI } = await import('@/lib/api/endpoints/metrics');
-  const metricA = (await metricsAPI.list()).metrics[0];
-  const metricB = { ...metricA, id: ids.unitOfMeasure, code: 'titre', display_name: 'Titre' };
-  vi.mocked(metricsAPI.list).mockImplementation(async (params) => ({
-    metrics: [params?.search ? metricB : metricA], total: 1,
-  }));
+it('keeps each column selection through separate metric searches and clears one', async () => {
+  const titre = { ...OPTICAL_DENSITY, id: ids.unitOfMeasure, code: 'titre', display_name: 'Titre' };
+  await serveCatalogue([OPTICAL_DENSITY, titre]);
   vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
   view();
   const user = userEvent.setup();
   await user.click(screen.getByRole('radio', { name: /Culture endpoint/i }));
   await user.click(screen.getByRole('radio', { name: '96 wells' }));
   await user.upload(screen.getByLabelText('Plate file (CSV)'), new File([
-    'plate_key,well,sample_code,OD600,Titre\nP1,A01,s-1,0.4,3\n',
+    'plate_key,well,sample_code,OD600,Titre,Yield\nP1,A01,s-1,0.4,3,7\n',
   ], 'plate.csv'));
-  const first = await screen.findByLabelText('Metric for OD600');
-  await user.selectOptions(first, metricA.id);
+  await chooseMetric(user, 'OD600', 'Optical density');
+  await user.click(screen.getByLabelText('Metric for Titre'));
   await user.type(screen.getByLabelText('Search metrics'), 'Titre');
-  await user.selectOptions(screen.getByLabelText('Metric for Titre'), metricB.id);
-  expect(first).toHaveValue(metricA.id);
-  expect(within(first).getByRole('option', { selected: true })).toHaveTextContent('Optical density (od600)');
-  expect(screen.getByLabelText('Metric for Titre')).toHaveValue(metricB.id);
+  await user.click(await screen.findByRole('option', { name: /^Titre/ }));
+  await chooseMetric(user, 'Yield', 'Titre');
+  expect(screen.getByLabelText('Metric for OD600')).toHaveTextContent('Optical density (od600)');
+  expect(screen.getByLabelText('Metric for Titre')).toHaveTextContent('Titre (titre)');
+  await user.click(screen.getByRole('button', { name: 'Do not import Yield' }));
+  expect(screen.getByLabelText('Metric for Yield')).toHaveTextContent('Not imported');
   await user.click(screen.getByTestId('screening-preview-submit'));
   await screen.findByTestId('screening-preview');
   const mapping = JSON.parse(vi.mocked(screeningImportsAPI.preview).mock.calls[0][1].get('mapping') as string);
   expect(mapping.columns).toEqual([
-    { column: 'OD600', measurement_type_id: metricA.id, unit_id: null },
-    { column: 'Titre', measurement_type_id: metricB.id, unit_id: null },
+    { column: 'OD600', measurement_type_id: ids.metric, unit_id: null },
+    { column: 'Titre', measurement_type_id: ids.unitOfMeasure, unit_id: null },
   ]);
 });
 

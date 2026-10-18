@@ -24,6 +24,11 @@ export const SCREENING_MODE_MEANING: Record<ScreeningMode, string> = {
     'One row is one assay acquisition of an existing sample. Publication creates no run.',
 };
 
+/** How the mapping names a catalogue metric, in the picker and in review. */
+export function metricLabel(metric: { code: string; display_name: string }): string {
+  return `${metric.display_name} (${metric.code})`;
+}
+
 /** The request identity a key belongs to; a changed part needs a new key. */
 export interface ScreeningPreviewRequest {
   file: File;
