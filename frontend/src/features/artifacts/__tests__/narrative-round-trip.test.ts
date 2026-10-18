@@ -10,12 +10,16 @@ import { buildArtifactSpec, type MarkdownDraft, specToDraft } from '../lib/artif
 const EVIDENCE = '65233dd0-dc78-4c75-80c9-ea700a55d59c';
 const OTHER = 'ea55f98a-6f22-424d-b224-df6ed205cf3b';
 
-/** One of every inline node the narrative AST allows, with the markup characters inside. */
+/** One of every inline node the narrative AST allows, with the markup characters inside,
+ *  and code whose backslashes, backtick runs and edge spaces must come back verbatim. */
 const INLINE: NarrativeInline[] = [
   { type: 'text', value: 'a literal * and ` and [ and ] and \\ stay text' },
   { type: 'emphasis', strong: false, value: 'read *with* care' },
   { type: 'emphasis', strong: true, value: 'the headline' },
   { type: 'code', value: 'point_budget = **1000**' },
+  { type: 'code', value: 'C:\\new\\' },
+  { type: 'code', value: '`tick` and ``two``' },
+  { type: 'code', value: ' padded ' },
   { type: 'citation', materialization_id: EVIDENCE, label: 'Fig 1' },
   { type: 'citation', materialization_id: OTHER, label: null },
 ];
@@ -127,5 +131,85 @@ describe('citations in the narrative form', () => {
         ],
       },
     });
+  });
+});
+
+describe('inline code in the narrative form', () => {
+  function saved(block: MarkdownDraft['blocks'][number]) {
+    const draft: MarkdownDraft = {
+      kind: 'markdown:v1',
+      title: 'Findings',
+      blocks: [block],
+      citations: [],
+    };
+    const result = buildArtifactSpec(draft);
+    if (!result.valid) throw new Error(result.errors.join('; '));
+    if (result.spec.kind !== 'markdown:v1') throw new Error('the kind changed');
+    return result.spec.blocks[0];
+  }
+
+  it('keeps backslashes typed inside backticks in a paragraph', () => {
+    expect(saved({ id: 'b', type: 'paragraph', text: 'open `C:\\new` now' })).toEqual({
+      type: 'paragraph',
+      content: [
+        { type: 'text', value: 'open ' },
+        { type: 'code', value: 'C:\\new' },
+        { type: 'text', value: ' now' },
+      ],
+    });
+  });
+
+  it('keeps backslashes typed inside backticks in a list item, with no newline', () => {
+    expect(saved({ id: 'b', type: 'list', ordered: false, items: '`C:\\new`' })).toEqual({
+      type: 'list',
+      ordered: false,
+      items: [[{ type: 'code', value: 'C:\\new' }]],
+    });
+  });
+
+  it('still reads a backslash outside backticks as an escape', () => {
+    expect(saved({ id: 'b', type: 'paragraph', text: 'C:\\new \\* \\`x`' })).toEqual({
+      type: 'paragraph',
+      content: [{ type: 'text', value: 'C:new * `x`' }],
+    });
+    expect(saved({ id: 'b', type: 'list', ordered: false, items: 'C:\\new' })).toEqual({
+      type: 'list',
+      ordered: false,
+      items: [[{ type: 'text', value: 'C:\new' }]],
+    });
+  });
+
+  it('reads two spans typed back to back as two code nodes', () => {
+    expect(saved({ id: 'b', type: 'paragraph', text: '`a``b`' })).toEqual({
+      type: 'paragraph',
+      content: [
+        { type: 'code', value: 'a' },
+        { type: 'code', value: 'b' },
+      ],
+    });
+  });
+
+  it('keeps every character of list-item code that carries a newline', () => {
+    expect(
+      roundTrip([
+        {
+          type: 'list',
+          ordered: false,
+          items: [[{ type: 'code', value: 'C:\\a\nb' }]],
+        },
+      ])
+    ).toEqual([
+      {
+        type: 'list',
+        ordered: false,
+        items: [
+          [
+            { type: 'code', value: 'C:\\a' },
+            { type: 'text', value: '\n' },
+            { type: 'code', value: 'b' },
+          ],
+        ],
+      },
+    ]);
   });
 });

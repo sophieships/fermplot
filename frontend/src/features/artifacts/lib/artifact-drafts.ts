@@ -211,11 +211,50 @@ function unescapedIndex(markup: string, token: string, from: number): number {
   return -1;
 }
 
+/** A code span as the author types it: the value verbatim between backtick fences one
+ *  longer than its longest backtick run, padded with a space when the value starts or
+ *  ends with a backtick or is wrapped in spaces, so the fence and padding read back off.
+ *  A list item is one line, so there a newline in the value sits between two spans. */
+function codeMarkup(value: string, { lines = false }: Markup): string {
+  if (lines && value.includes('\n')) {
+    return value
+      .split('\n')
+      .map((line) => (line === '' ? '' : codeMarkup(line, {})))
+      .join('\\n');
+  }
+  const longest = Math.max(0, ...(value.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longest + 1);
+  const pad = /^`|`$/.test(value) || (/^ [^]* $/.test(value) && /[^ ]/.test(value));
+  return pad ? `${fence} ${value} ${fence}` : `${fence}${value}${fence}`;
+}
+
+/** The code span opening at `index`, read as `codeMarkup` writes it: the content runs to
+ *  the next backtick run at least as long as the opening one, and backslashes in it are
+ *  text. Null when no run closes it or the span is empty. */
+function codeSpan(markup: string, index: number): { value: string; end: number } | null {
+  let open = index;
+  while (markup[open] === '`') open += 1;
+  const fence = open - index;
+  for (let close = open; close < markup.length; close += 1) {
+    if (markup[close] !== '`') continue;
+    let run = close;
+    while (markup[run] === '`') run += 1;
+    if (run - close >= fence) {
+      if (close === open) return null;
+      const content = markup.slice(open, close);
+      const padded = /^ [^]* $/.test(content) && /[^ ]/.test(content);
+      return { value: padded ? content.slice(1, -1) : content, end: close + fence };
+    }
+    close = run - 1;
+  }
+  return null;
+}
+
 /** One inline node as the markup an author edits: `*emphasis*`, `**strong**`,
  *  `` `code` `` and `[label](cite:n)`. A citation not yet in `citations` is appended. */
 function nodeMarkup(node: NarrativeInline, markup: Markup, citations: CitedEvidence[]): string {
   if (node.type === 'text') return escaped(node.value, markup);
-  if (node.type === 'code') return `\`${escaped(node.value, markup)}\``;
+  if (node.type === 'code') return codeMarkup(node.value, markup);
   if (node.type === 'emphasis') {
     const fence = node.strong ? '**' : '*';
     return `${fence}${escaped(node.value, markup)}${fence}`;
@@ -262,17 +301,22 @@ export function inlineNodes(
       index += 2;
       continue;
     }
-    if (char === '*' || char === '`') {
-      const fence = char === '*' && markup.startsWith('**', index) ? '**' : char;
+    if (char === '`') {
+      const code = codeSpan(markup, index);
+      if (code) {
+        flush();
+        nodes.push({ type: 'code', value: code.value });
+        index = code.end;
+        continue;
+      }
+    }
+    if (char === '*') {
+      const fence = markup.startsWith('**', index) ? '**' : char;
       const close = unescapedIndex(markup, fence, index + fence.length);
       if (close > index + fence.length) {
         flush();
         const value = unescaped(markup.slice(index + fence.length, close), options);
-        nodes.push(
-          fence === '`'
-            ? { type: 'code', value }
-            : { type: 'emphasis', strong: fence === '**', value }
-        );
+        nodes.push({ type: 'emphasis', strong: fence === '**', value });
         index = close + fence.length;
         continue;
       }
