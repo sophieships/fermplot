@@ -15,7 +15,7 @@ import pytest
 
 from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementNormalized, MeasurementRaw, Run
+from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw, Run
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
@@ -170,6 +170,24 @@ def test_decimation_keeps_the_unavailable_break_apart_from_a_cadence_gap(
     assert before_nan < 100 < after_nan
     assert gap_reason == "cadence"
     assert before_gap <= 199 and after_gap >= 300
+
+
+def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypatch, nan_producer):
+    accepted = _ingest(client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
+    with SessionLocal() as db:
+        db.query(Measurement).filter(
+            Measurement.run_id == UUID(accepted["run_id"]),
+            Measurement.time_hours != 1,
+        ).update({Measurement.quality: "suspect"})
+        db.commit()
+
+    variable = _variable(client, accepted["run_id"], quality="suspect")
+
+    assert variable["times"] == [0.0, 2.0]
+    assert variable["qualities"] == ["suspect", "suspect"]
+    assert variable["gap_after"] == [True, False]
+    assert variable["gap_reasons"] == ["source_unavailable", None]
+    assert variable["original_point_count"] == 2
 
 
 PLOTTED_FIELDS = (

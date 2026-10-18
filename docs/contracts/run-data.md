@@ -862,3 +862,12 @@ filter are not listed. The field does not depend on the requested filter, and an
 
 With no quality selected, the run Analysis tab opens on the first listed filter, so the
 filter it opens on never depends on how many analysis runs the run has.
+
+## Unavailable observation quality amendment (2026-10-17)
+
+The requested quality set selects plotted points only. Validation never judges an
+unavailable observation, so its quality is the one it had when normalized; an
+unavailable observation inside the requested time range breaks continuity whatever its
+quality. A `source_unavailable` break between two `suspect` points therefore appears
+when the read asks for `quality=suspect` and the unavailable row is `good`. Series
+metadata counts only rows in the requested quality set.

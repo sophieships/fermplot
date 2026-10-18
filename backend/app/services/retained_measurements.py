@@ -24,6 +24,7 @@ from sqlalchemy import (
     null,
     or_,
     select,
+    true,
     union,
     union_all,
 )
@@ -205,7 +206,6 @@ def _domain_filters(
     *,
     run_ids: Sequence[str | UUID],
     metric_codes: Sequence[str] | None,
-    qualities: Sequence[str] | None,
     start_hours: float | None,
     end_hours: float | None,
     phase_type: str | None,
@@ -217,8 +217,6 @@ def _domain_filters(
     ]
     if acquisition_ids is not None:
         filters.append(Measurement.acquisition_id.in_(acquisition_ids))
-    if qualities is not None:
-        filters.append(Measurement.quality.in_(qualities))
     if metric_codes is not None:
         bindable_codes = [code for code in metric_codes if "\x00" not in code]
         if bindable_codes:
@@ -318,6 +316,19 @@ def _origin_columns():
     )
 
 
+def _unavailable_expression():
+    return func.coalesce(
+        and_(
+            MeasurementNormalized.value_condition != ValueCondition.FINITE.value,
+            or_(
+                Measurement.value_numeric.is_(None),
+                Measurement.value_numeric == cast(literal("NaN"), Float),
+            ),
+        ),
+        false(),
+    )
+
+
 def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
     """Keep native partition and origin-order columns in the shared filtered relation."""
     variable_name = metric_code_expression()
@@ -337,16 +348,7 @@ def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
             Measurement.time_hours.label("time_hours"),
             Measurement.ts_utc,
             Measurement.value_numeric.label("value_numeric"),
-            func.coalesce(
-                and_(
-                    MeasurementNormalized.value_condition != ValueCondition.FINITE.value,
-                    or_(
-                        Measurement.value_numeric.is_(None),
-                        Measurement.value_numeric == cast(literal("NaN"), Float),
-                    ),
-                ),
-                false(),
-            ).label("unavailable"),
+            _unavailable_expression().label("unavailable"),
             Measurement.quality,
             case(
                 (Measurement.acquisition_id.is_(None), literal("acquisition_unresolved")),
@@ -401,6 +403,7 @@ def _series_metadata_statement(filtered):
             .filter(plottable, filtered.c.ts_utc.is_(None))
             .label("missing_absolute_count"),
         )
+        .where(filtered.c.quality_selected)
         .group_by(
             *_series_columns(filtered),
             filtered.c.variable_name,
@@ -687,11 +690,23 @@ METADATA_RESULT_KIND = 0
 ROW_RESULT_KIND = 1
 
 
-def _run_data_statement(filters, max_points: int, *, unit_fingerprints: dict[str, str]):
+def _run_data_statement(
+    filters,
+    max_points: int,
+    *,
+    unit_fingerprints: dict[str, str],
+    qualities: Sequence[str] | None,
+):
     """Return retained observations and bounded metadata from one filtered scan."""
-    filtered = measurement_series_statement(filters, unit_fingerprints=unit_fingerprints).cte(
-        "filtered_measurements"
-    )
+    quality_selected = true() if qualities is None else Measurement.quality.in_(qualities)
+    statement = measurement_series_statement(
+        filters, unit_fingerprints=unit_fingerprints
+    ).add_columns(quality_selected.label("quality_selected"))
+    if qualities is not None:
+        # Validation skips an unavailable observation, so its quality is not a judgement
+        # of the value; filtering on it would hide the break between two kept points.
+        statement = statement.where(or_(quality_selected, _unavailable_expression()))
+    filtered = statement.cte("filtered_measurements")
     metadata = _series_metadata_statement(filtered).cte("series_metadata")
     retained = retained_cte(filtered, max_points)
     metadata_payload = cast(
@@ -882,7 +897,6 @@ def count_discovered_series(
             actor,
             run_ids=run_ids,
             metric_codes=metric_codes,
-            qualities=None,
             start_hours=start_hours,
             end_hours=end_hours,
             phase_type=phase_type,
@@ -953,18 +967,6 @@ def select_retained_measurements(
         actor,
         run_ids=run_ids,
         metric_codes=metric_codes,
-        qualities=qualities,
-        start_hours=start_hours,
-        end_hours=end_hours,
-        phase_type=phase_type,
-        acquisition_ids=acquisition_ids,
-    )
-    unfiltered = _domain_filters(
-        db,
-        actor,
-        run_ids=run_ids,
-        metric_codes=metric_codes,
-        qualities=None,
         start_hours=start_hours,
         end_hours=end_hours,
         phase_type=phase_type,
@@ -973,7 +975,7 @@ def select_retained_measurements(
     excluded = []
     eligibility_exclusions = []
     unit_fingerprints = unit_evidence_fingerprints(db)
-    domain = measurement_series_statement(unfiltered, unit_fingerprints=unit_fingerprints).cte(
+    domain = measurement_series_statement(filters, unit_fingerprints=unit_fingerprints).cte(
         "unfiltered_plot_domain"
     )
     if qualities is not None:
@@ -1043,7 +1045,9 @@ def select_retained_measurements(
     metadata_incomplete_counts: dict[str, int] = {}
     acquisitions: dict[str, AcquisitionRead] = {}
     for row in db.execute(
-        _run_data_statement(filters, max_points, unit_fingerprints=unit_fingerprints)
+        _run_data_statement(
+            filters, max_points, unit_fingerprints=unit_fingerprints, qualities=qualities
+        )
     ).mappings():
         if row["result_kind"] == ROW_RESULT_KIND:
             rows.append(
