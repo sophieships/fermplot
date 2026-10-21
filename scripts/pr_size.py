@@ -6,8 +6,9 @@ Usage: pr_size.py BASE HEAD [--labels '<json array of label names>']
 Counts additions plus deletions between merge-base(BASE, HEAD) and HEAD, with
 renames detected, skipping paths whose git attributes say binary, -diff,
 linguist-generated or linguist-vendored. The label `size-ok` skips the gate; use
-it for file splits, migrations and renames that cannot be smaller. Labels come
-from the event payload, so re-run the job after adding the label.
+it for file splits, migrations and renames that cannot be smaller. Pass the
+labels read from the API: a re-run keeps the original event payload, so labels
+from it miss one added after the first run. Re-run the job after adding it.
 """
 
 from __future__ import annotations
