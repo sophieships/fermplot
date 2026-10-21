@@ -1,0 +1,25 @@
+*.png binary
+*.ico binary
+
+backend/uv.lock linguist-generated
+frontend/bun.lock linguist-generated
+
+# pg_dump --schema-only output (alembic/versions/0001_pre_user_baseline.py).
+backend/alembic/baseline/schema.sql linguist-generated
+
+# make mcp-guide
+docs/contracts/mcp/agent-guide.md linguist-generated
+docs/contracts/mcp/tools.json linguist-generated
+
+# backend/scripts/synth_data: generate.py writes v2 and v3, demo_recipes.py the manifest.
+backend/sample-data/v2/** linguist-generated
+backend/sample-data/v3/** linguist-generated
+backend/sample-data/sandbox_manifest.jsonl linguist-generated
+
+# Expected results written by tests/scientific_regression/report.py as candidates.
+backend/tests/fixtures/scientific_regression/preview-*.json linguist-generated
+backend/tests/fixtures/scientific_regression/quality-*.json linguist-generated
+backend/tests/fixtures/scientific_regression/*-contracts.json linguist-generated
+
+# Claude Design exports.
+docs/design/claude-design-pack/exports/** linguist-vendored

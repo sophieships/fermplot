@@ -46,6 +46,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     outputs:
       active: ${{ steps.live.outputs.active }}
       mode: ${{ steps.mode.outputs.mode }}
@@ -73,6 +77,8 @@ jobs:
             // A draft push queued past ready_for_review would otherwise be a second live run for the head.
             const ready = !context.payload.pull_request.draft && !pull.data.draft;
             core.setOutput('active', String(current && ready));
+            // A re-run keeps the original event payload; the API has the current labels.
+            core.setOutput('labels', JSON.stringify(pull.data.labels.map((label) => label.name)));
 
       - name: Checkout
         if: steps.live.outputs.active == 'true'
@@ -83,40 +89,28 @@ jobs:
       - name: Classify changed files
         id: changes
         if: steps.live.outputs.active == 'true'
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
+
+      - name: File-size cap
+        if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
+        run: python3 scripts/check_file_size.py --range "$PR_BASE_SHA" "$PR_HEAD_SHA"
+
+      - name: PR-size gate
+        if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
+        env:
+          PR_LABELS: ${{ steps.live.outputs.labels }}
+        run: python3 scripts/pr_size.py "$PR_BASE_SHA" "$PR_HEAD_SHA" --labels "$PR_LABELS"
 
       # The backend audit runs where a pull request changes what is installed, and weekly in
       # dependency-audit.yml, so a newly published advisory never reddens unrelated work.
       - name: Check for backend dependency changes
         id: dependencies
         if: steps.live.outputs.active == 'true'
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
-          import os, sys
-          sys.path.insert(0, "scripts")
-          from ci_changed import DEPENDENCY_FILES, github_paths
-          changed = os.environ["EVENT_NAME"] == "pull_request" and (
-              (paths := github_paths()) is None
-              or any(path.startswith(DEPENDENCY_FILES) for path in paths)
-          )
-          print(f"dependencies={str(changed).lower()}")
-          PY
+        run: python3 scripts/ci_changed.py --github --format dependencies | tee -a "$GITHUB_OUTPUT"
 
       - name: Choose the bounded gate or the full lanes
         id: mode
         if: steps.live.outputs.active == 'true'
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
   pr-gate:
@@ -498,7 +492,7 @@ jobs:
         env:
           DETECT_RESULT: ${{ needs.detect-changes.result }}
         run: |
-          echo "::error::detect-changes did not succeed (result=$DETECT_RESULT); change classification errored, so gating cannot be trusted."
+          echo "::error::detect-changes did not succeed (result=$DETECT_RESULT): the file-size cap or PR-size gate failed, or change classification errored."
           exit 1
 
       - name: Fail if change detection chose no gate

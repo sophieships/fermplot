@@ -258,7 +258,9 @@ def main() -> int:
     source.add_argument("--github", action="store_true")
     source.add_argument("--paths-from-stdin", action="store_true")
     parser.add_argument("--base-ref", default="origin/main")
-    parser.add_argument("--format", choices=("outputs", "targets"), default="outputs")
+    parser.add_argument(
+        "--format", choices=("outputs", "targets", "dependencies"), default="outputs"
+    )
     args = parser.parse_args()
 
     if args.paths_from_stdin:
@@ -267,6 +269,13 @@ def main() -> int:
         paths = github_paths()
     else:
         paths = worktree_changed_files(args.base_ref)
+
+    if args.format == "dependencies":
+        changed = os.environ.get("EVENT_NAME") == "pull_request" and (
+            paths is None or any(path.startswith(DEPENDENCY_FILES) for path in paths)
+        )
+        print(f"dependencies={str(changed).lower()}")
+        return 0
 
     if paths is None or not paths:
         print("CI diff was empty or unresolvable; running every lane.", file=sys.stderr)

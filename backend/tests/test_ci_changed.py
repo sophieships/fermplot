@@ -272,3 +272,41 @@ def test_every_event_but_a_pull_request_runs_every_lane(tmp_path, event):
 
     assert {line.split("=")[1] for line in result.stdout.splitlines()} == {"true"}
     assert mode.stdout.strip() == "mode=full"
+
+
+@pytest.mark.parametrize(
+    ("event", "path", "expected"),
+    [
+        ("pull_request", "backend/uv.lock", "dependencies=true"),
+        ("pull_request", "frontend/src/app/page.tsx", "dependencies=false"),
+        ("push", "backend/uv.lock", "dependencies=false"),
+    ],
+)
+def test_only_a_pull_request_that_changes_backend_dependencies_runs_the_audit(
+    tmp_path, event, path, expected
+):
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "ci@example.test")
+    git("config", "user.name", "ci")
+    (tmp_path / "README.md").write_text("base\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text("changed\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "head")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "PR_"))}
+    env.update(EVENT_NAME=event, PR_BASE_SHA=base, PR_HEAD_SHA=git("rev-parse", "HEAD"))
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--github", "--format", "dependencies"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
+    )
+
+    assert result.stdout.strip() == expected
