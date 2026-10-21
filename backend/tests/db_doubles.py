@@ -62,6 +62,7 @@ class FakeQuery:
     distinct = _chain
     options = _chain
     populate_existing = _chain
+    add_columns = _chain
 
     def with_for_update(self, *_args, **_kwargs):
         self.locked = True
