@@ -1,0 +1,27 @@
+name: Toolchain
+description: Install uv, and optionally Bun and Node, the way every CI job does
+inputs:
+  bun:
+    description: Install Bun 1.3.14
+    default: "false"
+  node:
+    description: Install Node 22
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v7
+      with:
+        version: "latest"
+        # The Actions cache only helps on ephemeral hosted runners; the self-hosted
+        # runner keeps uv's own on-disk cache between runs.
+        enable-cache: ${{ runner.environment == 'github-hosted' }}
+        cache-dependency-glob: "backend/uv.lock"
+    - if: inputs.bun == 'true'
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.3.14
+    - if: inputs.node == 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
