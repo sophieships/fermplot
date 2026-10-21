@@ -1,4 +1,4 @@
-.PHONY: ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-reconcile retained-backup retained-restore retained-linux ci-retained-restore
+.PHONY: ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -297,30 +297,9 @@ PRUNE_ARGS ?=
 test-db-prune:
 	cd backend && uv run python -m app.db.test_database prune $(PRUNE_ARGS)
 
-dev-db-rebuild:
-	cd backend && uv run python -m app.db.development_database rebuild
-
-db-inventory:
-	cd backend && uv run python -m app.db.operator_database inventory
-
-WORKER_DIAGNOSTIC_ARGS ?=
-db-worker-diagnostics:
-	cd backend && uv run python -m app.db.operator_database worker-diagnostics $(WORKER_DIAGNOSTIC_ARGS)
-
 AUDIT_BENCHMARK_ARGS ?=
 audit-contention-benchmark: test-db-check
 	cd backend && $(INTEGRATION_ENV) uv run python -m scripts.performance.audit_contention $(AUDIT_BENCHMARK_ARGS)
-
-BASELINE_ARGS ?=
-db-performance-baseline:
-	cd backend && uv run python -m app.db.operator_database performance-baseline $(BASELINE_ARGS)
-
-COMPILE_ARGS ?=
-db-compile-statements:
-	cd backend && uv run python -m scripts.performance.compile_statements $(COMPILE_ARGS)
-
-db-backup:
-	cd backend && uv run python -m app.db.operator_database backup
 
 # --python: uvx alone picks the newest Python on the machine, which pip-audit may
 # not bootstrap on yet. The line-count guard catches an export that produced nothing.
@@ -494,31 +473,9 @@ publish-images:
 		done; \
 	fi
 
-canonical-unit-rollout: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.adopt_canonical_units $(ROLLOUT_ARGS)
-
-pilot-catalogue: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.pilot_catalogue $(CATALOGUE_ARGS)
-
-scientific-readiness: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.scientific_readiness $(READINESS_ARGS)
-
-retained-storage: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_storage $(STORAGE_ARGS)
-
-retained-reconcile: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_reconcile $(RECONCILE_ARGS)
-
-retained-backup: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_backup $(BACKUP_ARGS)
-
-retained-restore: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_restore $(RESTORE_ARGS)
-
-retained-linux: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_linux $(RETAINED_LINUX_ARGS)
-
 # This release rehearsal requires both caller-supplied DSNs; INTEGRATION_ENV defaults
 # and blanket test-database pruning must not broaden the invocation's ownership.
 ci-retained-restore: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- python -m scripts.retained_restore_rehearsal launch $(RETAINED_RESTORE_ARGS)
+
+include make/operator.mk
