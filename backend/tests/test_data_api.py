@@ -34,7 +34,7 @@ def curated_row(time_hours, value_numeric):
 
 
 def normalized_row(time_hours, value_numeric):
-    """Build a good normalized glucose row with its source, raw row, type and unit."""
+    """Build a good normalized glucose row with its source, raw row, type, unit and curated row."""
     return (
         SimpleNamespace(
             id=uuid4(),
@@ -56,6 +56,8 @@ def normalized_row(time_hours, value_numeric):
         SimpleNamespace(code="glucose"),
         SimpleNamespace(symbol="g/L"),
         uuid4(),
+        value_numeric,
+        "good",
     )
 
 
@@ -148,6 +150,8 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
             SimpleNamespace(code="glucose"),
             SimpleNamespace(symbol="g/L"),
             uuid4(),
+            7.5,
+            "good",
         ),
         (
             SimpleNamespace(
@@ -170,6 +174,8 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
             SimpleNamespace(code="glucose"),
             SimpleNamespace(symbol="g/L"),
             uuid4(),
+            3.0,
+            "good",
         ),
     ]
 
@@ -185,6 +191,8 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
 
     assert result.total == 1
     assert result.measurements[0].quality == "suspect"
+    assert result.measurements[0].curated_value_numeric == 7.5
+    assert result.measurements[0].curated_quality == "good"
     assert result.measurements[0].measurement_type_version == 3
     assert result.measurements[0].unit_resolution == unit_resolution
     assert result.measurements[0].normalization_metadata == metadata
@@ -253,9 +261,11 @@ def test_get_normalized_data_returns_stored_nan_value_as_null(http_request, prin
     )
 
     assert result.total == 2
-    assert [(m.time_hours, m.value_numeric) for m in result.measurements] == [
-        (0.0, None),
-        (1.0, 3.0),
+    assert [
+        (m.time_hours, m.value_numeric, m.curated_value_numeric) for m in result.measurements
+    ] == [
+        (0.0, None, None),
+        (1.0, 3.0, 3.0),
     ]
 
 
