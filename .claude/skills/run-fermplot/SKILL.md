@@ -83,8 +83,9 @@ Upload without a browser:
     curl -s -H 'X-Dev-Persona: developer' -H "X-Workspace-ID: $WS" \
       -F file=@backend/sample-data/synthetic_data_02.csv http://localhost:8100/api/upload
 
-returns the new `run_id`; `/runs/<run_id>` shows it once ingested. `POST /api/upload` is
-rate-limited to five a minute.
+returns the new `run_id` with status `pending`; `GET /api/runs/<run_id>` reads `draft` while
+the worker ingests and `completed` within a minute, when `/runs/<run_id>` shows the data.
+`POST /api/upload` is rate-limited to five a minute.
 
 ## Screenshots
 
