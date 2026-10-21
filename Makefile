@@ -1,4 +1,4 @@
-.PHONY: ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore hooks check-hooks
+.PHONY: ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -69,6 +69,8 @@ help:
 	@echo "  make mcp-serve             Serve the local stdio MCP adapter for one delegated session"
 	@echo "                             (FERMPLOT_API_ORIGIN, FERMPLOT_API_TOKEN, FERMPLOT_WORKSPACE_ID)"
 	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/ from the tool definitions"
+	@echo "  make metrics-ratchet       Fail if an architecture metric regressed against scripts/metrics-baseline.json"
+	@echo "  make metrics-baseline      Tighten the baseline to every metric that improved"
 	@echo "  make hooks                 Enable .githooks (the pre-commit file-size cap) for this clone"
 	@echo "  make check-hooks           Warn if .githooks is not enabled"
 	@echo "Release targets:"
@@ -136,14 +138,6 @@ mcp-guide:
 
 frontend-env:
 	cd frontend && bun install --frozen-lockfile
-
-hooks:
-	git config core.hooksPath .githooks
-
-check-hooks:
-	@if [ "$$(git config --get core.hooksPath || true)" != ".githooks" ]; then \
-		echo "Warning: repo hooks are not enabled. Run 'make hooks' to enable .githooks."; \
-	fi
 
 ci-backend: ci-backend-unit ci-backend-docstyle ci-backend-docs-validate
 
@@ -488,4 +482,4 @@ publish-images:
 ci-retained-restore: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- python -m scripts.retained_restore_rehearsal launch $(RETAINED_RESTORE_ARGS)
 
-include make/operator.mk
+include make/*.mk

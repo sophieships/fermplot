@@ -7,6 +7,9 @@ frontend/bun.lock linguist-generated
 # pg_dump --schema-only output (alembic/versions/0001_pre_user_baseline.py).
 backend/alembic/baseline/schema.sql linguist-generated
 
+# scripts/metrics_ratchet.py tighten
+scripts/metrics-baseline.json linguist-generated
+
 # make mcp-guide
 docs/contracts/mcp/agent-guide.md linguist-generated
 docs/contracts/mcp/tools.json linguist-generated
