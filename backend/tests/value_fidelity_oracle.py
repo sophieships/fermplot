@@ -327,15 +327,17 @@ def observe_file(client: Any, filename: str, *, setenv: SetEnv = None) -> dict[s
 
 def main() -> None:
     """Regenerate expected.json through the shared production observation path."""
-    test_database_url = os.getenv("TEST_DATABASE_URL")
-    if not test_database_url:
-        raise SystemExit("TEST_DATABASE_URL must name the disposable regeneration database")
+    from app.db.test_database import own_test_database, validate_test_database_environment
 
-    os.environ["DATABASE_URL"] = test_database_url
+    config = validate_test_database_environment()
+    os.environ["DATABASE_URL"] = config.database_url
     os.environ["API_KEY_HASH"] = hashlib.sha256(API_KEY.encode()).hexdigest()
     os.environ.setdefault("RATE_LIMIT_UPLOAD", "100/minute")
 
-    with tempfile.TemporaryDirectory(prefix="fermplot-value-fidelity-") as upload_dir:
+    with (
+        own_test_database(config),
+        tempfile.TemporaryDirectory(prefix="fermplot-value-fidelity-") as upload_dir,
+    ):
         os.environ["UPLOAD_STORAGE_DIR"] = upload_dir
 
         from fastapi.testclient import TestClient
