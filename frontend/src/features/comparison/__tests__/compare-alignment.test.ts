@@ -10,7 +10,6 @@ import {
   bandsInDomain,
   bandsNarrowerThanHalf,
   cohortEventBands,
-  runsMissingAnchor,
 } from '../lib/compare-events';
 
 const RUN_A = 'run-a';
@@ -141,17 +140,6 @@ describe('bandsInDomain', () => {
 
   it('has nothing to place when nothing is plotted', () => {
     expect(bandsInDomain([{ label: 'Induction', from: 8, to: 14 }], null)).toEqual([]);
-  });
-});
-
-describe('runsMissingAnchor', () => {
-  it('reads the runs the server said it could not anchor', () => {
-    const missing = runsMissingAnchor([
-      { code: 'missing_anchor', detail: { run_id: RUN_A } },
-      { code: 'series_downsampled', detail: { run_id: RUN_B } },
-    ]);
-
-    expect([...missing]).toEqual([RUN_A]);
   });
 });
 

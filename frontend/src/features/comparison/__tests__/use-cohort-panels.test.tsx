@@ -18,9 +18,11 @@ vi.mock('../hooks/use-comparison-data', () => ({
   useComparisonData: () => ({
     comparison: {
       ...COMPARISON,
-      runs: [currentRun],
-      warnings: currentWarnings,
-      missing_series: currentMissingSeries,
+      events: { [RUN_ID]: current.events },
+      series: current.series,
+      runs: [RUN],
+      warnings: current.warnings,
+      missing_series: current.missingSeries,
     },
     loading: false,
     error: null,
@@ -30,94 +32,117 @@ vi.mock('../hooks/use-comparison-data', () => ({
 }));
 
 import type { RunComparisonResponse, RunSummary } from '@/lib/validation/runs.schema';
+import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { useCohortPanels } from '../hooks/use-cohort-panels';
 
 const RUN_ID = 'run-a';
+const ORIGIN = '2025-01-01T00:00:00Z';
+const ANCHOR_EVENT_ID = '00000000-0000-4000-8000-0000000000a2';
+
+type Series = RunComparisonResponse['series'][number];
+type RunEvents = RunComparisonResponse['events'][string];
 
 const COMPARISON = {
   eligibility_exclusions: [],
-  events: {
-    [RUN_ID]: [
-      {
-        id: 'event-1',
-        event_type: 'induction',
-        event_ts_utc: '2025-01-02T00:00:00Z',
-        time_source: 'export',
-        created_at: '2025-01-02T00:00:00Z',
-      },
-    ],
-  },
   request: { run_ids: [RUN_ID], alignment: 'relative', max_points_per_series: 2000 },
-  runs: [],
   metrics: [
     { variable_name: 'titer', variable_display_name: 'Titer', units: ['g/L'], run_ids: [RUN_ID] },
   ],
-  series: [
-    {
-      acquisition_id: FIXTURE_ACQUISITION_ID,
-      descriptor: fixtureDescriptor(RUN_ID, { unit_symbol: 'g/L' }),
-      series_id: 'titer',
-      run_id: RUN_ID,
-      variable_name: 'titer',
-      variable_display_name: 'Titer',
-      unit: 'g/L',
-      points: [
-        {
-          observation_origin: fixtureOrigin(),
-          time_hours: 0,
-          ts_utc: null,
-          value: 1,
-          quality: 'good',
-        },
-        {
-          observation_origin: fixtureOrigin(),
-          time_hours: 48,
-          ts_utc: null,
-          value: 5,
-          quality: 'good',
-        },
-      ],
-      point_count: 2,
-      original_point_count: 2,
-      downsampled: false,
-      median_interval_hours: 48,
-      gap_after: [false, false],
-    },
-  ],
   alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
-  missing_series: [],
-  warnings: [],
 } as unknown as RunComparisonResponse;
 
-// The origin and the legacy start boundary deliberately disagree, so the band shows which one won.
-function runSummary(overrides: Partial<RunSummary>): RunSummary {
+const RUN = {
+  id: RUN_ID,
+  name: 'Run A',
+  status: 'completed',
+  catalog_fingerprint: 'a'.repeat(64),
+  data_revision: 0,
+  origin_ts_utc: ORIGIN,
+  origin_kind: 'declared',
+  run_start_ts_utc: '2025-01-01T12:00:00Z',
+  run_end_ts_utc: '2025-01-04T00:00:00Z',
+  created_at: ORIGIN,
+} as unknown as RunSummary;
+
+const ANCHORED_VIEW: SeriesDescriptor['view'] = {
+  frame: 'anchor_relative',
+  run_origin_ts_utc: ORIGIN,
+  run_origin_kind: 'declared',
+  anchor_event_id: ANCHOR_EVENT_ID,
+  anchor_event_type: 'inoculation',
+  anchor_ts_utc: '2025-01-01T02:00:00Z',
+};
+
+const UNANCHORED_VIEW: SeriesDescriptor['view'] = {
+  frame: 'run_relative',
+  run_origin_ts_utc: null,
+  run_origin_kind: null,
+  anchor_event_id: null,
+  anchor_event_type: null,
+  anchor_ts_utc: null,
+};
+
+function titerSeries(view: SeriesDescriptor['view']): Series {
   return {
-    id: RUN_ID,
-    name: 'Run A',
-    status: 'completed',
-    catalog_fingerprint: 'a'.repeat(64),
-    data_revision: 0,
-    origin_ts_utc: null,
-    origin_kind: null,
-    run_start_ts_utc: '2025-01-01T12:00:00Z',
-    run_end_ts_utc: '2025-01-04T00:00:00Z',
-    created_at: '2025-01-01T00:00:00Z',
-    ...overrides,
-  } as RunSummary;
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(RUN_ID, { unit_symbol: 'g/L', view }),
+    series_id: 'titer',
+    run_id: RUN_ID,
+    variable_name: 'titer',
+    variable_display_name: 'Titer',
+    unit: 'g/L',
+    points: [
+      {
+        observation_origin: fixtureOrigin(),
+        time_hours: 0,
+        ts_utc: null,
+        value: 1,
+        quality: 'good',
+      },
+      {
+        observation_origin: fixtureOrigin(),
+        time_hours: 48,
+        ts_utc: null,
+        value: 5,
+        quality: 'good',
+      },
+    ],
+    point_count: 2,
+    original_point_count: 2,
+    downsampled: false,
+    median_interval_hours: 48,
+    gap_after: [false, false],
+  } as unknown as Series;
 }
 
-let currentRun: RunSummary = runSummary({});
-let currentWarnings: RunComparisonResponse['warnings'] = [];
-let currentMissingSeries: RunComparisonResponse['missing_series'] = [];
+function event(id: string, eventType: string, at: string | null): RunEvents[number] {
+  return { id, event_type: eventType, event_ts_utc: at, time_source: 'manual', created_at: ORIGIN };
+}
 
-function panelsFor(
-  run: RunSummary,
-  warnings: RunComparisonResponse['warnings'] = [],
-  missingSeries: RunComparisonResponse['missing_series'] = []
-) {
-  currentRun = run;
-  currentWarnings = warnings;
-  currentMissingSeries = missingSeries;
+// An untimed `inoculation` listed first and the anchor stored as `Inoculation` two hours later.
+const EVENTS: RunEvents = [
+  event('untimed', 'inoculation', null),
+  event(ANCHOR_EVENT_ID, 'Inoculation', '2025-01-01T02:00:00Z'),
+  event('induction', 'induction', '2025-01-02T02:00:00Z'),
+];
+
+interface Response {
+  events: RunEvents;
+  series: Series[];
+  warnings: RunComparisonResponse['warnings'];
+  missingSeries: RunComparisonResponse['missing_series'];
+}
+
+let current: Response = { events: [], series: [], warnings: [], missingSeries: [] };
+
+function panelsFor(response: Partial<Response>) {
+  current = {
+    events: EVENTS,
+    series: [titerSeries(ANCHORED_VIEW)],
+    warnings: [],
+    missingSeries: [],
+    ...response,
+  };
   return renderHook(() =>
     useCohortPanels({
       runIds: [RUN_ID],
@@ -127,36 +152,49 @@ function panelsFor(
       alignment: 'inoculation',
       units: 'warn',
       runSlots: new Map([[RUN_ID, 0]]),
-      runCache: new Map([[RUN_ID, run]]),
+      runCache: new Map([[RUN_ID, RUN]]),
       onAlignmentFallback: vi.fn(),
     })
   ).result.current;
 }
 
 describe('cohort event bands', () => {
-  it('places an absolute event against the run origin, not its start boundary', () => {
-    const result = panelsFor(
-      runSummary({ origin_ts_utc: '2025-01-01T00:00:00Z', origin_kind: 'derived' })
-    );
+  it('places the bands at the anchor the server aligned the curves on', () => {
+    const result = panelsFor({});
 
-    expect(result.eventBands).toEqual([{ label: 'Induction', from: 24, to: 24 }]);
+    expect(result.eventBands).toEqual([
+      { label: 'Inoculation', from: 0, to: 0 },
+      { label: 'Induction', from: 24, to: 24 },
+    ]);
   });
 
   it('drops the bands of a run the server could not anchor', () => {
-    const result = panelsFor(
-      runSummary({ origin_ts_utc: '2025-01-01T00:00:00Z', origin_kind: 'derived' }),
-      [{ code: 'missing_anchor', message: 'no inoculation', detail: { run_id: RUN_ID } }]
-    );
+    const result = panelsFor({
+      series: [],
+      warnings: [{ code: 'missing_anchor', message: 'no inoculation', detail: { run_id: RUN_ID } }],
+      missingSeries: missing('missing_anchor'),
+    });
 
     expect(result.eventBands).toEqual([]);
   });
 
-  it('draws no absolute band for a run with no origin', () => {
-    const result = panelsFor(runSummary({ origin_ts_utc: null, origin_kind: null }));
+  it('draws no band for a series with no origin', () => {
+    const result = panelsFor({ series: [titerSeries(UNANCHORED_VIEW)] });
 
     expect(result.eventBands).toEqual([]);
   });
 });
+
+function missing(reason: string): RunComparisonResponse['missing_series'] {
+  return [
+    {
+      descriptor: null,
+      run_id: RUN_ID,
+      variable_name: 'titer',
+      reason,
+    },
+  ] as RunComparisonResponse['missing_series'];
+}
 
 describe('cohort diagnostics', () => {
   const missingAnchor = {
@@ -165,26 +203,21 @@ describe('cohort diagnostics', () => {
     detail: { run_id: RUN_ID },
   };
 
-  function missing(reason: string): RunComparisonResponse['missing_series'] {
-    return [
-      {
-        descriptor: null,
-        run_id: RUN_ID,
-        variable_name: 'titer',
-        reason,
-      },
-    ] as RunComparisonResponse['missing_series'];
-  }
-
   it('reports an anchorless run whose metrics were dropped for another reason', () => {
-    const result = panelsFor(runSummary({}), [missingAnchor], missing('no_numeric_measurements'));
+    const result = panelsFor({
+      warnings: [missingAnchor],
+      missingSeries: missing('no_numeric_measurements'),
+    });
 
     expect(result.exclusions).toEqual([]);
     expect(result.diagnostics.map((group) => group.code)).toEqual(['missing_anchor']);
   });
 
   it('leaves the anchor warning to the exclusion sentence that states it', () => {
-    const result = panelsFor(runSummary({}), [missingAnchor], missing('missing_anchor'));
+    const result = panelsFor({
+      warnings: [missingAnchor],
+      missingSeries: missing('missing_anchor'),
+    });
 
     expect(result.exclusions.map((group) => group.reason)).toEqual(['missing_anchor']);
     expect(result.diagnostics).toEqual([]);

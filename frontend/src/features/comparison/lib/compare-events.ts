@@ -8,24 +8,8 @@ const MS_PER_HOUR = 3_600_000;
 export interface CohortRunEvents {
   runId: string;
   events: readonly RunEventSummary[];
-  /**
-   * Epoch ms of this run's t = 0: the anchor event's timestamp, else the run's persisted
-   * origin (the same frame the response's points are in). Null contributes no events.
-   */
+  /** Epoch ms of t = 0 in the frame the response drew this run's series in. Null contributes no events. */
   originMs: number | null;
-}
-
-/** Anchor timestamp per run, read off the response's `missing_anchor` warnings so bands share the curves' origin. */
-export function runsMissingAnchor(
-  warnings: readonly { code: string; detail: Record<string, unknown> }[]
-): Set<string> {
-  const missing = new Set<string>();
-  for (const warning of warnings) {
-    if (warning.code !== 'missing_anchor') continue;
-    const runId = warning.detail.run_id;
-    if (typeof runId === 'string') missing.add(runId);
-  }
-  return missing;
 }
 
 export function cohortEventBands(
