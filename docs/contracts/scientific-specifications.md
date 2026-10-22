@@ -184,3 +184,11 @@ source-file digests, are not rewritten, and compare unequal to the version diges
 those results read as stale once and refresh through the existing path. Any digest unequal
 to the running one marks a result stale and refuses a queued job with
 `implementation_changed`, as before.
+
+## Event window type matching (2026-10-22)
+
+A `unique_event_type:v1` window matches a run event whose `event_type`, trimmed and
+case-folded, equals the selector's: the normalisation `event_anchors` applies to a
+comparison anchor, so an event a comparison aligns on is never `event_missing` for a
+spec. Two events that normalise to the same type are `event_repeated`. Phase windows
+keep their exact `phase_type` match. `RESOLVER_VERSION` is 2 from this amendment.
