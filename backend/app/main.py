@@ -56,6 +56,7 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.core.access_log import install_access_log_redaction
 from app.core.capabilities import configured_capabilities
 from app.core.delegated_policy import enforce_delegated_policy
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
@@ -78,6 +79,7 @@ from app.services.curation_errors import (
 )
 
 logger = logging.getLogger(__name__)
+install_access_log_redaction()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
