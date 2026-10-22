@@ -3,6 +3,7 @@
 from sqlalchemy import select
 
 from app.core.authorization import workspace_not_found
+from app.services.event_anchors import event_type_matches
 from app.services.scientific_methods import ReasonCode
 
 
@@ -37,7 +38,9 @@ def window_row(db, model, selector, run_id, label):
             select(*columns)
             .where(
                 model.run_id == run_id,
-                getattr(model, f"{label}_type") == getattr(selector, f"{label}_type"),
+                event_type_matches(model.event_type, selector.event_type)
+                if label == "event"
+                else model.phase_type == selector.phase_type,
             )
             .order_by(model.id)
             .limit(2)

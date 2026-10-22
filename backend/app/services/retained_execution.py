@@ -257,7 +257,7 @@ class _ChunkWriter:
         self.count = 0
 
 
-RESOLVER_VERSION = 1
+RESOLVER_VERSION = 2
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
