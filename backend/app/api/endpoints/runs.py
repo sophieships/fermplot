@@ -60,7 +60,6 @@ from app.schemas.series import (
     SeriesRepresentation,
 )
 from app.schemas.runs import (
-    ARCHIVED_RUN_STATUS,
     MAX_SEED,
     MAX_SUMMARY_RUNS,
     MIN_SEED,
@@ -154,6 +153,7 @@ from app.services.run_summaries import (
     summary_sparklines,
 )
 from app.services.run_temporal_boundaries import declare_run_origin
+from app.services.run_archive import _archive_run, _run_audit_payload
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -361,20 +361,6 @@ def _validate_phase_interval(
             status_code=422,
             detail="end_time_hours must be greater than or equal to start_time_hours",
         )
-
-
-# Fields the server sets in response to a patched one, which the patch schema
-# therefore does not name but the audit snapshot still has to carry.
-RUN_AUDIT_SERVER_FIELDS = ("origin_kind",)
-
-
-def _run_audit_payload(run: Run) -> dict:
-    # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
-    # snapshot, plus the fields the server derives from one.
-    return {
-        field_name: getattr(run, field_name)
-        for field_name in (*RunUpdate.model_fields, *RUN_AUDIT_SERVER_FIELDS)
-    }
 
 
 def _get_scoped_run_or_404(
@@ -983,37 +969,7 @@ def archive_run(
     the field can still archive.
     """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
-    if run.status == ARCHIVED_RUN_STATUS:
-        # No state change, so no audit row: before == after would claim a mutation that
-        # never ran.
-        return None
-
-    # `archive_reason` on both sides so before and after have the same shape.
-    before = {**_run_audit_payload(run), "archive_reason": None}
-    run.status = ARCHIVED_RUN_STATUS
-    db.flush()
-
-    ctx = AuditContext.from_request(request, actor)
-    audited = log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.DELETE,
-        target_type=TargetType.RUN,
-        target_id=str(run.id),
-        before=before,
-        after={**_run_audit_payload(run), "archive_reason": reason},
-        workspace_id=run.workspace_id,
-    )
-    warn_if_audit_not_staged(
-        audited,
-        action=AuditAction.DELETE,
-        target_type=TargetType.RUN,
-        target_id=str(run.id),
-        operation="archive_run",
-        details={"workspace_id": str(run.workspace_id)},
-    )
-    db.commit()
-    return None
+    return _archive_run(db, run, request, actor, reason)
 
 
 @router.get(
