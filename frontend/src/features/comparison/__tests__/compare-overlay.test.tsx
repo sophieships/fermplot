@@ -1,13 +1,9 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  FIXTURE_ACQUISITION_ID,
-  fixtureDescriptor,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { CompareOverlay } from '../components/compare-overlay';
 import type { CohortPanel } from '../lib/compare-cohort';
+import { cohortSample, runAPanel } from './cohort-panel-fixtures';
 
 // happy-dom cannot paint a canvas; these tests read the picker and the axis key around it.
 vi.mock('echarts-for-react/lib/core', () => ({
@@ -15,51 +11,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 function panel(code: string, name: string, unit: string): CohortPanel {
-  return {
-    metricCode: code,
-    coordinateKey: 'run_relative',
-    coordinateLabel: 'Hours from the persisted run origin',
-    canUseRunAnnotations: true,
-    code,
-    name,
-    unit,
-    series: [
-      {
-        seriesId: code,
-        acquisitionId: FIXTURE_ACQUISITION_ID,
-        descriptor: fixtureDescriptor('run-a'),
-        seriesName: 'run_a',
-        runId: 'run-a',
-        runName: 'run_a',
-        slot: 0,
-        reusesColor: false,
-        samples: [
-          {
-            observationOrigin: fixtureOrigin(),
-            timestampUtc: null,
-            hours: 0,
-            timeHours: 0,
-            value: 1,
-            quality: 'good',
-            gapAfter: false,
-          },
-        ],
-        points: [[0, 1]],
-        gapSpans: [],
-        assayPoints: [],
-        flaggedPoints: [],
-        unit,
-        pointCount: 1,
-        originalPointCount: 1,
-        downsampled: false,
-        toleranceHours: 3,
-      },
-    ],
-    excluded: [],
-    converted: [],
-    yDomain: [0, 2],
-    offline: false,
-  };
+  return runAPanel({ code, name, unit }, [cohortSample()], [0, 2]);
 }
 
 const PANELS = [

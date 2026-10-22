@@ -1,13 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  FIXTURE_ACQUISITION_ID,
-  fixtureDescriptor,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
+import { fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 import { CohortSummaryTable } from '../components/cohort-summary-table';
 import type { CohortPanel, CohortSample } from '../lib/compare-cohort';
 import type { CompareColumn } from '../lib/compare-summary';
+import { cohortSample, runAPanel } from './cohort-panel-fixtures';
 
 function sample(
   hours: number,
@@ -15,53 +12,17 @@ function sample(
   rowIndex: number,
   quality: CohortSample['quality'] = 'good'
 ): CohortSample {
-  return {
+  return cohortSample({
     observationOrigin: fixtureOrigin(rowIndex),
-    timestampUtc: null,
     hours,
     timeHours: hours,
     value,
     quality,
-    gapAfter: false,
-  };
+  });
 }
 
 function panel(samples: CohortSample[]): CohortPanel {
-  return {
-    metricCode: 'titer',
-    coordinateKey: 'run_relative',
-    coordinateLabel: 'Hours from the persisted run origin',
-    canUseRunAnnotations: true,
-    code: 'titer',
-    name: 'Titer',
-    unit: 'g/L',
-    series: [
-      {
-        seriesId: 'run-a',
-        acquisitionId: FIXTURE_ACQUISITION_ID,
-        descriptor: fixtureDescriptor('run-a'),
-        seriesName: 'run_a',
-        runId: 'run-a',
-        runName: 'run_a',
-        slot: 0,
-        reusesColor: false,
-        samples,
-        points: samples.map((entry) => [entry.hours, entry.value]),
-        gapSpans: [],
-        assayPoints: [],
-        flaggedPoints: [],
-        unit: 'g/L',
-        pointCount: samples.length,
-        originalPointCount: samples.length,
-        downsampled: false,
-        toleranceHours: 3,
-      },
-    ],
-    excluded: [],
-    converted: [],
-    yDomain: [0, 3],
-    offline: false,
-  };
+  return runAPanel({ code: 'titer', name: 'Titer', unit: 'g/L' }, samples, [0, 3]);
 }
 
 function summaryCell(samples: CohortSample[], column: CompareColumn, header: string): HTMLElement {
