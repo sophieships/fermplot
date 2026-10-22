@@ -16,7 +16,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
@@ -29,7 +29,6 @@ from app.models.domain import (
     AuditAction,
     Experiment,
     ExperimentDesignUnit,
-    ExperimentReferenceRun,
     MeasurementType,
     Run,
     Sample,
@@ -58,11 +57,10 @@ from app.services.screening_csv import (
 )
 from app.services.unit_resolution import load_unit_resolver, units_share_dimension
 from app.services.upload_storage import resolve_upload_path
+from app.services.screening_capacity import _culture_capacity_problems, _eligible_run_ids
 
 BATCH_ETAG_KIND = "screening_import"
 PREVIEW_TTL = timedelta(hours=PREVIEW_TTL_HOURS)
-MAX_CULTURE_POSITIONS = 500
-
 CultureWellState = Literal[
     "unoccupied", "planned_unexecuted", "executed_no_result", "executed_with_result"
 ]
@@ -274,62 +272,6 @@ def _runs_with_results(db: Session, run_ids: set[UUID]) -> set[UUID]:
             select(AssayResult.run_id).where(AssayResult.run_id.in_(run_ids)).distinct()
         ).scalars()
     )
-
-
-def _culture_capacity_problems(
-    db: Session, workspace_id: UUID, experiment: Experiment, incoming: int
-) -> list[ScreeningProblem]:
-    positions = db.execute(
-        select(func.count(ExperimentDesignUnit.id)).where(
-            ExperimentDesignUnit.workspace_id == workspace_id,
-            ExperimentDesignUnit.experiment_id == experiment.id,
-            ExperimentDesignUnit.retired_at.is_(None),
-            ExperimentDesignUnit.placement.isnot(None),
-        )
-    ).scalar_one()
-    homes = db.execute(
-        select(func.count(Run.id)).where(
-            Run.workspace_id == workspace_id,
-            Run.experiment_id == experiment.id,
-            Run.status != "archived",
-        )
-    ).scalar_one()
-    problems = []
-    if positions > MAX_CULTURE_POSITIONS:
-        problems.append(
-            ScreeningProblem(
-                "study_positions_exceeded",
-                f"The study declares {positions} placed positions; the limit is "
-                f"{MAX_CULTURE_POSITIONS}",
-            )
-        )
-    if homes + incoming > MAX_CULTURE_POSITIONS:
-        problems.append(
-            ScreeningProblem(
-                "study_capacity_exceeded",
-                f"The study holds {homes} executions and the file adds {incoming}; the limit "
-                f"is {MAX_CULTURE_POSITIONS}",
-            )
-        )
-    return problems
-
-
-def _eligible_run_ids(db: Session, workspace_id: UUID, experiment_id: UUID) -> set[UUID]:
-    homes = db.execute(
-        select(Run.id).where(
-            Run.workspace_id == workspace_id,
-            Run.experiment_id == experiment_id,
-            Run.status != "archived",
-        )
-    ).scalars()
-    references = db.execute(
-        select(ExperimentReferenceRun.run_id).where(
-            ExperimentReferenceRun.workspace_id == workspace_id,
-            ExperimentReferenceRun.experiment_id == experiment_id,
-            ExperimentReferenceRun.removed_at.is_(None),
-        )
-    ).scalars()
-    return set(homes) | set(references)
 
 
 def lock_assay_target_runs(
