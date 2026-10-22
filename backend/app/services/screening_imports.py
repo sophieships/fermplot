@@ -48,6 +48,7 @@ from app.services.command_receipts import (
 )
 from app.services.experiments import assert_experiment_editable, visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
+from app.services.screening_capacity import culture_capacity_problems, eligible_run_ids
 from app.services.screening_csv import (
     ScreeningManifest,
     ScreeningMapping,
@@ -57,10 +58,10 @@ from app.services.screening_csv import (
 )
 from app.services.unit_resolution import load_unit_resolver, units_share_dimension
 from app.services.upload_storage import resolve_upload_path
-from app.services.screening_capacity import _culture_capacity_problems, _eligible_run_ids
 
 BATCH_ETAG_KIND = "screening_import"
 PREVIEW_TTL = timedelta(hours=PREVIEW_TTL_HOURS)
+
 CultureWellState = Literal[
     "unoccupied", "planned_unexecuted", "executed_no_result", "executed_with_result"
 ]
@@ -260,7 +261,7 @@ def _culture_targets(
                 "well",
             )
         )
-    problems.extend(_culture_capacity_problems(db, workspace_id, experiment, len(manifest.rows)))
+    problems.extend(culture_capacity_problems(db, workspace_id, experiment, len(manifest.rows)))
     return targets, problems, plate
 
 
@@ -278,7 +279,7 @@ def lock_assay_target_runs(
     db: Session, workspace_id: UUID, experiment_id: UUID, manifest: ScreeningManifest
 ) -> None:
     """Lock all candidate sample runs in UUID order before resolving replicate identities."""
-    eligible = _eligible_run_ids(db, workspace_id, experiment_id)
+    eligible = eligible_run_ids(db, workspace_id, experiment_id)
     codes = {row.sample_reference for row in manifest.rows}
     db.execute(
         select(Run.id).where(
@@ -295,7 +296,7 @@ def _assay_targets(
     experiment: Experiment,
     manifest: ScreeningManifest,
 ) -> tuple[dict[int, RowTarget], list[ScreeningProblem], list[PlateCell]]:
-    eligible = _eligible_run_ids(db, workspace_id, experiment.id)
+    eligible = eligible_run_ids(db, workspace_id, experiment.id)
     codes = {row.sample_reference for row in manifest.rows if row.sample_reference}
     by_code: dict[str, list[Sample]] = {}
     if eligible and codes:

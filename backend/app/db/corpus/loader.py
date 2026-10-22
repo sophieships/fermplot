@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
 from app.db.bulk import insert_models_in_batches
+from app.db.corpus.entry_run import entry_run
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
@@ -65,7 +66,6 @@ from app.services.upload_storage import (
     resolve_upload_path,
     resolve_upload_storage_dir,
 )
-from app.db.corpus.entry_run import _entry_run
 
 logger = logging.getLogger(__name__)
 
@@ -819,7 +819,7 @@ def _load_entry(
     storage_root: Path,
 ) -> tuple[Run, DataSource, UploadedFile]:
     """Write one entry's source, rows and assays; the caller holds the source exclusion."""
-    run = _entry_run(entry, timezone_name, workspace)
+    run = entry_run(entry, timezone_name, workspace)
     uploaded = UploadedFile(
         id=uuid4(),
         workspace_id=workspace.id,

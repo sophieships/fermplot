@@ -1,8 +1,10 @@
 """Build a corpus run from its manifest entry."""
 
 from __future__ import annotations
+
 from typing import Any
 from uuid import uuid4
+
 from app.models.domain import Run, Workspace
 
 
@@ -33,7 +35,8 @@ def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _entry_run(entry: dict[str, Any], timezone_name: str, workspace: Workspace) -> Run:
+def entry_run(entry: dict[str, Any], timezone_name: str, workspace: Workspace) -> Run:
+    """Build a corpus run from its manifest entry."""
     return Run(
         id=uuid4(),
         workspace_id=workspace.id,

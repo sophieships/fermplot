@@ -55,8 +55,8 @@ from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
-from app.workers.ingestion_result import _complete_ingestion_artifacts
 from app.workers.failure_envelope import FailureEnvelope, capture_failure_envelope
+from app.workers.ingestion_result import complete_ingestion_artifacts
 from app.workers.retry_policy import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_POLICY,
@@ -1259,7 +1259,7 @@ class IngestionWorker:
         }
         details["result"] = result
         job.step_details = details
-        _complete_ingestion_artifacts(
+        complete_ingestion_artifacts(
             self._db, run, uploaded_file, existing_metadata,
             rows_processed, result, resolution_status,
         )

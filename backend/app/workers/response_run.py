@@ -1,12 +1,14 @@
 """Read response publication run membership."""
 
 from __future__ import annotations
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from app.models.domain import Experiment, ExperimentReferenceRun, ResponseJob, Run
 
 
-def _response_run_state(db: Session, job: ResponseJob) -> tuple[bool, bool]:
+def response_run_state(db: Session, job: ResponseJob) -> tuple[bool, bool]:
     """Read study editability and live run membership for publication."""
     run = db.execute(select(Run).where(Run.id == job.run_id)).scalar_one()
     referenced = (

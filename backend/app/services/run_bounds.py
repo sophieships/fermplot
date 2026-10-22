@@ -1,10 +1,11 @@
 """Parse run discovery time bounds."""
 
 from datetime import datetime, timedelta, timezone
+
 from fastapi import HTTPException
 
 
-def _parse_started_bound(
+def parse_started_bound(
     value: str | None,
     field: str,
     *,

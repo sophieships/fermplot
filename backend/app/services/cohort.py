@@ -1,11 +1,13 @@
 """Select the home and reference runs in a prepared study."""
 
 from sqlalchemy import and_, case, func, literal, or_, select
+
 from app.core.authorization import workspace_not_found
 from app.models.domain import ExperimentDesignUnit, ExperimentReferenceRun, Run
 
 
-def _cohort(db, workspace_id, experiment_id, selection):
+def cohort(db, workspace_id, experiment_id, selection):
+    """Resolve the selected runs and their cohort roles."""
     references = db.execute(
         select(
             ExperimentReferenceRun.run_id,

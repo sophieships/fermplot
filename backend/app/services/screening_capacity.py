@@ -1,9 +1,12 @@
 """Check screening study capacity and eligible runs."""
 
 from __future__ import annotations
+
 from uuid import UUID
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+
 from app.models.domain import Experiment, ExperimentDesignUnit, ExperimentReferenceRun, Run
 from app.services.screening_csv import ScreeningProblem
 
@@ -11,9 +14,10 @@ from app.services.screening_csv import ScreeningProblem
 MAX_CULTURE_POSITIONS = 500
 
 
-def _culture_capacity_problems(
+def culture_capacity_problems(
     db: Session, workspace_id: UUID, experiment: Experiment, incoming: int
 ) -> list[ScreeningProblem]:
+    """Report whether incoming cultures exceed the experiment capacity."""
     positions = db.execute(
         select(func.count(ExperimentDesignUnit.id)).where(
             ExperimentDesignUnit.workspace_id == workspace_id,
@@ -49,7 +53,8 @@ def _culture_capacity_problems(
     return problems
 
 
-def _eligible_run_ids(db: Session, workspace_id: UUID, experiment_id: UUID) -> set[UUID]:
+def eligible_run_ids(db: Session, workspace_id: UUID, experiment_id: UUID) -> set[UUID]:
+    """Return active home and reference runs in the experiment."""
     homes = db.execute(
         select(Run.id).where(
             Run.workspace_id == workspace_id,

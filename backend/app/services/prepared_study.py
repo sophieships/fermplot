@@ -52,6 +52,7 @@ from app.schemas.prepared_study import (
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.artifact_canonical import canonical_bytes
+from app.services.cohort import cohort
 from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.scientific_catalog import read_catalog_epoch
@@ -61,7 +62,6 @@ from app.services.response_dependencies import (
     current_response_dependencies, matching_response_jobs,
 )
 from app.services.pilot_catalogue_plans import plan_admission_refusal
-from app.services.cohort import _cohort
 
 PREPARED_BYTES = 5 * 1024**2
 HOME_LIMIT = 500
@@ -752,7 +752,7 @@ def prepare_study(
         .where(ActivePilotCataloguePlan.id == 1)
     ).first()
     plan_id, plan_digest = (plan.id, plan.plan_digest) if plan is not None else (None, None)
-    query, references = _cohort(db, workspace_id, experiment_id, selection)
+    query, references = cohort(db, workspace_id, experiment_id, selection)
     totals = _totals(db, query, workspace_id, experiment_id, total_responses)
     over_capacity = totals.home_runs > HOME_LIMIT
     if over_capacity and (require_complete or selection.sort_response_id is not None

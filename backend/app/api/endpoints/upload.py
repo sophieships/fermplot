@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.api.command_routes import command_errors, run_scoped_command
+from app.api.endpoints.upload_source import create_run_and_datasource
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.auth import require_auth
@@ -103,7 +104,6 @@ from app.workers.ingestion import (
     enqueue_ingestion_job,
     enqueue_reprocess_job,
 )
-from app.api.endpoints.upload_source import _create_run_and_datasource
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -826,7 +826,7 @@ def _queue_destination_upload(
         )
         db.add(uploaded)
         db.flush()
-        run, source = _create_run_and_datasource(
+        run, source = create_run_and_datasource(
             db,
             safe_name=safe_name,
             interpretation=interpretation,
@@ -1210,7 +1210,7 @@ def upload_file(
             db.flush()
 
             if existing_run is None:
-                db_run, db_data_source = _create_run_and_datasource(
+                db_run, db_data_source = create_run_and_datasource(
                     db,
                     safe_name=safe_name,
                     interpretation=interpretation,

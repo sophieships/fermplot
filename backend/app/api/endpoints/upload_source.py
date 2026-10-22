@@ -3,12 +3,14 @@
 import uuid
 from datetime import datetime, timezone as tz
 from pathlib import Path
+
 from sqlalchemy.orm import Session
+
 from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import DataSource, Run, UploadedFile
 
 
-def _create_run_and_datasource(
+def create_run_and_datasource(
     db: Session,
     *,
     safe_name: str,

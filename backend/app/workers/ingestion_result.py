@@ -1,10 +1,11 @@
 """Complete the upload and run after ingestion result publication."""
 
 from sqlalchemy.orm import Session
+
 from app.models.domain import Run, UploadedFile
 
 
-def _complete_ingestion_artifacts(
+def complete_ingestion_artifacts(
     db: Session,
     run: Run,
     uploaded_file: UploadedFile | None,

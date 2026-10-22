@@ -1,10 +1,13 @@
 """Create culture runs and write screening observations."""
 
 from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
+
 from sqlalchemy.orm import Session
+
 from app.core.commands import versioned_etag
 from app.models.domain import (
     AcquisitionSourceSegment,
@@ -42,7 +45,7 @@ class PublicationInputs:
         return self.manifest.rows
 
 
-def _data_source(
+def data_source(
     db: Session,
     batch: ScreeningImportBatch,
     *,
@@ -50,6 +53,7 @@ def _data_source(
     mapping: ScreeningMapping,
     relative_frame: bool,
 ) -> DataSource:
+    """Create the published culture source for a screening batch."""
     source = DataSource(
         id=uuid4(),
         workspace_id=batch.workspace_id,
@@ -74,7 +78,8 @@ def _data_source(
     return source
 
 
-def _well_placement(row: ScreeningRow, kind: str) -> dict:
+def well_placement(row: ScreeningRow, kind: str) -> dict:
+    """Build the screening well placement metadata."""
     return {
         "schema_version": 1,
         "kind": kind,
@@ -83,7 +88,7 @@ def _well_placement(row: ScreeningRow, kind: str) -> dict:
     }
 
 
-def _write_observations(
+def write_observations(
     db: Session,
     *,
     batch: ScreeningImportBatch,
@@ -97,6 +102,7 @@ def _write_observations(
     unit_fingerprints: dict[str, str],
     metrics: dict[UUID, MeasurementType],
 ) -> None:
+    """Write assay results for one screening row."""
     for observation in row.observations:
         create_assay_result(
             db,
@@ -124,7 +130,7 @@ def _write_observations(
         )
 
 
-def _publish_culture(
+def publish_culture(
     db: Session,
     batch: ScreeningImportBatch,
     inputs: PublicationInputs,
@@ -133,6 +139,7 @@ def _publish_culture(
     unit_fingerprints: dict[str, str],
     metrics: dict[UUID, MeasurementType],
 ) -> tuple[dict[int, dict], set[UUID], dict]:
+    """Publish the culture rows and their observations into the experiment."""
     runs = {
         row.row_number: Run(
             id=uuid4(),
@@ -180,7 +187,7 @@ def _publish_culture(
     published: dict[int, dict] = {}
     for row in inputs.rows:
         run = runs[row.row_number]
-        source = _data_source(
+        source = data_source(
             db,
             batch,
             run_id=run.id,
@@ -193,7 +200,7 @@ def _publish_culture(
             channel_key=f"{row.plate_key}/{row.well}",
             channel_kind="assay_results",
             coordinate_frame="sample_collection",
-            placement=_well_placement(row, "culture_well"),
+            placement=well_placement(row, "culture_well"),
         )
         time = row.source_time
         sample = create_sample(
@@ -212,7 +219,7 @@ def _publish_culture(
             metadata={"screening_batch_id": str(batch.id), "source_row_number": row.row_number},
             operation="screening_import_sample",
         )
-        _write_observations(
+        write_observations(
             db,
             batch=batch,
             ctx=ctx,

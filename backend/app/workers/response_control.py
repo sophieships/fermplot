@@ -49,7 +49,7 @@ from app.workers.attempt_updates import (
     update_unfinished_attempt,
 )
 from app.workers.process_identity import HostIdentity, process_start_ticks
-from app.workers.response_run import _response_run_state
+from app.workers.response_run import response_run_state
 
 DEFAULT_LEASE_SECONDS = 120
 DEFAULT_HEARTBEAT_SECONDS = 20
@@ -541,7 +541,7 @@ class ResponseAttemptGuard:
             )
             .with_for_update()
         ).scalar_one_or_none()
-        self.editable, self.member = _response_run_state(db, job)
+        self.editable, self.member = response_run_state(db, job)
         plan = active_plan(db, lock=True)
         if plan is None or plan.registration.id != job.plan_registration_id:
             raise AttemptRefused("plan_changed")

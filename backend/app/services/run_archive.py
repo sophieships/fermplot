@@ -1,9 +1,8 @@
 """Archive runs with their audit snapshots."""
 
-from fastapi import Request
 from sqlalchemy.orm import Session
+
 from app.models.domain import AuditAction, Run, TargetType
-from app.schemas.auth import Principal
 from app.schemas.runs import ARCHIVED_RUN_STATUS, RunUpdate
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
@@ -14,7 +13,8 @@ from app.services.audit_context import AuditContext
 RUN_AUDIT_SERVER_FIELDS = ("origin_kind",)
 
 
-def _run_audit_payload(run: Run) -> dict:
+def snapshot(run: Run) -> dict:
+    """Return the patchable run fields and derived audit fields."""
     # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
     # snapshot, plus the fields the server derives from one.
     return {
@@ -23,7 +23,7 @@ def _run_audit_payload(run: Run) -> dict:
     }
 
 
-def _archive_run(db: Session, run: Run, request: Request, actor: Principal, reason: str | None):
+def archive(db: Session, run: Run, ctx: AuditContext, reason: str | None) -> None:
     """Archive a run and record the deletion audit event."""
     if run.status == ARCHIVED_RUN_STATUS:
         # No state change, so no audit row: before == after would claim a mutation that
@@ -31,11 +31,10 @@ def _archive_run(db: Session, run: Run, request: Request, actor: Principal, reas
         return None
 
     # `archive_reason` on both sides so before and after have the same shape.
-    before = {**_run_audit_payload(run), "archive_reason": None}
+    before = {**snapshot(run), "archive_reason": None}
     run.status = ARCHIVED_RUN_STATUS
     db.flush()
 
-    ctx = AuditContext.from_request(request, actor)
     audited = log_event(
         db,
         ctx=ctx,
@@ -43,7 +42,7 @@ def _archive_run(db: Session, run: Run, request: Request, actor: Principal, reas
         target_type=TargetType.RUN,
         target_id=str(run.id),
         before=before,
-        after={**_run_audit_payload(run), "archive_reason": reason},
+        after={**snapshot(run), "archive_reason": reason},
         workspace_id=run.workspace_id,
     )
     warn_if_audit_not_staged(

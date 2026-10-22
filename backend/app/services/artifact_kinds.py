@@ -65,7 +65,7 @@ from app.services.artifact_canonical import (
     payload_digest,
     presentation_digest,
 )
-from app.services.cohort import _cohort
+from app.services.cohort import cohort
 from app.services.scientific_queries import build_prepared_study, build_series_result
 from app.services.study_summary import summarize_study, summary_exclusion
 
@@ -281,7 +281,7 @@ def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> 
     remain in the freshness fence even when no matching row is currently displayed.
     """
     if study.selection.value_filter is not None:
-        query, _ = _cohort(db, workspace_id, study.experiment_id, study.selection)
+        query, _ = cohort(db, workspace_id, study.experiment_id, study.selection)
         return {run_id: int(revision) for run_id, revision in db.execute(
             query.with_only_columns(Run.id, Run.data_revision).order_by(Run.id).limit(512)
         ).all()}

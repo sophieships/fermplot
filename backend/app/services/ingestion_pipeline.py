@@ -75,6 +75,7 @@ from app.services.attempt_lease import AttemptProgress
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
+from app.services.ingestion_artifacts import demote, restore
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import publish_run_time_frame
@@ -96,15 +97,13 @@ from app.services.unit_resolution import (
     load_unit_resolver,
     refuse_incompatible_assay_units,
 )
-from app.services.ingestion_artifacts import (
-    _demote_empty_ingestion_artifacts,
-    _restore_demoted_ingestion_artifacts,
-)
 
 logger = logging.getLogger(__name__)
 
 EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
 EMPTY_PARSE_CODE = "no_rows_parsed"
+
+
 def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRaw]:
     """Every raw row one ingestion job parsed, read back by the normalize step.
 
@@ -507,11 +506,11 @@ class IngestionPipeline:
         message: str,
     ) -> None:
         """Stop an empty ingestion from presenting as a finished upload and run."""
-        _demote_empty_ingestion_artifacts(self, job, message)
+        demote(self._db, job, message)
 
     def _restore_demoted_ingestion_artifacts(self, job: IngestionJob) -> None:
         """Undo a demotion once a rerun curated data for the same source."""
-        _restore_demoted_ingestion_artifacts(self, job)
+        restore(self._db, job)
 
     def _handle_pipeline_failure(
         self,

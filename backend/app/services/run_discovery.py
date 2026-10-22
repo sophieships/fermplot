@@ -43,7 +43,7 @@ from app.schemas.runs import (
     RunSortField,
     RunSortOrder,
 )
-from app.services.run_bounds import _parse_started_bound
+from app.services.run_bounds import parse_started_bound
 
 DISCOVERY_STRING_FIELDS = (
     "program",
@@ -97,7 +97,7 @@ class RunDiscoveryFilters:
 def run_discovery_filters(
     status: list[str] | None = Query(None),
     # `str`, not `datetime`: FastAPI's datetime coercion reads a date-only value as midnight
-    # and erases the whole-day meaning `_parse_started_bound` gives it.
+    # and erases the whole-day meaning `parse_started_bound` gives it.
     started_after: str | None = Query(None),
     started_before: str | None = Query(None),
     experiment_id: UUID | None = Query(None),
@@ -130,8 +130,8 @@ def run_discovery_filters(
             raise HTTPException(status_code=422, detail="status values cannot be empty")
         if normalized_status not in normalized_statuses:
             normalized_statuses.append(normalized_status)
-    after_bound = _parse_started_bound(started_after, "started_after")
-    before_bound = _parse_started_bound(started_before, "started_before", end_of_day=True)
+    after_bound = parse_started_bound(started_after, "started_after")
+    before_bound = parse_started_bound(started_before, "started_before", end_of_day=True)
     # `>=`, not `>`: the upper bound is exclusive, so equal bounds are an empty window and
     # must be refused. `after=X&before=X` is still X's whole day: its upper bound is X+1.
     if after_bound is not None and before_bound is not None and after_bound >= before_bound:

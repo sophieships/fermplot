@@ -1133,7 +1133,7 @@ def test_screening_publication_checks_the_committer_not_the_previewer(screening,
 def test_screening_rechecks_credential_after_scientific_writes(screening, monkeypatch):
     client, engine, catalogue = screening
     experiment_id, _ = _admit_two_wells(client, engine, catalogue)
-    original = screening_publish._publish_culture
+    original = screening_publish.publish_culture
 
     def expire_after_writes(db, batch, *args):
         result = original(db, batch, *args)
@@ -1142,7 +1142,7 @@ def test_screening_rechecks_credential_after_scientific_writes(screening, monkey
         batch.credential_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         return result
 
-    monkeypatch.setattr(screening_publish, "_publish_culture", expire_after_writes)
+    monkeypatch.setattr(screening_publish, "publish_culture", expire_after_writes)
     assert _publish(engine).failure_code == "authority_revoked"
     assert _counts(engine, experiment_id)["runs"] == 0
 
@@ -1179,7 +1179,7 @@ def test_screening_late_refusal_cannot_fail_a_replacement_attempt(screening):
 def test_screening_reclaimed_live_publisher_rolls_back_its_science(screening, monkeypatch):
     client, engine, catalogue = screening
     experiment_id, body = _admit_two_wells(client, engine, catalogue)
-    original = screening_publish._publish_culture
+    original = screening_publish.publish_culture
 
     def reclaim_after_writes(db, batch, *args):
         result = original(db, batch, *args)
@@ -1187,7 +1187,7 @@ def test_screening_reclaimed_live_publisher_rolls_back_its_science(screening, mo
         _reclaim_screening(engine, attempt_id)
         return result
 
-    monkeypatch.setattr(screening_publish, "_publish_culture", reclaim_after_writes)
+    monkeypatch.setattr(screening_publish, "publish_culture", reclaim_after_writes)
     assert _publish(engine).failure_code == "attempt_fenced"
     assert _counts(engine, experiment_id)["runs"] == 0
     with engine.connect() as connection:
@@ -1197,14 +1197,14 @@ def test_screening_reclaimed_live_publisher_rolls_back_its_science(screening, mo
 def test_screening_final_fence_uses_wall_time(screening, monkeypatch):
     client, engine, catalogue = screening
     experiment_id, _ = _admit_two_wells(client, engine, catalogue)
-    original = screening_publish._publish_culture
+    original = screening_publish.publish_culture
 
     def expire_after_transaction_start(db, batch, *args):
         result = original(db, batch, *args)
         db.execute(text("UPDATE screening_import_attempts SET lease_expires_at = clock_timestamp() WHERE batch_id = :id AND released_at IS NULL"), {"id": batch.id})
         return result
 
-    monkeypatch.setattr(screening_publish, "_publish_culture", expire_after_transaction_start)
+    monkeypatch.setattr(screening_publish, "publish_culture", expire_after_transaction_start)
     assert _publish(engine).failure_code == "attempt_fenced"
     assert _counts(engine, experiment_id)["runs"] == 0
 
@@ -1219,7 +1219,7 @@ def test_screening_worker_renews_a_live_claim_during_publication(screening, monk
     monkeypatch.setattr(worker_module, "HEARTBEAT_SECONDS", 0.01)
     renewed = threading.Event()
     original_renew = ScreeningImportWorker.renew_lease
-    original_publish = screening_publish._publish_culture
+    original_publish = screening_publish.publish_culture
 
     def renew(worker, attempt_id, token):
         result = original_renew(worker, attempt_id, token)
@@ -1234,7 +1234,7 @@ def test_screening_worker_renews_a_live_claim_during_publication(screening, monk
         return original_publish(db, batch, *args)
 
     monkeypatch.setattr(ScreeningImportWorker, "renew_lease", renew)
-    monkeypatch.setattr(screening_publish, "_publish_culture", wait_for_renewal)
+    monkeypatch.setattr(screening_publish, "publish_culture", wait_for_renewal)
     assert _publish(engine).state == "published"
 
 
