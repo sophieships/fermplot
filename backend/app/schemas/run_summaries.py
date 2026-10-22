@@ -48,6 +48,7 @@ class RunSummaryMetricValue(BaseModel):
     excluded_observation_count: int = Field(default=0, ge=0)
     value: Optional[float] = Field(default=None, allow_inf_nan=False)
     unit: Optional[str] = None
+    tie_count: Optional[int] = Field(default=None, ge=0)
 
 
 class RunSummaryEntry(BaseModel):

@@ -142,7 +142,7 @@ def summary_metric_aggregates(
     """Every requested aggregation of every requested metric, in one grouped scan."""
     if not codes:
         return {}
-    domain = measurement_series_statement(
+    measured = measurement_series_statement(
         [
             _summary_measurement_query(
                 db, actor, run_ids, codes, measurement_type_ids, quality_filter=False
@@ -150,10 +150,28 @@ def summary_metric_aggregates(
         ],
         unit_fingerprints=unit_fingerprints,
     ).cte("summary_measurement_domain")
-    usable = and_(
-        domain.c.value_numeric.isnot(None),
-        domain.c.value_numeric != cast(literal("NaN"), Float),
-        domain.c.quality.in_(DEFAULT_QUALITY_FILTER),
+
+    def usable(columns):
+        return and_(
+            columns.value_numeric.isnot(None),
+            columns.value_numeric != cast(literal("NaN"), Float),
+            columns.quality.in_(DEFAULT_QUALITY_FILTER),
+        )
+
+    series = (
+        *(measured.c[name] for name in SERIES_COLUMNS),
+        measured.c.variable_name,
+        measured.c.ineligibility_reason,
+    )
+    domain = select(
+        measured,
+        func.max(measured.c.time_hours)
+        .filter(usable(measured.c))
+        .over(partition_by=series)
+        .label("final_time"),
+    ).cte("summary_final_time")
+    tie_count = func.count().filter(
+        usable(domain.c), domain.c.time_hours == domain.c.final_time
     )
     native = (
         select(
@@ -161,19 +179,22 @@ def summary_metric_aggregates(
             domain.c.variable_name,
             domain.c.ineligibility_reason,
             func.count().label("row_count"),
-            func.count().filter(usable).label("value_count"),
-            func.min(domain.c.value_numeric).filter(usable).label("min"),
-            func.max(domain.c.value_numeric).filter(usable).label("max"),
-            func.avg(domain.c.value_numeric).filter(usable).label("mean"),
-            func.array_agg(
-                aggregate_order_by(
-                    domain.c.value_numeric,
-                    domain.c.time_hours.desc(),
-                    *(domain.c[name] for name in ORIGIN_COLUMNS),
-                )
-            )
-            .filter(usable)[1]
-            .label("last"),
+            func.count().filter(usable(domain.c)).label("value_count"),
+            func.min(domain.c.value_numeric).filter(usable(domain.c)).label("min"),
+            func.max(domain.c.value_numeric).filter(usable(domain.c)).label("max"),
+            func.avg(domain.c.value_numeric).filter(usable(domain.c)).label("mean"),
+            # Rows tied at the final time have no last value, matching last:v1.
+            case(
+                (tie_count > 1, null()),
+                else_=func.array_agg(
+                    aggregate_order_by(
+                        domain.c.value_numeric,
+                        domain.c.time_hours.desc(),
+                        *(domain.c[name] for name in ORIGIN_COLUMNS),
+                    )
+                ).filter(usable(domain.c))[1],
+            ).label("last"),
+            tie_count.label("last_tie_count"),
         )
         .group_by(
             *(domain.c[name] for name in SERIES_COLUMNS),
@@ -194,7 +215,7 @@ def summary_metric_aggregates(
             case(
                 (series_count == 1, func.max(native.c[name]).filter(eligible)), else_=null()
             ).label(name)
-            for name in ("min", "max", "mean", "last", "unit")
+            for name in ("min", "max", "mean", "last", "last_tie_count", "unit")
         ),
     ).group_by(native.c.run_id, native.c.variable_name)
     aggregates = {}
@@ -215,6 +236,7 @@ def summary_metric_aggregates(
             "max": row.max,
             "mean": row.mean,
             "last": row.last,
+            "last_tie_count": row.last_tie_count,
             "unit": row.unit,
             "series_count": row.series_count,
             "numeric_observation_count": row.value_count,
@@ -356,6 +378,9 @@ def summarize_runs(
                         excluded_observation_count=aggregates.get((key, code), {}).get(
                             "excluded_observation_count", 0
                         ),
+                        tie_count=aggregates.get((key, code), {}).get("last_tie_count")
+                        if aggregation == "last"
+                        else None,
                     )
                     for code, aggregation in requested
                 ],
