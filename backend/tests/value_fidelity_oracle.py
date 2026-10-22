@@ -338,7 +338,7 @@ def main() -> None:
         own_test_database(config),
         tempfile.TemporaryDirectory(prefix="fermplot-value-fidelity-") as upload_dir,
     ):
-        os.environ["UPLOAD_STORAGE_DIR"] = upload_dir
+        os.environ["UPLOAD_STORAGE_DIR"] = str(Path(upload_dir).resolve())
 
         from fastapi.testclient import TestClient
 
