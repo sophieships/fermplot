@@ -289,47 +289,57 @@ def test_projected_rows_align_and_a_null_timestamp_excludes_the_series(
     assert _missing(body) == [(cohort.declared_partial, "missing_absolute_timestamps")]
 
 
-@pytest.mark.integration
-def test_the_anchor_is_the_earliest_timed_event_of_any_case(guarded_database, compare_env):
+def _seed_event_run(
+    database_url: str, events: list[tuple[str, float | None]], measured_hours: list[float]
+) -> tuple[str, list]:
+    """Seed one run at BASE_TS with events at hour offsets and one value per measured hour."""
     origin = BASE_TS
-    timed_id = uuid4()
-    engine = create_engine(guarded_database.database_url)
+    event_ids = [uuid4() for _ in events]
+    engine = create_engine(database_url)
     try:
         with Session(engine) as db:
             seed_development(db)
             metric_id = _metric_type(db).id
-            run = _run(db, "Untimed first", origin=origin)
+            run = _run(db, "Event anchored", origin=origin)
             db.add_all(
                 [
                     RunEvent(
-                        id=uuid4(),
+                        id=event_id,
                         run_id=run.id,
-                        event_type=ANCHOR,
-                        event_ts_utc=None,
+                        event_type=event_type,
+                        event_ts_utc=None if hours is None else origin + timedelta(hours=hours),
                         time_source="manual",
-                    ),
-                    RunEvent(
-                        id=timed_id,
-                        run_id=run.id,
-                        event_type="Inoculation",
-                        event_ts_utc=origin + timedelta(hours=2),
-                        time_source="manual",
-                    ),
-                    _measurement(run, metric_id, 2.0, 0.5, origin + timedelta(hours=2)),
-                    _measurement(run, metric_id, 5.0, 1.5, origin + timedelta(hours=5)),
+                    )
+                    for event_id, (event_type, hours) in zip(event_ids, events)
+                ]
+                + [
+                    _measurement(run, metric_id, hours, 0.5, origin + timedelta(hours=hours))
+                    for hours in measured_hours
                 ]
             )
             establish_scientific_read_fixture(db, run_ids=[run.id])
             db.commit()
-            run_id = str(run.id)
+            return str(run.id), event_ids
     finally:
         engine.dispose()
 
+
+def _only_series(run_id: str) -> dict:
     with TestClient(app) as client:
         response = _compare(client, [run_id])
-
     assert response.status_code == 200, response.text
     (series,) = response.json()["series"]
+    return series
+
+
+@pytest.mark.integration
+def test_the_anchor_is_the_earliest_timed_event_of_any_case(guarded_database, compare_env):
+    run_id, (_, timed_id) = _seed_event_run(
+        guarded_database.database_url, [(ANCHOR, None), ("Inoculation", 2.0)], [2.0, 5.0]
+    )
+
+    series = _only_series(run_id)
+
     view = series["descriptor"]["view"]
     assert view["anchor_event_id"] == str(timed_id)
     assert datetime.fromisoformat(view["anchor_ts_utc"]) == datetime(
@@ -343,38 +353,12 @@ def test_the_anchor_is_the_earliest_timed_event_of_any_case(guarded_database, co
 def test_an_anchor_stored_with_padding_still_anchors_the_run(
     guarded_database, compare_env, stored_type
 ):
-    origin = BASE_TS
-    anchor_id = uuid4()
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            metric_id = _metric_type(db).id
-            run = _run(db, "Padded anchor", origin=origin)
-            db.add_all(
-                [
-                    RunEvent(
-                        id=anchor_id,
-                        run_id=run.id,
-                        event_type=stored_type,
-                        event_ts_utc=origin + timedelta(hours=3),
-                        time_source="manual",
-                    ),
-                    _measurement(run, metric_id, 3.0, 0.5, origin + timedelta(hours=3)),
-                    _measurement(run, metric_id, 7.0, 1.5, origin + timedelta(hours=7)),
-                ]
-            )
-            establish_scientific_read_fixture(db, run_ids=[run.id])
-            db.commit()
-            run_id = str(run.id)
-    finally:
-        engine.dispose()
+    run_id, (anchor_id,) = _seed_event_run(
+        guarded_database.database_url, [(stored_type, 3.0)], [3.0, 7.0]
+    )
 
-    with TestClient(app) as client:
-        response = _compare(client, [run_id])
+    series = _only_series(run_id)
 
-    assert response.status_code == 200, response.text
-    (series,) = response.json()["series"]
     view = series["descriptor"]["view"]
     assert view["anchor_event_id"] == str(anchor_id)
     assert datetime.fromisoformat(view["anchor_ts_utc"]) == datetime(

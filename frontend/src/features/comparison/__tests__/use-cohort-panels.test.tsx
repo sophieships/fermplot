@@ -163,14 +163,17 @@ function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
   ).result.current;
 }
 
+// Run A's bands, measured from its 02:00 anchor.
+const RUN_A_BANDS = [
+  { label: 'Inoculation', from: 0, to: 0 },
+  { label: 'Induction', from: 24, to: 24 },
+];
+
 describe('cohort event bands', () => {
   it('places the bands at the anchor the server aligned the curves on', () => {
     const result = panelsFor({});
 
-    expect(result.eventBands).toEqual([
-      { label: 'Inoculation', from: 0, to: 0 },
-      { label: 'Induction', from: 24, to: 24 },
-    ]);
+    expect(result.eventBands).toEqual(RUN_A_BANDS);
   });
 
   it('drops the bands of a run the server could not anchor', () => {
@@ -189,10 +192,7 @@ describe('cohort event bands', () => {
       [RUN_ID, RUN_B_ID]
     );
 
-    expect(result.eventBands).toEqual([
-      { label: 'Inoculation', from: 0, to: 0 },
-      { label: 'Induction', from: 24, to: 24 },
-    ]);
+    expect(result.eventBands).toEqual(RUN_A_BANDS);
   });
 
   it('draws no band for a series with no origin', () => {
