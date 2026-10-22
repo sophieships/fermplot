@@ -200,6 +200,7 @@ def _cli(*flags, paths):
         ".github/workflows/ci.yml",
         "scripts/ci_changed.py",
         "scripts/test_changed.py",
+        "scripts/test_sets.py",
         "scripts/ci_gate.py",
     ],
 )

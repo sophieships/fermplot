@@ -27,6 +27,7 @@ from ci_changed import (  # noqa: E402
     sensitive_reasons,
     worktree_changed_files,
 )
+from test_sets import core_backend_tests, script_tests  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
@@ -311,30 +312,6 @@ def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple
             return [], True
         selected.update(affected)
     return sorted(selected), False
-
-
-def script_tests(paths: list[str]) -> list[str]:
-    """Return the backend tests that load a changed root ``scripts/`` file by name."""
-    names = [Path(path).name for path in paths if path.startswith("scripts/")]
-    if not names:
-        return []
-    return sorted(
-        str(test.relative_to(REPO_ROOT))
-        for test in (BACKEND / "tests").glob("test_*.py")
-        if any(name in test.read_text() for name in names)
-    )
-
-
-CORE_MARK = "pytest.mark.core"
-
-
-def core_backend_tests() -> list[str]:
-    """Return the test files that carry the ``core`` marker."""
-    return sorted(
-        str(path.relative_to(REPO_ROOT))
-        for path in (BACKEND / "tests").rglob("test_*.py")
-        if CORE_MARK in path.read_text()
-    )
 
 
 def gate_plan(
