@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy.engine import make_url
 
+from app.db.client_dsn import OperatorDatabaseError
 from app.db.operator_database import (
-    OperatorDatabaseError,
     _backup_command,
     _parse_url,
     backup,
