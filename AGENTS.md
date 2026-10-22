@@ -48,6 +48,9 @@ needs fixing.
 - The self-hosted runners on the runner host are the only CI environment. Agents never
   dispatch a workflow manually and never add a temporary workflow. The `CI_HOSTED`
   repository variable moves CI to GitHub-hosted runners; only Sophie sets or deletes it.
+- `scripts/metrics-baseline.json` only tightens (`make metrics-baseline`). CI refuses a
+  pull request that loosens it unless it carries the `ratchet-loosen` label; only Sophie
+  applies it.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
