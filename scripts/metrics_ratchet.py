@@ -129,9 +129,13 @@ def clone_tokens(fmt: str, paths: list[str], ignore: str) -> tuple[int, float]:
 
 
 def vulture_findings() -> int:
-    """Count vulture's findings at 60% confidence or more under backend/app."""
+    """Count vulture's findings at 60% confidence or more under backend/app.
+
+    Click commands are reached only through their decorator, so vulture would count each as unused.
+    """
     whitelist = BACKEND / "vulture_whitelist.py"
     cmd = ["uv", "run", "--no-sync", "vulture", "app", "--min-confidence", "60"]
+    cmd += ["--ignore-decorators", "@cli.command"]
     if whitelist.exists():
         cmd.append(str(whitelist))
     return len([line for line in run(cmd, BACKEND, ok_codes=(0, 3)).splitlines() if line.strip()])
