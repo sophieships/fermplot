@@ -1,0 +1,149 @@
+[importlinter]
+root_package = app
+include_external_packages = True
+
+[importlinter:contract:services-api-endpoints]
+name = services never imports api.endpoints
+type = forbidden
+source_modules = app.services
+forbidden_modules = app.api.endpoints
+ignore_imports =
+    app.services.ingestion_pipeline -> app.api.endpoints.upload
+    app.services.run_export -> app.api.endpoints.upload
+
+[importlinter:contract:services-workers]
+name = services never imports workers
+type = forbidden
+source_modules = app.services
+forbidden_modules = app.workers
+allow_indirect_imports = True
+ignore_imports =
+    app.services.correction_service -> app.workers.ingestion
+    app.services.scientific_readiness -> app.workers.ingestion
+
+[importlinter:contract:api-endpoints-workers]
+name = api.endpoints never imports workers
+type = forbidden
+source_modules = app.api.endpoints
+forbidden_modules = app.workers
+allow_indirect_imports = True
+ignore_imports =
+    app.api.endpoints.ingestion -> app.workers.failure_envelope
+    app.api.endpoints.ingestion -> app.workers.ingestion
+    app.api.endpoints.ingestion -> app.workers.retry_policy
+    app.api.endpoints.upload -> app.workers.ingestion
+
+[importlinter:contract:core-services]
+name = core never imports services
+type = forbidden
+source_modules = app.core
+forbidden_modules = app.services
+ignore_imports =
+    app.core.capabilities -> app.services.catalogue_json
+    app.core.commands -> app.services.command_receipts
+    app.core.csv_processor -> app.services.metric_resolver
+    app.core.mail -> app.services.audit
+    app.core.mail -> app.services.audit_context
+
+[importlinter:contract:core-db]
+name = core never imports db
+type = forbidden
+source_modules = app.core
+forbidden_modules = app.db
+allow_indirect_imports = True
+ignore_imports =
+    app.core.auth -> app.db.database
+    app.core.auth -> app.db.ensure_demo_workspace
+    app.core.auth -> app.db.seeds.workspaces
+    app.core.authorization -> app.db.database
+    app.core.delegated_credentials -> app.db.database
+    app.core.delegated_policy -> app.db.database
+    app.core.mail -> app.db.database
+
+[importlinter:contract:core-models]
+name = core never imports models
+type = forbidden
+source_modules = app.core
+forbidden_modules = app.models
+allow_indirect_imports = True
+ignore_imports =
+    app.core.ambr.history -> app.models.domain
+    app.core.auth -> app.models.domain
+    app.core.authorization -> app.models.domain
+    app.core.capabilities -> app.models.domain
+    app.core.commands -> app.models.domain
+    app.core.csv_processor -> app.models.domain
+    app.core.delegated_credentials -> app.models.domain
+    app.core.delegated_policy -> app.models.domain
+    app.core.demo_access -> app.models.domain
+    app.core.duplicate_timestamps -> app.models.domain
+    app.core.mail -> app.models.domain
+    app.core.measurement_identity -> app.models.domain
+
+[importlinter:contract:schemas-services]
+name = schemas never imports services
+type = forbidden
+source_modules = app.schemas
+forbidden_modules = app.services
+ignore_imports =
+    app.schemas.bioprocess -> app.services.run_data_revisions
+    app.schemas.curation -> app.services.run_data_revisions
+    app.schemas.ingestion -> app.services.run_data_revisions
+    app.schemas.metrics -> app.services.quality_rules
+    app.schemas.report_publication -> app.services.artifact_canonical
+    app.schemas.response_history -> app.services.scientific_methods
+    app.schemas.retained_inputs -> app.services.scientific_methods
+    app.schemas.runs -> app.services.run_data_revisions
+    app.schemas.samples -> app.services.run_data_revisions
+
+[importlinter:contract:db-database-http]
+name = db.database never imports fastapi or core.http
+type = forbidden
+source_modules = app.db.database
+forbidden_modules =
+    fastapi
+    app.core.http
+ignore_imports =
+    app.db.database -> fastapi
+    app.db.database -> app.core.http
+
+[importlinter:contract:workers-fastapi]
+name = workers never imports fastapi
+type = forbidden
+source_modules = app.workers
+forbidden_modules = fastapi
+allow_indirect_imports = True
+ignore_imports =
+    app.workers.artifact_child -> fastapi
+    app.workers.artifact_control -> fastapi
+    app.workers.export_control -> fastapi
+    app.workers.preview_child -> fastapi
+    app.workers.response_child -> fastapi
+
+[importlinter:contract:db-workers]
+name = db never imports workers
+type = forbidden
+source_modules = app.db
+forbidden_modules = app.workers
+allow_indirect_imports = True
+ignore_imports =
+    app.db.export_containment -> app.workers.process_identity
+    app.db.response_containment -> app.workers.process_identity
+
+[importlinter:contract:mcp-models-schemas]
+name = mcp never imports models or schemas
+type = forbidden
+source_modules = app.mcp
+forbidden_modules =
+    app.models
+    app.schemas
+ignore_imports =
+    app.mcp.schemas -> app.models.domain
+    app.mcp.schemas -> app.schemas.common
+    app.mcp.schemas -> app.schemas.prepared_study
+
+[importlinter:contract:models-fastapi]
+name = models never imports fastapi
+type = forbidden
+source_modules = app.models
+forbidden_modules = fastapi

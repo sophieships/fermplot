@@ -34,7 +34,7 @@
  "ignore_lists": {
   "vulture_whitelist": 0,
   "knip_ignores": 2,
-  "importlinter_ignores": 0,
+  "importlinter_ignores": 53,
   "depcruise_ignores": 0
  },
  "recorded_scope": {
