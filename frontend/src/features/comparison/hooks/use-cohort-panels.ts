@@ -9,10 +9,10 @@ import {
   type MetricPresetId,
 } from '@/features/runs/lib/metric-presets';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
+import { seriesClockOriginMs } from '@/lib/series-identity';
 import type { RunComparisonResponse, RunSummary } from '@/lib/validation/runs.schema';
 import {
   alignmentAxisMode,
-  alignmentRequestFields,
   type CompareAlignment,
 } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
@@ -20,7 +20,6 @@ import {
   bandsInDomain,
   bandsNarrowerThanHalf,
   cohortEventBands,
-  runsMissingAnchor,
 } from '../lib/compare-events';
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
 import {
@@ -77,7 +76,6 @@ export interface CohortPanelsResult {
 
 export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const { runIds, selectedMetrics, preset, showAll, alignment, units, runSlots, runCache } = input;
-  const { event_anchor: eventAnchor } = alignmentRequestFields(alignment);
   const axisMode = alignmentAxisMode(alignment);
   const metricCatalog = useCohortMetrics(runIds);
 
@@ -178,44 +176,22 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   const cohortRunEvents = useMemo(() => new Map(Object.entries(comparison?.events ?? {})), [comparison]);
 
-  /** Runs the server reported no anchor for. */
-  const missingAnchorRunIds = useMemo(
-    () => (comparison ? runsMissingAnchor(comparison.warnings) : new Set<string>()),
-    [comparison]
-  );
-
   const eventBands = useMemo(() => {
     if (!comparison) return [];
-    const runs = runIds.map((runId) => {
-      // An unanchored run is off the anchored axis, so its bands would sit in the frame
-      // its own origin defines, next to curves measured from the anchor.
-      if (eventAnchor && missingAnchorRunIds.has(runId)) {
-        return { runId, events: [], originMs: null };
+    const originMsByRun = new Map<string, number | null>();
+    for (const series of comparison.series) {
+      if (!originMsByRun.has(series.run_id)) {
+        originMsByRun.set(series.run_id, seriesClockOriginMs(series.descriptor));
       }
-      const events = cohortRunEvents.get(runId) ?? [];
-      const anchor = eventAnchor
-        ? events.find((event) => event.event_type === eventAnchor)?.event_ts_utc
-        : null;
-      const originIso = anchor ?? runsById.get(runId)?.origin_ts_utc ?? null;
-      const originMs = originIso ? Date.parse(originIso) : null;
-      return {
-        runId,
-        events,
-        originMs: originMs !== null && Number.isFinite(originMs) ? originMs : null,
-      };
-    });
+    }
+    const runs = runIds.map((runId) => ({
+      runId,
+      events: cohortRunEvents.get(runId) ?? [],
+      originMs: originMsByRun.get(runId) ?? null,
+    }));
     const bands = bandsInDomain(cohortEventBands(runs, axisMode), xDomain);
     return axisMode === 'clock' ? bandsNarrowerThanHalf(bands, xDomain) : bands;
-  }, [
-    comparison,
-    cohortRunEvents,
-    runIds,
-    runsById,
-    eventAnchor,
-    axisMode,
-    xDomain,
-    missingAnchorRunIds,
-  ]);
+  }, [comparison, cohortRunEvents, runIds, axisMode, xDomain]);
 
   /** Warnings not already stated by the footnotes (decimation) or their own sentences (exclusions, unit). */
   const diagnostics = useMemo(() => {
