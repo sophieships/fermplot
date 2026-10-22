@@ -174,7 +174,7 @@ def _forwarding() -> Iterator[None]:
 def _close_arguments(server: MCPServer) -> None:
     """Refuse unknown top-level arguments and publish that in every tool's schema.
 
-    The SDK (``mcp`` 2.1.1) generates each tool's argument model from the function
+    The SDK (``mcp`` 2.2.0) generates each tool's argument model from the function
     signature with pydantic's default of ignoring extras, so ``_Closed`` on the nested
     models alone would let ``find_runs({"anything": 1})`` through.
     """
