@@ -12,7 +12,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.domain import Experiment, Run, ScreeningImportAttempt, ScreeningImportBatch
-from app.services import screening_publish
+from app.services import screening_culture
 from app.services.screening_csv import canonical_digest
 from app.workers import screening as screening_worker
 from app.workers.ingestion import WORKER_FATAL_EXIT_CODE
@@ -38,7 +38,7 @@ def _publish_at_row_192(database_url: str, worker_id: str, control: Connection) 
     screening_worker.HEARTBEAT_SECONDS = 1
     screening_worker.RETRY_BACKOFF_SECONDS = 0
     engine = create_engine(database_url, connect_args={"application_name": worker_id})
-    original = screening_publish._write_observations
+    original = screening_culture.write_observations
 
     def barrier(db, **kwargs):
         original(db, **kwargs)
@@ -59,7 +59,7 @@ def _publish_at_row_192(database_url: str, worker_id: str, control: Connection) 
                 command = control.recv()
             assert command == "resume"
 
-    screening_publish._write_observations = barrier
+    screening_culture.write_observations = barrier
     try:
         with Session(engine) as db:
             try:

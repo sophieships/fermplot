@@ -56,6 +56,7 @@ from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
 from app.workers.failure_envelope import FailureEnvelope, capture_failure_envelope
+from app.workers.ingestion_result import complete_ingestion_artifacts
 from app.workers.retry_policy import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_POLICY,
@@ -1258,22 +1259,10 @@ class IngestionWorker:
         }
         details["result"] = result
         job.step_details = details
-        if uploaded_file is not None:
-            uploaded_file.status = "completed"
-            # A transient failure records its cause on an upload it leaves in
-            # `processing`, and `GET /data/{file_id}` returns this metadata whole.
-            existing_metadata.pop("ingestion_error", None)
-            existing_metadata.pop("ingestion_error_code", None)
-            uploaded_file.upload_metadata = {
-                **existing_metadata,
-                "total_rows": rows_processed,
-                "original_columns": result["columns_detected"],
-                "time_ranges": result["time_ranges"],
-                "resolution_status": resolution_status,
-            }
-        if run.status == "draft":
-            run.status = "completed"
-        self._db.flush()
+        complete_ingestion_artifacts(
+            self._db, run, uploaded_file, existing_metadata,
+            rows_processed, result, resolution_status,
+        )
 
     def _commit(self) -> None:
         """Commit when backed by a real session; lightweight doubles may only flush."""

@@ -1,17 +1,16 @@
 """A final-time tie: the runs list summary and last:v1 both withhold the last value."""
 
 from types import SimpleNamespace
-from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.main import app
-from app.models.domain import Measurement, MeasurementType, Run
+from app.models.domain import MeasurementType, Run
 from tests.retained_execution_fixtures import prepare
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
 
 
 def _add_readings(fixture, readings):
@@ -21,16 +20,8 @@ def _add_readings(fixture, readings):
         metric = db.get(MeasurementType, fixture.spec.input.metric_id)
         for time_hours, value, quality in readings:
             db.add(
-                Measurement(
-                    id=uuid4(),
-                    workspace_id=run.workspace_id,
-                    run_id=run.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=metric.current_version,
-                    unit_id=metric.default_unit_id,
-                    time_hours=time_hours,
-                    value_numeric=value,
-                    quality=quality,
+                curated_measurement(
+                    run, metric, time_hours=time_hours, value=value, quality=quality
                 )
             )
             db.flush()

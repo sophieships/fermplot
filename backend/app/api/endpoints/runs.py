@@ -59,7 +59,6 @@ from app.schemas.series import (
     SeriesRepresentation,
 )
 from app.schemas.runs import (
-    ARCHIVED_RUN_STATUS,
     MAX_SEED,
     MIN_SEED,
     RunComparisonAlignment,
@@ -110,6 +109,7 @@ from app.services.series_queries import (
     run_detail_read,
     run_event_summary,
 )
+from app.services.run_archive import archive, snapshot
 from app.services.run_data_revisions import (
     bump_run_data_revisions,
     parse_data_revision_wire,
@@ -347,20 +347,6 @@ def _validate_phase_interval(
             status_code=422,
             detail="end_time_hours must be greater than or equal to start_time_hours",
         )
-
-
-# Fields the server sets in response to a patched one, which the patch schema
-# therefore does not name but the audit snapshot still has to carry.
-RUN_AUDIT_SERVER_FIELDS = ("origin_kind",)
-
-
-def _run_audit_payload(run: Run) -> dict:
-    # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
-    # snapshot, plus the fields the server derives from one.
-    return {
-        field_name: getattr(run, field_name)
-        for field_name in (*RunUpdate.model_fields, *RUN_AUDIT_SERVER_FIELDS)
-    }
 
 
 def _get_scoped_run_or_404(
@@ -793,7 +779,7 @@ def update_run(
     Archiving stays on the admin-gated DELETE, so no status here can archive.
     """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
-    before = _run_audit_payload(run)
+    before = snapshot(run)
 
     updates = run_update.model_dump(exclude_unset=True)
     declared_origin = updates.pop("origin_ts_utc", None)
@@ -807,7 +793,7 @@ def update_run(
     )
     for field_name, value in updates.items():
         setattr(run, field_name, value)
-    after = _run_audit_payload(run)
+    after = snapshot(run)
     if after == before and not origin_published:
         # No state change, so no audit row: before == after would claim a mutation that
         # never ran.
@@ -871,37 +857,7 @@ def archive_run(
     the field can still archive.
     """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
-    if run.status == ARCHIVED_RUN_STATUS:
-        # No state change, so no audit row: before == after would claim a mutation that
-        # never ran.
-        return None
-
-    # `archive_reason` on both sides so before and after have the same shape.
-    before = {**_run_audit_payload(run), "archive_reason": None}
-    run.status = ARCHIVED_RUN_STATUS
-    db.flush()
-
-    ctx = AuditContext.from_request(request, actor)
-    audited = log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.DELETE,
-        target_type=TargetType.RUN,
-        target_id=str(run.id),
-        before=before,
-        after={**_run_audit_payload(run), "archive_reason": reason},
-        workspace_id=run.workspace_id,
-    )
-    warn_if_audit_not_staged(
-        audited,
-        action=AuditAction.DELETE,
-        target_type=TargetType.RUN,
-        target_id=str(run.id),
-        operation="archive_run",
-        details={"workspace_id": str(run.workspace_id)},
-    )
-    db.commit()
-    return None
+    return archive(db, run, AuditContext.from_request(request, actor), reason)
 
 
 @router.get(

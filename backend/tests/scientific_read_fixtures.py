@@ -33,6 +33,22 @@ def _unavailable_condition(row) -> str | None:
     return None
 
 
+def curated_measurement(run, metric, *, time_hours, value, quality, ts_utc=None):
+    """Build one curated reading of metric on run, in the metric's default unit."""
+    return Measurement(
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        measurement_type_id=metric.id,
+        measurement_type_version=metric.current_version,
+        unit_id=metric.default_unit_id,
+        time_hours=time_hours,
+        ts_utc=ts_utc,
+        value_numeric=value,
+        quality=quality,
+    )
+
+
 def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
     """Declare synthetic fixture streams and their units, including dimensionless rows.
 

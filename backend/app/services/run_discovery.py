@@ -3,7 +3,7 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -43,6 +43,7 @@ from app.schemas.runs import (
     RunSortField,
     RunSortOrder,
 )
+from app.services.run_bounds import parse_started_bound
 
 DISCOVERY_STRING_FIELDS = (
     "program",
@@ -93,36 +94,10 @@ class RunDiscoveryFilters:
     ids: tuple[UUID, ...] = ()
 
 
-def _parse_started_bound(
-    value: str | None,
-    field: str,
-    *,
-    end_of_day: bool = False,
-) -> datetime | None:
-    """Parse a `started_*` bound as UTC, treating a date-only value as a whole day.
-
-    `run_start_ts_utc` is timestamptz, so a naive bound would be read in the session's
-    zone. A date-only upper bound advances to the following midnight (applied exclusively).
-    """
-    if value is None:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field} must be an ISO 8601 date or datetime",
-        ) from exc
-    date_only = len(value.strip()) == 10
-    if date_only and end_of_day:
-        parsed += timedelta(days=1)
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
 def run_discovery_filters(
     status: list[str] | None = Query(None),
     # `str`, not `datetime`: FastAPI's datetime coercion reads a date-only value as midnight
-    # and erases the whole-day meaning `_parse_started_bound` gives it.
+    # and erases the whole-day meaning `parse_started_bound` gives it.
     started_after: str | None = Query(None),
     started_before: str | None = Query(None),
     experiment_id: UUID | None = Query(None),
@@ -155,8 +130,8 @@ def run_discovery_filters(
             raise HTTPException(status_code=422, detail="status values cannot be empty")
         if normalized_status not in normalized_statuses:
             normalized_statuses.append(normalized_status)
-    after_bound = _parse_started_bound(started_after, "started_after")
-    before_bound = _parse_started_bound(started_before, "started_before", end_of_day=True)
+    after_bound = parse_started_bound(started_after, "started_after")
+    before_bound = parse_started_bound(started_before, "started_before", end_of_day=True)
     # `>=`, not `>`: the upper bound is exclusive, so equal bounds are an empty window and
     # must be refused. `after=X&before=X` is still X's whole day: its upper bound is X+1.
     if after_bound is not None and before_bound is not None and after_bound >= before_bound:
