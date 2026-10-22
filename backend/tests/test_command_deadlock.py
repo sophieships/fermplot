@@ -58,9 +58,12 @@ def _two_experiments(client):
     )
 
 
-def test_deadlock_victim_answers_command_busy_and_the_other_commits(planning):
+def test_deadlock_victim_answers_command_busy_and_the_other_commits(planning, monkeypatch):
     client, engine, actor = planning
     first, second = _two_experiments(client)
+    # Only deadlock detection may pick the victim; a lock or statement timeout also answers 409.
+    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "60000")
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "60000")
     both_hold_one = Barrier(2, timeout=10)
 
     def run(key, order):
