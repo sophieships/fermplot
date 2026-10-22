@@ -12,6 +12,9 @@ from app.models.domain import RunEvent
 
 EventAnchorStatus = Literal["found", "missing", "missing_timestamp"]
 
+# PostgreSQL `trim` strips spaces only; both sides strip this set so SQL and Python agree.
+_EVENT_TYPE_WHITESPACE = " \t\n\r\f\v"
+
 
 @dataclass(frozen=True)
 class EventAnchorAlignmentInput:
@@ -26,7 +29,11 @@ class EventAnchorAlignmentInput:
 
 def event_type_matches(column, event_type: str) -> ColumnElement[bool]:
     """Match an event type column trimmed and case-folded, as every event lookup does."""
-    return func.lower(func.trim(column)) == event_type.strip().lower()
+    return func.lower(func.btrim(column, _EVENT_TYPE_WHITESPACE)) == _normalize_event_type(event_type)
+
+
+def _normalize_event_type(event_type: str) -> str:
+    return event_type.strip(_EVENT_TYPE_WHITESPACE).lower()
 
 
 def resolve_event_anchor_alignment_inputs(
@@ -36,7 +43,7 @@ def resolve_event_anchor_alignment_inputs(
 ) -> list[EventAnchorAlignmentInput]:
     """Resolve the earliest matching event per run, in input order, with explicit misses."""
     normalized_run_ids = list(dict.fromkeys(str(run_id) for run_id in run_ids))
-    normalized_event_type = event_type.strip().lower()
+    normalized_event_type = _normalize_event_type(event_type)
     if not normalized_run_ids:
         return []
 

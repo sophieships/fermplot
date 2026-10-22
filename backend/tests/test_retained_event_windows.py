@@ -19,6 +19,8 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
     [
         (["Inoculation"], "event", None),
         ([" INOCULATION "], "event", None),
+        (["\tInoculation\t"], "event", None),
+        (["inoculation\n"], "event", None),
         (["Inoculation", "inoculation"], "unresolved", "event_repeated"),
         (["induction"], "unresolved", "event_missing"),
     ],
