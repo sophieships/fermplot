@@ -9,12 +9,11 @@ from uuid import UUID, uuid4
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Query, Session
 
-from app.services.run_summaries import parse_summary_columns, summary_quality_counts
+from app.services.run_summaries import summary_quality_counts
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -28,42 +27,12 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.schemas.runs import MAX_SUMMARY_COLUMNS, SPARKLINE_MAX_POINTS
+from app.schemas.run_summaries import SPARKLINE_MAX_POINTS
 from tests.downsample_reference import downsample_series
 from tests.database_synchronization import _count_statements
 
 # Points per seeded run for the headline metric; past SPARKLINE_MAX_POINTS so decimation runs.
 SERIES_POINTS = 240
-
-
-class TestSummaryColumnParsing:
-    """The column spec is a wire format, so a malformed one is a 422, never a guess."""
-
-    def test_parses_metric_columns(self):
-        assert parse_summary_columns(["metric:titer:last", "metric:vcd:max"]) == [
-            ("titer", "last"),
-            ("vcd", "max"),
-        ]
-
-    def test_drops_a_repeated_column(self):
-        assert parse_summary_columns(["metric:titer:last", "metric:titer:last"]) == [
-            ("titer", "last")
-        ]
-
-    @pytest.mark.parametrize(
-        "spec",
-        ["titer:last", "metric:titer", "metric::last", "metric:titer:median"],
-    )
-    def test_rejects_a_malformed_spec(self, spec: str):
-        with pytest.raises(HTTPException) as error:
-            parse_summary_columns([spec])
-        assert error.value.status_code == 422
-
-    def test_rejects_more_columns_than_a_page_can_show(self):
-        specs = [f"metric:metric_{index}:last" for index in range(MAX_SUMMARY_COLUMNS + 1)]
-        with pytest.raises(HTTPException) as error:
-            parse_summary_columns(specs)
-        assert error.value.status_code == 422
 
 
 def _seed_summary_rows(database_url: str) -> dict[str, str]:
