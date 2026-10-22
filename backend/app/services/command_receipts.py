@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -20,6 +19,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
+from app.core.env import env_int
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
@@ -30,6 +30,7 @@ from app.services.catalogue_json import canonical_digest
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
 _TIMEOUT_SQLSTATES = frozenset({"55P03", "57014"})
+_DEADLOCK_SQLSTATE = "40P01"
 
 
 class CommandError(Exception):
@@ -37,7 +38,7 @@ class CommandError(Exception):
 
 
 class CommandBusyError(CommandError):
-    """The command hit its lock or statement timeout and was rolled back."""
+    """The command hit its lock or statement timeout, or lost a deadlock, and was rolled back."""
 
 
 class IdempotencyKeyMismatchError(CommandError):
@@ -57,27 +58,21 @@ class PreconditionFailedError(CommandError):
         self.etag = etag
 
 
-def _timeout_ms(variable: str, default: int) -> int:
-    value = os.getenv(variable)
-    if value is None or value == "":
-        return default
-    try:
-        parsed = int(value)
-    except ValueError as exc:
-        raise RuntimeError(f"{variable} must be an integer number of milliseconds") from exc
-    if parsed <= 0:
-        raise RuntimeError(f"{variable} must be positive")
-    return parsed
-
-
 def command_lock_timeout_ms() -> int:
     """Return the per-command ``lock_timeout`` from ``COMMAND_LOCK_TIMEOUT_MS``."""
-    return _timeout_ms("COMMAND_LOCK_TIMEOUT_MS", DEFAULT_LOCK_TIMEOUT_MS)
+    return env_int(
+        "COMMAND_LOCK_TIMEOUT_MS", default=DEFAULT_LOCK_TIMEOUT_MS, minimum=0, blank="default",
+        invalid="must be an integer number of milliseconds", below_minimum="must be positive",
+    )
 
 
 def command_statement_timeout_ms() -> int:
     """Return the total command budget from ``COMMAND_STATEMENT_TIMEOUT_MS``."""
-    return _timeout_ms("COMMAND_STATEMENT_TIMEOUT_MS", DEFAULT_STATEMENT_TIMEOUT_MS)
+    return env_int(
+        "COMMAND_STATEMENT_TIMEOUT_MS", default=DEFAULT_STATEMENT_TIMEOUT_MS,
+        minimum=0, blank="default", invalid="must be an integer number of milliseconds",
+        below_minimum="must be positive",
+    )
 
 
 def canonical_request_hash(
@@ -270,7 +265,7 @@ def _execute_command(
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
-        CommandBusyError: A lock or statement timeout ended the transaction.
+        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
         HTTPException: Live authority no longer covers the command (403/404).
     """
     if capability is None and request.operation != "response_job.cancel":
@@ -353,7 +348,7 @@ def _execute_command(
             db.commit()
     except DBAPIError as exc:
         db.rollback()
-        if is_bounded_wait_error(exc):
+        if is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE:
             raise CommandBusyError(request.operation) from exc
         raise
     except TransactionBudgetExceeded as exc:

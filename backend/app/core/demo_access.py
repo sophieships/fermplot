@@ -14,6 +14,7 @@ from datetime import timedelta
 from sqlalchemy.orm import Session
 
 from app.core.emails import normalize_email
+from app.core.env import env_int
 from app.models.domain import Role, User, UserRole, Workspace, WorkspaceMembership
 
 logger = logging.getLogger(__name__)
@@ -68,16 +69,10 @@ def demo_session_lifetime() -> timedelta:
     Raises:
         RuntimeError: If ``DEMO_SESSION_HOURS`` is not a positive whole number.
     """
-    raw = os.getenv(DEMO_SESSION_HOURS_ENV, "").strip()
-    if not raw:
-        return timedelta(hours=DEFAULT_DEMO_SESSION_HOURS)
-    try:
-        hours = int(raw)
-    except ValueError:
-        hours = 0
-    if hours <= 0:
-        raise RuntimeError(f"{DEMO_SESSION_HOURS_ENV} must be a positive whole number, not {raw!r}")
-    return timedelta(hours=hours)
+    return timedelta(hours=env_int(
+        DEMO_SESSION_HOURS_ENV, default=DEFAULT_DEMO_SESSION_HOURS, minimum=0, blank="strip",
+        invalid="must be a positive whole number", below_minimum="must be a positive whole number",
+    ))
 
 
 def demo_account_problem(db: Session, user: User | None) -> str | None:

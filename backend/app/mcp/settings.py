@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from app.core.env import env_float
+
 API_ORIGIN = "FERMPLOT_API_ORIGIN"
 API_TOKEN = "FERMPLOT_API_TOKEN"
 WORKSPACE_ID = "FERMPLOT_WORKSPACE_ID"
@@ -129,13 +131,10 @@ class AdapterSettings:
             if environ.get(APP_ORIGIN)
             else api_origin
         )
-        timeout = environ.get(TIMEOUT_SECONDS)
-        try:
-            timeout_seconds = float(timeout) if timeout else DEFAULT_TIMEOUT_SECONDS
-        except ValueError as exc:
-            raise AdapterConfigurationError(f"{TIMEOUT_SECONDS} must be a number") from exc
-        if timeout_seconds <= 0:
-            raise AdapterConfigurationError(f"{TIMEOUT_SECONDS} must be positive")
+        timeout_seconds = env_float(
+            TIMEOUT_SECONDS, default=DEFAULT_TIMEOUT_SECONDS, minimum=0, blank="default",
+            environ=environ, error=AdapterConfigurationError, below_minimum="must be positive",
+        )
         return cls(
             api_origin=api_origin,
             workspace_id=workspace_id,

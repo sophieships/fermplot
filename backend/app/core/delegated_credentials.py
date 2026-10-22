@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -14,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
+from app.core.env import env_int
 from app.core.http import NO_STORE
 from app.db.database import SessionLocal
 from app.models.domain import (
@@ -71,18 +71,11 @@ def fingerprint_of(digest: str) -> str:
 
 def last_use_interval() -> timedelta:
     """Return the minimum spacing between last-use writes from the environment."""
-    raw = os.getenv("DELEGATED_LAST_USE_INTERVAL_SECONDS")
-    if raw in (None, ""):
-        return timedelta(seconds=DEFAULT_LAST_USE_INTERVAL_SECONDS)
-    try:
-        seconds = int(raw)
-    except ValueError as exc:
-        raise RuntimeError(
-            "DELEGATED_LAST_USE_INTERVAL_SECONDS must be an integer number of seconds"
-        ) from exc
-    if seconds <= 0:
-        raise RuntimeError("DELEGATED_LAST_USE_INTERVAL_SECONDS must be positive")
-    return timedelta(seconds=seconds)
+    return timedelta(seconds=env_int(
+        "DELEGATED_LAST_USE_INTERVAL_SECONDS", default=DEFAULT_LAST_USE_INTERVAL_SECONDS,
+        minimum=0, blank="default", invalid="must be an integer number of seconds",
+        below_minimum="must be positive",
+    ))
 
 
 def bound_credential_session(db: Session) -> None:

@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from app.core.env import env_float, env_int
 from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
 from app.workers.preview_supervisor import (
@@ -43,19 +44,6 @@ PREVIEW_MODULE = "app.workers.preview_supervisor"
 ARTIFACT_MODULE = "app.workers.artifact_supervisor"
 SERVICE_INSTANCE_VARIABLE = "RESPONSE_SERVICE_INSTANCE_ID"
 RESTART_DELAY_SECONDS = 2.0
-
-
-def _positive_number(name: str, default: float, *, integer: bool) -> float:
-    raw = os.getenv(name)
-    if raw is None or raw == "":
-        return default
-    try:
-        value = int(raw) if integer else float(raw)
-    except ValueError as exc:
-        raise RuntimeError(f"{name} must be a {'n integer' if integer else ' number'}") from exc
-    if value <= 0:
-        raise RuntimeError(f"{name} must be greater than zero")
-    return value
 
 
 def install_stop_signals(stopping: threading.Event) -> None:
@@ -94,33 +82,36 @@ def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-response-supervisor")
     consumer = response_consumer(
         _storage_root(),
-        int(_positive_number("RESPONSE_MAX_RETAINED_BYTES", MAX_RETAINED_BYTES, integer=True)),
+        env_int("RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0,
+                blank="default", invalid="must be a n integer"),
     )
     supervisor = ResponseSupervisor(
         engine,
         host=_host(),
         consumer=consumer,
-        lease_seconds=int(
-            _positive_number("RESPONSE_ATTEMPT_LEASE_SECONDS", DEFAULT_LEASE_SECONDS, integer=True)
+        lease_seconds=env_int(
+            "RESPONSE_ATTEMPT_LEASE_SECONDS", default=DEFAULT_LEASE_SECONDS, minimum=0,
+            blank="default", invalid="must be a n integer",
         ),
-        heartbeat_seconds=_positive_number(
-            "RESPONSE_HEARTBEAT_SECONDS", DEFAULT_HEARTBEAT_SECONDS, integer=False
+        heartbeat_seconds=env_float(
+            "RESPONSE_HEARTBEAT_SECONDS", default=DEFAULT_HEARTBEAT_SECONDS, minimum=0,
+            blank="default", invalid="must be a  number",
         ),
-        sql_deadline_seconds=int(
-            _positive_number("RESPONSE_SQL_DEADLINE_SECONDS", SQL_DEADLINE_SECONDS, integer=True)
+        sql_deadline_seconds=env_int(
+            "RESPONSE_SQL_DEADLINE_SECONDS", default=SQL_DEADLINE_SECONDS, minimum=0,
+            blank="default", invalid="must be a n integer",
         ),
-        wall_deadline_seconds=int(
-            _positive_number(
-                "RESPONSE_WALL_DEADLINE_SECONDS", WALL_DEADLINE_SECONDS, integer=True
-            )
+        wall_deadline_seconds=env_int(
+            "RESPONSE_WALL_DEADLINE_SECONDS", default=WALL_DEADLINE_SECONDS, minimum=0,
+            blank="default", invalid="must be a n integer",
         ),
-        address_space_bytes=int(
-            _positive_number(
-                "RESPONSE_ADDRESS_SPACE_BYTES", consumer.address_space_bytes, integer=True
-            )
+        address_space_bytes=env_int(
+            "RESPONSE_ADDRESS_SPACE_BYTES", default=consumer.address_space_bytes, minimum=0,
+            blank="default", invalid="must be a n integer",
         ),
     )
-    poll = _positive_number("RESPONSE_SUPERVISOR_POLL_SECONDS", 5.0, integer=False)
+    poll = env_float("RESPONSE_SUPERVISOR_POLL_SECONDS", default=5.0, minimum=0,
+                     blank="default", invalid="must be a  number")
     return supervisor, poll, engine
 
 
@@ -132,18 +123,17 @@ def build_preview_supervisor() -> tuple[PreviewSupervisor, float, object]:
         engine,
         host=_host(),
         storage_root=_storage_root(),
-        address_space_bytes=int(
-            _positive_number(
-                "RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES",
-                PREVIEW_ADDRESS_SPACE_BYTES,
-                integer=True,
-            )
+        address_space_bytes=env_int(
+            "RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES", default=PREVIEW_ADDRESS_SPACE_BYTES,
+            minimum=0, blank="default", invalid="must be a n integer",
         ),
-        handshake_seconds=_positive_number(
-            "RESPONSE_PREVIEW_HANDSHAKE_SECONDS", HANDSHAKE_TIMEOUT_SECONDS, integer=False
+        handshake_seconds=env_float(
+            "RESPONSE_PREVIEW_HANDSHAKE_SECONDS", default=HANDSHAKE_TIMEOUT_SECONDS,
+            minimum=0, blank="default", invalid="must be a  number",
         ),
     )
-    poll = _positive_number("RESPONSE_PREVIEW_POLL_SECONDS", 0.2, integer=False)
+    poll = env_float("RESPONSE_PREVIEW_POLL_SECONDS", default=0.2, minimum=0,
+                     blank="default", invalid="must be a  number")
     return supervisor, poll, engine
 
 
@@ -155,15 +145,13 @@ def build_artifact_supervisor() -> tuple[ResponseSupervisor, float, object]:
         engine,
         host=_host(),
         consumer=ARTIFACT_CONSUMER,
-        address_space_bytes=int(
-            _positive_number(
-                "ARTIFACT_ADDRESS_SPACE_BYTES",
-                ARTIFACT_CONSUMER.address_space_bytes,
-                integer=True,
-            )
+        address_space_bytes=env_int(
+            "ARTIFACT_ADDRESS_SPACE_BYTES", default=ARTIFACT_CONSUMER.address_space_bytes,
+            minimum=0, blank="default", invalid="must be a n integer",
         ),
     )
-    poll = _positive_number("ARTIFACT_SUPERVISOR_POLL_SECONDS", 2.0, integer=False)
+    poll = env_float("ARTIFACT_SUPERVISOR_POLL_SECONDS", default=2.0, minimum=0,
+                     blank="default", invalid="must be a  number")
     return supervisor, poll, engine
 
 
@@ -171,7 +159,8 @@ def build_watchdog() -> tuple[ResponseWatchdog, float, object]:
     """Construct the watchdog from the environment; returns it with its interval and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-response-watchdog")
-    interval = _positive_number("RESPONSE_WATCHDOG_INTERVAL_SECONDS", 5.0, integer=False)
+    interval = env_float("RESPONSE_WATCHDOG_INTERVAL_SECONDS", default=5.0, minimum=0,
+                         blank="default", invalid="must be a  number")
     return ResponseWatchdog(engine, host=_host()), interval, engine
 
 
