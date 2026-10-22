@@ -10,6 +10,7 @@ from sqlalchemy import Connection, Engine, create_engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.env import env_int
 from app.core.http import NO_STORE
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 
@@ -22,17 +23,6 @@ class ScientificReadUnavailable(Exception):
     """Scientific preparation exhausted its transaction or contention budget."""
 
 
-def _get_int_env(name: str, default: int) -> int:
-    """Read an integer environment variable with a default fallback."""
-    value = os.getenv(name)
-    if value is None:
-        return default
-    try:
-        return int(value)
-    except ValueError as exc:
-        raise RuntimeError(f"{name} must be an integer") from exc
-
-
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
     raise RuntimeError(
@@ -40,9 +30,9 @@ if not DATABASE_URL:
         "postgresql+psycopg://user:pass@host:5432/dbname"
     )
 
-POOL_SIZE = _get_int_env("POOL_SIZE", 10)
-POOL_MAX_OVERFLOW = _get_int_env("POOL_MAX_OVERFLOW", 20)
-POOL_TIMEOUT = _get_int_env("POOL_TIMEOUT", 30)
+POOL_SIZE = env_int("POOL_SIZE", default=10, minimum=None, blank="parse")
+POOL_MAX_OVERFLOW = env_int("POOL_MAX_OVERFLOW", default=20, minimum=None, blank="parse")
+POOL_TIMEOUT = env_int("POOL_TIMEOUT", default=30, minimum=None, blank="parse")
 
 engine = create_engine(
     DATABASE_URL,

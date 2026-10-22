@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -20,6 +19,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
+from app.core.env import env_int
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
@@ -58,27 +58,21 @@ class PreconditionFailedError(CommandError):
         self.etag = etag
 
 
-def _timeout_ms(variable: str, default: int) -> int:
-    value = os.getenv(variable)
-    if value is None or value == "":
-        return default
-    try:
-        parsed = int(value)
-    except ValueError as exc:
-        raise RuntimeError(f"{variable} must be an integer number of milliseconds") from exc
-    if parsed <= 0:
-        raise RuntimeError(f"{variable} must be positive")
-    return parsed
-
-
 def command_lock_timeout_ms() -> int:
     """Return the per-command ``lock_timeout`` from ``COMMAND_LOCK_TIMEOUT_MS``."""
-    return _timeout_ms("COMMAND_LOCK_TIMEOUT_MS", DEFAULT_LOCK_TIMEOUT_MS)
+    return env_int(
+        "COMMAND_LOCK_TIMEOUT_MS", default=DEFAULT_LOCK_TIMEOUT_MS, minimum=0, blank="default",
+        invalid="must be an integer number of milliseconds", below_minimum="must be positive",
+    )
 
 
 def command_statement_timeout_ms() -> int:
     """Return the total command budget from ``COMMAND_STATEMENT_TIMEOUT_MS``."""
-    return _timeout_ms("COMMAND_STATEMENT_TIMEOUT_MS", DEFAULT_STATEMENT_TIMEOUT_MS)
+    return env_int(
+        "COMMAND_STATEMENT_TIMEOUT_MS", default=DEFAULT_STATEMENT_TIMEOUT_MS,
+        minimum=0, blank="default", invalid="must be an integer number of milliseconds",
+        below_minimum="must be positive",
+    )
 
 
 def canonical_request_hash(
