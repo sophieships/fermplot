@@ -200,6 +200,7 @@ def _cli(*flags, paths):
         ".github/workflows/ci.yml",
         "scripts/ci_changed.py",
         "scripts/test_changed.py",
+        "scripts/test_sets.py",
         "scripts/ci_gate.py",
     ],
 )
@@ -279,6 +280,20 @@ def test_an_unbounded_backend_selection_runs_static_checks_and_core_only(path):
     assert selected == []
     assert {"ci-backend-docstyle", "test-unit", "test-integration"} <= set(lanes)
     assert len(notes) == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "graph"),
+    [
+        ("backend/app/services/scientific_methods.py", _wide_graph(31)),
+        ("backend/app/services/retained_execution.py", _wide_graph(31)),
+        ("backend/tests/fixtures/scientific_regression/profile.json", {}),
+    ],
+)
+def test_a_scientific_input_change_runs_the_scientific_regression_beyond_the_cap(path, graph):
+    _, selected, _, _ = test_changed.gate_plan([path], graph, {})
+
+    assert selected == ["backend/tests/test_scientific_regression.py"]
 
 
 @pytest.mark.parametrize("flags", [[], ["--gate"]], ids=["test-changed", "ci-pr"])

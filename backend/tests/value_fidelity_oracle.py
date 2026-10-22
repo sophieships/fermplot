@@ -18,6 +18,7 @@ from uuid import UUID
 FIXTURE_DIR = (
     Path(__file__).resolve().parents[2] / "docs" / "contracts" / "fixtures" / "value-fidelity"
 )
+SetEnv = Callable[[str, str], object] | None
 API_KEY = "value-fidelity-oracle"
 CREATED_AT = datetime(2026, 9, 2, tzinfo=UTC)
 UPLOAD_ANCHOR = datetime(2025, 1, 1, 8, tzinfo=UTC)
@@ -237,13 +238,8 @@ def _observed_rows(data_source_id: str) -> dict[str, list[dict[str, object]]]:
         }
 
 
-def observe_file(
-    client: Any,
-    filename: str,
-    *,
-    setenv: Callable[[str, str], object] | None = None,
-) -> dict[str, Any]:
-    """Ingest one fixture and observe every persisted and public representation."""
+def ingest_file(client: Any, filename: str, *, setenv: SetEnv = None) -> dict[str, Any]:
+    """Upload one fixture through the HTTP endpoint and run its ingestion to completion."""
     if setenv is not None:
         setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
     from tests.unit_resolution_support import register_ingest_principal
@@ -254,6 +250,12 @@ def observe_file(
     accepted = _post_upload(client, filename)
     _set_upload_anchor(accepted["data_source_id"])
     _run_next_ingestion()
+    return accepted
+
+
+def observe_file(client: Any, filename: str, *, setenv: SetEnv = None) -> dict[str, Any]:
+    """Ingest one fixture and observe every persisted and public representation."""
+    accepted = ingest_file(client, filename, setenv=setenv)
     rows = _observed_rows(accepted["data_source_id"])
     spec = FILE_SPECS[filename]
 

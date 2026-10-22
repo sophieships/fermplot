@@ -27,6 +27,11 @@ from ci_changed import (  # noqa: E402
     sensitive_reasons,
     worktree_changed_files,
 )
+from test_sets import (  # noqa: E402
+    core_backend_tests,
+    scientific_regression_tests,
+    script_tests,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
@@ -313,30 +318,6 @@ def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple
     return sorted(selected), False
 
 
-def script_tests(paths: list[str]) -> list[str]:
-    """Return the backend tests that load a changed root ``scripts/`` file by name."""
-    names = [Path(path).name for path in paths if path.startswith("scripts/")]
-    if not names:
-        return []
-    return sorted(
-        str(test.relative_to(REPO_ROOT))
-        for test in (BACKEND / "tests").glob("test_*.py")
-        if any(name in test.read_text() for name in names)
-    )
-
-
-CORE_MARK = "pytest.mark.core"
-
-
-def core_backend_tests() -> list[str]:
-    """Return the test files that carry the ``core`` marker."""
-    return sorted(
-        str(path.relative_to(REPO_ROOT))
-        for path in (BACKEND / "tests").rglob("test_*.py")
-        if CORE_MARK in path.read_text()
-    )
-
-
 def gate_plan(
     paths: list[str],
     backend: dict[str, set[str]],
@@ -356,6 +337,8 @@ def gate_plan(
     elif len(selected) > BACKEND_SELECTION_CAP:
         notes.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: core only")
         selected = []
+    # Over the cap or not, a scientific input change runs the baselines it can move.
+    selected = sorted({*selected, *scientific_regression_tests(paths)})
     lanes += ["test-unit", "test-integration"]
     classified, unknown = classify_paths(paths)
     if paths and classified.frontend:

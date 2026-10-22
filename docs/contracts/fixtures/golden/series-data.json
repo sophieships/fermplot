@@ -1,0 +1,131 @@
+{
+  "file_id": "00000000-0000-4000-8000-000000000001",
+  "filename": "timestamped.csv",
+  "metadata": {
+    "file_kind": "timeseries",
+    "interpretation": {
+      "fingerprint": "f312f7b790570aa2b041721efb91ef3ea8f0317cf353fc598f1fb3245ba34234",
+      "kind": "timeseries",
+      "options": null,
+      "parser_version": "fermplot_csv_v2",
+      "timestamp_policy": "strict_iso8601_v1",
+      "timezone": "America/Los_Angeles"
+    },
+    "original_columns": [
+      "Timestamp",
+      "OD 600",
+      "Temperature (°F)",
+      "Glucose (g/L)",
+      "Timestamp.1",
+      "Product (kg)"
+    ],
+    "resolution_status": {
+      "ambiguous": {},
+      "auto_created": [],
+      "fallback": [],
+      "resolved": [
+        "Glucose (g/L)",
+        "OD 600",
+        "Product (kg)",
+        "Temperature (°F)"
+      ],
+      "unresolved": []
+    },
+    "time_ranges": {
+      "Glucose (g/L)": [
+        0.5,
+        2.25
+      ],
+      "OD 600": [
+        0.25,
+        2.25
+      ],
+      "Product (kg)": [
+        0.0,
+        5.0
+      ],
+      "Temperature (°F)": [
+        0.25,
+        2.25
+      ]
+    },
+    "timezone": "America/Los_Angeles",
+    "total_rows": 4
+  },
+  "unified_time": [
+    0.0,
+    0.25,
+    0.5,
+    1.25,
+    2.25,
+    3.0,
+    4.0,
+    5.0
+  ],
+  "variables": [
+    {
+      "times": [
+        0.5,
+        2.25
+      ],
+      "unit": "g/L",
+      "values": [
+        0.001,
+        -2.5
+      ],
+      "variable_display_name": "Glucose (g/L)",
+      "variable_name": "glucose"
+    },
+    {
+      "times": [
+        0.25,
+        0.5,
+        1.25,
+        2.25
+      ],
+      "unit": null,
+      "values": [
+        0.1,
+        0.1,
+        -2.5,
+        123456.789012
+      ],
+      "variable_display_name": "OD 600",
+      "variable_name": "od_600"
+    },
+    {
+      "times": [
+        0.0,
+        3.0,
+        4.0,
+        5.0
+      ],
+      "unit": "kg",
+      "values": [
+        0.1,
+        0.001,
+        123456.789012,
+        -2.5
+      ],
+      "variable_display_name": "Product (kg)",
+      "variable_name": "product"
+    },
+    {
+      "times": [
+        0.25,
+        0.5,
+        1.25,
+        2.25
+      ],
+      "unit": "C",
+      "values": [
+        0.0,
+        0.0,
+        -40.0,
+        37.0
+      ],
+      "variable_display_name": "Temperature (°F)",
+      "variable_name": "temperature"
+    }
+  ]
+}

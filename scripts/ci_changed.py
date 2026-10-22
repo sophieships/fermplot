@@ -26,6 +26,7 @@ GATE_DEFINITION = (
     ".github/workflows/",
     "scripts/ci_changed.py",
     "scripts/test_changed.py",
+    "scripts/test_sets.py",
     "scripts/ci_gate.py",
 )
 # Root scripts whose tests are backend unit tests.
@@ -83,6 +84,7 @@ SCIENTIFIC_INPUTS = (
     "backend/app/services/analysis_methods.py",
     "backend/app/services/derived_metrics.py",
     "backend/app/services/scientific_",
+    "backend/app/services/retained_execution.py",
     "backend/app/services/unit_conversion.py",
     "backend/app/services/unit_resolution.py",
     "backend/tests/fixtures/scientific_regression/",

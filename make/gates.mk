@@ -1,4 +1,4 @@
-.PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline
+.PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline golden-openapi golden-exports
 
 REPO_GATES_SHA := $(shell sed -n 's/^version *= *"\([0-9a-f]\{40\}\)".*/\1/p' .repo-gates.toml)
 REPO_GATES := uvx --from git+https://github.com/sophieships/repo-gates@$(REPO_GATES_SHA) repo-gates
@@ -28,3 +28,11 @@ metrics-ratchet:
 
 metrics-baseline:
 	python3 scripts/metrics_ratchet.py tighten
+
+golden-openapi:
+	GOLDEN_UPDATE=1 $(MAKE) test-unit TEST_PATHS=tests/test_openapi_snapshot.py
+
+golden-exports:
+	GOLDEN_UPDATE=1 $(MAKE) test-integration TEST_PATHS=tests/test_golden_exports.py
+	$(FRONTEND_INSTALL)
+	cd frontend && bun run vitest run -u src/export/__tests__/publication-html-golden.test.ts

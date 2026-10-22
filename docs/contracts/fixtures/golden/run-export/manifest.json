@@ -1,0 +1,111 @@
+{
+  "bundle_format_version": 2,
+  "dataset_protocol": "scientific-dataset-v2",
+  "series_representation": "acquisition-v1",
+  "data_revision": "1",
+  "catalog_fingerprint": "catalog-1",
+  "selection": {
+    "components": [
+      "assays",
+      "events",
+      "metadata",
+      "phases",
+      "sources",
+      "timeseries"
+    ],
+    "qualities": [
+      "good",
+      "suspect",
+      "bad"
+    ],
+    "resolution": "full",
+    "frame": "run_relative",
+    "ineligible_values": "withheld"
+  },
+  "generated_at": "wall-clock",
+  "run": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "Value fidelity timestamped"
+  },
+  "csv_formula_escaping": {
+    "prefix": "'",
+    "triggers": [
+      "\t",
+      "\r",
+      "+",
+      "-",
+      "=",
+      "@"
+    ],
+    "leading_spaces_ignored": true,
+    "plain_numbers_exempt": true
+  },
+  "components": {
+    "metadata": {
+      "included": true,
+      "members": [
+        "run.json",
+        "curation_actions.json"
+      ]
+    },
+    "timeseries": {
+      "included": true,
+      "members": [
+        "timeseries.csv"
+      ]
+    },
+    "assays": {
+      "included": true,
+      "members": [
+        "assays.csv"
+      ]
+    },
+    "events": {
+      "included": true,
+      "members": [
+        "events.csv"
+      ]
+    },
+    "phases": {
+      "included": true,
+      "members": [
+        "phases.csv"
+      ]
+    },
+    "sources": {
+      "included": true,
+      "members": [
+        {
+          "member": "sources/timestamped.csv",
+          "filename": "timestamped.csv",
+          "checksum_sha256": "3e66826ffe764dd32eb8cf52eadbce771e59890c5fbbafab7e28739f0944d4ac",
+          "integrity": "verified_sha256"
+        }
+      ],
+      "omitted": []
+    },
+    "audit": {
+      "included": false,
+      "reason": "not requested"
+    }
+  },
+  "assay_projection_count": 0,
+  "metric_versions": [
+    {
+      "metric_code": "glucose",
+      "metric_version": 1
+    },
+    {
+      "metric_code": "od_600",
+      "metric_version": 1
+    },
+    {
+      "metric_code": "product",
+      "metric_version": 1
+    },
+    {
+      "metric_code": "temperature",
+      "metric_version": 1
+    }
+  ]
+}

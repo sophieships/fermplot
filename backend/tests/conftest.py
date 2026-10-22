@@ -476,3 +476,21 @@ def github_api():
         server.shutdown()
         thread.join()
         server.server_close()
+
+
+@pytest.fixture
+def golden():
+    """Compare text with a committed golden file, or rewrite the file when GOLDEN_UPDATE is set."""
+
+    def check(path: Path, actual: str, target: str) -> None:
+        if os.getenv("GOLDEN_UPDATE"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(actual.encode())
+            return
+        expected = path.read_bytes().decode() if path.exists() else None
+        assert actual == expected, (
+            f"{path.name} differs from the committed golden file; if the change is "
+            f"intended, run `make {target}` and commit the result"
+        )
+
+    return check
