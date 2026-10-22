@@ -48,7 +48,15 @@ class RunSummaryMetricValue(BaseModel):
     excluded_observation_count: int = Field(default=0, ge=0)
     value: Optional[float] = Field(default=None, allow_inf_nan=False)
     unit: Optional[str] = None
-    tie_count: Optional[int] = Field(default=None, ge=0)
+    tie_count: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description=(
+            "On `last` values only: the number of usable (good or suspect) readings at the "
+            "series' final usable time; above 1, `value` is null because the final value is "
+            "tied. Null for other aggregations and when no single series applies."
+        ),
+    )
 
 
 class RunSummaryEntry(BaseModel):
