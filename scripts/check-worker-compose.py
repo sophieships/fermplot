@@ -163,6 +163,12 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
         if service.get("restart") != "unless-stopped"
     )
     assert not unrestarted, f"{', '.join(unrestarted)} would stay down after a host reboot"
+    routed = sorted(
+        name
+        for name in config["services"]["frontend"]["networks"]
+        if not config["networks"][name].get("internal")
+    )
+    assert not routed, f"the frontend reaches the internet and instance metadata via {routed}"
     api_env = _environment(backend)
     worker_env = _environment(worker)
     api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])

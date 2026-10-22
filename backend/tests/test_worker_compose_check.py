@@ -56,7 +56,16 @@ def rendered() -> dict[str, Any]:
                 "tmpfs": ["/tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777"],
             },
             "response-runtime": _service(["python", "-m", "app.workers.response_runtime"]),
-        }
+            "frontend": {
+                "image": "ghcr.io/example/fermplot-frontend:pinned",
+                "restart": "unless-stopped",
+                "networks": {"frontend_network": None},
+            },
+        },
+        "networks": {
+            "fermplot_network": {"name": "fermplot_fermplot_network"},
+            "frontend_network": {"name": "fermplot_frontend_network", "internal": True},
+        },
     }
 
 
@@ -126,3 +135,19 @@ def test_the_default_profile_does_not_budget_an_export_worker(rendered, producti
     if production:
         assert "export-worker=0, projected=17" in summary
 
+
+def test_a_production_service_without_a_restart_policy_is_refused(rendered):
+    del rendered["services"]["frontend"]["restart"]
+    with pytest.raises(AssertionError, match="frontend would stay down after a host reboot"):
+        check_worker_compose.verify(rendered)
+
+
+def test_a_frontend_on_a_routed_network_is_refused(rendered):
+    rendered["services"]["frontend"]["networks"]["fermplot_network"] = None
+    with pytest.raises(AssertionError, match=r"instance metadata via \['fermplot_network'\]"):
+        check_worker_compose.verify(rendered)
+
+
+def test_development_does_not_require_an_isolated_frontend(rendered):
+    rendered["services"]["frontend"]["networks"] = {"fermplot_network": None}
+    assert "Development" in check_worker_compose.verify(rendered, production=False)
