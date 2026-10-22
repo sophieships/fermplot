@@ -18,9 +18,9 @@ vi.mock('../hooks/use-comparison-data', () => ({
   useComparisonData: () => ({
     comparison: {
       ...COMPARISON,
-      events: { [RUN_ID]: current.events },
+      events: { [RUN_ID]: current.events, ...current.otherRunEvents },
       series: current.series,
-      runs: [RUN],
+      runs: [RUN, RUN_B],
       warnings: current.warnings,
       missing_series: current.missingSeries,
     },
@@ -36,6 +36,7 @@ import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { useCohortPanels } from '../hooks/use-cohort-panels';
 
 const RUN_ID = 'run-a';
+const RUN_B_ID = 'run-b';
 const ORIGIN = '2025-01-01T00:00:00Z';
 const ANCHOR_EVENT_ID = '00000000-0000-4000-8000-0000000000a2';
 
@@ -63,6 +64,8 @@ const RUN = {
   run_end_ts_utc: '2025-01-04T00:00:00Z',
   created_at: ORIGIN,
 } as unknown as RunSummary;
+
+const RUN_B = { ...RUN, id: RUN_B_ID, name: 'Run B' } as RunSummary;
 
 const ANCHORED_VIEW: SeriesDescriptor['view'] = {
   frame: 'anchor_relative',
@@ -131,21 +134,23 @@ interface Response {
   series: Series[];
   warnings: RunComparisonResponse['warnings'];
   missingSeries: RunComparisonResponse['missing_series'];
+  otherRunEvents: Record<string, RunEvents>;
 }
 
-let current: Response = { events: [], series: [], warnings: [], missingSeries: [] };
+let current: Response = { events: [], series: [], warnings: [], missingSeries: [], otherRunEvents: {} };
 
-function panelsFor(response: Partial<Response>) {
+function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
   current = {
     events: EVENTS,
     series: [titerSeries(ANCHORED_VIEW)],
     warnings: [],
     missingSeries: [],
+    otherRunEvents: {},
     ...response,
   };
   return renderHook(() =>
     useCohortPanels({
-      runIds: [RUN_ID],
+      runIds,
       selectedMetrics: ['titer'],
       preset: 'growth',
       showAll: false,
@@ -176,6 +181,18 @@ describe('cohort event bands', () => {
     });
 
     expect(result.eventBands).toEqual([]);
+  });
+
+  it('draws no bands for a run that returned no series, whose anchor the client cannot know', () => {
+    const result = panelsFor(
+      { otherRunEvents: { [RUN_B_ID]: [event('feed', 'feed_start', '2025-01-01T06:00:00Z')] } },
+      [RUN_ID, RUN_B_ID]
+    );
+
+    expect(result.eventBands).toEqual([
+      { label: 'Inoculation', from: 0, to: 0 },
+      { label: 'Induction', from: 24, to: 24 },
+    ]);
   });
 
   it('draws no band for a series with no origin', () => {
