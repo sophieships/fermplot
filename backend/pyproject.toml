@@ -49,6 +49,7 @@ dev = [
 ]
 lint = [
     "grimp==3.17",
+    "import-linter==2.15",
     "ruff>=0.16",
     "vulture==2.14",
 ]
