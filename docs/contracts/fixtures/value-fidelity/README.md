@@ -6,4 +6,11 @@
 
 `expected.json` pins the observed raw, normalized, curated, run-data, and comparison representations for both files. The fixture seeds Fahrenheit as the exact ratios 5/9 and -160/9, so converted values are compared with binary64 identity. Current deviations remain visible: timezone and origin behavior remain owned by #632 and #633. Any change to `expected.json` must cite a dated contract amendment in the commit message. Its comparison block pins each series' `frame` and `anchor_event_type` under "Comparison series frame amendment (2026-09-04)" in `docs/contracts/source-interpretation.md`, which is the amendment that authorizes those expectations.
 
-`generate_expected.py` is the thin entrypoint for the shared backend oracle implementation; run it with `cd backend && uv run python ../docs/contracts/fixtures/value-fidelity/generate_expected.py` to deliberately regenerate `expected.json` by uploading both CSVs through the HTTP endpoint, running the ingestion worker, reading all three measurement layers, and calling both public run APIs against the explicitly selected test database.
+`generate_expected.py` is the thin entrypoint for the shared backend oracle implementation. It deliberately regenerates `expected.json` by uploading both CSVs through the HTTP endpoint, running the ingestion worker, reading all three measurement layers, and calling both public run APIs. It refuses unless `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` both name the same disposable test database, and it holds that database's ownership lock while it runs. From the repository root, with `<name>` a disposable database such as `fermplot_test_value_fidelity`:
+
+```sh
+cd backend
+export TEST_DATABASE_URL=postgresql+psycopg://fermplot:fermplot@localhost:5532/<name>
+export TEST_MIGRATION_DATABASE_URL="$TEST_DATABASE_URL"
+uv run python -m app.db.test_database run --reset -- sh -c 'uv run alembic upgrade head && uv run python ../docs/contracts/fixtures/value-fidelity/generate_expected.py'
+```
