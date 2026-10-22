@@ -32,8 +32,10 @@ export function cohortEventBands(
       }
       // An event type that humanises to nothing keeps its raw code.
       const label = humanizeCode(event.event_type) || event.event_type;
-      const span = spans.get(event.event_type);
-      if (!span) spans.set(event.event_type, { label, from: hours, to: hours });
+      // The anchor matches types trimmed and lower-cased; bands group them the same way.
+      const key = event.event_type.trim().toLowerCase();
+      const span = spans.get(key);
+      if (!span) spans.set(key, { label, from: hours, to: hours });
       else {
         span.from = Math.min(span.from, hours);
         span.to = Math.max(span.to, hours);
