@@ -103,6 +103,7 @@ from app.workers.ingestion import (
     enqueue_ingestion_job,
     enqueue_reprocess_job,
 )
+from app.api.endpoints.upload_source import _create_run_and_datasource
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -468,49 +469,6 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
                     "candidates": candidates,
                 }
     return _build_resolution_status(resolved_status)
-
-
-def _create_run_and_datasource(
-    db: Session,
-    *,
-    safe_name: str,
-    interpretation: SourceInterpretation,
-    uploaded_file: UploadedFile,
-    checksum: str,
-    workspace_id: uuid.UUID,
-    source_kind: str,
-) -> tuple[Run, DataSource]:
-    """Create a new run and attached data source for an uploaded file."""
-    run_name = Path(safe_name).stem
-    db_run = Run(
-        workspace_id=workspace_id,
-        name=run_name,
-        status="draft",
-        timezone=interpretation.timezone,
-        run_metadata={"source_file": safe_name},
-    )
-    db.add(db_run)
-    db.flush()
-
-    db_data_source = DataSource(
-        id=uploaded_file.id,
-        workspace_id=workspace_id,
-        run_id=db_run.id,
-        uploaded_file_id=uploaded_file.id,
-        source_type="csv_upload",
-        source_kind=source_kind,
-        interpretation_timezone=interpretation.timezone,
-        timestamp_policy=interpretation.timestamp_policy,
-        parser_version=interpretation.parser_version,
-        interpretation_options=interpretation.options,
-        source_name=safe_name,
-        checksum=checksum,
-        ingested_at=datetime.now(tz.utc),
-    )
-    db.add(db_data_source)
-    db.flush()
-
-    return db_run, db_data_source
 
 
 def _attach_to_existing_run(
