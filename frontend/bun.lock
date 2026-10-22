@@ -37,7 +37,6 @@
         "react-dom": "^19.0.0",
         "react-remove-scroll": "^2.7.0",
         "react-window": "^1.8.10",
-        "sharp": "^0.35.5",
         "sonner": "^2.0.3",
         "tailwind-merge": "^3.3.0",
         "use-debounce": "^10.0.6",
@@ -73,7 +72,8 @@
     },
   },
   "overrides": {
-    "postcss": "^8.5.31",
+    "postcss": "^8.5.23",
+    "sharp": "^0.35.5",
   },
   "packages": {
     "@adobe/css-tools": ["@adobe/css-tools@4.5.0", "", {}, "sha512-6OzddxPio9UiWTCemp4N8cYLV2ZN1ncRnV1cVGtve7dhPOtRkleRyx32GQCYSwDYgaHU3USMm84tNsvKzRCa1Q=="],
