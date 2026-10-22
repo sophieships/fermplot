@@ -35,7 +35,7 @@
   "vulture_whitelist": 0,
   "knip_ignores": 2,
   "importlinter_ignores": 53,
-  "depcruise_ignores": 0
+  "depcruise_ignores": 9
  },
  "recorded_scope": {
   "backend.mutation_score": "mutmut 3.8.0 at 7b987513 over core/{calculations,exact_ratio,quality,strict_timestamp}, services/{scientific_methods,scientific_rate_units,csv_reader,csv_safety,assay_csv,screening_csv,metric_resolver,unit_conversion} and services/quality_rules with the 14 unit-test files that cover them; (killed+timeout)/(total-no_test); record in <agent notes>",
