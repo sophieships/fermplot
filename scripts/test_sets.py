@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ci_changed import SCIENTIFIC_INPUTS
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
 CORE_MARK = "pytest.mark.core"
+SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 
 
 def script_tests(paths: list[str]) -> list[str]:
@@ -28,3 +31,10 @@ def core_backend_tests() -> list[str]:
         for path in (BACKEND / "tests").rglob("test_*.py")
         if CORE_MARK in path.read_text()
     )
+
+
+def scientific_regression_tests(paths: list[str]) -> list[str]:
+    """Return the module that pins the scientific baselines when a diff can change them."""
+    if any(path.startswith(SCIENTIFIC_INPUTS) for path in paths):
+        return [SCIENTIFIC_REGRESSION]
+    return []

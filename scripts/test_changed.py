@@ -27,7 +27,11 @@ from ci_changed import (  # noqa: E402
     sensitive_reasons,
     worktree_changed_files,
 )
-from test_sets import core_backend_tests, script_tests  # noqa: E402
+from test_sets import (  # noqa: E402
+    core_backend_tests,
+    scientific_regression_tests,
+    script_tests,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
@@ -333,6 +337,8 @@ def gate_plan(
     elif len(selected) > BACKEND_SELECTION_CAP:
         notes.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: core only")
         selected = []
+    # Over the cap or not, a scientific input change runs the baselines it can move.
+    selected = sorted({*selected, *scientific_regression_tests(paths)})
     lanes += ["test-unit", "test-integration"]
     classified, unknown = classify_paths(paths)
     if paths and classified.frontend:
