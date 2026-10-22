@@ -22410,6 +22410,19 @@
             "title": "Series Count",
             "type": "integer"
           },
+          "tie_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On `last` values only: the number of usable (good or suspect) readings at the series' final usable time; above 1, `value` is null because the final value is tied. Null for other aggregations and when no single series applies.",
+            "title": "Tie Count"
+          },
           "unavailable_reason": {
             "anyOf": [
               {

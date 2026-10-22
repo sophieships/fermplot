@@ -43,6 +43,7 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
       observationOrigin: fixtureOrigin(),
       timestampUtc: null,
       hours,
+      timeHours: hours,
       value,
       quality: 'good' as const,
       gapAfter: false,
