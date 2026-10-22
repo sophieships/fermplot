@@ -21,17 +21,19 @@ http {
     image/svg+xml;
   # text/event-stream is excluded: gzip would buffer SSE.
 
-  map $request $request_redacted {
-    "~^(?<request_head>.*[?&]token=)[^&\s]*(?<request_tail>.*)$" "${request_head}REDACTED${request_tail}";
+  # Invite and reset tokens ride in the query string of these paths, and the two pages send
+  # their URL as the Referer: log both without the query string.
+  map $uri $request_logged {
+    "~^/(invite/accept|reset-password|api/auth/invite|api/auth/password-reset)/?$" "$request_method $uri $server_protocol";
     default $request;
   }
-  map $http_referer $referer_redacted {
-    "~^(?<referer_head>.*[?&]token=)[^&]*(?<referer_tail>.*)$" "${referer_head}REDACTED${referer_tail}";
+  map $http_referer $referer_logged {
+    "~^(?<referer_page>[^?#]*://[^/?#]*/(invite/accept|reset-password)/?)[?#]" $referer_page;
     default $http_referer;
   }
 
-  log_format upstream '$remote_addr - $remote_user [$time_local] "$request_redacted" '
-                      '$status $body_bytes_sent "$referer_redacted" "$http_user_agent" '
+  log_format upstream '$remote_addr - $remote_user [$time_local] "$request_logged" '
+                      '$status $body_bytes_sent "$referer_logged" "$http_user_agent" '
                       'rt=$request_time uct=$upstream_connect_time uht=$upstream_header_time urt=$upstream_response_time';
 
   access_log /var/log/nginx/access.log upstream;
@@ -82,6 +84,28 @@ http {
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
       proxy_set_header X-Forwarded-Proto $scheme;
       proxy_pass http://backend;
+    }
+
+    # Same proxying as /api/ and /; error_log crit because an upstream failure logs the raw
+    # request line and Referer at error level, token included.
+    location ~ ^/api/auth/(invite|password-reset)/?$ {
+      error_log /var/log/nginx/error.log crit;
+      proxy_read_timeout 300s;
+      gzip off;
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_pass http://backend;
+    }
+
+    location ~ ^/(invite/accept|reset-password)/?$ {
+      error_log /var/log/nginx/error.log crit;
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_pass http://frontend;
     }
 
     location / {
