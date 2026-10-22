@@ -10,6 +10,7 @@ class RedactTokenFilter(logging.Filter):
     """Replace the value of a ``token`` query parameter in access-log arguments."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """Rewrite the record's arguments in place and always keep the record."""
         if isinstance(record.args, tuple):
             record.args = tuple(
                 _TOKEN_PARAM.sub(r"\1REDACTED", arg) if isinstance(arg, str) else arg
