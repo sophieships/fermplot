@@ -34,6 +34,7 @@ from app.schemas.response_input_discovery import (
     RunAcquisitionPage,
     SelectedMetricsRead,
 )
+from app.services.event_anchors import event_type_matches
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
 from app.services.scientific_rate_units import load_rate_units
@@ -293,7 +294,7 @@ def list_input_events(
         RunEvent.id, RunEvent.event_type, RunEvent.event_ts_utc, RunEvent.time_source
     ).where(RunEvent.run_id == run_id)
     if event_type is not None:
-        query = query.where(RunEvent.event_type == event_type)
+        query = query.where(event_type_matches(RunEvent.event_type, event_type))
     query = query.order_by(RunEvent.event_ts_utc.asc().nullslast(), RunEvent.id)
     page, rows = _page(db, query, RunEvent.id, selection, _envelope(context))
     return _finish(
