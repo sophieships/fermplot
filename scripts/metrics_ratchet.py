@@ -162,6 +162,7 @@ def over_cap_files() -> int:
             "diff",
             "linguist-generated",
             "linguist-vendored",
+            "size-cap",
             "--",
             *paths,
         ],
@@ -177,6 +178,7 @@ def over_cap_files() -> int:
             ("linguist-generated", "true"),
             ("linguist-vendored", "set"),
             ("linguist-vendored", "true"),
+            ("size-cap", "unset"),
         }:
             skipped.add(path)
     return sum(

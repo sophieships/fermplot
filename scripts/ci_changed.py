@@ -46,7 +46,14 @@ INERT_PREFIXES = (
     "infra/",
     "scripts/ops/",
 )
-INERT_NAMES = {".coderabbit.yaml", ".editorconfig", ".gitignore", ".gitleaks.toml", ".gitleaksignore"}
+INERT_NAMES = {
+    ".coderabbit.yaml",
+    ".editorconfig",
+    ".gitignore",
+    ".gitleaks.toml",
+    ".gitleaksignore",
+    ".repo-gates.toml",
+}
 CHECKED_ENV_EXAMPLES = {".env.prod.example", ".env.publish.example"}
 
 
