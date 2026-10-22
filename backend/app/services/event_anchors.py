@@ -28,8 +28,9 @@ class EventAnchorAlignmentInput:
 
 
 def event_type_matches(column, event_type: str) -> ColumnElement[bool]:
-    """Match an event type column trimmed and case-folded, as every event lookup does."""
-    return func.lower(func.btrim(column, _EVENT_TYPE_WHITESPACE)) == _normalize_event_type(event_type)
+    """Match an event type trimmed of whitespace and lower-cased, as every event lookup does."""
+    stored = func.lower(func.btrim(column, _EVENT_TYPE_WHITESPACE))
+    return stored == _normalize_event_type(event_type)
 
 
 def _normalize_event_type(event_type: str) -> str:

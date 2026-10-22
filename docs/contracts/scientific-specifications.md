@@ -187,8 +187,8 @@ to the running one marks a result stale and refuses a queued job with
 
 ## Event window type matching (2026-10-22)
 
-A `unique_event_type:v1` window matches a run event whose `event_type`, trimmed and
-case-folded, equals the selector's: the normalisation `event_anchors` applies to a
-comparison anchor, so an event a comparison aligns on is never `event_missing` for a
+A `unique_event_type:v1` window matches a run event whose `event_type`, trimmed of
+whitespace and lower-cased, equals the selector's: the normalisation `event_anchors`
+applies to a comparison anchor, so an event a comparison aligns on is never `event_missing` for a
 spec. Two events that normalise to the same type are `event_repeated`. Phase windows
 keep their exact `phase_type` match. `RESOLVER_VERSION` is 2 from this amendment.

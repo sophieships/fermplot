@@ -25,7 +25,7 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
         (["induction"], "unresolved", "event_missing"),
     ],
 )
-def test_an_event_window_matches_the_event_type_trimmed_and_case_folded(
+def test_an_event_window_matches_the_event_type_trimmed_and_lower_cased(
     scalar_fixture, stored_types, expected_kind, expected_reason
 ):
     fixture = scalar_fixture
