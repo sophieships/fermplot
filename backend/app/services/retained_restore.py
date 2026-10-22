@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
+from app.db.client_dsn import client_dbname
 from app.models.domain import (
     AuditAction,
     RetainedStorageCapacity,
@@ -80,17 +81,6 @@ def derive_restore_list(listing: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _sanitized(database_url: URL) -> str:
-    return URL.create(
-        drivername="postgresql",
-        username=database_url.username,
-        host=database_url.host,
-        port=database_url.port,
-        database=database_url.database,
-        query=database_url.query,
-    ).render_as_string(hide_password=False)
-
-
 def list_command(dump_path: str, *, client: tuple[str, ...] = ("pg_restore",)) -> list[str]:
     """Argv printing the dump's table of contents."""
     return [*client, "--list", dump_path]
@@ -107,6 +97,9 @@ def restore_command(
 
     Triggers stay enabled: the dump creates them after the data they guard, and the omitted
     capacity row is bound afterwards under the same constraints every writer meets.
+
+    Raises:
+        OperatorDatabaseError: The URL query names a secret parameter.
     """
     return [
         *client,
@@ -115,7 +108,7 @@ def restore_command(
         "--single-transaction",
         f"--use-list={list_path}",
         "--dbname",
-        _sanitized(database_url),
+        client_dbname(database_url),
         dump_path,
     ]
 

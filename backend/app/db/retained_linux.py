@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from sqlalchemy.engine import make_url
 
+from app.db.client_dsn import OperatorDatabaseError, client_dbname
 from app.db.retained_client import MAX_MESSAGE_BYTES, MAX_WINDOW_SECONDS, PREFIX
 from app.db.test_database import apply_test_database_environment
 
@@ -405,6 +406,10 @@ def main() -> int:
     if args.operation == "backup" or (
         args.operation == "restore" and "--measure-destination" not in arguments
     ):
+        try:
+            client_dbname(make_url(values["MIGRATION_DATABASE_URL"]))
+        except OperatorDatabaseError as error:
+            parser.error(str(error))
         arguments += ["--external-client", "--window-seconds", str(args.window_seconds)]
     if args.operation == "restore" and "--measure-destination" not in arguments:
         arguments += ["--client-directory", f"{MOUNT}/client-{uuid4().hex}"]

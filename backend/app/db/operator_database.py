@@ -13,16 +13,14 @@ from urllib.parse import unquote
 
 import psycopg
 from psycopg import sql
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.db.client_dsn import OperatorDatabaseError, client_dbname
 from app.db.worker_diagnostics import collect_worker_diagnostics
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BACKUP_DIR = BACKEND_ROOT / "backups"
-SECRET_QUERY_PARAMETERS = frozenset(
-    {"oauth_client_secret", "password", "sslpassword"}
-)
 MEASUREMENT_LAYER_TABLES = (
     "measurements_raw",
     "measurements_normalized",
@@ -30,10 +28,6 @@ MEASUREMENT_LAYER_TABLES = (
 )
 DEFAULT_STATEMENT_LIMIT = 20
 DEFAULT_STATEMENT_TIMEOUT_MS = 30_000
-
-
-class OperatorDatabaseError(RuntimeError):
-    """Raised when a read-only operator command is not configured safely."""
 
 
 def inventory(database_url: str) -> dict[str, object]:
@@ -526,28 +520,12 @@ def _psycopg_dsn(value: str) -> str:
 
 
 def _backup_command(parsed) -> list[str]:
-    secret_parameters = SECRET_QUERY_PARAMETERS.intersection(
-        key.lower() for key in parsed.query
-    )
-    if secret_parameters:
-        names = ", ".join(sorted(secret_parameters))
-        raise OperatorDatabaseError(
-            f"DATABASE_URL query contains secret parameter(s): {names}"
-        )
-    sanitized_url = URL.create(
-        drivername="postgresql",
-        username=parsed.username,
-        host=parsed.host,
-        port=parsed.port,
-        database=parsed.database,
-        query=parsed.query,
-    ).render_as_string(hide_password=False)
     return [
         "pg_dump",
         "--format=custom",
         "--no-owner",
         "--dbname",
-        sanitized_url,
+        client_dbname(parsed),
     ]
 
 

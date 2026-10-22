@@ -26,6 +26,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
+from app.db.client_dsn import client_dbname
 from app.models.domain import (
     DataSource,
     MeasurementType,
@@ -399,19 +400,16 @@ def build_identity() -> dict:
 def dump_command(
     database_url: URL, *, snapshot: str, output: str, client: tuple[str, ...] = ("pg_dump",)
 ) -> list[str]:
-    """Argv for a custom-format dump of exactly the exported snapshot, credentials excluded."""
+    """Argv for a custom-format dump of exactly the exported snapshot, credentials excluded.
+
+    Raises:
+        OperatorDatabaseError: The URL query names a secret parameter.
+    """
     if not snapshot.strip():
         raise ValueError("an exported snapshot identifier is required")
     if database_url.password is None:
         raise ValueError("the database URL must carry the role password for PGPASSWORD")
-    sanitized = URL.create(
-        drivername="postgresql",
-        username=database_url.username,
-        host=database_url.host,
-        port=database_url.port,
-        database=database_url.database,
-        query=database_url.query,
-    ).render_as_string(hide_password=False)
+    sanitized = client_dbname(database_url)
     return [
         *client,
         "--format=custom",

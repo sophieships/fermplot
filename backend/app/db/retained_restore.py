@@ -14,6 +14,7 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
 from app.db._files import read_bounded_text, write_private_text
+from app.db.client_dsn import OperatorDatabaseError, client_dbname
 from app.db.retained_client import request_client
 from app.db.retained_backup import (
     MAX_WINDOW_SECONDS,
@@ -324,6 +325,12 @@ def main() -> int:
         parser.error("--actor and --reason must not be blank")
     if args.report is not None and args.report.exists():
         parser.error("--report must name a new file")
+    try:
+        client_dbname(make_url(config.migration_database_url))
+        if args.docker_dbname:
+            client_dbname(make_url(args.docker_dbname))
+    except OperatorDatabaseError as error:
+        parser.error(str(error))
     binding = None
     if args.binding is not None:
         plan = RestoreBindingPlan.model_validate_json(_read(args.binding))

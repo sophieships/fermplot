@@ -14,6 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.db.client_dsn import OperatorDatabaseError, client_dbname
 from app.db.retained_client import MAX_WINDOW_SECONDS, request_client
 from app.db.transaction_budget import transaction_budget
 from app.services.retained_backup import (
@@ -173,6 +174,12 @@ def main() -> int:
     parsed = make_url(database_url)
     if parsed.password is None:
         parser.error("MIGRATION_DATABASE_URL must carry the role password")
+    try:
+        client_dbname(parsed)
+        if args.docker_dbname:
+            client_dbname(make_url(args.docker_dbname))
+    except OperatorDatabaseError as error:
+        parser.error(str(error))
     root = Path(storage_root)
     started_at = datetime.now(timezone.utc)
     deadline = monotonic() + args.window_seconds
