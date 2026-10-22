@@ -11,7 +11,7 @@
   "frontend.knip_findings": 243,
   "repo.over_cap_files": 186,
   "backend.mutation_score": 0.721,
-  "frontend.mutation_score": null
+  "frontend.mutation_score": 0.591
  },
  "targets": {
   "backend.import_cycles": 0,
@@ -38,6 +38,7 @@
   "depcruise_ignores": 0
  },
  "recorded_scope": {
-  "backend.mutation_score": "mutmut 3.8.0 at 7b987513 over core/{calculations,exact_ratio,quality,strict_timestamp}, services/{scientific_methods,scientific_rate_units,csv_reader,csv_safety,assay_csv,screening_csv,metric_resolver,unit_conversion} and services/quality_rules with the 14 unit-test files that cover them; (killed+timeout)/(total-no_test); record in <agent notes>"
+  "backend.mutation_score": "mutmut 3.8.0 at 7b987513 over core/{calculations,exact_ratio,quality,strict_timestamp}, services/{scientific_methods,scientific_rate_units,csv_reader,csv_safety,assay_csv,screening_csv,metric_resolver,unit_conversion} and services/quality_rules with the 14 unit-test files that cover them; (killed+timeout)/(total-no_test); record in <agent notes>",
+  "frontend.mutation_score": "Stryker 9.0.1 at 281002d2 on the runner host over src/lib/**/*.ts, src/features/comparison/lib/**/*.ts and src/features/runs/lib/**/*.ts with vitest perTest coverage, ignoreStatic (1882 module-level mutants left out) and cohort-panel-grid.test.tsx excluded; (killed+timeout)/(killed+timeout+survived+no_coverage) = 4586/7754; covered-only 66.2%; record in <agent notes>"
  }
 }
