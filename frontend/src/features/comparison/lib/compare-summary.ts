@@ -25,6 +25,21 @@ export interface CompareSample {
   value: number | null;
 }
 
+/** How many usable samples share the final sample's time; more than one means `last` has no value. */
+export function finalTieCount(samples: readonly CompareSample[]): number {
+  let hours: number | null = null;
+  let count = 0;
+  for (const sample of samples) {
+    if (sample.value === null || !Number.isFinite(sample.value)) continue;
+    if (sample.hours === hours) count += 1;
+    else {
+      hours = sample.hours;
+      count = 1;
+    }
+  }
+  return count;
+}
+
 /** The aggregation's value, or null. Nulls are skipped, not counted; `at t` takes the nearest sample and never interpolates. */
 export function aggregateSamples(
   samples: readonly CompareSample[],
@@ -38,7 +53,7 @@ export function aggregateSamples(
 
   switch (column.aggregation) {
     case 'last':
-      return values[values.length - 1];
+      return finalTieCount(samples) > 1 ? null : values[values.length - 1];
     case 'max':
     case 'min': {
       // Not `Math.max(...values)`: a long series exceeds the engine's argument cap and throws.

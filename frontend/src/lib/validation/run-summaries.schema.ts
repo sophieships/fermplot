@@ -39,6 +39,7 @@ const RunSummaryMetricValueSchema = z.object({
   aggregation: RunSummaryAggregationSchema,
   value: z.number().finite().nullable().optional(),
   unit: z.string().min(1).nullable().optional(),
+  tie_count: z.number().int().nonnegative().nullable().optional(),
 });
 
 const RunSummaryEntrySchema = z.object({

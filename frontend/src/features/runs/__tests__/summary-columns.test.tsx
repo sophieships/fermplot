@@ -197,6 +197,30 @@ describe('summary columns', () => {
     );
   });
 
+  it('says the final value is tied when readings share the final time', () => {
+    renderTable(
+      [run(1)],
+      [
+        entry(1, {
+          metrics: [
+            {
+              code: 'titer',
+              aggregation: 'last',
+              value: null,
+              series_count: 1,
+              unavailable_reason: null,
+              excluded_observation_count: 0,
+              tie_count: 2,
+            },
+          ],
+        }),
+      ]
+    );
+    const cell = metricCell(dataRows()[0]);
+    expect(cell).toHaveTextContent(/^2 tied$/);
+    expect(within(cell).getByTitle('2 readings share the final time.')).toBeInTheDocument();
+  });
+
   it('lines up a column of figures at the precision the instruments recorded', () => {
     renderTable(
       [run(1), run(2)],

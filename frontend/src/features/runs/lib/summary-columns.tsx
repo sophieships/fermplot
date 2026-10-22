@@ -119,6 +119,14 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
             </span>
           );
         }
+        if (metric?.tie_count && metric.tie_count > 1) {
+          const label = `${metric.tie_count} readings share the final time.`;
+          return (
+            <span className="text-xs text-muted-foreground" title={label} aria-label={label}>
+              {metric.tie_count} tied
+            </span>
+          );
+        }
         const value = entry ? valueFor(entry, column) : undefined;
         if (typeof value !== 'number') {
           return (
