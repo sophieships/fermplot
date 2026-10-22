@@ -157,6 +157,12 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     shared = verify_shared_storage(config)
     if not production:
         return f"Development compose workers verified: storage parent={shared}."
+    unrestarted = sorted(
+        name
+        for name, service in config["services"].items()
+        if service.get("restart") != "unless-stopped"
+    )
+    assert not unrestarted, f"{', '.join(unrestarted)} would stay down after a host reboot"
     api_env = _environment(backend)
     worker_env = _environment(worker)
     api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])
