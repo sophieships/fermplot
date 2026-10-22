@@ -166,3 +166,10 @@ The following rules apply to the nine routes and eight tools.
 - **Attribution and validation.** A delegated draft stays `authorship: "human"` with
   `credential_kind: "delegated"`, per the board contract; cross-field
   validators stay on the API and their refusals are forwarded.
+
+## SDK pin (2026-10-21)
+
+The SDK pin moves to `mcp==2.2.0`, the first 2.x release fixed for GHSA-84m7-p3x7-pcfv
+(unbounded session accumulation in the StreamableHTTP transport). The adapter uses stdio
+only, so that transport is not reachable here; the pin moves so the dependency audit stays
+clean. The newest protocol revision is still `2026-07-28`.

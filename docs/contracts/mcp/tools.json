@@ -3,7 +3,7 @@
     "name": "fermplot-local-mcp",
     "sdk": {
       "package": "mcp",
-      "version": "2.1.1"
+      "version": "2.2.0"
     },
     "sdk_protocol_version": "2026-07-28",
     "transport": "stdio",
