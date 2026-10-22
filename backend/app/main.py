@@ -56,6 +56,7 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.core.auth import get_auth_mode
 from app.core.capabilities import configured_capabilities
 from app.core.delegated_policy import enforce_delegated_policy
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
@@ -81,13 +82,17 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Warm slow first uses, and refuse a mail configuration that would fail later.
+    """Warm slow first uses, and refuse an auth or mail configuration that would fail later.
 
     Raises:
+        RuntimeError: If ``AUTH_MODE`` names no known mode, or is ``disabled`` outside
+            ``ENV=development``. Every authenticated request would otherwise fail
+            while the health check passes.
         RuntimeError: If ``EMAIL_BACKEND`` names no known backend. The first send runs
             as a background task after a 202, where a typo would lose the notification
             silently.
     """
+    get_auth_mode()
     configured_capabilities()
     email_backend()
     warm_password_hasher()
