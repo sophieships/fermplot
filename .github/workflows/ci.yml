@@ -478,6 +478,9 @@ jobs:
       - name: Fail if an architecture metric regressed
         run: python3 scripts/metrics_ratchet.py check
 
+      - name: Import contracts
+        run: make lint-imports
+
   ci-success:
     name: CI success
     # The sole required status check (ruleset protect_main): the per-area jobs are

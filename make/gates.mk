@@ -1,4 +1,4 @@
-.PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline golden-openapi golden-exports
+.PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline golden-openapi golden-exports lint-imports
 
 REPO_GATES_SHA := $(shell sed -n 's/^version *= *"\([0-9a-f]\{40\}\)".*/\1/p' .repo-gates.toml)
 REPO_GATES := uvx --from git+https://github.com/sophieships/repo-gates@$(REPO_GATES_SHA) repo-gates
@@ -36,3 +36,7 @@ golden-exports:
 	GOLDEN_UPDATE=1 $(MAKE) test-integration TEST_PATHS=tests/test_golden_exports.py
 	$(FRONTEND_INSTALL)
 	cd frontend && bun run vitest run -u src/export/__tests__/publication-html-golden.test.ts
+
+lint-imports:
+	cd backend && uv run --no-sync lint-imports --no-logo
+	cd frontend && bun run depcruise --config .dependency-cruiser.cjs src
