@@ -287,3 +287,52 @@ def test_projected_rows_align_and_a_null_timestamp_excludes_the_series(
     # projected the run's relative-frame rows at ingestion; the anchor is one hour in.
     assert [point["time_hours"] for point in series["points"]] == [1.0, 5.0]
     assert _missing(body) == [(cohort.declared_partial, "missing_absolute_timestamps")]
+
+
+@pytest.mark.integration
+def test_the_anchor_is_the_earliest_timed_event_of_any_case(guarded_database, compare_env):
+    origin = BASE_TS
+    timed_id = uuid4()
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric_id = _metric_type(db).id
+            run = _run(db, "Untimed first", origin=origin)
+            db.add_all(
+                [
+                    RunEvent(
+                        id=uuid4(),
+                        run_id=run.id,
+                        event_type=ANCHOR,
+                        event_ts_utc=None,
+                        time_source="manual",
+                    ),
+                    RunEvent(
+                        id=timed_id,
+                        run_id=run.id,
+                        event_type="Inoculation",
+                        event_ts_utc=origin + timedelta(hours=2),
+                        time_source="manual",
+                    ),
+                    _measurement(run, metric_id, 2.0, 0.5, origin + timedelta(hours=2)),
+                    _measurement(run, metric_id, 5.0, 1.5, origin + timedelta(hours=5)),
+                ]
+            )
+            establish_scientific_read_fixture(db, run_ids=[run.id])
+            db.commit()
+            run_id = str(run.id)
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        response = _compare(client, [run_id])
+
+    assert response.status_code == 200, response.text
+    (series,) = response.json()["series"]
+    view = series["descriptor"]["view"]
+    assert view["anchor_event_id"] == str(timed_id)
+    assert datetime.fromisoformat(view["anchor_ts_utc"]) == datetime(
+        2026, 5, 1, 14, tzinfo=timezone.utc
+    )
+    assert [point["time_hours"] for point in series["points"]] == [0.0, 3.0]
