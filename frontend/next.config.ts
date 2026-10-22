@@ -15,6 +15,15 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: staticChecked,
   },
   compress: true,
+  async headers() {
+    // These pages keep the token in their URL; without this, every asset and API request
+    // they make carries it in the Referer, where access logs record it.
+    const noReferrer = [{ key: 'Referrer-Policy', value: 'no-referrer' }];
+    return [
+      { source: '/invite/accept', headers: noReferrer },
+      { source: '/reset-password', headers: noReferrer },
+    ];
+  },
   async redirects() {
     return [
       {
