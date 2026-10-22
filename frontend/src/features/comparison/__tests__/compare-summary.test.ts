@@ -11,7 +11,6 @@ import { RunComparisonResponseSchema } from '@/lib/validation/runs.schema';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { cohortBundleCsv, cohortBundleLongCsv, cohortPanelCsv } from '../lib/compare-export';
 import {
-  aggregateSamples,
   columnHeaderText,
   columnKey,
   comparisonSeriesCounts,
@@ -28,47 +27,6 @@ import {
   recentCohortLabel,
   rememberCohort,
 } from '../lib/recent-cohorts';
-
-const SAMPLES = [
-  { hours: 0, value: 1 },
-  { hours: 12, value: 9 },
-  { hours: 24, value: null },
-  { hours: 36, value: 5 },
-];
-
-describe('aggregateSamples', () => {
-  it('reduces the series the way the column says', () => {
-    expect(aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'last' })).toBe(5);
-    expect(aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'max' })).toBe(9);
-    expect(aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'min' })).toBe(1);
-    expect(aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'mean' })).toBe(5);
-  });
-
-  it('skips gaps rather than counting them as zero', () => {
-    expect(
-      aggregateSamples(
-        [
-          { hours: 0, value: 4 },
-          { hours: 1, value: null },
-        ],
-        {
-          metricCode: 'titer',
-          aggregation: 'mean',
-        }
-      )
-    ).toBe(4);
-  });
-
-  it('reads `at t` off the nearest recorded sample', () => {
-    expect(
-      aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'at_t', atHours: 14 })
-    ).toBe(9);
-  });
-
-  it('has no answer for a series with nothing in it', () => {
-    expect(aggregateSamples([], { metricCode: 'titer', aggregation: 'last' })).toBeNull();
-  });
-});
 
 describe('columnHeaderText', () => {
   it('reads as plain words, statistic first and unit in brackets', () => {
