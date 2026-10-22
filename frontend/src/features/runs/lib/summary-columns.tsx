@@ -2,7 +2,7 @@ import { createColumnHelper, type Row } from '@tanstack/react-table';
 import { formatColumnValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
-import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
+import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/run-summaries.schema';
 import { RunQualityCell } from '../components/run-quality-cell';
 import { RunSparkline } from '../components/run-sparkline';
 import { AGGREGATION_LABEL, decimalsForColumn, type MetricColumn } from './metric-columns';

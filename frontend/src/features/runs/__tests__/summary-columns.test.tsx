@@ -1,6 +1,6 @@
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
+import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/run-summaries.schema';
 import { RunsTable } from '../components/runs-table';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { buildSummaryColumns } from '../lib/summary-columns';

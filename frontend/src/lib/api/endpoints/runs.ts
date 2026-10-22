@@ -22,12 +22,14 @@ import {
   RunListResponseSchema,
   type RunSortField,
   type RunSortOrder,
-  type RunSummaryAggregation,
-  type RunSummaryResponse,
-  RunSummaryResponseSchema,
   type RunUpdate,
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
+import {
+  type RunSummaryAggregation,
+  type RunSummaryResponse,
+  RunSummaryResponseSchema,
+} from '@/lib/validation/run-summaries.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';

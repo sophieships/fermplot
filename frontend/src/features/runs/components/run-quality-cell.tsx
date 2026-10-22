@@ -2,7 +2,7 @@
 
 import { QUALITY_META } from '@/lib/status';
 import { cn } from '@/lib/utils';
-import type { RunSummaryEntry } from '@/lib/validation/runs.schema';
+import type { RunSummaryEntry } from '@/lib/validation/run-summaries.schema';
 import { countLabel } from '@/lib/count-label';
 
 const NO_SUMMARY = '—';
