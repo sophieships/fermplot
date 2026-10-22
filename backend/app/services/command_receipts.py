@@ -30,6 +30,7 @@ from app.services.catalogue_json import canonical_digest
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
 _TIMEOUT_SQLSTATES = frozenset({"55P03", "57014"})
+_DEADLOCK_SQLSTATE = "40P01"
 
 
 class CommandError(Exception):
@@ -37,7 +38,7 @@ class CommandError(Exception):
 
 
 class CommandBusyError(CommandError):
-    """The command hit its lock or statement timeout and was rolled back."""
+    """The command hit its lock or statement timeout, or lost a deadlock, and was rolled back."""
 
 
 class IdempotencyKeyMismatchError(CommandError):
@@ -270,7 +271,7 @@ def _execute_command(
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
-        CommandBusyError: A lock or statement timeout ended the transaction.
+        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
         HTTPException: Live authority no longer covers the command (403/404).
     """
     if capability is None and request.operation != "response_job.cancel":
@@ -353,7 +354,7 @@ def _execute_command(
             db.commit()
     except DBAPIError as exc:
         db.rollback()
-        if is_bounded_wait_error(exc):
+        if is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE:
             raise CommandBusyError(request.operation) from exc
         raise
     except TransactionBudgetExceeded as exc:
