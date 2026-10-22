@@ -116,6 +116,10 @@ services:
     environment:
       - NODE_ENV=production
     restart: unless-stopped
+    # `!override` drops the base file's fermplot_network: the frontend makes no outbound
+    # calls, so it gets no route to the internet or the instance metadata service.
+    networks: !override
+      - frontend_network
 
   nginx:
     image: nginx:alpine
@@ -136,6 +140,7 @@ services:
     restart: unless-stopped
     networks:
       - fermplot_network
+      - frontend_network
 
   db:
     image: postgres:16-alpine
@@ -158,3 +163,7 @@ services:
     restart: unless-stopped
     networks:
       - fermplot_network
+
+networks:
+  frontend_network:
+    internal: true
