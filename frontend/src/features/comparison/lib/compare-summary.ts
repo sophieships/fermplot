@@ -2,6 +2,7 @@ import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
+import type { Quality } from '@/lib/validation/common.schema';
 
 export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as const;
 export type CompareAggregation = (typeof COMPARE_AGGREGATIONS)[number];
@@ -23,21 +24,28 @@ export interface CompareColumn {
 export interface CompareSample {
   hours: number;
   value: number | null;
+  quality: Quality;
 }
 
-/** How many usable samples share the final sample's time; more than one means `last` has no value. */
-export function finalTieCount(samples: readonly CompareSample[]): number {
-  let hours: number | null = null;
+/** The `last:v1` final reading: good or suspect readings with a value, at the latest such time. */
+function finalReading(samples: readonly CompareSample[]): { value: number | null; count: number } {
+  let final: CompareSample | null = null;
   let count = 0;
   for (const sample of samples) {
-    if (sample.value === null || !Number.isFinite(sample.value)) continue;
-    if (sample.hours === hours) count += 1;
-    else {
-      hours = sample.hours;
-      count = 1;
+    if (sample.quality === 'bad' || sample.value === null || !Number.isFinite(sample.value)) {
+      continue;
     }
+    if (final === null || sample.hours > final.hours) {
+      final = sample;
+      count = 1;
+    } else if (sample.hours === final.hours) count += 1;
   }
-  return count;
+  return { value: count === 1 && final ? final.value : null, count };
+}
+
+/** How many usable readings share the final usable time; more than one means `last` has no value. */
+export function finalTieCount(samples: readonly CompareSample[]): number {
+  return finalReading(samples).count;
 }
 
 /** The aggregation's value, or null. Nulls are skipped, not counted; `at t` takes the nearest sample and never interpolates. */
@@ -53,7 +61,7 @@ export function aggregateSamples(
 
   switch (column.aggregation) {
     case 'last':
-      return finalTieCount(samples) > 1 ? null : values[values.length - 1];
+      return finalReading(samples).value;
     case 'max':
     case 'min': {
       // Not `Math.max(...values)`: a long series exceeds the engine's argument cap and throws.

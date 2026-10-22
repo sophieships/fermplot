@@ -9,13 +9,18 @@ import { CohortSummaryTable } from '../components/cohort-summary-table';
 import type { CohortPanel, CohortSample } from '../lib/compare-cohort';
 import type { CompareColumn } from '../lib/compare-summary';
 
-function sample(hours: number, value: number, rowIndex: number): CohortSample {
+function sample(
+  hours: number,
+  value: number,
+  rowIndex: number,
+  quality: CohortSample['quality'] = 'good'
+): CohortSample {
   return {
     observationOrigin: fixtureOrigin(rowIndex),
     timestampUtc: null,
     hours,
     value,
-    quality: 'good',
+    quality,
     gapAfter: false,
   };
 }
@@ -98,6 +103,26 @@ describe('cohort summary final value', () => {
     );
 
     expect(cell).toHaveTextContent(/^2(\.0+)?$/);
+  });
+
+  it('leaves a bad reading at the final time out of the final value and its tie', () => {
+    const cell = summaryCell(
+      [sample(1, 0.5, 0), sample(10, 1.0, 1), sample(10, 2.0, 2, 'bad')],
+      LAST,
+      'Final Titer'
+    );
+
+    expect(cell).toHaveTextContent(/^1(\.0+)?$/);
+  });
+
+  it('decides the tie at the final usable time when a bad reading comes later', () => {
+    const cell = summaryCell(
+      [sample(10, 1.0, 0), sample(10, 2.0, 1, 'suspect'), sample(20, 3.0, 2, 'bad')],
+      LAST,
+      'Final Titer'
+    );
+
+    expect(cell).toHaveTextContent(/^2 tied$/);
   });
 
   it('keeps max on a final-time tie', () => {
