@@ -8,6 +8,7 @@ from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.http import NO_STORE
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     Acquisition,
     Experiment,
@@ -177,7 +178,7 @@ def list_input_runs(
         scope = or_(scope, ExperimentReferenceRun.id.is_not(None))
     query = query.where(scope)
     if not include_archived:
-        query = query.where(Run.status != "archived")
+        query = query.where(Run.status != ARCHIVED_RUN_STATUS)
     query = _search(query, search, (Run.name,)).order_by(Run.name, Run.id)
     page, rows = _page(db, query, Run.id, selection, {"study": study.model_dump(mode="json")})
     return _finish(

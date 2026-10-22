@@ -2,6 +2,7 @@
 
 from sqlalchemy.orm import Session
 
+from app.core.run_status import RunStatus
 from app.models.domain import Run, UploadedFile
 
 
@@ -28,6 +29,6 @@ def complete_ingestion_artifacts(
             "time_ranges": result["time_ranges"],
             "resolution_status": resolution_status,
         }
-    if run.status == "draft":
-        run.status = "completed"
+    if run.status == RunStatus.DRAFT:
+        run.status = RunStatus.COMPLETED
     db.flush()

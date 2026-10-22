@@ -13,6 +13,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.run_status import RunPatchStatus
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import Digest
 from app.schemas.metrics import MeasurementCategoryType
@@ -46,11 +47,6 @@ RunComparisonWarningCode = Literal[
     "non_numeric_skipped",
     "no_curated_measurements",
 ]
-# Archived is a soft delete: the run list and every run count must skip it (#473, #475).
-ARCHIVED_RUN_STATUS = "archived"
-# `runs.status` has no CHECK constraint; keep in sync with `Run.status` in
-# app/models/domain.py. No PATCH may set `archived`; only the admin DELETE does.
-RunPatchStatus = Literal["draft", "running", "completed"]
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]

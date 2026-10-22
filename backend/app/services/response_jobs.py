@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     RESPONSE_JOB_TERMINAL_STATES,
     AuditAction,
@@ -163,7 +164,7 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
     )
     for index, run_id in enumerate(run_ids):
         run = runs[run_id]
-        if run.status == "archived":
+        if run.status == ARCHIVED_RUN_STATUS:
             _selection_conflict(f"/run_ids/{index}", "run_archived")
         if run.experiment_id != experiment_id and run.id not in references:
             _selection_conflict(f"/run_ids/{index}", "run_not_in_study")

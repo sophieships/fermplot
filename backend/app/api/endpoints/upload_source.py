@@ -6,6 +6,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.core.run_status import RunStatus
 from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import DataSource, Run, UploadedFile
 
@@ -25,7 +26,7 @@ def create_run_and_datasource(
     db_run = Run(
         workspace_id=workspace_id,
         name=run_name,
-        status="draft",
+        status=RunStatus.DRAFT,
         timezone=interpretation.timezone,
         run_metadata={"source_file": safe_name},
     )

@@ -14,13 +14,13 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.run_status import RunStatus
 from app.models.domain import ExperimentStatus
 from app.schemas.common import Closed
 from app.schemas.prepared_study import MatrixControls
 
 MeasurementQuality = Literal["good", "suspect", "bad"]
 SeriesRepresentation = Literal["acquisition-v1"]
-RunStatusFilter = Literal["draft", "running", "completed", "archived"]
 
 SELECTION_MAX_RUNS = 512
 SELECTION_MAX_METRICS = 64
@@ -166,7 +166,7 @@ class RunSearch(Closed):
         description="Case-insensitive substring matched against each run's name and "
         "description.",
     )
-    statuses: list[RunStatusFilter] | None = Field(
+    statuses: list[Literal[*RunStatus]] | None = Field(
         default=None,
         min_length=1,
         max_length=8,

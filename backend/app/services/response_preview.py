@@ -16,6 +16,7 @@ from app.core.authorization import (
 )
 from app.core.capabilities import require_capability_enabled
 from app.core.http import NO_STORE
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     Acquisition,
     ExperimentReferenceRun,
@@ -59,7 +60,7 @@ def _visible_run(db: Session, workspace_id: UUID, experiment_id: UUID, run_id: U
         select(Run.id).where(
             Run.id == run_id,
             Run.workspace_id == workspace_id,
-            Run.status != "archived",
+            Run.status != ARCHIVED_RUN_STATUS,
             or_(Run.experiment_id == experiment_id, reference),
         )
     )
