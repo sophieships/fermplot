@@ -336,3 +336,48 @@ def test_the_anchor_is_the_earliest_timed_event_of_any_case(guarded_database, co
         2026, 5, 1, 14, tzinfo=timezone.utc
     )
     assert [point["time_hours"] for point in series["points"]] == [0.0, 3.0]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("stored_type", [" Inoculation ", "\tInoculation"])
+def test_an_anchor_stored_with_padding_still_anchors_the_run(
+    guarded_database, compare_env, stored_type
+):
+    origin = BASE_TS
+    anchor_id = uuid4()
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric_id = _metric_type(db).id
+            run = _run(db, "Padded anchor", origin=origin)
+            db.add_all(
+                [
+                    RunEvent(
+                        id=anchor_id,
+                        run_id=run.id,
+                        event_type=stored_type,
+                        event_ts_utc=origin + timedelta(hours=3),
+                        time_source="manual",
+                    ),
+                    _measurement(run, metric_id, 3.0, 0.5, origin + timedelta(hours=3)),
+                    _measurement(run, metric_id, 7.0, 1.5, origin + timedelta(hours=7)),
+                ]
+            )
+            establish_scientific_read_fixture(db, run_ids=[run.id])
+            db.commit()
+            run_id = str(run.id)
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        response = _compare(client, [run_id])
+
+    assert response.status_code == 200, response.text
+    (series,) = response.json()["series"]
+    view = series["descriptor"]["view"]
+    assert view["anchor_event_id"] == str(anchor_id)
+    assert datetime.fromisoformat(view["anchor_ts_utc"]) == datetime(
+        2026, 5, 1, 15, tzinfo=timezone.utc
+    )
+    assert [point["time_hours"] for point in series["points"]] == [0.0, 4.0]

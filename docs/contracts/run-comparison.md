@@ -296,3 +296,12 @@ origin remains unchanged by either display transform.
 interactive preparation allowance (`docs/contracts/scientific-queries.md`, amendment of
 2026-10-11) and answers `429` with the admission's detail once that allowance is spent.
 Other callers take no slot.
+
+## Amendment — 2026-10-22: the event anchor matches trimmed, lower-cased event types
+
+The comparison `event_anchor` matches a run event whose `event_type`, trimmed of
+whitespace (spaces, tabs, line breaks, form feeds) and lower-cased, equals the requested
+anchor trimmed and lower-cased: the rule a `unique_event_type:v1` spec event window uses
+(`docs/contracts/scientific-specifications.md`, amendment of 2026-10-22). A run whose
+anchor-type event was stored as `" Inoculation "` was previously `missing_anchor` and is
+now anchored at that event. The earliest timed match per run remains the anchor.
