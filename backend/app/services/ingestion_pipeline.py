@@ -2,7 +2,6 @@
 
 import hashlib
 import logging
-import os
 import time
 from collections import Counter
 from collections.abc import Sequence
@@ -71,9 +70,9 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import record_normalization_unit_evidence
-from app.services.audit import _is_strict, log_event
+from app.services.audit import log_event
 from app.services.attempt_lease import AttemptProgress
-from app.services.audit_context import AuditContext
+from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.metric_resolver import MetricResolver
@@ -594,10 +593,10 @@ class IngestionPipeline:
             logger.error(
                 "Audit event for ingestion failure was lost for job %s (strict=%s)",
                 job.id,
-                os.getenv("AUDIT_STRICT", "true"),
+                is_audit_strict(),
                 exc_info=True,
             )
-            if _is_strict():
+            if is_audit_strict():
                 raise
 
     @staticmethod
