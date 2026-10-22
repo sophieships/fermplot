@@ -21,7 +21,6 @@ from app.core.http import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
     scientific_catalog_fingerprint,
-    unit_evidence_fingerprints,
     scientific_metric_definitions,
 )
 from app.core.authorization import (
@@ -61,7 +60,6 @@ from app.schemas.series import (
 )
 from app.schemas.runs import (
     MAX_SEED,
-    MAX_SUMMARY_RUNS,
     MIN_SEED,
     RunComparisonAlignment,
     RunComparisonMetric,
@@ -87,18 +85,13 @@ from app.schemas.runs import (
     RunSortField,
     RunSortOrder,
     RunSummary,
-    RunSummaryColumn,
-    RunSummaryEntry,
-    RunSummaryMetric,
-    RunSummaryMetricValue,
-    RunSummaryQuality,
-    RunSummaryResponse,
     RunUpdate,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseMutationResponse,
     ProcessPhaseUpdate,
 )
+from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
@@ -145,14 +138,7 @@ from app.services.run_discovery import (
     run_sort_criteria,
     run_summary_query,
 )
-from app.services.run_summaries import (
-    parse_summary_columns,
-    summary_mappings_to_review,
-    summary_metric_aggregates,
-    summary_metric_reference,
-    summary_quality_counts,
-    summary_sparklines,
-)
+from app.services.run_summaries import parse_summary_columns, summarize_runs
 from app.services.run_temporal_boundaries import declare_run_origin
 
 logger = logging.getLogger(__name__)
@@ -552,105 +538,7 @@ def get_run_summaries(
     if not visible:
         return RunSummaryResponse()
 
-    unit_fingerprints = unit_evidence_fingerprints(db)
-    quality = summary_quality_counts(db, actor, visible)
-    mappings = summary_mappings_to_review(db, actor, visible)
-    codes = sorted({code for code, _ in requested} | set(candidates))
-    type_ids, names = summary_metric_reference(db, codes)
-    aggregates = summary_metric_aggregates(
-        db, actor, visible, codes, type_ids.values(), unit_fingerprints
-    )
-    present_codes = {
-        code
-        for (_, code), aggregate in aggregates.items()
-        if aggregate["numeric_observation_count"] > 0
-    }
-    headline = next((code for code in candidates if code in present_codes), None)
-    headline_type_ids = [type_ids[headline]] if headline in type_ids else []
-    eligible_headline_runs = [
-        run_id
-        for run_id in visible
-        if headline and aggregates.get((str(run_id), headline), {}).get("series_count") == 1
-    ]
-    sparklines = (
-        summary_sparklines(
-            db, actor, eligible_headline_runs, headline, headline_type_ids, unit_fingerprints
-        )
-        if headline and eligible_headline_runs
-        else {}
-    )
-
-    entries: list[RunSummaryEntry] = []
-    for run_id in visible:
-        key = str(run_id)
-        counts = quality.get(key, {})
-        entries.append(
-            RunSummaryEntry(
-                run_id=key,
-                quality=RunSummaryQuality(
-                    good=counts.get("good", 0),
-                    suspect=counts.get("suspect", 0),
-                    bad=counts.get("bad", 0),
-                ),
-                mappings_to_review=mappings.get(key, 0),
-                sparkline=sparklines.get(key),
-                sparkline_series_count=aggregates.get((key, headline), {}).get("series_count", 0),
-                sparkline_unavailable_reason=aggregates.get((key, headline), {}).get(
-                    "unavailable_reason"
-                ),
-                metrics=[
-                    RunSummaryMetricValue(
-                        code=code,
-                        aggregation=aggregation,
-                        value=aggregates.get((key, code), {}).get(aggregation),
-                        unit=aggregates.get((key, code), {}).get("unit"),
-                        series_count=aggregates.get((key, code), {}).get("series_count", 0),
-                        unavailable_reason=aggregates.get((key, code), {}).get(
-                            "unavailable_reason", "no_eligible_series"
-                        ),
-                        excluded_observation_count=aggregates.get((key, code), {}).get(
-                            "excluded_observation_count", 0
-                        ),
-                    )
-                    for code, aggregation in requested
-                ],
-            )
-        )
-
-    resolved_columns: list[RunSummaryColumn] = []
-    for code, aggregation in requested:
-        units = {
-            aggregates[(str(run_id), code)]["unit"]
-            for run_id in visible
-            if (str(run_id), code) in aggregates
-        }
-        resolved_columns.append(
-            RunSummaryColumn(
-                code=code,
-                name=names.get(code, code),
-                aggregation=aggregation,
-                unit=units.pop() if len(units) == 1 else None,
-            )
-        )
-
-    headline_unit = {
-        aggregates[(str(run_id), headline)]["unit"]
-        for run_id in visible
-        if headline and (str(run_id), headline) in aggregates
-    }
-    return RunSummaryResponse(
-        sparkline_metric=(
-            RunSummaryMetric(
-                code=headline,
-                name=names.get(headline, headline),
-                unit=headline_unit.pop() if len(headline_unit) == 1 else None,
-            )
-            if headline
-            else None
-        ),
-        columns=resolved_columns,
-        runs=entries,
-    )
+    return summarize_runs(db, actor, visible, requested, candidates)
 
 
 @router.post(

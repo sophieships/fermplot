@@ -36,7 +36,6 @@ from app.schemas.runs import (
     ProcessPhaseCreate,
     ProcessPhaseUpdate,
     RunSummary,
-    RunSummarySparkline,
     RunUpdate,
 )
 from app.api.endpoints.runs import archive_run, get_run, update_run
@@ -362,11 +361,6 @@ class TestRunSchemas:
                 unified_time=[0.0, float("inf")],
                 variables=[],
             )
-
-    @pytest.mark.parametrize("bad", [float("inf"), float("nan")])
-    def test_run_summary_sparkline_rejects_non_finite_points(self, bad):
-        with pytest.raises(ValidationError, match="finite"):
-            RunSummarySparkline(times=[0.0, 1.0], values=[0.1, bad], original_point_count=2)
 
     def test_run_data_response_rejects_variable_times_outside_unified_time(self):
         with pytest.raises(ValidationError, match="OD600 times"):

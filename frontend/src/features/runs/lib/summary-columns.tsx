@@ -2,7 +2,7 @@ import { createColumnHelper, type Row } from '@tanstack/react-table';
 import { formatColumnValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
-import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
+import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/run-summaries.schema';
 import { RunQualityCell } from '../components/run-quality-cell';
 import { RunSparkline } from '../components/run-sparkline';
 import { AGGREGATION_LABEL, decimalsForColumn, type MetricColumn } from './metric-columns';
@@ -116,6 +116,14 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
               {metric.unavailable_reason === 'multiple_series'
                 ? `${metric.series_count} series`
                 : 'Withheld'}
+            </span>
+          );
+        }
+        if (metric?.tie_count && metric.tie_count > 1) {
+          const label = `${metric.tie_count} readings share the final time.`;
+          return (
+            <span className="text-xs text-muted-foreground" title={label} aria-label={label}>
+              {metric.tie_count} tied
             </span>
           );
         }

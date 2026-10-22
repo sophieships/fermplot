@@ -1,8 +1,8 @@
 import {
-  MAX_SUMMARY_COLUMNS,
   type RunSummaryAggregation,
   RunSummaryAggregationSchema,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/validation/run-summaries.schema';
+import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { numericExtent } from '@/lib/numeric-extent';
 import { readStoredJson, removeStored, writeStoredJson } from '@/lib/storage';
 
