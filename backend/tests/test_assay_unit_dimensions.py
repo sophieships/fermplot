@@ -359,3 +359,55 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
         ("od_600", "canonical_unit_missing"),
         ("od_600", "canonical_unit_missing"),
     ]
+
+
+@pytest.mark.integration
+def test_run_data_withholds_an_assay_under_its_own_unit_after_the_metric_default_changes(
+    ingest_env, client, api_client
+):
+    from app.core.authorization import require_platform_admin
+    from app.models.domain import MeasurementType, Unit
+
+    run_id = create_run("assay-unit-after-default-change")
+    headers = {"X-Api-Key": ingest_env}
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 4},
+        headers=headers,
+    )
+    assert sample.status_code == 201, sample.text
+    written = client.post(
+        f"/api/samples/{sample.json()['id']}/assay-results",
+        json={"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 2.5},
+        headers=headers,
+    )
+    assert written.status_code == 201, written.text
+
+    with SessionLocal() as db:
+        milligrams_per_liter = db.scalar(select(Unit.id).where(Unit.symbol == "mg/L"))
+    api_client(client=client, overrides={require_platform_admin: lambda: None})
+    try:
+        changed = client.put(
+            "/api/metrics/glucose",
+            json={"default_unit_id": str(milligrams_per_liter)},
+            headers=headers,
+        )
+        assert changed.status_code == 200, changed.text
+
+        response = client.get(
+            f"/api/runs/{run_id}/data",
+            params={"series_representation": "acquisition-v1"},
+            headers=headers,
+        )
+    finally:
+        with SessionLocal() as db:
+            glucose = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
+            glucose.default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
+            db.commit()
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["assay_results"] == []
+    assert [
+        (row["variable_name"], row["unit"], row["ineligibility_reason"], row["count"])
+        for row in data["assay_eligibility_exclusions"]
+    ] == [("glucose", "g/L", "unit_evidence_unreviewed", 1)]
