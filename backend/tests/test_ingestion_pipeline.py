@@ -1267,8 +1267,8 @@ class TestHandlePipelineFailure:
         assert mock_log_event.call_args.kwargs["workspace_id"] == workspace_id
 
     @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
-    @patch("app.services.ingestion_pipeline._is_strict", return_value=False)
-    def test_audit_failure_swallowed_in_non_strict(self, mock_strict, mock_log_event):
+    def test_audit_failure_swallowed_in_non_strict(self, mock_log_event, monkeypatch):
+        monkeypatch.setenv("AUDIT_STRICT", "false")
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
         pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
@@ -1276,8 +1276,8 @@ class TestHandlePipelineFailure:
         mock_log_event.assert_called_once()
 
     @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
-    @patch("app.services.ingestion_pipeline._is_strict", return_value=True)
-    def test_audit_failure_propagates_in_strict(self, mock_strict, mock_log_event):
+    def test_audit_failure_propagates_in_strict(self, mock_log_event, monkeypatch):
+        monkeypatch.setenv("AUDIT_STRICT", "true")
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
         with pytest.raises(RuntimeError, match="audit broken"):

@@ -1,12 +1,12 @@
 """Server capability gates and the current session's effective operation projection."""
 
-import os
 from typing import get_args
 
 from fastapi import HTTPException
 
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_policy import granted_operations
+from app.core.env import env_bool
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
 from app.core.screening_limits import (
     MAX_FILE_BYTES,
@@ -118,10 +118,10 @@ def configured_capabilities() -> dict[CapabilityName, bool]:
     configured = {}
     for name in get_args(CapabilityName):
         variable = f"FEATURE_{name.upper()}_ENABLED"
-        raw = os.getenv(variable, "false").lower()
-        if raw not in {"true", "false"}:
-            raise RuntimeError(f"{variable} must be true or false")
-        configured[name] = raw == "true"
+        configured[name] = env_bool(
+            variable, default=False, minimum=None, blank="parse",
+            true_values={"true"}, false_values={"false"},
+        )
     return configured
 
 

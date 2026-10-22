@@ -21,6 +21,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.core.env import env_int
 from app.models.domain import (
     ArtifactMaterialization,
     AuditAction,
@@ -609,16 +610,11 @@ def default_workspace_allowance_bytes() -> int | None:
         RuntimeError: If the variable is set to something other than a positive
             whole number of bytes.
     """
-    raw_value = os.getenv(DEFAULT_ALLOWANCE_ENV)
-    if raw_value in (None, ""):
-        return None
-    try:
-        limit = int(raw_value)
-    except ValueError:
-        raise RuntimeError(f"{DEFAULT_ALLOWANCE_ENV} must be a whole number of bytes") from None
-    if limit <= 0:
-        raise RuntimeError(f"{DEFAULT_ALLOWANCE_ENV} must be a positive number of bytes")
-    return limit
+    return env_int(
+        DEFAULT_ALLOWANCE_ENV, default=None, minimum=0, blank="default",
+        invalid="must be a whole number of bytes",
+        below_minimum="must be a positive number of bytes",
+    )
 
 
 def grant_default_workspace_budget(
