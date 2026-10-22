@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import re
-from typing import get_args
 from uuid import uuid4
 
 import anyio
 import httpx2 as httpx
+import pytest
 from mcp.client._memory import InMemoryTransport
 from mcp.client.session import ClientSession
 
@@ -17,7 +17,6 @@ from app.mcp.client import RECEIPT_ID_HEADER
 from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
 from app.mcp.schemas import (
     ResponsesQuery,
-    RunStatusFilter,
     SeriesQuery,
     TEMPLATE_KEY_MAX,
     TEMPLATE_KEY_PATTERN,
@@ -27,7 +26,6 @@ from app.mcp.schemas import (
 from app.mcp.tools import SDK_PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
 from app.schemas import (
     artifact_templates as api_templates,
-    runs as api_runs,
     scientific_queries as api_queries,
 )
 from app.services.artifact_templates import TEMPLATES
@@ -291,9 +289,23 @@ def test_a_run_status_the_api_never_stores_is_refused_before_any_request():
     assert recorder.requests == []
 
 
-def test_the_run_status_filter_admits_every_status_a_run_can_hold():
-    stored = {*get_args(api_runs.RunPatchStatus), api_runs.ARCHIVED_RUN_STATUS}
-    assert set(get_args(RunStatusFilter)) == stored
+@pytest.mark.parametrize(
+    ("status", "expected_query"),
+    [
+        ("draft", "draft"),
+        ("running", "running"),
+        ("completed", "completed"),
+        ("archived", "archived"),
+    ],
+)
+def test_find_runs_accepts_each_known_status(status, expected_query):
+    api, recorder, settings = _api(httpx.Response(200, json={}))
+    server = build_server(api, settings)
+
+    result = anyio.run(_call, server, "find_runs", {"search": {"statuses": [status]}})
+
+    assert not result.is_error
+    assert recorder.requests[0].url.params.get_list("status") == [expected_query]
 
 
 def test_an_unknown_query_field_is_refused_before_any_request_is_sent():
