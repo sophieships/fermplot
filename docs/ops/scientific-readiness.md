@@ -112,6 +112,14 @@ sources and run, refuses a page with active ingestion, advances the run's revisi
 audits it. Values, quality, reviews and mappings are not
 changed. Rows that stay stale need the reviewed apply and repair path above.
 
-The total that `seed metrics` prints leaves out archived workspaces: no principal can
-open them, so their stale rows withhold nothing anyone can read. Restoring an archived
-workspace brings its rows back into the total.
+Print the total across workspaces after a deploy, once the backend is healthy (`dcp` is
+the compose alias from `deploy-production.md`):
+
+```sh
+dcp exec -T backend python -m app.db.seeds.runner stale-count
+```
+
+It reads every normalized row (about two minutes on alpha), so container startup does
+not run it. The total leaves out archived workspaces: no principal can open them, so
+their stale rows withhold nothing anyone can read. Restoring an archived workspace
+brings its rows back into the total.

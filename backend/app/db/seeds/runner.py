@@ -33,19 +33,25 @@ def metrics(dry_run: bool) -> None:
     db = SessionLocal()
     try:
         seed_metrics(db, dry_run)
-        if not dry_run:
-            stale_count = stale_normalized_count(db)
-            if stale_count:
-                click.echo(
-                    f"{stale_count} stale normalized rows outside archived workspaces: see "
-                    'docs/ops/scientific-readiness.md "Superseded evidence restamp".'
-                )
     except Exception as e:  # noqa: BLE001 - CLI boundary: roll back, report, exit 1
         db.rollback()
         click.echo(f"Error seeding metrics: {e}", err=True)
         raise SystemExit(1)
     finally:
         db.close()
+
+
+@cli.command("stale-count")
+def stale_count() -> None:
+    """Report stale normalized rows outside archived workspaces; scans every normalized row."""
+    from app.db.database import SessionLocal
+
+    with SessionLocal() as db:
+        count = stale_normalized_count(db)
+    click.echo(
+        f"{count} stale normalized rows outside archived workspaces: see "
+        'docs/ops/scientific-readiness.md "Superseded evidence restamp".'
+    )
 
 
 @cli.command("development")
