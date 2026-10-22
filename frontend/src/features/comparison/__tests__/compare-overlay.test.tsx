@@ -38,6 +38,7 @@ function panel(code: string, name: string, unit: string): CohortPanel {
             observationOrigin: fixtureOrigin(),
             timestampUtc: null,
             hours: 0,
+            timeHours: 0,
             value: 1,
             quality: 'good',
             gapAfter: false,

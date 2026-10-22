@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { aggregateSamples } from '../lib/compare-summary';
 
 const SAMPLES = [
-  { hours: 0, value: 1, quality: 'good' as const },
-  { hours: 12, value: 9, quality: 'good' as const },
-  { hours: 24, value: null, quality: 'good' as const },
-  { hours: 36, value: 5, quality: 'good' as const },
+  { hours: 0, timeHours: 0, value: 1, quality: 'good' as const },
+  { hours: 12, timeHours: 12, value: 9, quality: 'good' as const },
+  { hours: 24, timeHours: 24, value: null, quality: 'good' as const },
+  { hours: 36, timeHours: 36, value: 5, quality: 'good' as const },
 ];
 
 describe('aggregateSamples', () => {
@@ -20,8 +20,8 @@ describe('aggregateSamples', () => {
     expect(
       aggregateSamples(
         [
-          { hours: 0, value: 4, quality: 'good' },
-          { hours: 1, value: null, quality: 'good' },
+          { hours: 0, timeHours: 0, value: 4, quality: 'good' },
+          { hours: 1, timeHours: 1, value: null, quality: 'good' },
         ],
         {
           metricCode: 'titer',

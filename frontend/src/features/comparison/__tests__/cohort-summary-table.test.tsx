@@ -19,6 +19,7 @@ function sample(
     observationOrigin: fixtureOrigin(rowIndex),
     timestampUtc: null,
     hours,
+    timeHours: hours,
     value,
     quality,
     gapAfter: false,

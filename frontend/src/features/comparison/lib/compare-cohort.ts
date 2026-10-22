@@ -25,6 +25,7 @@ export interface CohortSample {
   observationOrigin: ObservationOrigin;
   timestampUtc: string | null;
   hours: number;
+  timeHours: number;
   value: number | null;
   quality: Quality;
   gapAfter: boolean;
@@ -95,6 +96,7 @@ function seriesSamples(series: RunComparisonSeries, mode: CohortAxisMode): Cohor
       observationOrigin: point.observation_origin,
       timestampUtc: point.ts_utc ?? null,
       hours,
+      timeHours: point.time_hours,
       value: point.value,
       quality: point.quality,
       gapAfter: series.gap_after[index],

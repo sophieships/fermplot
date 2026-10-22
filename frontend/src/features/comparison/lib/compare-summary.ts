@@ -23,6 +23,8 @@ export interface CompareColumn {
 
 export interface CompareSample {
   hours: number;
+  /** The reading's own `time_hours`; clock-mode `hours` loses sub-millisecond time, so `last` uses this. */
+  timeHours: number;
   value: number | null;
   quality: Quality;
 }
@@ -35,10 +37,10 @@ function finalReading(samples: readonly CompareSample[]): { value: number | null
     if (sample.quality === 'bad' || sample.value === null || !Number.isFinite(sample.value)) {
       continue;
     }
-    if (final === null || sample.hours > final.hours) {
+    if (final === null || sample.timeHours > final.timeHours) {
       final = sample;
       count = 1;
-    } else if (sample.hours === final.hours) count += 1;
+    } else if (sample.timeHours === final.timeHours) count += 1;
   }
   return { value: count === 1 && final ? final.value : null, count };
 }
