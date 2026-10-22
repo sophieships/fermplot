@@ -1,4 +1,4 @@
-.PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline
+.PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline golden-openapi
 
 REPO_GATES_SHA := $(shell sed -n 's/^version *= *"\([0-9a-f]\{40\}\)".*/\1/p' .repo-gates.toml)
 REPO_GATES := uvx --from git+https://github.com/sophieships/repo-gates@$(REPO_GATES_SHA) repo-gates
@@ -28,3 +28,6 @@ metrics-ratchet:
 
 metrics-baseline:
 	python3 scripts/metrics_ratchet.py tighten
+
+golden-openapi:
+	GOLDEN_UPDATE=1 $(MAKE) test-unit TEST_PATHS=tests/test_openapi_snapshot.py
