@@ -1,4 +1,7 @@
-.PHONY: hooks check-hooks metrics-ratchet metrics-baseline
+.PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline
+
+REPO_GATES_SHA := $(shell sed -n 's/^version *= *"\([0-9a-f]\{40\}\)".*/\1/p' .repo-gates.toml)
+REPO_GATES := uvx --from git+https://github.com/sophieships/repo-gates@$(REPO_GATES_SHA) repo-gates
 
 hooks:
 	git config core.hooksPath .githooks
@@ -7,6 +10,18 @@ check-hooks:
 	@if [ "$$(git config --get core.hooksPath || true)" != ".githooks" ]; then \
 		echo "Warning: repo hooks are not enabled. Run 'make hooks' to enable .githooks."; \
 	fi
+
+gates:
+	@status=0; \
+	echo "== repo-gates guard"; $(REPO_GATES) guard --base $(BASE_REF) || status=1; \
+	echo "== repo-gates file-size"; $(REPO_GATES) file-size --range $(BASE_REF) HEAD || status=1; \
+	echo "== repo-gates size"; $(REPO_GATES) size --base $(BASE_REF) || status=1; \
+	exit $$status
+
+# CI runs repo-gates in detect-changes.
+ifndef GITHUB_ACTIONS
+ci-pr: gates
+endif
 
 metrics-ratchet:
 	python3 scripts/metrics_ratchet.py check

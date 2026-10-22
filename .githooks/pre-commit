@@ -1,2 +1,10 @@
 #!/bin/sh
-exec python3 scripts/check_file_size.py --staged
+CONFIG="$(git rev-parse --show-toplevel)/.repo-gates.toml"
+# A branch from before repo-gates has none; CI checks its merge with main.
+[ -f "$CONFIG" ] || exit 0
+REPO_GATES_SHA=$(sed -n 's/^version *= *"\([0-9a-f]\{40\}\)".*/\1/p' "$CONFIG")
+# Git exports GIT_DIR and GIT_INDEX_FILE to hooks. uv fetches the pinned commit with git,
+# and with GIT_DIR set it writes to this repository's config (core.bare=true) instead of
+# its cache, so uv runs without them and repo-gates then runs with them.
+REPO_GATES_PY=$(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE uvx -q --from "git+https://github.com/sophieships/repo-gates@$REPO_GATES_SHA" python -c 'import sys; print(sys.executable)') || exit 1
+exec "$REPO_GATES_PY" -m repo_gates file-size --staged

@@ -175,6 +175,7 @@ def test_an_untested_operations_script_selects_no_test_lane():
         ".editorconfig",
         ".gitleaks.toml",
         ".coderabbit.yaml",
+        ".repo-gates.toml",
         "LICENSE",
         ".env.example",
         "README.md",
