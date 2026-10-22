@@ -1,6 +1,6 @@
 import { act, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { mergeVisibleSelection, RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
@@ -9,7 +9,7 @@ import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './
 
 describe('Selection Functionality', () => {
   let mockRuns: RunView[];
-  let mockOnSelectionChange: ReturnType<typeof vi.fn>;
+  let mockOnSelectionChange: Mock<(selectedIds: Set<string>) => void>;
 
   beforeEach(() => {
     mockRuns = generateTestRuns(25); // Generate enough for pagination testing

@@ -9,7 +9,7 @@ export default defineConfig({
   test: {
     // Node is the default for `.test.ts`; a `.test.ts` file that touches the DOM opts in with
     // a `// @vitest-environment happy-dom` docblock.
-    workspace: [
+    projects: [
       {
         extends: true,
         test: {
@@ -24,7 +24,6 @@ export default defineConfig({
       },
     ],
     globals: true,
-    minWorkers: 1,
     maxWorkers,
     setupFiles: ['./src/features/runs/__tests__/setup.ts'],
   },
@@ -32,6 +31,10 @@ export default defineConfig({
   // `@tailwindcss/postcss` plugin; no test asserts on compiled CSS.
   css: {
     postcss: { plugins: [] },
+  },
+  // Next's tsconfig sets `jsx: preserve`, which Vite's transform would otherwise inherit.
+  oxc: {
+    jsx: { runtime: 'automatic' },
   },
   resolve: {
     alias: {

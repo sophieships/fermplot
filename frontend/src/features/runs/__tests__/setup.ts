@@ -11,11 +11,13 @@ global.fetch = vi.fn((input: RequestInfo | URL) => {
   );
 });
 
-global.ResizeObserver = vi.fn().mockImplementation(() => ({
-  observe: vi.fn(),
-  unobserve: vi.fn(),
-  disconnect: vi.fn(),
-}));
+global.ResizeObserver = vi.fn(
+  class {
+    observe = vi.fn();
+    unobserve = vi.fn();
+    disconnect = vi.fn();
+  }
+) as unknown as typeof ResizeObserver;
 
 // A test file may opt into `// @vitest-environment node`; this setup still loads there,
 // so everything that touches `window` is guarded.
@@ -36,11 +38,13 @@ if (hasWindow)
     })),
   });
 
-global.IntersectionObserver = vi.fn().mockImplementation(() => ({
-  observe: vi.fn(),
-  unobserve: vi.fn(),
-  disconnect: vi.fn(),
-}));
+global.IntersectionObserver = vi.fn(
+  class {
+    observe = vi.fn();
+    unobserve = vi.fn();
+    disconnect = vi.fn();
+  }
+) as unknown as typeof IntersectionObserver;
 
 global.requestAnimationFrame = vi.fn((cb) =>
   setTimeout(cb, 0)

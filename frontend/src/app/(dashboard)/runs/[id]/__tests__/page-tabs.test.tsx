@@ -193,7 +193,7 @@ describe('run detail tab addressing', () => {
     renderPage();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
-    expect(summary).toHaveTextContent('growth_rate');
+    await waitFor(() => expect(summary).toHaveTextContent('growth_rate'));
     expect(summary).toHaveTextContent('completed');
     expect(screen.getByTestId('open-analysis-tab')).toHaveAttribute(
       'href',
@@ -213,9 +213,8 @@ describe('run detail tab addressing', () => {
     });
     renderPage();
 
-    expect(await screen.findByTestId('latest-analysis-summary')).toHaveTextContent(
-      'Study response: Minimum · completed'
-    );
+    const summary = await screen.findByTestId('latest-analysis-summary');
+    await waitFor(() => expect(summary).toHaveTextContent('Study response: Minimum · completed'));
   });
 
   it('reads one analysis run for the overview line, not a page of them', async () => {
@@ -240,7 +239,8 @@ describe('run detail tab addressing', () => {
     });
     renderPage();
 
-    expect(await screen.findByTestId('latest-analysis-summary')).toHaveTextContent('1 warning');
+    const summary = await screen.findByTestId('latest-analysis-summary');
+    await waitFor(() => expect(summary).toHaveTextContent('1 warning'));
   });
 
   it('does not report a failed history read as "no analysis"', async () => {
@@ -248,7 +248,7 @@ describe('run detail tab addressing', () => {
     renderPage();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
-    expect(summary).toHaveTextContent('Could not load');
+    await waitFor(() => expect(summary).toHaveTextContent('Could not load'));
     expect(summary).not.toHaveTextContent('No analysis yet');
   });
 

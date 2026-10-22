@@ -21,15 +21,6 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-Object.defineProperty(window, 'IntersectionObserver', {
-  writable: true,
-  value: vi.fn().mockImplementation(() => ({
-    observe: vi.fn(),
-    unobserve: vi.fn(),
-    disconnect: vi.fn(),
-  })),
-});
-
 Object.defineProperty(window.URL, 'createObjectURL', {
   writable: true,
   value: vi.fn(() => 'mock-object-url'),
