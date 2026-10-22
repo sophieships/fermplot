@@ -65,7 +65,7 @@ from app.services.artifact_canonical import (
     payload_digest,
     presentation_digest,
 )
-from app.services.prepared_study import _cohort
+from app.services.cohort import _cohort
 from app.services.scientific_queries import build_prepared_study, build_series_result
 from app.services.study_summary import summarize_study, summary_exclusion
 

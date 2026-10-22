@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import JsonValue, ValidationError
-from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
+from sqlalchemy import Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,6 @@ from app.models.domain import (
     AnalysisResult,
     ConditionAssignment,
     ExperimentDesignUnit,
-    ExperimentReferenceRun,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
@@ -62,6 +61,7 @@ from app.services.response_dependencies import (
     current_response_dependencies, matching_response_jobs,
 )
 from app.services.pilot_catalogue_plans import plan_admission_refusal
+from app.services.cohort import _cohort
 
 PREPARED_BYTES = 5 * 1024**2
 HOME_LIMIT = 500
@@ -164,70 +164,6 @@ def _responses(db, workspace_id, experiment_id, selected):
         for row in definitions
     ]
     return total, responses, by_response
-
-
-def _cohort(db, workspace_id, experiment_id, selection):
-    references = db.execute(
-        select(
-            ExperimentReferenceRun.run_id,
-            ExperimentReferenceRun.label,
-            ExperimentReferenceRun.removed_at,
-        )
-        .where(
-            ExperimentReferenceRun.workspace_id == workspace_id,
-            ExperimentReferenceRun.experiment_id == experiment_id,
-            ExperimentReferenceRun.run_id.in_(selection.reference_run_ids),
-        )
-        .distinct(ExperimentReferenceRun.run_id)
-        .order_by(
-            ExperimentReferenceRun.run_id,
-            ExperimentReferenceRun.added_at.desc(),
-            ExperimentReferenceRun.id.desc(),
-        )
-    ).all()
-    if {row.run_id for row in references} != set(selection.reference_run_ids):
-        raise workspace_not_found()
-    reference_ids = [row.run_id for row in references]
-    unit = ExperimentDesignUnit
-    query = (
-        select(
-            Run.id,
-            Run.name,
-            Run.data_revision,
-            (Run.status == "archived").label("archived"),
-            case(
-                (Run.experiment_id == experiment_id, literal("home")), else_=literal("reference")
-            ).label("membership"),
-            unit.id.label("unit_id"),
-            unit.label,
-            unit.position,
-            unit.sample_role,
-            unit.design_role,
-            unit.block_label,
-            unit.replicate_group,
-            unit.replicate_kind,
-            unit.placement,
-        )
-        .outerjoin(
-            unit,
-            and_(
-                unit.workspace_id == workspace_id,
-                unit.experiment_id == experiment_id,
-                unit.current_run_id == Run.id,
-                unit.retired_at.is_(None),
-            ),
-        )
-        .where(
-            Run.workspace_id == workspace_id,
-            or_(Run.experiment_id == experiment_id, Run.id.in_(reference_ids)),
-        )
-    )
-    if selection.run_ids is not None:
-        query = query.where(Run.id.in_(selection.run_ids))
-        count = db.scalar(select(func.count()).select_from(query.subquery()))
-        if count != len(selection.run_ids):
-            raise workspace_not_found()
-    return query, {row.run_id: row for row in references}
 
 
 def _totals(db, query, workspace_id, experiment_id, response_total):
