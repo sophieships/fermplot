@@ -60,6 +60,7 @@ LANES: dict[str, Lane] = {
         Lane("ci-docs", deps=("backend-env",), cpu=2, expected=20),
         Lane("ci-frontend-static", deps=("frontend-env",), cpu=2, expected=12),
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),
+        Lane("lint-imports", deps=("backend-env", "frontend-env"), cpu=1, expected=10),
         # Hard dependency: the Makefile drops Next's own lint/type pass from the build only
         # under CI_STATIC_CHECKED=1, which start() sets for this lane.
         Lane(
