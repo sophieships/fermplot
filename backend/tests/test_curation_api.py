@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -17,6 +17,7 @@ from app.services.curation_errors import (
     CurationNotFoundError,
     CurationValidationError,
     RemapMetricError,
+    SynchronousRemapError,
 )
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
@@ -223,6 +224,15 @@ def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch
         {
             "code": "reverse_action_reprocess_failed", "message": "reprocess failed",
             "curation_action_id": "00000000-0000-0000-0000-00000000000a", "status": "failed",
+        },
+    ),
+    (
+        SynchronousRemapError(UUID("00000000-0000-0000-0000-00000000000b")),
+        500,
+        {
+            "code": "remap_metric_reprocess_failed",
+            "message": "The remap failed and no changes were applied.",
+            "job_id": "00000000-0000-0000-0000-00000000000b", "status": "dead_letter",
         },
     ),
 ])

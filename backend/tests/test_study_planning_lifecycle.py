@@ -116,6 +116,7 @@ def test_lifecycle_requires_measurement_acknowledgment_and_rolls_back_fence_fail
     monkeypatch.setattr(completion_responses, "fence_catalog_epoch", changed)
     conflict = _transition(client, experiment_id, body)
     assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "scientific_catalogue_changed"
+    assert conflict.headers["Retry-After"] == "1"
     assert _counts(engine) == before
     assert client.get(f"/api/experiments/{experiment_id}").json()["status"] == "active"
     assert client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()["total"] == 0
