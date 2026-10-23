@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
     Experiment,
     ExperimentDesignUnit,
@@ -279,10 +280,15 @@ def _check_capacity(db, workspace_id, parents, changes, new_units):
             int(destination.experiment_id == parent.id) - int(run.experiment_id == parent.id)
             for run, _, destination, _ in changes
         )
-        if (added and unit_counts.get(parent.id, 0) + added > 500) or (
-            net > 0 and home_counts.get(parent.id, 0) + net > 500
+        units, homes = PLANNING_LIMITS["planned_units"], PLANNING_LIMITS["home_runs"]
+        for over, limit in (
+            (added and unit_counts.get(parent.id, 0) + added > units, units),
+            (net > 0 and home_counts.get(parent.id, 0) + net > homes, homes),
         ):
-            raise HTTPException(409, detail={"code": "experiment_capacity_exceeded", "limit": 500})
+            if over:
+                raise HTTPException(
+                    409, detail={"code": "experiment_capacity_exceeded", "limit": limit}
+                )
     placements = [
         (unit.experiment_id, unit.placement) for unit in new_units if unit.placement is not None
     ]

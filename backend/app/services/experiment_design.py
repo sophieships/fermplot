@@ -10,6 +10,7 @@ from sqlalchemy import func, null, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
     ConditionAssignment,
     Experiment,
@@ -317,7 +318,9 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
                 continue
             before[str(row.id)] = old
         changes.append((row, content))
-    _capacity(db, ExperimentDesignUnit, experiment, added, retired, 500)
+    _capacity(
+        db, ExperimentDesignUnit, experiment, added, retired, PLANNING_LIMITS["planned_units"]
+    )
     placements = [
         content["placement"]
         for _, content in changes

@@ -11,6 +11,7 @@ from app.core.authorization import active_workspace
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.core.quality import DEFAULT_QUALITY_FILTER, normalize_quality_filter
+from app.core.study_limits import PLANNING_LIMITS
 from app.db.database import (
     SCIENTIFIC_LOCK_TIMEOUT_MS,
     SCIENTIFIC_READ_TIMEOUT_MS,
@@ -23,7 +24,6 @@ from app.schemas.scientific_queries import (
     ELIGIBLE_OBSERVATION_CEILING,
     PAGE_MAX,
     PAYLOAD_BYTES,
-    PREPARED_HOME_RUN_LIMIT,
     PREPARED_REFERENCE_RUN_LIMIT,
     PREPARED_RESPONSE_LIMIT,
     SERIES_DISCOVERED_LIMIT,
@@ -110,7 +110,7 @@ def prepared_limits() -> QueryLimits:
     """Report the ceilings one response or table query is admitted under."""
     return QueryLimits(
         **_timeouts(),
-        runs=PREPARED_HOME_RUN_LIMIT,
+        runs=PLANNING_LIMITS["home_runs"],
         reference_runs=PREPARED_REFERENCE_RUN_LIMIT,
         responses=PREPARED_RESPONSE_LIMIT,
         page_limit=PAGE_MAX,
@@ -156,12 +156,12 @@ def _shape_refusals(query) -> list[QueryRefusal]:
         return refusals
 
     refusals = []
-    if query.run_ids is not None and len(query.run_ids) > PREPARED_HOME_RUN_LIMIT:
+    if query.run_ids is not None and len(query.run_ids) > PLANNING_LIMITS["home_runs"]:
         refusals.append(
             QueryRefusal(
                 limit="prepared_home_runs",
                 requested=len(query.run_ids),
-                allowed=PREPARED_HOME_RUN_LIMIT,
+                allowed=PLANNING_LIMITS["home_runs"],
             )
         )
     if len(query.reference_run_ids) > PREPARED_REFERENCE_RUN_LIMIT:
@@ -361,12 +361,12 @@ def _read_prepared(db: Session, actor: Principal, query: PreparedQuery) -> Prepa
 def _cohort_refusals(prepared: PreparedStudy) -> list[QueryRefusal]:
     """Refuse a complete selected cohort larger than the interactive ceilings."""
     refusals = []
-    if prepared.totals.home_runs > PREPARED_HOME_RUN_LIMIT:
+    if prepared.totals.home_runs > PLANNING_LIMITS["home_runs"]:
         refusals.append(
             QueryRefusal(
                 limit="prepared_home_runs",
                 requested=prepared.totals.home_runs,
-                allowed=PREPARED_HOME_RUN_LIMIT,
+                allowed=PLANNING_LIMITS["home_runs"],
             )
         )
     if prepared.totals.references > PREPARED_REFERENCE_RUN_LIMIT:

@@ -15,6 +15,7 @@ from app.core.authorization import (
 from app.core.capabilities import require_capability_enabled
 from app.core.commands import versioned_etag
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
     DataSource,
     UploadedFile,
@@ -147,8 +148,9 @@ def lock_destination(
         )
         .scalar()
     )
-    if count >= 500:
-        raise HTTPException(409, detail={"code": "experiment_capacity_exceeded", "limit": 500})
+    limit = PLANNING_LIMITS["home_runs"]
+    if count >= limit:
+        raise HTTPException(409, detail={"code": "experiment_capacity_exceeded", "limit": limit})
     return experiment
 
 

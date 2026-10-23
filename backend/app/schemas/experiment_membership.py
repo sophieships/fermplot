@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.experiment_design import DesignRoleInput, ReplicateKindInput, SampleRoleInput
 from app.schemas.experiments import LongText, Program
 
@@ -43,7 +44,9 @@ class ExecutionBindingBatch(BaseModel):
     """Atomic execution assignments for at most 500 planned units."""
 
     model_config = ConfigDict(extra="forbid")
-    bindings: list[ExecutionBinding] = Field(min_length=1, max_length=500)
+    bindings: list[ExecutionBinding] = Field(
+        min_length=1, max_length=PLANNING_LIMITS["planned_units"]
+    )
 
 
 class ExecutionUnassign(BaseModel):

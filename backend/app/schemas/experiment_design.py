@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
+from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.experiments import LongText, Program
 
 FactorKindInput = Literal["numeric", "categorical"]
@@ -100,7 +101,9 @@ class UnitBatch(BaseModel):
     """Atomic batch of at most 500 planned-unit upserts and retirements."""
 
     model_config = ConfigDict(extra="forbid")
-    units: list[UnitUpsert | RetireDesignItem] = Field(min_length=1, max_length=500)
+    units: list[UnitUpsert | RetireDesignItem] = Field(
+        min_length=1, max_length=PLANNING_LIMITS["planned_units"]
+    )
 
 
 class ConditionValue(BaseModel):
@@ -184,10 +187,11 @@ class ConditionBatch(BaseModel):
     @model_validator(mode="after")
     def validate_matrix_extent(self) -> "ConditionBatch":
         """Limit one batch to 500 units and 20 distinct factors."""
-        if len({item.unit_id for item in self.assignments}) > 500:
-            raise ValueError("At most 500 units can be edited together")
-        if len({item.factor_id for item in self.assignments}) > 20:
-            raise ValueError("At most 20 factors can be edited together")
+        units, factors = PLANNING_LIMITS["planned_units"], PLANNING_LIMITS["factors"]
+        if len({item.unit_id for item in self.assignments}) > units:
+            raise ValueError(f"At most {units} units can be edited together")
+        if len({item.factor_id for item in self.assignments}) > factors:
+            raise ValueError(f"At most {factors} factors can be edited together")
         return self
 
 

@@ -7,6 +7,7 @@ from sqlalchemy import func, or_, select, null
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
     ConditionAssignment,
     Experiment,
@@ -80,7 +81,8 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
     if selected is not None:
         unit_query = unit_query.filter(ExperimentDesignUnit.id.in_(selected))
     units = _bounded_rows(
-        unit_query.order_by(ExperimentDesignUnit.position, ExperimentDesignUnit.id), 500
+        unit_query.order_by(ExperimentDesignUnit.position, ExperimentDesignUnit.id),
+        PLANNING_LIMITS["planned_units"],
     )
     if selected is not None and len(units) != len(selected):
         raise HTTPException(409, detail={"code": "unit_retired"})
