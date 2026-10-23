@@ -78,7 +78,7 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["D", "E", "W", "F", "BLE", "S110", "S112", "TRY203"]
+select = ["D", "E", "W", "F", "BLE", "S110", "S112", "TRY203", "TID251"]
 ignore = [
     "D104",  # Missing docstring in public package (__init__.py files)
     "D107",  # Missing docstring in __init__ method
@@ -86,10 +86,63 @@ ignore = [
     "D213",  # Multi-line summary second line (conflicts with D212)
 ]
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"hashlib".msg = "Hash through app.core.digests"
+"json.dumps".msg = "Encode canonical JSON through app.core.digests"
+
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D", "E501"]
+"tests/**" = ["D", "E501", "TID251"]
 # Merged revisions are never edited, so their existing long lines cannot be wrapped.
-"alembic/**" = ["D", "E501"]
+"alembic/**" = ["D", "E501", "TID251"]
+"app/api/endpoints/experiment_export.py" = ["TID251"]
+"app/api/endpoints/experiment_lifecycle.py" = ["TID251"]
+"app/api/endpoints/experiment_responses.py" = ["TID251"]
+"app/core/csv_processor.py" = ["TID251"]
+"app/core/digests.py" = ["TID251"]
+"app/core/performance.py" = ["TID251"]
+"app/db/adapt_demo_studies.py" = ["TID251"]
+"app/db/adopt_canonical_units.py" = ["TID251"]
+"app/db/operator_database.py" = ["TID251"]
+"app/db/pilot_catalogue.py" = ["TID251"]
+"app/db/rate_activation.py" = ["TID251"]
+"app/db/retained_backup.py" = ["TID251"]
+"app/db/retained_client.py" = ["TID251"]
+"app/db/retained_linux.py" = ["TID251"]
+"app/db/retained_reconcile.py" = ["TID251"]
+"app/db/retained_restore.py" = ["TID251"]
+"app/db/retained_storage.py" = ["TID251"]
+"app/db/scientific_readiness.py" = ["TID251"]
+"app/db/seed_demo_corpus.py" = ["TID251"]
+"app/db/test_database.py" = ["TID251"]
+"app/mcp/client.py" = ["TID251"]
+"app/mcp/guide.py" = ["TID251"]
+"app/mcp/tools.py" = ["TID251"]
+"app/services/audit.py" = ["TID251"]
+"app/services/csv_safety.py" = ["TID251"]
+"app/services/experiment_context.py" = ["TID251"]
+"app/services/experiment_design.py" = ["TID251"]
+"app/services/experiment_export.py" = ["TID251"]
+"app/services/experiments.py" = ["TID251"]
+"app/services/pilot_catalogue_plans.py" = ["TID251"]
+"app/services/prepared_study.py" = ["TID251"]
+"app/services/response_history.py" = ["TID251"]
+"app/services/response_input_discovery.py" = ["TID251"]
+"app/services/response_preview.py" = ["TID251"]
+"app/services/retained_backup.py" = ["TID251"]
+"app/services/retained_execution.py" = ["TID251"]
+"app/services/run_export.py" = ["TID251"]
+"app/services/screening_csv.py" = ["TID251"]
+"app/workers/artifact_child.py" = ["TID251"]
+"app/workers/response_child.py" = ["TID251"]
+"app/workers/response_supervisor.py" = ["TID251"]
+"scripts/performance/audit_contention.py" = ["TID251"]
+"scripts/performance/database_delta.py" = ["TID251"]
+"scripts/retained_restore_rehearsal.py" = ["TID251"]
+"scripts/synth_data/select_demo_corpus.py" = ["TID251"]
+"scripts/synth_data/simulator.py" = ["TID251"]
+"scripts/synth_data/studies/sidecar.py" = ["TID251"]
+"scripts/synth_data/truth_writer.py" = ["TID251"]
+"scripts/synth_data/visual_qa.py" = ["TID251"]
