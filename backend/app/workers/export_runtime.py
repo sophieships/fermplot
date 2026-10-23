@@ -18,9 +18,6 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 
 from app.workers.export_control import (
-    DEFAULT_HEARTBEAT_SECONDS,
-    DEFAULT_LEASE_SECONDS,
-    WALL_DEADLINE_SECONDS,
     heartbeat_worker,
     register_worker,
     retire_worker,
@@ -81,9 +78,6 @@ def build_supervisor() -> tuple[ExportSupervisor, dict, float, object]:
             str(render_root / "render.js"),
         ],
         temp_root=temp_root,
-        lease_seconds=DEFAULT_LEASE_SECONDS,
-        heartbeat_seconds=DEFAULT_HEARTBEAT_SECONDS,
-        wall_deadline_seconds=WALL_DEADLINE_SECONDS,
         data_limit_bytes=DATA_LIMIT_BYTES,
         build_digests=build_digests(build),
     )

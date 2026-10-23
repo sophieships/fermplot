@@ -23,6 +23,7 @@ from sqlalchemy import Connection, Engine, func, select
 from sqlalchemy.orm import Session
 from pydantic import TypeAdapter
 
+from app.core.attempt_policies import FAMILY_POLICIES, decide
 from app.core.clock import utc_now
 from app.core.authorization import (
     assert_command_credential_current,
@@ -68,11 +69,7 @@ from app.workers.response_control import (
     stop_registered_backend,
 )
 
-MAX_ATTEMPTS = 3
-DEFAULT_LEASE_SECONDS = 120
-DEFAULT_HEARTBEAT_SECONDS = 20
-SQL_DEADLINE_SECONDS = 300
-WALL_DEADLINE_SECONDS = 600
+_POLICY = FAMILY_POLICIES["artifact"]
 PUBLICATION_BUDGET_MS = 60_000
 PUBLISHED = "published"
 BACKEND_APPLICATION_PREFIX = "fermplot-artifact-science"
@@ -110,9 +107,9 @@ def claim_next_request(
     host: HostIdentity,
     supervisor_pid: int,
     supervisor_start_ticks: int,
-    lease_seconds: int = DEFAULT_LEASE_SECONDS,
-    sql_deadline_seconds: int = SQL_DEADLINE_SECONDS,
-    wall_deadline_seconds: int = WALL_DEADLINE_SECONDS,
+    lease_seconds: int = _POLICY.lease_seconds,
+    sql_deadline_seconds: int = _POLICY.sql_deadline_seconds,
+    wall_deadline_seconds: int = _POLICY.wall_deadline_seconds,
 ) -> ArtifactClaim | None:
     """Claim the oldest queued request whose principal still has a shared slot, and commit it.
 
@@ -200,7 +197,7 @@ def _admit_next_request(
                 ArtifactMaterializationRequest.workspace_id == workspace_id,
                 ArtifactMaterializationRequest.state == "queued",
                 ArtifactMaterializationRequest.cancel_requested_at.is_(None),
-                ArtifactMaterializationRequest.attempt_count < MAX_ATTEMPTS,
+                ArtifactMaterializationRequest.attempt_count < _POLICY.max_attempts,
                 ArtifactMaterializationRequest.principal_id.not_in(refused),
             )
             .order_by(
@@ -246,7 +243,7 @@ def record_child_identity(
 
 
 def heartbeat_attempt(
-    db: Session, claim: ArtifactClaim, *, lease_seconds: int = DEFAULT_LEASE_SECONDS
+    db: Session, claim: ArtifactClaim, *, lease_seconds: int = _POLICY.lease_seconds
 ) -> bool:
     """Renew an unexpired lease from database wall time; false means it is gone or lapsed."""
     bound_control_session(db)
@@ -581,7 +578,7 @@ def finalize_attempt(
     if request.cancel_requested_at is not None:
         request.state = "cancelled"
         request.finished_at = moment
-    elif code in TRANSIENT_FAILURES and request.attempt_count < MAX_ATTEMPTS:
+    elif decide(_POLICY, request.attempt_count, retryable=code in TRANSIENT_FAILURES) is not None:
         if not released:
             return request.state
         request.state = "queued"

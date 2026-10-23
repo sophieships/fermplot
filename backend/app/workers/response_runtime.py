@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.env import env_float, env_int
 from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
@@ -28,13 +29,7 @@ from app.workers.preview_supervisor import (
     PreviewSupervisor,
 )
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
-from app.workers.response_control import (
-    DEFAULT_HEARTBEAT_SECONDS,
-    DEFAULT_LEASE_SECONDS,
-    SQL_DEADLINE_SECONDS,
-    WALL_DEADLINE_SECONDS,
-    control_engine,
-)
+from app.workers.response_control import control_engine
 from app.workers.response_supervisor import ResponseSupervisor, response_consumer
 from app.workers.response_watchdog import ResponseWatchdog, run_until_stopped
 
@@ -80,6 +75,7 @@ def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
     """Construct the supervisor from the environment; returns it with poll seconds and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-response-supervisor")
+    policy = FAMILY_POLICIES["response"]
     consumer = response_consumer(
         _storage_root(),
         env_int("RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0,
@@ -90,19 +86,19 @@ def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
         host=_host(),
         consumer=consumer,
         lease_seconds=env_int(
-            "RESPONSE_ATTEMPT_LEASE_SECONDS", default=DEFAULT_LEASE_SECONDS, minimum=0,
+            "RESPONSE_ATTEMPT_LEASE_SECONDS", default=policy.lease_seconds, minimum=0,
             blank="default", invalid="must be a n integer",
         ),
         heartbeat_seconds=env_float(
-            "RESPONSE_HEARTBEAT_SECONDS", default=DEFAULT_HEARTBEAT_SECONDS, minimum=0,
+            "RESPONSE_HEARTBEAT_SECONDS", default=policy.heartbeat_seconds, minimum=0,
             blank="default", invalid="must be a  number",
         ),
         sql_deadline_seconds=env_int(
-            "RESPONSE_SQL_DEADLINE_SECONDS", default=SQL_DEADLINE_SECONDS, minimum=0,
+            "RESPONSE_SQL_DEADLINE_SECONDS", default=policy.sql_deadline_seconds, minimum=0,
             blank="default", invalid="must be a n integer",
         ),
         wall_deadline_seconds=env_int(
-            "RESPONSE_WALL_DEADLINE_SECONDS", default=WALL_DEADLINE_SECONDS, minimum=0,
+            "RESPONSE_WALL_DEADLINE_SECONDS", default=policy.wall_deadline_seconds, minimum=0,
             blank="default", invalid="must be a n integer",
         ),
         address_space_bytes=env_int(
@@ -141,10 +137,15 @@ def build_artifact_supervisor() -> tuple[ResponseSupervisor, float, object]:
     """Construct the artifact consumer from the environment; returns it, poll seconds and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-artifact-supervisor")
+    policy = FAMILY_POLICIES["artifact"]
     supervisor = ResponseSupervisor(
         engine,
         host=_host(),
         consumer=ARTIFACT_CONSUMER,
+        lease_seconds=policy.lease_seconds,
+        heartbeat_seconds=policy.heartbeat_seconds,
+        sql_deadline_seconds=policy.sql_deadline_seconds,
+        wall_deadline_seconds=policy.wall_deadline_seconds,
         address_space_bytes=env_int(
             "ARTIFACT_ADDRESS_SPACE_BYTES", default=ARTIFACT_CONSUMER.address_space_bytes,
             minimum=0, blank="default", invalid="must be a n integer",

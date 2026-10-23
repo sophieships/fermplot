@@ -26,17 +26,14 @@ from sqlalchemy import Engine, select as sql_select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
 from app.models.domain import ResponseJobAttempt
 from app.workers.attempt_updates import bound_control_session
 from app.workers.child_process import FramedReader, ensure_child_exit
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
 from app.workers.response_control import (
-    DEFAULT_HEARTBEAT_SECONDS,
-    DEFAULT_LEASE_SECONDS,
     PUBLISHED,
-    SQL_DEADLINE_SECONDS,
-    WALL_DEADLINE_SECONDS,
     ClaimedAttempt,
     claim_next_attempt,
     finalize_attempt,
@@ -97,12 +94,12 @@ class ResponseSupervisor:
         *,
         host: HostIdentity,
         consumer: Consumer,
-        lease_seconds: int = DEFAULT_LEASE_SECONDS,
-        heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
+        lease_seconds: int = FAMILY_POLICIES["response"].lease_seconds,
+        heartbeat_seconds: float = FAMILY_POLICIES["response"].heartbeat_seconds,
         python: str = sys.executable,
         child_module: str | None = None,
-        sql_deadline_seconds: int = SQL_DEADLINE_SECONDS,
-        wall_deadline_seconds: int = WALL_DEADLINE_SECONDS,
+        sql_deadline_seconds: int = FAMILY_POLICIES["response"].sql_deadline_seconds,
+        wall_deadline_seconds: int = FAMILY_POLICIES["response"].wall_deadline_seconds,
         address_space_bytes: int | None = None,
         now: Callable[[], datetime] = utc_now,
     ) -> None:
