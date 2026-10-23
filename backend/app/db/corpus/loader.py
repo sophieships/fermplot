@@ -18,7 +18,13 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
+from app.core.digests import (
+    ASCII_COMPACT,
+    ASCII_SPACED,
+    canonical_bytes,
+    canonical_digest,
+    sha256_hex,
+)
 from app.core.csv_processor import CSVProcessor
 from app.db.bulk import insert_models_in_batches
 from app.db.corpus.entry_run import build_corpus_run
@@ -614,12 +620,12 @@ class _SourceWrite:
 
 def _source_identity(data_source_id, workspace_id) -> bytes:
     return (
-        json.dumps(
+        canonical_bytes(
             {"data_source_id": str(data_source_id), "workspace_id": str(workspace_id)},
-            sort_keys=True,
+            ASCII_SPACED,
         )
-        + "\n"
-    ).encode()
+        + b"\n"
+    )
 
 
 def _planned_source_write(
