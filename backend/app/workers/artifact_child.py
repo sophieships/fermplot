@@ -29,6 +29,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.db.database import ScientificReadUnavailable, scientific_read_session
+from app.kernel.refusals import NotVisible
 from app.services.artifact_kinds import prepare_artifact
 from app.services.command_receipts import is_bounded_wait_error
 from app.services.experiment_refusals import ExperimentRefused
@@ -93,6 +94,8 @@ def run_attempt(claim: ArtifactClaim, *, database_url: str, stop: threading.Even
         return _failure("scientific_query_refused")
     except ExperimentRefused as refused:
         return _failure(refused.code)
+    except NotVisible:
+        return _failure("not_found")
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {}
         return _failure(str(detail.get("code", "preparation_refused")))

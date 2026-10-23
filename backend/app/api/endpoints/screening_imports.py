@@ -22,7 +22,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import planning_command_errors, run_scoped_command
+from app.api.command_routes import run_scoped_command
 from app.api.endpoints.upload import ALLOWED_MIME_TYPES
 from app.core.screening_limits import MAX_FILE_BYTES
 from app.core.authorization import (
@@ -389,7 +389,6 @@ def post_commit(
         check_visibility=lambda: visible_batch(db, workspace_id, batch_id),
         minimum_role="technician",
         capability="screening",
-        errors=planning_command_errors,
     )
     committed = visible_batch(db, workspace_id, batch_id)
     apply_receipt_headers(response, outcome.receipt, replayed=False, etag=batch_etag(committed))

@@ -254,6 +254,8 @@ def test_a_source_edit_between_preparation_and_publication_is_refused(series_stu
     )
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "inputs_changed"
+    assert refused.headers["Retry-After"] == "1"
+    assert refused.headers["Cache-Control"] == "private, no-store"
     monkeypatch.undo()
     with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).filter_by(artifact_id=artifact_id).count() == 1

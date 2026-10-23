@@ -12,8 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import (
     batch_validation_route,
     command_receipt,
-    experiment_read_errors,
-    planning_command_errors,
+    private_refusals,
     run_scoped_command,
 )
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
@@ -294,7 +293,6 @@ def post_recompute(
         ),
         minimum_role="scientist",
         capability="responses",
-        errors=planning_command_errors,
     )
     return _job_receipt(response, outcome)
 
@@ -330,7 +328,7 @@ def post_refresh(
         check_visibility=lambda: check_recompute_visibility(
             db, active_workspace(actor).id, experiment_id, values,
         ),
-        minimum_role="scientist", capability="responses", errors=planning_command_errors,
+        minimum_role="scientist", capability="responses",
     )
     return _job_receipt(response, outcome)
 
@@ -454,7 +452,6 @@ def post_cancel(
         check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
         minimum_role="scientist",
         capability=None,
-        errors=planning_command_errors,
     )
     return _job_receipt(response, outcome)
 
@@ -506,7 +503,7 @@ def get_experiment_matrix(
             detail={"code": "invalid_matrix_selection"},
             headers=NO_STORE,
         ) from exc
-    with experiment_read_errors():
+    with private_refusals():
         return read_study_matrix(db, active_workspace(actor).id, experiment_id, selection)
 
 
@@ -547,7 +544,7 @@ def get_experiment_summary(
             422, detail={"code": "invalid_summary_selection"},
             headers=NO_STORE,
         ) from exc
-    with experiment_read_errors():
+    with private_refusals():
         return read_study_summary(db, active_workspace(actor).id, experiment_id, selection, options)
 
 

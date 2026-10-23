@@ -39,6 +39,7 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.api.endpoints.runs import archive_run, get_run, update_run
+from app.services.run_bounds import InvalidRunFilter
 from app.services.run_data_revisions import RunDataRevision
 from app.services.run_data_revisions import parse_data_revision_wire
 from app.services.retained_measurements import (
@@ -939,7 +940,7 @@ class TestRunEndpointsWithMocks:
 
     def test_list_runs_rejects_unassigned_with_experiment(self):
         from app.api.run_discovery import run_discovery_filters
-        with pytest.raises(HTTPException, match="unassigned cannot be combined"):
+        with pytest.raises(InvalidRunFilter, match="unassigned cannot be combined"):
             run_discovery_filters(unassigned=True, experiment_id=uuid4())
 
     @pytest.mark.parametrize(

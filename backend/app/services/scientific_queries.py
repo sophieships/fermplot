@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.core.quality import DEFAULT_QUALITY_FILTER, normalize_quality_filter
 from app.db.database import (
@@ -69,28 +70,19 @@ from app.services.series_queries import (
 )
 
 
-class QueryRefused(Exception):
+class QueryRefused(Refusal):
     """One typed query exceeded a ceiling; the whole operation is refused."""
 
-    def __init__(self, refusals: list[QueryRefusal], *, status: int) -> None:
-        super().__init__("scientific_query_refused")
-        self.refusals = refusals
-        self.status = status
-
-    def as_http(self) -> HTTPException:
-        """Render the refusal as its structured whole-operation error."""
-        return HTTPException(
-            self.status,
-            detail={
-                "code": "scientific_query_refused",
-                "refusals": [item.model_dump(mode="json") for item in self.refusals],
-            },
+    def __init__(
+        self, refusals: list[QueryRefusal], *, kind: RefusalKind = RefusalKind.INVALID
+    ) -> None:
+        super().__init__(
+            kind,
+            "scientific_query_refused",
             headers=NO_STORE,
+            refusals=[item.model_dump(mode="json") for item in refusals],
         )
-
-
-def _not_found() -> HTTPException:
-    return HTTPException(404, detail={"code": "not_found"}, headers=NO_STORE)
+        self.refusals = refusals
 
 
 def _timeouts() -> dict:
@@ -350,7 +342,7 @@ def _assert_visible_experiment(db: Session, actor: Principal, experiment_id: UUI
         visible_experiment(db, active_workspace(actor).id, experiment_id)
     except HTTPException as exc:
         if exc.status_code == 404:
-            raise _not_found() from exc
+            raise NotVisible() from exc
         raise
 
 
@@ -361,7 +353,7 @@ def _read_prepared(db: Session, actor: Principal, query: PreparedQuery) -> Prepa
         )
     except HTTPException as exc:
         if exc.status_code == 404:
-            raise _not_found() from exc
+            raise NotVisible() from exc
         exc.headers = {**(exc.headers or {}), **NO_STORE}
         raise
 
@@ -421,18 +413,13 @@ def estimate_query(db: Session, actor: Principal, query) -> QueryEstimateRespons
     return estimate_prepared(db, actor, query)
 
 
-def _refuse(refusals: list[QueryRefusal], *, status: int = 422) -> None:
-    if refusals:
-        raise QueryRefused(refusals, status=status)
-
-
 def _bounded_json_response(payload) -> Response:
     """Serialize the result once, refuse above the byte ceiling, and send those bytes."""
     body = payload.model_dump_json().encode()
     if len(body) > PAYLOAD_BYTES:
         raise QueryRefused(
             [QueryRefusal(limit="payload_bytes", requested=len(body), allowed=PAYLOAD_BYTES)],
-            status=413,
+            kind=RefusalKind.TOO_LARGE,
         )
     return Response(content=body, media_type="application/json")
 
@@ -467,11 +454,12 @@ def build_series_result(
 ) -> SeriesQueryResult:
     """Extract a bounded series payload, or refuse the whole selection before extraction."""
     admission = admit_series(db, actor, query)
-    _refuse(list(admission.refusals))
+    if admission.refusals:
+        raise QueryRefused(list(admission.refusals))
     selection = admission.selection
     prepared = prepare_series(db, actor, admission.scope, selection)
     if prepared.retained_point_count > SERIES_RETAINED_POINT_LIMIT:
-        _refuse(
+        raise QueryRefused(
             [
                 QueryRefusal(
                     limit="series_retained_points",
@@ -564,9 +552,11 @@ def run_responses_query(db: Session, actor: Principal, query: ResponsesQuery) ->
     """Read retained scalar cells only; a miss reports its state and its recompute command."""
     refusals = _shape_refusals(query)
     _assert_visible_experiment(db, actor, query.experiment_id)
-    _refuse(refusals)
+    if refusals:
+        raise QueryRefused(refusals)
     prepared = _read_prepared(db, actor, query)
-    _refuse(_cohort_refusals(prepared))
+    if cohort_refusals := _cohort_refusals(prepared):
+        raise QueryRefused(cohort_refusals)
     result = ResponsesQueryResult(
         kind="responses",
         query=query,
@@ -604,9 +594,11 @@ def build_prepared_study(db: Session, actor: Principal, query: PreparedQuery) ->
     """Read one bounded prepared cohort, resolving visibility before any refusal."""
     refusals = _shape_refusals(query)
     _assert_visible_experiment(db, actor, query.experiment_id)
-    _refuse(refusals)
+    if refusals:
+        raise QueryRefused(refusals)
     prepared = _read_prepared(db, actor, query)
-    _refuse(_cohort_refusals(prepared))
+    if cohort_refusals := _cohort_refusals(prepared):
+        raise QueryRefused(cohort_refusals)
     return prepared
 
 
@@ -614,9 +606,11 @@ def run_table_query(db: Session, actor: Principal, query: TableQuery) -> Respons
     """Read one approved matrix page with its planned context columns."""
     refusals = _shape_refusals(query)
     _assert_visible_experiment(db, actor, query.experiment_id)
-    _refuse(refusals)
+    if refusals:
+        raise QueryRefused(refusals)
     prepared = _read_prepared(db, actor, query)
-    _refuse(_cohort_refusals(prepared))
+    if cohort_refusals := _cohort_refusals(prepared):
+        raise QueryRefused(cohort_refusals)
     result = TableQueryResult(
         kind="table",
         query=query,

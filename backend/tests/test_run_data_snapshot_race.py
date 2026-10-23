@@ -83,14 +83,14 @@ def test_scientific_dependency_refuses_expired_preparation_before_response(
         with engine.connect() as connection:
             pid = connection.execute(text("SELECT pg_backend_pid()")).scalar_one()
         with observer_engine.connect() as observer:
-            with pytest.raises(HTTPException) as refused:
+            with pytest.raises(ScientificReadUnavailable) as refused:
                 with contextmanager(database_module.get_scientific_db)():
                     sleep(0.06)
             assert observer.execute(text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}).scalar_one()
             with engine.connect() as reused:
                 assert reused.execute(text("SELECT pg_backend_pid()")).scalar_one() == pid
                 assert reused.execute(text("SHOW transaction_read_only")).scalar_one() == "off"
-        assert refused.value.status_code == 503
+        assert refused.value.status == 503
         assert refused.value.detail == {"code": "scientific_read_unavailable"}
         assert refused.value.headers == {"Cache-Control": "private, no-store", "Retry-After": "1"}
     finally:

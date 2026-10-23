@@ -4,13 +4,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.admission import PreparationSlot, admitted_preparation
-from app.api.command_routes import (
-    artifact_command_errors,
-    no_store_route,
-    preparation_errors,
-    run_scoped_command,
-    versioned_command_response,
-)
+from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
 from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_technician,
@@ -37,7 +31,7 @@ from app.services.artifact_templates import (
 from app.services.command_receipts import CommandRequest, replay_command
 
 router = APIRouter(
-    route_class=no_store_route("invalid_template_request", refusals=preparation_errors)
+    route_class=no_store_route("invalid_template_request")
 )
 
 
@@ -112,30 +106,28 @@ def post_template_instantiate(
         path={"key": key},
         body=body.model_dump(mode="json"),
     )
-    with artifact_command_errors():
-        outcome = replay_command(
+    outcome = replay_command(
+        db,
+        actor=actor,
+        minimum_role="technician",
+        capability="artifacts",
+        request=command,
+    )
+    if outcome is None:
+        prepared = prepare_template(actor, template, body.bindings)
+        slot.release()
+        outcome = run_scoped_command(
+            request,
             db,
-            actor=actor,
+            actor,
+            command,
+            handler=lambda context: instantiate_template(
+                db, context, prepared, body.bindings
+            ),
+            check_visibility=lambda: None,
             minimum_role="technician",
             capability="artifacts",
-            request=command,
         )
-        if outcome is None:
-            prepared = prepare_template(actor, template, body.bindings)
-            slot.release()
-            outcome = run_scoped_command(
-                request,
-                db,
-                actor,
-                command,
-                handler=lambda context: instantiate_template(
-                    db, context, prepared, body.bindings
-                ),
-                check_visibility=lambda: None,
-                minimum_role="technician",
-                capability="artifacts",
-                errors=artifact_command_errors,
-            )
     return versioned_command_response(
         response, outcome, BoardReceiptRead, BoardResultRead,
         location=f"/api/boards/{outcome.receipt.result_id}",

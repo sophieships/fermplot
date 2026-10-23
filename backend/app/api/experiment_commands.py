@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import command_receipt, planning_command_errors, run_scoped_command
+from app.api.command_routes import command_receipt, run_scoped_command
 from app.core.authorization import active_workspace
 from app.core.commands import apply_receipt_headers, versioned_etag
 from app.kernel.wire import NO_STORE
@@ -60,7 +60,6 @@ def experiment_command_response(
         check_visibility=check_visibility,
         minimum_role=minimum_role,
         capability=capability,
-        errors=planning_command_errors,
     )
     receipt = outcome.receipt
     apply_receipt_headers(

@@ -14,10 +14,12 @@ import io
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.kernel.refusals import CodedError
+
 BOM = "\ufeff"
 
 
-class CsvStructureError(ValueError):
+class CsvStructureError(CodedError, ValueError):
     """A file whose header or record framing cannot be read at all.
 
     ``code`` is one of ``header_missing``, ``header_invalid``, ``header_empty``,
@@ -35,12 +37,11 @@ class CsvStructureError(ValueError):
         first_position: int | None = None,
         row: int | None = None,
     ) -> None:
-        self.code = code
+        super().__init__(message, code=code)
         self.name = name
         self.position = position
         self.first_position = first_position
         self.row = row
-        super().__init__(message)
 
 
 @dataclass(frozen=True)

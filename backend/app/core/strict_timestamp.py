@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from app.core.source_interpretation import SourceInterpretation
+from app.kernel.refusals import CodedError
 
 TIMESTAMP_FORMAT_INVALID = "timestamp_format_invalid"
 TIMESTAMP_LOCALE_AMBIGUOUS = "timestamp_locale_ambiguous"
@@ -35,7 +36,7 @@ class ParsedTimestamp:
     source_offset: str | None
 
 
-class TimestampParseError(ValueError):
+class TimestampParseError(CodedError, ValueError):
     """A deterministic timestamp rejection with a stable machine code."""
 
     def __init__(
@@ -47,24 +48,15 @@ class TimestampParseError(ValueError):
         column_name: str,
         rule: str,
     ) -> None:
-        self.code = code
         self.raw = raw
         self.row_number = row_number
         self.column_name = column_name
         self.rule = rule
         super().__init__(
-            f"Row {row_number}, column {column_name!r}: timestamp {raw!r} {rule}"
+            f"Row {row_number}, column {column_name!r}: timestamp {raw!r} {rule}",
+            code=code,
+            context={"row": row_number, "column": column_name, "value": raw, "rule": rule},
         )
-
-    @property
-    def context(self) -> dict[str, str | int]:
-        """Return structured row detail for an ingestion-job failure."""
-        return {
-            "row": self.row_number,
-            "column": self.column_name,
-            "value": self.raw,
-            "rule": self.rule,
-        }
 
 
 def _reject(

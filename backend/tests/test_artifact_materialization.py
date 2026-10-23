@@ -11,6 +11,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.authorization import workspace_not_found
 from app.db.seeds.workspaces import (
     DEVELOPER_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
@@ -25,6 +26,7 @@ from app.models.domain import (
     ScientificPreparationAdmission,
     WorkspaceMembership,
 )
+from app.services import scientific_queries
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from app.workers.artifact_child import run_attempt
@@ -44,9 +46,11 @@ from tests.artifact_fixtures import (
     _created_artifact,
     _database_url,
     _detail,
+    _table_spec,
     _timeseries_spec,
 )
 from tests.artifact_fixtures import (
+    artifact_study as artifact_study,
     series_study as series_study,
 )
 from tests.preview_fixtures import _dead_pid
@@ -216,6 +220,22 @@ def test_an_input_edit_between_claim_and_publication_is_refused(series_study):
     assert _request(series_study.engine, request_id).materialization_id is None
     with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
+
+
+def test_a_study_hidden_before_preparation_records_not_found(artifact_study, monkeypatch):
+    artifact_id = _created_artifact(artifact_study, _table_spec(artifact_study))
+    accepted = _async_refresh(artifact_study, artifact_id)
+    request_id = UUID(accepted.json()["result"]["id"])
+    claim = _claim(artifact_study.engine)
+    assert claim is not None
+
+    def hidden(*_args, **_kwargs):
+        raise workspace_not_found()
+
+    monkeypatch.setattr(scientific_queries, "visible_experiment", hidden)
+    outcome = run_attempt(claim, database_url=_database_url(artifact_study.engine), stop=Event())
+    assert outcome == {"outcome": "failed", "code": "not_found", "transient": False}
+    assert _request(artifact_study.engine, request_id).materialization_id is None
 
 
 def test_a_revoked_membership_publishes_nothing(series_study):

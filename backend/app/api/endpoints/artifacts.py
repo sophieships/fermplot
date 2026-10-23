@@ -6,13 +6,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Requ
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import (
-    artifact_command_errors,
-    no_store_route,
-    preparation_errors,
-    run_scoped_command,
-    versioned_command_response,
-)
+from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -70,7 +64,7 @@ _SPECS = TypeAdapter(ArtifactSpec)
 
 
 router = APIRouter(
-    route_class=no_store_route("invalid_artifact_request", refusals=preparation_errors)
+    route_class=no_store_route("invalid_artifact_request")
 )
 
 
@@ -209,7 +203,6 @@ def post_artifact(
             check_visibility=lambda: None,
             capability="artifacts",
             minimum_role="technician",
-            errors=artifact_command_errors,
         )
         return _receipt(response, outcome)
     prepared = service.prepare(actor, body.spec)
@@ -223,7 +216,6 @@ def post_artifact(
         check_visibility=lambda: None,
         capability="artifacts",
         minimum_role="technician",
-        errors=artifact_command_errors,
     )
     return _receipt(
         response, outcome, location=f"/api/artifacts/{outcome.receipt.result_id}"
@@ -366,7 +358,6 @@ def post_artifact_version(
             check_visibility=check_visibility,
             capability="artifacts",
             minimum_role="technician",
-            errors=artifact_command_errors,
         )
         return _receipt(response, outcome)
     db.rollback()
@@ -383,7 +374,6 @@ def post_artifact_version(
         check_visibility=check_visibility,
         capability="artifacts",
         minimum_role="technician",
-        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)
 
@@ -441,7 +431,6 @@ def post_artifact_refresh(
             check_visibility=check_visibility,
             capability="artifacts",
             minimum_role="technician",
-            errors=artifact_command_errors,
         )
         return _receipt(response, outcome)
     db.rollback()
@@ -462,7 +451,6 @@ def post_artifact_refresh(
         check_visibility=check_visibility,
         capability="artifacts",
         minimum_role="technician",
-        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)
 
@@ -511,7 +499,6 @@ def post_artifact_archive(
         check_visibility=check_visibility,
         capability="artifacts",
         minimum_role="technician",
-        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)
 
@@ -603,6 +590,5 @@ def post_artifact_request_cancel(
         check_visibility=lambda: read_request(db, actor, request_id),
         capability="artifacts",
         minimum_role="technician",
-        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)

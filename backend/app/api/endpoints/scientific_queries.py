@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import no_store_route, query_errors
+from app.api.command_routes import no_store_route
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.authorization import require_workspace_viewer
 from app.core.delegated_credentials import assert_workspace_resource_mode
@@ -21,7 +21,7 @@ from app.schemas.scientific_queries import (
 from app.services.scientific_queries import estimate_query, run_query
 
 
-router = APIRouter(route_class=no_store_route("invalid_scientific_query", refusals=query_errors))
+router = APIRouter(route_class=no_store_route("invalid_scientific_query"))
 
 
 def require_bounded_request(request: Request) -> None:
