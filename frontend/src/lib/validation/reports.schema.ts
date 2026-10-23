@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DatetimeSchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
+import { CountSchema, DatetimeSchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 import { DigestSchema, PreparedSampleRoleSchema } from './prepared-study.schema';
 import {
@@ -149,9 +149,9 @@ const ManifestCitationSchema = z
 
 const ManifestCoverageSchema = z
   .object({
-    cells: z.number().int().nonnegative(),
-    cells_with_result: z.number().int().nonnegative(),
-    cells_missing: z.number().int().nonnegative(),
+    cells: CountSchema,
+    cells_with_result: CountSchema,
+    cells_missing: CountSchema,
   })
   .strict();
 
@@ -235,7 +235,7 @@ const PublicationCountsSchema = z
     chart_panels: z.number().int().min(0).max(CHART_PANEL_MAX),
     retained_points: z.number().int().min(0).max(RETAINED_POINT_MAX),
     payload_bytes: z.number().int().min(1).max(PAYLOAD_BYTES_MAX),
-    warnings: z.number().int().nonnegative(),
+    warnings: CountSchema,
   })
   .strict();
 
@@ -288,9 +288,9 @@ const ReportPublicationReadSchema = z
     title: z.string(),
     mode: z.literal('document'),
     item_count: z.number().int().min(1).max(PUBLICATION_ITEM_MAX),
-    chart_panel_count: z.number().int().nonnegative(),
-    retained_point_count: z.number().int().nonnegative(),
-    catalogue_epoch: z.number().int().nonnegative(),
+    chart_panel_count: CountSchema,
+    retained_point_count: CountSchema,
+    catalogue_epoch: CountSchema,
     manifest_bytes: z.number().int().positive(),
     manifest_hash: DigestSchema,
     renderer_profile: z.string().min(1),

@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { DatetimeSchema, JsonValueSchema, QualitySchema, UuidSchema } from './common.schema';
+import {
+  CountSchema,
+  DatetimeSchema,
+  JsonValueSchema,
+  QualitySchema,
+  UuidSchema,
+} from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 
 /** `SCREENING_LIMITS` in `backend/app/core/capabilities.py`. */
@@ -126,12 +132,12 @@ export const ScreeningPreviewSchema = z
     parser_version: z.string(),
     state: ScreeningStateSchema.nullable(),
     file_sha256: DigestSchema,
-    byte_length: z.number().int().nonnegative(),
+    byte_length: CountSchema,
     mapping_digest: DigestSchema,
     manifest_digest: DigestSchema,
-    row_count: z.number().int().nonnegative(),
-    mapped_metric_count: z.number().int().nonnegative(),
-    problem_total: z.number().int().nonnegative(),
+    row_count: CountSchema,
+    mapped_metric_count: CountSchema,
+    problem_total: CountSchema,
     problems: z.array(ScreeningProblemSchema),
     plate: z.array(PlateCellSchema),
     expected_record_revision: RevisionSchema,
@@ -150,13 +156,13 @@ export const ScreeningBatchSchema = z
     parser_version: z.string(),
     state: ScreeningStateSchema,
     file_sha256: DigestSchema,
-    byte_length: z.number().int().nonnegative(),
+    byte_length: CountSchema,
     mapping_digest: DigestSchema,
     manifest_digest: DigestSchema,
     result_digest: DigestSchema.nullable(),
-    row_count: z.number().int().nonnegative(),
-    mapped_metric_count: z.number().int().nonnegative(),
-    problem_count: z.number().int().nonnegative(),
+    row_count: CountSchema,
+    mapped_metric_count: CountSchema,
+    problem_count: CountSchema,
     failure_code: z.string().nullable(),
     failure_detail: z.record(z.string(), JsonValueSchema).nullable(),
     control_revision: RevisionSchema,
@@ -181,12 +187,12 @@ const ScreeningManifestSchema = z
     parser_version: z.string(),
     counts: z
       .object({
-        rows: z.number().int().nonnegative(),
-        runs_created: z.number().int().nonnegative(),
-        runs_affected: z.number().int().nonnegative(),
-        samples: z.number().int().nonnegative(),
-        acquisitions: z.number().int().nonnegative(),
-        assay_results: z.number().int().nonnegative(),
+        rows: CountSchema,
+        runs_created: CountSchema,
+        runs_affected: CountSchema,
+        samples: CountSchema,
+        acquisitions: CountSchema,
+        assay_results: CountSchema,
       })
       .strict(),
     run_revisions: z.array(
