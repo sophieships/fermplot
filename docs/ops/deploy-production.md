@@ -269,6 +269,14 @@ starts an nginx container with no config.
 
 Re-run this after every merge that changes a compose file or the nginx template.
 
+The compose nginx reads its template only when it starts, and `up -d` does not recreate a
+container whose bind-mounted file changed: after a sync that changed `docker/nginx/*`, run
+`docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml restart nginx`
+on the box. Recreating `backend` or `frontend` needs no nginx restart: the template
+re-resolves both names through Docker's DNS every 10 s, so a container that comes back on a
+new address is reached within that window. `scripts/ops/nginx-reresolve-rehearsal.sh`
+checks this on a workstation's Docker.
+
 The production stack runs one API process and one ingestion worker from the same
 backend image. The worker waits for the API health check, so the entrypoint has applied
 migrations and readiness checks before it claims jobs. The API, ingestion worker and
