@@ -8,13 +8,7 @@ from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_policy import granted_operations
 from app.core.env import env_bool
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
-from app.core.screening_limits import (
-    MAX_FILE_BYTES,
-    MAX_MAPPED_METRIC_COLUMNS,
-    MAX_ROWS,
-    PREVIEW_TTL_HOURS,
-    REPORTED_PROBLEM_LIMIT,
-)
+from app.core.study_limits import PLANNING_LIMITS, SCREENING_LIMITS
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
     REPORT_ITEM_LIMIT,
@@ -31,14 +25,6 @@ from app.schemas.capabilities import (
 from app.schemas.experiment_responses import RESPONSE_BATCH_MAX
 from app.services.catalogue_json import canonical_digest
 
-PLANNING_LIMITS = {
-    "home_runs": 500,
-    "planned_units": 500,
-    "factors": 20,
-    "reference_runs": 12,
-    "command_bytes": 4 * 1024 * 1024,
-    "read_page": 200,
-}
 PLANNING_OPERATIONS = {
     "experiments.upload_destination": "technician",
     "experiments.create": "scientist",
@@ -91,14 +77,6 @@ AGENT_ACCESS_OPERATIONS = {
 }
 
 
-SCREENING_LIMITS = {
-    "file_bytes": MAX_FILE_BYTES,
-    "rows": MAX_ROWS,
-    "mapped_metrics": MAX_MAPPED_METRIC_COLUMNS,
-    "reported_problems": REPORTED_PROBLEM_LIMIT,
-    "preview_ttl_hours": PREVIEW_TTL_HOURS,
-    "culture_positions": 500,
-}
 SCREENING_OPERATIONS = {
     "screening.imports.preview": "technician",
     "screening.imports.commit": "technician",
