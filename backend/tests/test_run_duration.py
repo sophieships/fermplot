@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.core.digests import sha256_hex
 from app.db.database import SessionLocal
 from app.models.domain import Measurement, Run
 from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
@@ -97,3 +98,23 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     assert restored.status_code == 200, restored.text
     assert restored.json()["duration_hours"] == 60.0
 
+
+def test_a_run_detail_cached_before_the_duration_existed_is_sent_again(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Cached before the duration")
+    ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)
+    fingerprint = client.get(f"/api/runs/{run_id}", headers=headers).json()["catalog_fingerprint"]
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        identity = f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{fingerprint}"
+    pre_deploy_etag = f'"{sha256_hex(identity.encode())}"'
+
+    detail = client.get(
+        f"/api/runs/{run_id}", headers={**headers, "If-None-Match": pre_deploy_etag}
+    )
+
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["duration_hours"] == 60.0

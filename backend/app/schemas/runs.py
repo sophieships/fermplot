@@ -102,6 +102,11 @@ class RunListItem(RunSummary):
     experiment_name: Optional[str]
 
 
+# Part of the run detail ETag: a body shape change with no run write behind it, such as a
+# backfilled column, must not revalidate a cached body that lacks the change.
+RUN_DETAIL_REPRESENTATION = "run-detail-v2"
+
+
 class RunDetail(BaseModel):
     """Detailed run information including metadata."""
 

@@ -60,6 +60,7 @@ from app.schemas.series import (
 from app.schemas.runs import (
     MAX_SEED,
     MIN_SEED,
+    RUN_DETAIL_REPRESENTATION,
     RunComparisonAlignment,
     RunComparisonMetric,
     RunComparisonMissingSeries,
@@ -681,7 +682,8 @@ def get_run(
 
     catalog_fingerprint = scientific_catalog_fingerprint(db)
     identity = (
-        f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{catalog_fingerprint}"
+        f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
+        f"{run.updated_at.isoformat()}:{catalog_fingerprint}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {
