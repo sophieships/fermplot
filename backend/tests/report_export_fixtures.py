@@ -21,7 +21,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.report_publication import manifest_digest
-from app.services.artifact_canonical import canonical_bytes
+from app.core.digests import ARTIFACT_V1, canonical_bytes
 from tests.report_fixtures import build_manifest
 
 PROFILE = "publication-v1"
@@ -96,7 +96,7 @@ class Exports:
                     retained_point_count=manifest.counts.retained_points,
                     catalogue_epoch=int(manifest.evidence.catalogue_epoch),
                     manifest=document,
-                    manifest_bytes=len(canonical_bytes(document)),
+                    manifest_bytes=len(canonical_bytes(document, ARTIFACT_V1)),
                     manifest_hash=digest,
                     renderer_profile=manifest.renderer_profile,
                     acknowledged_narrative=True,

@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from app.schemas.auth import Principal
-from app.services.artifact_canonical import CanonicalizationError, canonical_bytes
+from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes
 
 
 def test_artifact_kinds_report_the_schemas_the_frontend_shares(client, api_client):
@@ -27,14 +27,14 @@ def test_artifact_kinds_report_the_schemas_the_frontend_shares(client, api_clien
 
 
 def test_canonical_payload_bytes_are_stable_and_finite():
-    assert canonical_bytes({"b": 1, "a": [2, -0.0]}) == b'{"a":[2,0.0],"b":1}'
-    assert canonical_bytes({"unicode": "µ"}) == '{"unicode":"µ"}'.encode()
-    assert canonical_bytes({"d": Decimal("1.10")}) == b'{"d":"1.1"}'
-    assert canonical_bytes({"d": Decimal("1E+2")}) == b'{"d":"100"}'
-    assert canonical_bytes({"d": Decimal("-0.00")}) == b'{"d":"0"}'
+    assert canonical_bytes({"b": 1, "a": [2, -0.0]}, ARTIFACT_V1) == b'{"a":[2,0.0],"b":1}'
+    assert canonical_bytes({"unicode": "µ"}, ARTIFACT_V1) == '{"unicode":"µ"}'.encode()
+    assert canonical_bytes({"d": Decimal("1.10")}, ARTIFACT_V1) == b'{"d":"1.1"}'
+    assert canonical_bytes({"d": Decimal("1E+2")}, ARTIFACT_V1) == b'{"d":"100"}'
+    assert canonical_bytes({"d": Decimal("-0.00")}, ARTIFACT_V1) == b'{"d":"0"}'
     with pytest.raises(CanonicalizationError):
-        canonical_bytes({"value": float("inf")})
+        canonical_bytes({"value": float("inf")}, ARTIFACT_V1)
     with pytest.raises(CanonicalizationError):
-        canonical_bytes({"value": Decimal("NaN")})
+        canonical_bytes({"value": Decimal("NaN")}, ARTIFACT_V1)
     with pytest.raises(CanonicalizationError):
-        canonical_bytes({"when": datetime(2026, 1, 1, tzinfo=timezone.utc), "bad": {1: "x"}})
+        canonical_bytes({"when": datetime(2026, 1, 1, tzinfo=timezone.utc), "bad": {1: "x"}}, ARTIFACT_V1)

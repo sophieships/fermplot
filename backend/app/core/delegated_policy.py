@@ -17,7 +17,6 @@ from app.core.auth import (
     _resolve_user_principal,
     charge_to_principal,
 )
-from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_credentials import (
     InvalidDelegatedCredential,
     assert_credential_undisturbed,
@@ -30,6 +29,7 @@ from app.core.delegated_credentials import (
     resolve_delegated_grant,
 )
 from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.roles import WORKSPACE_ROLES
 from app.kernel.wire import NO_STORE, WORKSPACE_ID_HEADER
 from app.db.database import SessionLocal, engine
 from app.models.domain import Role, Workspace, WorkspaceMembership
@@ -347,7 +347,7 @@ def _assert_live_workspace(db: Session, request: Request, principal: Principal) 
         )
         .scalar()
     )
-    if role is None or role not in WORKSPACE_ROLE_LEVEL:
+    if role not in WORKSPACE_ROLES:
         raise Refusal(RefusalKind.NOT_FOUND, "workspace_not_found", headers=NO_STORE)
 
 

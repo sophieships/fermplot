@@ -55,7 +55,8 @@ from app.models.domain import (
 )
 from app.schemas.analysis_results import AnalysisResultRead
 from app.schemas.prepared_study import PreparedSelection
-from app.schemas.retained_inputs import RetainedNumber, RetainedProvenance, canonical_retained_bytes
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
+from app.schemas.retained_inputs import RetainedNumber, RetainedProvenance
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import ManualObservationOrigin
 from app.schemas.study_summary import SummaryOptions
@@ -94,15 +95,15 @@ from tests.scientific_read_fixtures import establish_scientific_read_fixture
 )
 def test_retained_binary64_round_trip_is_exact(value):
     encoded = RetainedNumber.encode(value)
-    restored = RetainedNumber.model_validate_json(canonical_retained_bytes(encoded)).decode()
+    restored = RetainedNumber.model_validate_json(canonical_bytes(encoded.model_dump(mode="json"), ASCII_COMPACT_FINITE)).decode()
     if value is None:
         assert restored is None
     elif math.isnan(value):
         assert math.isnan(restored)
     else:
         assert restored.hex() == value.hex()
-    assert b"NaN" not in canonical_retained_bytes(encoded)
-    assert b"Infinity" not in canonical_retained_bytes(encoded)
+    assert b"NaN" not in canonical_bytes(encoded.model_dump(mode="json"), ASCII_COMPACT_FINITE)
+    assert b"Infinity" not in canonical_bytes(encoded.model_dump(mode="json"), ASCII_COMPACT_FINITE)
 
 
 @pytest.mark.parametrize(
@@ -1395,7 +1396,7 @@ def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape(
                       native_time_hours=RetainedNumber.encode(time),
                       evaluation_time_hours=RetainedNumber.encode(time))
         record = RetainedObservation.model_validate(fields)
-        records.append(RetainedObservation.model_validate_json(canonical_retained_bytes(record)))
+        records.append(RetainedObservation.model_validate_json(canonical_bytes(record.model_dump(mode="json"), ASCII_COMPACT_FINITE)))
     result = RetainedScalarResult.from_result(evaluate(spec, execution._input(
         run_id, spec, SimpleNamespace(id=acquisition_id), None, None, RetainedWindow(kind="all"),
         (execution._observation(record) for record in records))))

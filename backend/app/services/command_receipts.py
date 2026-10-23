@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -26,7 +25,7 @@ from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
 from app.services.audit_context import AuditContext
-from app.services.catalogue_json import canonical_digest
+from app.core.digests import ASCII_COMPACT_STR, canonical_digest, signed_lock_key
 
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
@@ -97,15 +96,14 @@ def canonical_request_hash(
 ) -> str:
     """Return the SHA-256 of the canonical JSON form of a command's request."""
     request = {"path": dict(path), "body": dict(body), "precondition": precondition}
-    return canonical_digest(request, default=str)
+    return canonical_digest(request, ASCII_COMPACT_STR)
 
 
 def advisory_lock_key(*parts: object) -> int:
     """Return a stable signed 64-bit advisory-lock key for these parts."""
     # Length-prefixed so ("a|b", "c") and ("a", "b|c") cannot collide as a joined string would.
     payload = "".join(f"{len(part)}:{part}" for part in (str(item) for item in parts))
-    digest = hashlib.sha256(payload.encode("utf-8")).digest()
-    return int.from_bytes(digest[:8], byteorder="big", signed=True)
+    return signed_lock_key(payload.encode())
 
 
 def is_bounded_wait_error(exc: BaseException) -> bool:

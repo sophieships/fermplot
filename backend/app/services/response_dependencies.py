@@ -1,15 +1,14 @@
 """Canonical numerical dependency identities for response admission and freshness."""
 
-import hashlib
 from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.models.domain import ResponseJob
 from app.schemas.common import ClosedStrict, Digest, Revision
-from app.schemas.retained_inputs import canonical_retained_bytes
 from app.schemas.scientific_specs import MethodName
 from app.services import retained_execution, scientific_methods
 
@@ -61,7 +60,7 @@ class ResponseDependencies(ClosedStrict):
     @property
     def digest(self) -> str:
         """Return the canonical identity shared by admission and prepared reads."""
-        return hashlib.sha256(canonical_retained_bytes(self)).hexdigest()
+        return canonical_digest(self.model_dump(mode="json"), ASCII_COMPACT_FINITE)
 
     def job_fields(self) -> dict:
         """Return immutable admission pins stored on a new response job."""

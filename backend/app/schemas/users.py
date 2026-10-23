@@ -7,9 +7,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.emails import normalize_email
 from app.core.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
+from app.kernel.roles import WORKSPACE_ROLES
 from app.models.domain import ROLE_NAMES
 
 
@@ -109,7 +109,7 @@ class MembershipAssignRequest(BaseModel):
     @classmethod
     def validate_role(cls, value: str) -> str:
         """Reject anything outside the workspace role ladder."""
-        if value not in WORKSPACE_ROLE_LEVEL:
-            allowed = ", ".join(sorted(WORKSPACE_ROLE_LEVEL))
+        if value not in WORKSPACE_ROLES:
+            allowed = ", ".join(sorted(WORKSPACE_ROLES))
             raise ValueError(f"role must be one of: {allowed}")
         return value

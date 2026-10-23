@@ -45,6 +45,25 @@ def test_operations_follow_workspace_role_not_platform_role(configured, role, ca
     assert result.capabilities["responses"].operations == []
 
 
+@pytest.mark.parametrize("role,expected", [
+    ("viewer", ["experiments.export", "experiments.read"]),
+    ("technician", ["experiments.export", "experiments.read", "experiments.upload_destination"]),
+    ("scientist", ["experiments.create", "experiments.export", "experiments.read", "experiments.upload_destination"]),
+    ("admin", ["experiments.archive", "experiments.create", "experiments.export", "experiments.read", "experiments.upload_destination"]),
+    ("owner", []),
+    (None, []),
+])
+def test_each_role_reaches_exactly_the_floors_at_or_below_it(configured, role, expected, principal_factory):
+    configured.setenv("FEATURE_PLANNING_ENABLED", "true")
+    operations = session_capabilities(principal_factory(
+        role, display_name="Capability test", principal_type="user",
+        workspace_slug="test", workspace_name="Test",
+    )).capabilities["planning"].operations
+    sampled = {"experiments.read", "experiments.export", "experiments.upload_destination",
+               "experiments.create", "experiments.archive"}
+    assert [operation for operation in operations if operation in sampled] == expected
+
+
 def test_context_selection_withholds_operations_and_limits(configured, principal_factory):
     configured.setenv("FEATURE_PLANNING_ENABLED", "true")
     principal = principal_factory(

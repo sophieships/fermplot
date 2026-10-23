@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -16,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_SPACED, Sha256Stream, canonical_bytes, sha256_hex
 from app.core.csv_processor import CSVProcessor
 from app.models.domain import (
     AssayResult, AuditAction, IngestionJob, MeasurementType, Run, TargetType,
@@ -81,7 +81,7 @@ def adopt_canonical_units(
         targets[metric.id] = (metric, target)
         if metric.default_unit_id != target_id:
             changes.append({"code": code, "unit": symbol})
-    digest = hashlib.sha256(plan.model_dump_json().encode()).hexdigest()
+    digest = sha256_hex(plan.model_dump_json().encode())
     ctx = AuditContext(actor_name=actor, source="system", request_id=digest[:32])
     counts: Counter = Counter()
     changed_runs = 0
@@ -94,16 +94,16 @@ def adopt_canonical_units(
     )
     for run_id, rows in groupby(db.execute(query), key=lambda row: row[0].run_id):
         updates = []
-        before_hash, after_hash, reported_hash = (hashlib.sha256() for _ in range(3))
+        before_hash, after_hash, reported_hash = (Sha256Stream() for _ in range(3))
         workspace_id = None
         recovered_units = Counter()
         for result, workspace_id in rows:
             metric, target = targets[result.measurement_type_id]
             counts["assays_inspected"] += 1
-            reported_hash.update(json.dumps([
+            reported_hash.update(canonical_bytes([
                 str(result.id), str(result.sample_id), result.value_numeric,
                 result.value_text, str(result.data_source_id), str(result.ingestion_job_id),
-            ], sort_keys=True).encode())
+            ], ASCII_SPACED))
             if target is None:
                 counts["retained_without_canonical_unit"] += 1
                 continue
@@ -132,10 +132,12 @@ def adopt_canonical_units(
                 if numeric else None
             )
             canonical_id = target.id if value is not None else None
-            before_hash.update(json.dumps([
+            before_hash.update(canonical_bytes([
                 str(result.id), str(result.canonical_unit_id), result.canonical_value_numeric,
-            ]).encode())
-            after_hash.update(json.dumps([str(result.id), str(canonical_id), value]).encode())
+            ], ASCII_SPACED))
+            after_hash.update(
+                canonical_bytes([str(result.id), str(canonical_id), value], ASCII_SPACED)
+            )
             counts["canonical_numeric" if value is not None else "without_canonical_numeric"] += 1
             if recovered or (
                 result.canonical_unit_id, result.canonical_value_numeric

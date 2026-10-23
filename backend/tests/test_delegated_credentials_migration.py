@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
-from app.core.delegated_credentials import fingerprint_of
+from app.core.digests import short_fingerprint
 from tests.migration_fixtures import _alembic, migrated_engine as migrated_engine, prepared_target
 
 pytestmark = pytest.mark.integration
@@ -57,7 +57,7 @@ def _mint(connection, workspace_id, user_id, *, credential_id=None):
             "workspace_id": workspace_id,
             "user_id": user_id,
             "secret_hash": digest,
-            "fingerprint": fingerprint_of(digest),
+            "fingerprint": short_fingerprint(digest.encode()),
         },
     )
     connection.execute(
@@ -139,7 +139,7 @@ def test_direct_sql_refuses_a_fingerprint_that_is_not_its_own_digest(minted):
         "workspace_id": workspace_id,
         "user_id": user_id,
         "secret_hash": digest,
-        "fingerprint": fingerprint_of(digest),
+        "fingerprint": short_fingerprint(digest.encode()),
     }
 
     # Positive control: the derived fingerprint is accepted.
@@ -158,7 +158,7 @@ def test_direct_sql_refuses_a_fingerprint_that_is_not_its_own_digest(minted):
                 **row,
                 "id": uuid4(),
                 "secret_hash": not_a_digest,
-                "fingerprint": fingerprint_of(not_a_digest),
+                "fingerprint": short_fingerprint(not_a_digest.encode()),
             },
         )
 

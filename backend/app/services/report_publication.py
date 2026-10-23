@@ -78,7 +78,7 @@ from app.schemas.reports import (
     ReportPublishRequest,
 )
 from app.schemas.scientific_queries import QueryRevision
-from app.services.artifact_canonical import canonical_bytes
+from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.services.artifacts import (
     compare_input_vector,
     decode_cursor,
@@ -205,7 +205,9 @@ def resolve_pins(db: Session, workspace_id: UUID, body: ReportPublishRequest) ->
                 materialization=materialization,
                 manifest=manifests[materialization.input_manifest_id],
                 edges=edges[materialization.input_manifest_id],
-                payload=_PAYLOADS.validate_json(canonical_bytes(materialization.payload)),
+                payload=_PAYLOADS.validate_json(
+                    canonical_bytes(materialization.payload, ARTIFACT_V1)
+                ),
             )
         )
     return resolved
@@ -620,7 +622,7 @@ def publish(
         retained_point_count=retained_points,
         catalogue_epoch=current.catalogue_epoch,
         manifest=document,
-        manifest_bytes=len(canonical_bytes(document)),
+        manifest_bytes=len(canonical_bytes(document, ARTIFACT_V1)),
         manifest_hash=manifest_digest(manifest),
         renderer_profile=PUBLICATION_RENDERER_PROFILE,
         acknowledged_narrative=True,

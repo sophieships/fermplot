@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 import zipfile
 import zlib
@@ -12,6 +11,7 @@ from os import PathLike
 from types import TracebackType
 from typing import Self
 
+from app.core.digests import Sha256Stream
 from app.core.ambr.history import HistoryHeader, read_header
 from app.core.ambr.refusal import AmbrRefusal, echo
 
@@ -205,7 +205,7 @@ class StationPackage:
             AmbrRefusal: ``ambr_zip_too_large`` past ``MAX_EXPANDED_BYTES``,
                 ``ambr_zip_invalid`` for a corrupt member.
         """
-        digest = hashlib.sha256()
+        digest = Sha256Stream()
         for chunk in self._chunks(path):
             digest.update(chunk)
         return digest.hexdigest()

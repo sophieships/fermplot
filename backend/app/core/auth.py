@@ -1,6 +1,5 @@
 """Authentication dependencies with principal resolution support."""
 
-import hashlib
 import hmac
 import logging
 import os
@@ -12,12 +11,14 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.core.demo_access import is_demo_address
 from app.core.rate_limit import budget_identity, client_rate_key
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
+from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import WORKSPACE_ID_HEADER
 from app.models.domain import (
     Role,
@@ -90,13 +91,8 @@ def _verify_api_key(api_key: str) -> bool:
             )
         return False
 
-    key_hash = _hash_api_key(api_key)
+    key_hash = sha256_hex(api_key.encode())
     return hmac.compare_digest(key_hash, expected_hash)
-
-
-def _hash_api_key(api_key: str) -> str:
-    """Hash an API key using SHA-256."""
-    return hashlib.sha256(api_key.encode()).hexdigest()
 
 
 def _extract_api_key(
@@ -274,7 +270,7 @@ def _resolve_service_principal(
 
 def _resolve_api_key_principal(db: Session, api_key: str) -> Principal:
     """Resolve a principal for a validated API key."""
-    api_key_hash = _hash_api_key(api_key)
+    api_key_hash = sha256_hex(api_key.encode())
     principal = _resolve_service_principal(db, api_key_hash)
     principal.credential_type = "api_key"
     principal.api_key_hash = api_key_hash
@@ -365,24 +361,18 @@ def _delegated_workspace(principal: Principal, active: WorkspaceAccess) -> Works
     The credential never resolves a selection: a bearer with several memberships and no
     ``X-Workspace-ID`` still gets ``workspace_context_required`` rather than this one.
     """
-    from app.core.authorization import WORKSPACE_ROLE_LEVEL
-
     grant = principal.delegated
     if grant.workspace_id != active.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "workspace_not_found"},
         )
-    ceiling = min(
-        WORKSPACE_ROLE_LEVEL.get(active.role, -1),
-        WORKSPACE_ROLE_LEVEL[grant.role_ceiling],
-    )
-    if ceiling < 0:
+    if active.role not in WORKSPACE_ROLES:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "workspace_not_found"},
         )
-    clamped = next(role for role, level in WORKSPACE_ROLE_LEVEL.items() if level == ceiling)
+    clamped = active.role if role_at_least(grant.role_ceiling, active.role) else grant.role_ceiling
     return active.model_copy(update={"role": clamped})
 
 

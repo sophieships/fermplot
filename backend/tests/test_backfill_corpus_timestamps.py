@@ -11,15 +11,12 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.backfill_corpus_timestamps import (
     BackfillCorpusTimestampsError,
     backfill_workspace_corpus_timestamps,
 )
-from app.db.corpus.fingerprint import (
-    entry_fingerprint,
-    manifest_fingerprint_payload,
-    sha256_json,
-)
+from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
 from app.db.corpus.loader import corpus_timeline, read_manifest
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
@@ -244,11 +241,12 @@ def _corpus_manifest(tmp_path: Path, specs=REBASE_SPECS, *, corpus_name: str = C
         entries.append(
             manifest.model_copy(update={"entry_fingerprint": entry_fingerprint(manifest)})
         )
-    fingerprint = sha256_json(
+    fingerprint = canonical_digest(
         [
             manifest_fingerprint_payload(manifest)
             for manifest in sorted(entries, key=lambda item: item.corpus_run_key)
-        ]
+        ],
+        ASCII_COMPACT,
     )
     path = tmp_path / "manifest.jsonl"
     path.write_text(

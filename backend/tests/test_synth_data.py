@@ -14,12 +14,9 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.csv_processor import CSVProcessor
-from app.db.corpus.fingerprint import (
-    entry_fingerprint,
-    manifest_fingerprint_payload,
-    sha256_json,
-)
+from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
@@ -265,16 +262,14 @@ def test_read_manifest_rejects_invalid_vocabulary(tmp_path, read_manifest):
 def test_read_manifest_accepts_production_transition_types(tmp_path, event_type):
     from app.db.corpus.studies import EventWindow
     from app.db.corpus.manifest import SyntheticRunManifest
-    from app.db.corpus.fingerprint import (
-        entry_fingerprint, manifest_fingerprint_payload, sha256_json,
-    )
+    from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
 
     entry = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")[0]
     entry["events"][0]["event_type"] = event_type
     entry["expected_run_count"] = 1
     validated = SyntheticRunManifest.model_validate(entry)
     validated.entry_fingerprint = entry_fingerprint(validated)
-    validated.corpus_fingerprint = sha256_json([manifest_fingerprint_payload(validated)])
+    validated.corpus_fingerprint = canonical_digest([manifest_fingerprint_payload(validated)], ASCII_COMPACT)
     manifest = tmp_path / "manifest.jsonl"
     manifest.write_text(validated.model_dump_json() + "\n")
 
@@ -379,10 +374,10 @@ def _verified_preview_manifest(directory):
         ):
             assert hashlib.sha256((directory / path).read_bytes()).hexdigest() == expected_hash
         assert entry_fingerprint(manifest) == manifest.entry_fingerprint
-    fingerprint = sha256_json([
+    fingerprint = canonical_digest([
         manifest_fingerprint_payload(manifest)
         for manifest in sorted(manifests, key=lambda item: item.corpus_run_key)
-    ])
+    ], ASCII_COMPACT)
     assert all(manifest.corpus_fingerprint == fingerprint for manifest in manifests)
     return rows
 

@@ -22,6 +22,7 @@ from app.core.authorization import (
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
+from app.kernel.roles import role_at_least
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionAcceptedResponse,
@@ -78,10 +79,9 @@ def _safe_error_message(job: IngestionJob) -> str | None:
 
 def _principal_can_retry(principal: Principal) -> bool:
     """Return whether this principal's active role reaches technician."""
-    eligible = {"technician", "scientist", "admin"}
     if principal.active_workspace is not None:
-        return principal.active_workspace.role in eligible
-    return bool(eligible.intersection(principal.roles))
+        return role_at_least(principal.active_workspace.role, "technician")
+    return any(role_at_least(role, "technician") for role in principal.roles)
 
 
 def _retry_allowed(job: IngestionJob, principal: Principal) -> bool:

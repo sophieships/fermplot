@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
@@ -20,6 +18,7 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
+from app.core.digests import ASCII_SPACED, canonical_digest, sha256_hex, signed_lock_key
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -123,13 +122,13 @@ def _execute_remap_request(
     if idempotency_key is not None:
         workspace_id = active_workspace(actor).id
         identity = f"{workspace_id}:{actor.principal_type}:{actor.id}:{idempotency_key}"
-        digest = hashlib.sha256(identity.encode()).digest()
-        key = f"curation-request:{digest.hex()}"
-        fingerprint = hashlib.sha256(json.dumps(
-            [operation, payload.model_dump(mode="json")], sort_keys=True,
-        ).encode()).hexdigest()
+        digest = sha256_hex(identity.encode())
+        key = f"curation-request:{digest}"
+        fingerprint = canonical_digest(
+            [operation, payload.model_dump(mode="json")], ASCII_SPACED
+        )
         db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {
-            "key": int.from_bytes(digest[:8], "big", signed=True),
+            "key": signed_lock_key(identity.encode()),
         })
         record = db.query(AuditLog).filter(AuditLog.idempotency_key == key).first()
         if record is not None:

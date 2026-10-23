@@ -7,7 +7,6 @@ healthy and 500 on every authenticated request.
 
 from __future__ import annotations
 
-import hashlib
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -127,15 +126,6 @@ def password_reset_ttl() -> timedelta:
         minimum=0, blank="default", invalid="must be a whole number of seconds",
         below_minimum="must be a positive number of seconds",
     ))
-
-
-def password_fingerprint(password_hash: str | None) -> str:
-    """Reduce a stored password hash to the short value a credential-bound token carries.
-
-    Accepting the link changes the hash, so the fingerprint no longer matches and the
-    link is single-use. A never-set credential fingerprints the empty string.
-    """
-    return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
 
 
 def _issue(

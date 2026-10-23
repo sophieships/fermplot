@@ -2,8 +2,6 @@
 
 import logging
 import math
-import hashlib
-import json
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -33,6 +31,7 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
+from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.performance import performance_phase
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -593,8 +592,7 @@ def compare_runs(
         "input_revisions": [item.model_dump(mode="json") for item in input_revisions],
         "catalog_fingerprint": catalog_fingerprint,
     }
-    encoded_identity = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
-    fingerprint = hashlib.sha256(encoded_identity).hexdigest()
+    fingerprint = canonical_digest(identity, ASCII_COMPACT)
 
     with performance_phase("db_fetch") as phase:
         prepared = prepare_series(
@@ -747,7 +745,7 @@ def get_run(
     identity = (
         f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{catalog_fingerprint}"
     ).encode()
-    etag = f'"{hashlib.sha256(identity).hexdigest()}"'
+    etag = f'"{sha256_hex(identity)}"'
     cache_headers = {
         "Cache-Control": RUN_DETAIL_CACHE_CONTROL,
         "Vary": RUN_DATA_PRIVATE_VARY,

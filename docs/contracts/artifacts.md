@@ -118,7 +118,7 @@ that identity to a same-board evidence key.
 
 ## Canonical JSON and the backend-owned hashes (2026-09-06)
 
-One profile, `artifact-canonical-json-1` in `app/services/artifact_canonical.py`: UTF-8,
+One profile, `artifact-canonical-json-1` (`ARTIFACT_V1` in `app/core/digests.py`): UTF-8,
 sorted object keys, stable array order, literal Unicode, finite numbers only, negative
 zero normalized to zero, string keys only, and an explicit schema version inside every
 document. Non-finite numbers and unsupported types are refused rather than encoded.
@@ -353,3 +353,74 @@ acquisitions, is a generic `404 {"code": "not_found"}`. The response is `private
 no-store` and is refused with `413 response_input_metadata_too_large` before rows are
 read when it would exceed 256 KiB, the same bound as the study-scoped acquisition
 discovery it shares its query with.
+
+## One encoder and SHA-256 primitive for every stored digest (2026-10-22)
+
+`app/core/digests.py` is the only canonical JSON encoder and SHA-256 primitive in the
+backend, and it imports only the standard library. Every profile sorts object keys and
+keeps array order; each is frozen because changing one changes every digest stored
+under it. New identities use `ARTIFACT_V1`; the other six reproduce digests that were
+stored before this module existed, byte for byte.
+
+| Profile | Spelling | Digests stored under it |
+| --- | --- | --- |
+| `ARTIFACT_V1` | `artifact-canonical-json-1` above | artifact definition, presentation, payload, input-vector and dedup hashes; publication manifest hash; artifact request digest; starter template hash; prepared-study treatment ids |
+| `ASCII_COMPACT` | escaped non-ASCII, `,` `:`, NaN spelled out, no fallback | screening mapping and result digests; corpus entry and corpus fingerprints; series ids; scientific dataset fingerprint; response job request hash; derived-metric lineage hash; retained backup file inventory lines |
+| `ASCII_COMPACT_STR` | as `ASCII_COMPACT`, unknown types as `str` | command receipt `request_hash`; scientific catalogue and unit evidence fingerprints; experiment change digest |
+| `ASCII_COMPACT_FINITE` | as `ASCII_COMPACT`, NaN and infinities refused | retained lines, root and context digests; preview input and context digests; response spec digest; readiness evidence digest; retained storage `document_digest`; response history input digest |
+| `ASCII_COMPACT_FINITE_STR` | finite, unknown types as `str` | catalogue snapshot `catalogue_digest` and pilot `plan_digest` |
+| `ASCII_SPACED` | escaped non-ASCII, `, ` `: `, NaN spelled out, no fallback | capability `schema_digest`; curation remap fingerprint; canonical-unit adoption hashes; study completion snapshot digest; MCP draft command identity; corpus source identity file |
+| `UTF8_COMPACT` | literal UTF-8, `,` `:`, NaN spelled out, no fallback | AMBR station `options_text` |
+
+A caller's own value mapping (readiness evidence, study context values, a model's JSON
+dump) runs before encoding and stays with the caller. `sha256_hex` hashes bytes,
+`Sha256Stream` hashes content read in chunks, `short_fingerprint` is the first 16
+hex characters, and `signed_lock_key` is the one PostgreSQL advisory lock key
+derivation; `api_key_fingerprint` and stored API key and delegated secret hashes stay
+64 hex.
+
+Two checks hold the boundary, and each allowlist only shrinks:
+
+- The import-linter contract `only app.core.digests hashes` (`backend/.importlinter`)
+  refuses any import of `hashlib` from the `app` package except by `app/core/digests.py`
+  and `app/core/csv_processor.py` (SHA-1 column-name suffixes that name stored
+  columns).
+- Ruff's `banned-api` rule (`TID251`, `backend/pyproject.toml`) refuses `hashlib` and
+  `json.dumps` in `app/` and `scripts/` outside the per-file allowlist below. Ruff
+  cannot exempt a file from one banned name and not the other, so a file listed for
+  `json.dumps` is exempt from both there; under `app/` the import-linter contract still
+  refuses `hashlib`, and the eight listed `scripts/` files are checked for neither.
+  `json.dumps` is banned whole because the rule cannot see `sort_keys`; the listed files
+  encode display, report, transport or size-bound JSON and hash none of it.
+  `alembic/**` (merged revisions are never edited) and `tests/**` (tests compute
+  expected digests independently of the code under test) are exempt from both names.
+
+The ruff allowlist, by reason:
+
+- The encoder and the column-name hash: `app/core/digests.py`, `app/core/csv_processor.py`.
+- Operator reports and command output: `app/db/adapt_demo_studies.py`,
+  `app/db/adopt_canonical_units.py`, `app/db/operator_database.py`,
+  `app/db/pilot_catalogue.py`, `app/db/rate_activation.py`, `app/db/retained_backup.py`,
+  `app/db/retained_client.py`, `app/db/retained_linux.py`, `app/db/retained_reconcile.py`,
+  `app/db/retained_restore.py`, `app/db/retained_storage.py`,
+  `app/db/scientific_readiness.py`, `app/db/seed_demo_corpus.py`,
+  `app/db/test_database.py`, and every listed file under `scripts/`
+  (`performance/audit_contention.py`, `performance/database_delta.py`,
+  `retained_restore_rehearsal.py`, `synth_data/select_demo_corpus.py`,
+  `synth_data/simulator.py`, `synth_data/studies/sidecar.py`,
+  `synth_data/truth_writer.py`, `synth_data/visual_qa.py`).
+- Export and report files: `app/api/endpoints/experiment_export.py`,
+  `app/services/experiment_export.py`, `app/services/run_export.py`,
+  `app/services/retained_backup.py` (the bundle manifest file), `app/mcp/guide.py`.
+- JSON-safe copies, re-validation of stored JSON and size bounds:
+  `app/api/endpoints/experiment_lifecycle.py`, `app/api/endpoints/experiment_responses.py`,
+  `app/services/audit.py`, `app/services/experiment_context.py`,
+  `app/services/experiment_design.py`, `app/services/experiments.py`,
+  `app/services/pilot_catalogue_plans.py`, `app/services/prepared_study.py`,
+  `app/services/response_history.py`, `app/services/response_input_discovery.py`,
+  `app/services/response_preview.py`, `app/services/retained_execution.py`,
+  `app/services/screening_csv.py`.
+- Process and HTTP transport: `app/workers/artifact_child.py`,
+  `app/workers/response_child.py`, `app/workers/response_supervisor.py`,
+  `app/mcp/client.py`, `app/mcp/tools.py`.
+- Log lines and spreadsheet cells: `app/core/performance.py`, `app/services/csv_safety.py`.

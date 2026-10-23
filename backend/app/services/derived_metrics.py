@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-import hashlib
 from itertools import chain
 import logging
 from uuid import UUID, uuid4
@@ -14,6 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
+from app.core.digests import ASCII_COMPACT, canonical_sequence_digest, signed_lock_key
 from app.core.measurement_identity import metric_filter
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -36,7 +36,6 @@ from app.services.audit_snapshots import (
     derived_metric_materialization_snapshot,
     json_safe,
 )
-from app.services.catalogue_json import canonical_sequence_digest
 
 
 logger = logging.getLogger(__name__)
@@ -265,7 +264,8 @@ class DerivedMetricService:
                     }
                     for row in rows
                 ),
-            )
+            ),
+            ASCII_COMPACT,
         )
 
     def latest_for_run(
@@ -585,8 +585,7 @@ def _required_workspace_id(run_record: Run) -> UUID:
 def _advisory_lock_key(*parts: object) -> int:
     # Length-prefix parts so ("a|b","c") and ("a","b|c") can't collide as a "|" join would.
     payload = "".join(f"{len(text)}:{text}" for text in (str(part) for part in parts))
-    digest = hashlib.sha256(payload.encode()).digest()
-    return int.from_bytes(digest[:8], byteorder="big", signed=True)
+    return signed_lock_key(payload.encode())
 
 
 def _primary_numeric_value(result: AnalysisResult) -> float | None:

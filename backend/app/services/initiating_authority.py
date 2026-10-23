@@ -1,12 +1,12 @@
 """Retain credential identity for deferred work without retaining bearer credentials."""
 
-import hashlib
 from collections.abc import Mapping
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.models.domain import ServicePrincipal
 from app.schemas.auth import Principal, WorkspaceAccess
 
@@ -31,7 +31,7 @@ def initiating_authority_fields(actor: Principal) -> dict:
         "session_id": actor.session_id,
         "credential_expires_at": actor.credential_expires_at,
         "api_key_fingerprint": (
-            hashlib.sha256(actor.api_key_hash.encode()).hexdigest()
+            sha256_hex(actor.api_key_hash.encode())
             if actor.api_key_hash is not None
             else None
         ),
@@ -50,7 +50,7 @@ def restore_initiating_authority(db: Session, *, workspace_id: UUID, fields: Map
         )
         if (
             api_key_hash is None
-            or hashlib.sha256(api_key_hash.encode()).hexdigest() != fields["api_key_fingerprint"]
+            or sha256_hex(api_key_hash.encode()) != fields["api_key_fingerprint"]
         ):
             raise HTTPException(401, detail={"code": "credential_revoked"})
     return Principal(

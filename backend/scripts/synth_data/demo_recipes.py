@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.csv_processor import CSVProcessor
 from scripts.synth_data.models import Event, Phase, SyntheticRunManifest
-from scripts.synth_data.simulator import (
-    _entry_fingerprint,
-    _manifest_fingerprint_payload,
-    _sha256_json,
-)
+from scripts.synth_data.simulator import _entry_fingerprint, _manifest_fingerprint_payload
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 SAMPLE_DATA_DIR = BACKEND_DIR / "sample-data"
@@ -152,8 +148,8 @@ def build_sandbox_manifest(
             run_start_day=index - 1,
             csv_path=fixture.csv_path,
             truth_path=fixture.truth_path,
-            csv_sha256=_sha256_file(csv_path),
-            truth_sha256=_sha256_file(truth_path) if truth_path else None,
+            csv_sha256=sha256_hex(csv_path.read_bytes()),
+            truth_sha256=sha256_hex(truth_path.read_bytes()) if truth_path else None,
             expected_measurement_count=len(parsed["raw_records"]),
             tags=list(fixture.tags),
             phases=_PHASES,
@@ -164,11 +160,12 @@ def build_sandbox_manifest(
             manifest.model_copy(update={"entry_fingerprint": _entry_fingerprint(manifest)})
         )
 
-    corpus_fingerprint = _sha256_json(
+    corpus_fingerprint = canonical_digest(
         [
             _manifest_fingerprint_payload(manifest)
             for manifest in sorted(manifests, key=lambda item: item.corpus_run_key)
-        ]
+        ],
+        ASCII_COMPACT,
     )
     finalized = [
         manifest.model_copy(update={"corpus_fingerprint": corpus_fingerprint})
@@ -177,10 +174,6 @@ def build_sandbox_manifest(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text("".join(manifest.model_dump_json() + "\n" for manifest in finalized))
     return finalized
-
-
-def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def main() -> None:

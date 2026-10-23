@@ -9,13 +9,7 @@ import pytest
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
 from app.core.passwords import hash_password, verify_password
-from app.core.tokens import (
-    TokenType,
-    decode_token,
-    issue_invite_token,
-    issue_password_reset_token,
-    password_fingerprint,
-)
+from app.core.tokens import TokenType, decode_token, issue_invite_token, issue_password_reset_token
 from app.models.domain import User, UserSession, Workspace, WorkspaceMembership
 from app.services.password_reset import (
     InvalidPasswordResetError,
@@ -29,6 +23,8 @@ pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 PASSWORD = "a-perfectly-good-password"
 SENT = "app.core.mail.send_email"
 STORED_HASH = "$argon2id$stored"
+STORED_HASH_FINGERPRINT = "a993fce7fb29da71"
+NO_PASSWORD_FINGERPRINT = "e3b0c44298fc1c14"
 
 
 def test_issue_password_reset_binds_the_current_credential_for_an_hour():
@@ -51,9 +47,9 @@ def test_resolve_password_reset_refuses_an_unusable_link(state):
     if state == "used":
         user.password_hash = hash_password(PASSWORD)
     elif state == "invite":
-        token = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
+        token = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT)
     elif state == "expired":
-        token = issue_password_reset_token(user.id, password_fingerprint=password_fingerprint(user.password_hash), ttl=timedelta(seconds=-1))
+        token = issue_password_reset_token(user.id, password_fingerprint=STORED_HASH_FINGERPRINT, ttl=timedelta(seconds=-1))
     with pytest.raises(InvalidPasswordResetError):
         resolve_password_reset(FakeIdentityDB(users=[] if state == "unknown" else [user]), token)
 
@@ -149,7 +145,7 @@ def test_get_password_reset_previews_the_account(api_client):
 def test_get_password_reset_refuses_a_bad_token(api_client):
     user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
-    invite = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
+    invite = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT)
 
     for token in ("garbage", invite):
         response = client.get("/api/auth/password-reset", params={"token": token})
@@ -235,7 +231,7 @@ def test_reset_password_refuses_an_expired_token(api_client):
     client = api_client(db=FakeIdentityDB(users=[user]))
     token = issue_password_reset_token(
         user.id,
-        password_fingerprint=password_fingerprint(user.password_hash),
+        password_fingerprint=STORED_HASH_FINGERPRINT,
         ttl=timedelta(seconds=-1),
     )
 

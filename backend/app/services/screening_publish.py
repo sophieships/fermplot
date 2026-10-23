@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.authorization import (
     assert_command_credential_current,
     assert_live_workspace_authority,
@@ -45,12 +46,7 @@ from app.services.initiating_authority import (
     restore_initiating_authority,
 )
 from app.services.run_data_revisions import bump_run_data_revisions
-from app.services.screening_csv import (
-    ScreeningColumnMapping,
-    ScreeningMapping,
-    canonical_digest,
-    parse_screening_csv,
-)
+from app.services.screening_csv import ScreeningColumnMapping, ScreeningMapping, parse_screening_csv
 from app.services.screening_culture import (
     PublicationInputs,
     create_screening_data_source,
@@ -435,7 +431,7 @@ def publish_batch(
         raise ScreeningPublicationError("attempt_fenced", "The batch is no longer running")
     batch.state = ScreeningImportState.PUBLISHED.value
     batch.result_manifest = manifest
-    batch.result_digest = canonical_digest(manifest)
+    batch.result_digest = canonical_digest(manifest, ASCII_COMPACT)
     batch.published_at = now
     batch.control_revision += 1
     stage_required_audit(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
 import os
@@ -24,6 +23,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.digests import sha256_hex
 from app.db.routing_guard import without_libpq_routing_environment
 from app.db.seeds.runner import seed_metrics
 from app.db.test_database import (
@@ -73,7 +73,7 @@ def _seed_sources(engine, directory: Path, *, rows: int, writers: int) -> list[U
             source = DataSource(
                 workspace_id=workspace_id, run_id=run.id, uploaded_file_id=upload.id,
                 source_type="csv_upload", source_kind="timeseries", source_name=file_path.name,
-                checksum=hashlib.sha256(content.encode()).hexdigest(),
+                checksum=sha256_hex(content.encode()),
             )
             db.add(source)
             db.flush()

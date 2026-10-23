@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import errno
 import fcntl
-import hashlib
 import os
 import stat
 from collections.abc import Callable, Iterator
@@ -19,6 +18,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Connection, Engine, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.core.authorization import active_workspace, assert_live_workspace_authority
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.db.transaction_budget import transaction_budget
@@ -137,7 +137,7 @@ def retained_file_exclusion(
     if root.is_symlink() or root.resolve() != root:
         raise RetainedStorageError("retained_path_invalid")
     # Root cleanup must not unlink the lock inode while a reset holds it.
-    lock_name = ".fermplot-evidence-locks-" + hashlib.sha256(str(root).encode()).hexdigest()
+    lock_name = ".fermplot-evidence-locks-" + sha256_hex(str(root).encode())
     lock_dir = _safe_path(root.parent / lock_name, root.parent)
     lock_dir.mkdir(mode=0o700, exist_ok=True)
     keys = sorted({str(_safe_path(path, root).relative_to(root).parts[0]) for path in paths})
@@ -148,7 +148,7 @@ def retained_file_exclusion(
         )
         if not whole_volume:
             for key in keys:
-                filename = hashlib.sha256(key.encode()).hexdigest()
+                filename = sha256_hex(key.encode())
                 stack.enter_context(
                     _file_lock(lock_dir / filename, exclusive=True, deadline=deadline)
                 )
@@ -337,7 +337,7 @@ def store_scientific_chunk(
         capacity, budget, reservation = lock_scientific_reservation(
             db, workspace_id, reservation_id, storage_root=storage_root
         )
-        digest = hashlib.sha256(payload).hexdigest()
+        digest = sha256_hex(payload)
         existing = db.scalar(
             select(ScientificBlob).where(
                 ScientificBlob.workspace_id == workspace_id,

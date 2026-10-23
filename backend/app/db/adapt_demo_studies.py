@@ -9,8 +9,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import requests
-
-from app.db.corpus.fingerprint import sha256_json
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.loader import read_manifest
 from app.db.corpus.studies import StudiesSidecar, StudyDefinition, condition_text
 from app.db.seed_demo_corpus import select_workspace
@@ -137,7 +136,8 @@ class Journal:
         saved = self.data["steps"].get(step)
         if saved is None:
             headers = {
-                "Idempotency-Key": "alpha-study-" + sha256_json([self.data["identity"], step])
+                "Idempotency-Key": "alpha-study-"
+                + canonical_digest([self.data["identity"], step], ASCII_COMPACT)
             }
             if experiment_id is not None:
                 detail = api.request("GET", f"/api/experiments/{experiment_id}")
@@ -252,7 +252,7 @@ def apply_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[dict]:
     existing = api.page("/api/experiments", "experiments")
     runs = {run["id"]: run for run in api.page("/api/runs", "runs")}
     for study in plan:
-        create_step = sha256_json(study["metadata"]["name"])[:16] + ":create"
+        create_step = canonical_digest(study["metadata"]["name"], ASCII_COMPACT)[:16] + ":create"
         saved = journal.data["steps"].get(create_step, {})
         expected_home = saved.get("receipt", {}).get("result", {}).get("id")
         for run in study["runs"]:
@@ -260,7 +260,7 @@ def apply_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[dict]:
                 raise ValueError(f"Run already belongs to another study: {run['name']}")
     for study in plan:
         name = study["metadata"]["name"]
-        prefix = sha256_json(name)[:16]
+        prefix = canonical_digest(name, ASCII_COMPACT)[:16]
         create_step = prefix + ":create"
         if create_step not in journal.data["steps"] and any(e["name"] == name for e in existing):
             raise ValueError(f"Study already exists without this journal: {name}")
@@ -937,7 +937,7 @@ def main() -> None:
             "base_url": api.base_url,
             "workspace_id": api.workspace_id,
             "principal_id": api.principal_id,
-            "plan_digest": sha256_json(plan),
+            "plan_digest": canonical_digest(plan, ASCII_COMPACT),
         }
         if mode == "studies":
             # Retrospective journals predate this key; leave their identity unchanged.
