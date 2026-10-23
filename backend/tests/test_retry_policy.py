@@ -1,23 +1,27 @@
-"""The retry registry, and its coverage of every code ingestion can raise."""
+"""Ingestion retry: its attempts and backoff, and the registry's coverage of every code it can raise."""
 
 from __future__ import annotations
 
 import ast
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
-from app.services.ingestion_failure_messages import (
-    GENERIC_FAILURE_MESSAGE,
-    safe_failure_message,
-)
-from app.services.upload_destination import UploadDestinationError
 from app.core.attempt_policies import (
     DEFAULT_POLICY,
     FAILURE_POLICIES,
     UNCLASSIFIED_FAILURE_CODE,
     policy_for,
 )
+from app.services.ingestion_failure_messages import (
+    GENERIC_FAILURE_MESSAGE,
+    safe_failure_message,
+)
+from app.services.upload_destination import UploadDestinationError
+from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from tests.db_doubles import OwnedSourceLeaseDB
 
 _APP = Path(__file__).resolve().parents[1] / "app"
 
@@ -256,3 +260,46 @@ def test_a_dimension_refusal_missing_one_field_still_says_what_happened(missing:
 
     assert message == "A row reports a unit that cannot be converted to its analyte's unit."
     assert message != GENERIC_FAILURE_MESSAGE
+
+
+def test_ingestion_runs_five_attempts_on_a_minute_lease_doubling_its_backoff():
+    db = OwnedSourceLeaseDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    now = datetime(2026, 10, 22, 12, tzinfo=timezone.utc)
+    leases = []
+
+    class _LeaseRecordingBug:
+        def __init__(self, db, **kwargs):
+            pass
+
+        def reprocess(self, **kwargs):
+            leases.append(kwargs["job"].lease_expires_at - kwargs["job"].claimed_at)
+            raise KeyError("variables")
+
+    worker = IngestionWorker(db, pipeline_cls=_LeaseRecordingBug, now=lambda: now)
+    delays = []
+    while job.status == "pending":
+        with pytest.raises(KeyError):
+            worker.run_once(actor="worker")
+        if job.status == "pending":
+            delays.append(job.available_at - now)
+
+    assert leases == [timedelta(seconds=60)] * 5
+    assert delays == [timedelta(seconds=seconds) for seconds in (1, 2, 4, 8)]
+    assert (job.status, job.failure_kind, job.job_attempt) == ("dead_letter", "exhausted", 5)
+
+
+def test_an_expired_lease_backs_off_no_longer_than_five_minutes():
+    db = OwnedSourceLeaseDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    now = datetime(2026, 10, 22, 12, tzinfo=timezone.utc)
+    job.max_attempts = 12
+    delays = []
+    for attempt in (8, 9, 10, 11):
+        job.status = "running"
+        job.job_attempt = attempt
+        job.lease_expires_at = now - timedelta(seconds=1)
+        IngestionWorker(db, now=lambda: now).reap_expired_leases()
+        delays.append(job.available_at - now)
+
+    assert delays == [timedelta(seconds=seconds) for seconds in (128, 256, 300, 300)]

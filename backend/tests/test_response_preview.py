@@ -676,6 +676,28 @@ def test_a_preview_without_proven_containment_keeps_its_preparation_slot(preview
 
 
 @pytest.mark.integration
+def test_a_preview_runs_once_inside_ten_seconds(previewable):
+    _admit(previewable)
+    host = HostIdentity(uuid4(), 4026531836, uuid4())
+    with Session(previewable.engine) as db:
+        claim = claim_next_preview(db, host=host, supervisor_pid=os.getpid(), supervisor_start_ticks=0)
+        preview = db.get_one(ScientificPreviewAttempt, claim.preview_id)
+        assert preview.deadline_at - preview.created_at == timedelta(seconds=10)
+        assert finalize_preview(
+            db,
+            preview_id=claim.preview_id,
+            token=claim.token,
+            code="preview_runtime_unavailable",
+            payload=None,
+            exit_confirmed=True,
+            backend_confirmed=True,
+        ) == "preview_runtime_unavailable"
+        db.commit()
+        assert claim_next_preview(
+            db, host=host, supervisor_pid=os.getpid(), supervisor_start_ticks=0
+        ) is None
+
+
 def test_expiry_deletes_an_unclaimed_preview_and_keeps_one_with_a_live_child(previewable):
 
     engine = previewable.engine
