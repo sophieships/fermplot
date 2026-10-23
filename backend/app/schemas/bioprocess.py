@@ -5,6 +5,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.core.quality import MeasurementQuality
 from app.models.domain import UnitResolutionState
 from app.schemas.runs import FiniteFloat
 from app.services.run_data_revisions import DataRevision
@@ -115,10 +116,10 @@ class NormalizedMeasurementPoint(BaseModel):
     ts_utc: Optional[datetime] = None
     value_numeric: Optional[FiniteFloat] = None
     value_text: Optional[str] = None
-    quality: Optional[Literal["good", "suspect", "bad"]] = None
+    quality: Optional[MeasurementQuality] = None
     validation_flags: Optional[list[ValidationFlagResponse]] = None
     curated_value_numeric: Optional[FiniteFloat] = None
-    curated_quality: Optional[Literal["good", "suspect", "bad"]] = None
+    curated_quality: Optional[MeasurementQuality] = None
 
 
 class NormalizedMeasurementsResponse(BaseModel):

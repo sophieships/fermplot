@@ -1,15 +1,35 @@
-"""Shared helpers for measurement quality and validation flags."""
+"""Measurement quality vocabulary, reading classification and validation flags."""
 
+import math
 from collections.abc import Mapping, Sequence
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict, get_args
 
+from sqlalchemy import Float, cast, literal, or_
+from sqlalchemy.sql.elements import ColumnElement
 
-QUALITY_VALUES = ("good", "suspect", "bad")
+MeasurementQuality = Literal["good", "suspect", "bad"]
 # Widening this set changes every default plot, reduction, analysis and derived metric at
 # once (`docs/contracts/run-data.md`, "Quality display defaults amendment (2026-08-30)").
-DEFAULT_QUALITY_FILTER = ("good", "suspect")
+SelectableQuality = Literal["good", "suspect"]
+QUALITY_VALUES: tuple[MeasurementQuality, ...] = get_args(MeasurementQuality)
+DEFAULT_QUALITY_FILTER: tuple[SelectableQuality, ...] = get_args(SelectableQuality)
+ReadingClass = Literal["missing", "nonfinite", "finite"]
 FLAGGED_QUALITIES = ("suspect", "bad")
 VALIDATION_FLAG_SEVERITIES = ("info", "warn", "error")
+
+
+def classify_reading(value: float | None) -> ReadingClass:
+    """Classify a stored number; None and NaN (the stored "no reading" marker) are missing."""
+    if value is None or math.isnan(value):
+        return "missing"
+    if math.isinf(value):
+        return "nonfinite"
+    return "finite"
+
+
+def missing_reading_sql(column: ColumnElement[float]) -> ColumnElement[bool]:
+    """SQL twin of ``classify_reading(column) == "missing"``; PostgreSQL's NaN equals NaN."""
+    return or_(column.is_(None), column == cast(literal("NaN"), Float))
 
 
 class ValidationFlag(TypedDict):

@@ -13,6 +13,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.quality import MeasurementQuality
 from app.core.run_status import RunPatchStatus
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import Digest
@@ -30,7 +31,6 @@ RunComparisonMissingReason = Literal[
     "ineligible_observations",
 ]
 RunComparisonSeriesFrame = Literal["anchor_relative", "run_relative", "absolute"]
-MeasurementQuality = Literal["good", "suspect", "bad"]
 RunOriginKind = Literal["declared", "derived"]
 RunComparisonWarningCode = Literal[
     "unit_mismatch",

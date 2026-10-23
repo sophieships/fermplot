@@ -6,10 +6,11 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy, SampleRole
-from app.schemas.runs import FiniteFloat, MeasurementQuality, ProcessPhaseRead, RunEventSummary
+from app.schemas.runs import FiniteFloat, ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
     QueryMissingSeries,
     QueryRevision,

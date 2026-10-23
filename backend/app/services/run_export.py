@@ -2,28 +2,30 @@
 
 from __future__ import annotations
 
-import io
 import hashlib
-import tempfile
-from time import monotonic
+import io
 import json
 import logging
 import re
+import tempfile
 import zipfile
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
-from sqlalchemy import DateTime, String, cast, or_, and_, func, false, tuple_
+from sqlalchemy import DateTime, String, and_, cast, false, func, or_, tuple_
 from sqlalchemy.orm import Session, aliased
 
 from app.core.authorization import scope_workspace_query
 from app.core.measurement_identity import (
     measurement_metric_identity,
 )
+from app.core.quality import QUALITY_VALUES
 from app.db.database import ScientificReadUnavailable
+from app.kernel.roles import role_at_least
 from app.models.domain import (
     Acquisition,
     AssayResult,
@@ -39,21 +41,21 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
-from app.kernel.roles import role_at_least
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
-from app.services.retained_measurements import measurement_series_statement
-from app.services.scientific_eligibility import run_assay_ineligibility_reason
-from app.services.scientific_catalog import (
-    scientific_catalog_fingerprint, unit_evidence_fingerprints,
-)
-from app.services.series_queries import run_detail_read
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.csv_safety import (
     ESCAPE_PREFIX,
     FORMULA_TRIGGERS,
     SafeCsvWriter,
 )
+from app.services.retained_measurements import measurement_series_statement
+from app.services.scientific_catalog import (
+    scientific_catalog_fingerprint,
+    unit_evidence_fingerprints,
+)
+from app.services.scientific_eligibility import run_assay_ineligibility_reason
+from app.services.series_queries import run_detail_read
 
 logger = logging.getLogger(__name__)
 
@@ -536,7 +538,7 @@ def _manifest(
         "catalog_fingerprint": scientific_catalog_fingerprint(db),
         "selection": {
             "components": sorted(include),
-            "qualities": ["good", "suspect", "bad"],
+            "qualities": list(QUALITY_VALUES),
             "resolution": "full",
             "frame": "run_relative",
             "ineligible_values": "withheld",

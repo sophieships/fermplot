@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, computed_field, model_validator
 
+from app.core.quality import MeasurementQuality
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as PAYLOAD_BYTES
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import Closed, Digest
@@ -19,7 +20,6 @@ from app.schemas.prepared_study import (
     PreparedTotals,
 )
 from app.schemas.runs import (
-    MeasurementQuality,
     ProcessPhaseRead,
     RunComparisonMissingReason,
     RunEventSummary,

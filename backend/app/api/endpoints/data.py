@@ -1,7 +1,6 @@
 """Endpoints for retrieving raw and normalized bioprocess data."""
 
 import logging
-import math
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -18,7 +17,12 @@ from app.core.measurement_identity import (
     metric_code_expression,
     split_measurement_type_row,
 )
-from app.core.quality import parse_quality_filter, quality_matches_filter
+from app.core.quality import (
+    classify_reading,
+    missing_reading_sql,
+    parse_quality_filter,
+    quality_matches_filter,
+)
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -48,11 +52,6 @@ def _measurement_variable_metadata(row) -> tuple[str | None, str | None, str | N
     return identity.variable_name, identity.variable_display_name, identity.unit
 
 
-def _is_reading(value: float | None) -> bool:
-    """Return whether a stored number is a reading; NaN is the stored "no reading" marker."""
-    return value is not None and not math.isnan(value)
-
-
 def _build_variables_from_rows(
     rows: list,
     allowed_qualities: tuple[str, ...] | None = None,
@@ -68,7 +67,10 @@ def _build_variables_from_rows(
             allowed_qualities,
         ):
             continue
-        if not (_is_reading(measurement.time_hours) and _is_reading(measurement.value_numeric)):
+        if "missing" in (
+            classify_reading(measurement.time_hours),
+            classify_reading(measurement.value_numeric),
+        ):
             continue
         time_set.add(measurement.time_hours)
 
@@ -186,7 +188,7 @@ def curation_rows_query(db: Session, actor: Principal, run_id: str):
         .outerjoin(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
         .filter(
             DataSource.run_id == run_uuid,
-            MeasurementNormalized.time_hours != float("nan"),
+            ~missing_reading_sql(MeasurementNormalized.time_hours),
         )
     )
 
@@ -261,13 +263,17 @@ def get_normalized_data(
                 time_hours=normalized.time_hours,
                 ts_utc=normalized.ts_utc,
                 value_numeric=(
-                    normalized.value_numeric if _is_reading(normalized.value_numeric) else None
+                    normalized.value_numeric
+                    if classify_reading(normalized.value_numeric) != "missing"
+                    else None
                 ),
                 value_text=normalized.value_text,
                 quality=normalized.quality,
                 validation_flags=normalized.validation_flags,
                 curated_value_numeric=(
-                    curated_value_numeric if _is_reading(curated_value_numeric) else None
+                    curated_value_numeric
+                    if classify_reading(curated_value_numeric) != "missing"
+                    else None
                 ),
                 curated_quality=curated_quality,
             )
