@@ -4,7 +4,7 @@ import hashlib
 import logging
 import math
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any, Optional
 
 import pandas as pd
@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.duplicate_timestamps import DuplicateTimestampError
+from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
 from app.core.record_producers import OriginKind, ParseResult, unsupported_interpretation_result
 from app.core.source_interpretation import (
     CURRENT_PARSER_VERSION,
@@ -117,13 +118,6 @@ def _parse_finite(
     return value
 
 
-def _project_relative_timestamp(origin: datetime, time_hours: float) -> datetime:
-    """Project elapsed hours with PostgreSQL interval-multiplication precision."""
-    # PostgreSQL rounds the interval microseconds after binary64 multiplication;
-    # timedelta(hours=...) rounds differently at some fractional microseconds.
-    return origin.astimezone(UTC) + timedelta(microseconds=round(time_hours * 3_600_000_000))
-
-
 def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
     """Track per-column time bounds while parsing raw records."""
     if summary["time_range"] is None:
@@ -207,7 +201,6 @@ class CSVProcessor:
             timestamp_records: list[dict[str, Any]] = []
             variable_summaries: dict[str, dict[str, Any]] = {}
             first_row_at_instant: dict[tuple[str, Any], int] = {}
-            global_ts_base = self.origin_ts_utc
             skipped_non_numeric = 0
             skipped_time_parsing = 0
             skipped_values: list[dict[str, Any]] = []
@@ -283,7 +276,7 @@ class CSVProcessor:
                             record["time_raw"] = time_text
                             record["time_hours"] = time_hours
                             record["ts_utc"] = (
-                                _project_relative_timestamp(relative_origin, time_hours)
+                                project_instant(time_hours, relative_origin)
                                 if relative_origin is not None
                                 else None
                             )
@@ -312,10 +305,6 @@ class CSVProcessor:
                                     second_row_index=int(row_idx),
                                 )
                             first_row_at_instant[instant_key] = int(row_idx)
-                            if self.origin_kind != "declared" and (
-                                global_ts_base is None or ts_py < global_ts_base
-                            ):
-                                global_ts_base = ts_py
                             record["time_raw"] = time_text
                             record["ts_utc"] = ts_py
                             record["timestamp_timezone"] = parsed_ts.timezone
@@ -324,17 +313,15 @@ class CSVProcessor:
                                 "timestamp_timezone": parsed_ts.timezone,
                                 "source_offset": parsed_ts.source_offset,
                             }
-                            record["_timestamp"] = ts_py
                             timestamp_records.append(record)
 
+            origin = elapsed_origin(
+                self.origin_ts_utc,
+                (record["ts_utc"] for record in timestamp_records),
+                declared=self.origin_kind == "declared",
+            )
             for rec in timestamp_records:
-                if global_ts_base is not None:
-                    rec["time_hours"] = (
-                        rec["_timestamp"] - global_ts_base
-                    ).total_seconds() / 3600.0
-                else:
-                    rec["time_hours"] = 0.0
-                del rec["_timestamp"]
+                rec["time_hours"] = 0.0 if origin is None else elapsed_hours(rec["ts_utc"], origin)
                 raw_records.append(rec)
                 _update_time_range(
                     variable_summaries[rec["column_name"]],
@@ -354,7 +341,7 @@ class CSVProcessor:
                     (record["ts_utc"] for record in timestamp_records),
                     default=None,
                 ),
-                "origin_ts_utc": global_ts_base,
+                "origin_ts_utc": origin,
             }
 
             return {
