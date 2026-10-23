@@ -2,7 +2,7 @@
  "commit": "7b9875132ac1bc99deb72f4e3a02d62bb14f5f3d",
  "measured": "2026-10-20",
  "metrics": {
-  "backend.import_cycles": 8,
+  "backend.import_cycles": 7,
   "backend.modules_in_cycles": 28,
   "frontend.import_cycles": 3,
   "backend.clone_tokens": 58066,
