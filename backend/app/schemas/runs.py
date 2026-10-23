@@ -116,6 +116,7 @@ class RunDetail(BaseModel):
     origin_kind: Optional[RunOriginKind] = None
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
+    duration_hours: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     run_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     experiment_id: Optional[str] = None
     created_at: datetime
