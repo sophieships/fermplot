@@ -48,13 +48,22 @@ def _get_params(controls):
     return params
 
 
+def _with_titer(client, engine, catalogue, *, runs):
+    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=runs)
+    titer = {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)}
+    created = _put_responses(client, experiment_id, {"responses": [titer]})
+    assert created.status_code == 200, created.text
+    return experiment_id, run_ids
+
+
 def _designed_study(client, engine, catalogue):
-    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=2)
+    experiment_id, run_ids = _with_titer(client, engine, catalogue, runs=2)
     root = f"/api/experiments/{experiment_id}"
-    bound = client.post(root + "/runs", json={"bindings": [
-        {"run_id": str(run_id), "unit": {"position": index + 1, "sample_role": "treatment"}}
-        for index, run_id in enumerate(run_ids)
-    ]}, headers=_headers(client, experiment_id))
+    bindings = [{"run_id": str(run_ids[position - 1]),
+                 "unit": {"position": position, "sample_role": "treatment"}}
+                for position in (1, 2)]
+    bound = client.post(root + "/runs", json={"bindings": bindings},
+                        headers=_headers(client, experiment_id))
     assert bound.status_code == 200, bound.text
     factors = client.put(root + "/factors", json={"factors": [
         {"name": "Dose", "kind": "numeric", "position": 1, "dimensionless": True},
@@ -74,10 +83,6 @@ def _designed_study(client, engine, catalogue):
         )
     ]}, headers=_headers(client, experiment_id))
     assert assigned.status_code == 200, assigned.text
-    created = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)}
-    ]})
-    assert created.status_code == 200, created.text
     return (experiment_id, listed["Dose"]["active_version"]["id"],
             listed["Feed"]["active_version"]["id"])
 
@@ -147,11 +152,7 @@ def test_summary_refuses_an_unknown_response_and_an_oversized_study(responses, m
 
 def test_an_over_capacity_cohort_refuses_reordering_and_completion(responses):
     client, engine, _, catalogue = responses
-    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=501)
-    created = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)}
-    ]})
-    assert created.status_code == 200, created.text
+    experiment_id, _ = _with_titer(client, engine, catalogue, runs=501)
     response_id = client.get(f"/api/experiments/{experiment_id}/responses").json()[
         "responses"][0]["id"]
     sorted_page = client.get(f"/api/experiments/{experiment_id}/matrix",
