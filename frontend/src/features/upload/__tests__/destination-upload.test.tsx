@@ -424,6 +424,31 @@ describe('Upload into a planned unit', () => {
     expect(screen.getByText(/data\.csv is safely stored/)).toBeInTheDocument();
   });
 
+  it('sends once while an upload is in flight and starts fresh after a scope change discards it', async () => {
+    mocks.toDestination.mockImplementationOnce(() => new Promise(() => undefined));
+    const view = renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await chooseUnitDestination();
+    await selectFile();
+    const upload = screen.getByRole('button', { name: 'Upload into planned unit' });
+    await act(async () => {
+      fireEvent.click(upload);
+      fireEvent.click(upload);
+    });
+    expect(mocks.toDestination).toHaveBeenCalledTimes(1);
+    const first = lastUploadCall();
+
+    view.rerender(<FileUpload scopeKey="user:other" destinationAccess={access} />);
+    await act(async () => {});
+    await chooseUnitDestination();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Upload into planned unit' }));
+    });
+
+    expect(mocks.toDestination).toHaveBeenCalledTimes(2);
+    expect(lastUploadCall().key).not.toBe(first.key);
+    expect(screen.getByText('Upload queued')).toBeInTheDocument();
+  });
+
   it('explains a decided rejection and lets a fresh request follow', async () => {
     mocks.toDestination.mockRejectedValueOnce(
       new APIError(409, 'Conflict', { detail: { code: 'unit_bound' } })
