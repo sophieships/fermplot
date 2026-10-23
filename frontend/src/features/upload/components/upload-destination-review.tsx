@@ -1,6 +1,7 @@
 'use client';
 
 import { humanizeCode } from '@/lib/status';
+import { Fact } from '@/components/fact';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
@@ -22,15 +23,6 @@ export function destinationContextBlock(context: UploadDestinationContext): stri
   if (eligibility === 'has_execution')
     return 'This planned unit already has an execution. Choose an empty unit.';
   return null;
-}
-
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="mt-px min-w-0 break-words text-sm [overflow-wrap:anywhere]">{children}</dd>
-    </div>
-  );
 }
 
 export function UploadDestinationReview({

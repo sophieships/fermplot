@@ -52,6 +52,7 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.auth import Principal
+from app.schemas.common import DIGEST_PATTERN
 from app.schemas.series import (
     SERIES_REPRESENTATION,
     SeriesRepresentation,
@@ -814,7 +815,7 @@ def get_run_data(
     ] = None,
     start_hours: Annotated[float | None, Query()] = None,
     end_hours: Annotated[float | None, Query()] = None,
-    catalog: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
+    catalog: Annotated[str | None, Query(pattern=DIGEST_PATTERN)] = None,
     rev: Annotated[
         str | None,
         Query(description="Exact canonical run data revision expected by this read."),

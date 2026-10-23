@@ -410,6 +410,16 @@ describe('Response preview result', () => {
     expect(panel).toHaveTextContent('Original upload · 20,480 bytes');
   });
 
+  it('names a resolver exclusion reason in words', async () => {
+    const preview = previewOf('value', 1.234, null);
+    preview.snapshot.resolver_exclusions = { acquisition_not_selected: 2 };
+    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(preview);
+    const user = await openWithRun();
+    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
+    const panel = await screen.findByRole('region', { name: 'Preview result' });
+    expect(panel).toHaveTextContent('Acquisition not selected2');
+  });
+
   it('names the time interval a windowed evaluation used, not every observation', async () => {
     const preview = previewOf('value', 1.234, null);
     vi.mocked(responsePreviewAPI.preview).mockResolvedValue({

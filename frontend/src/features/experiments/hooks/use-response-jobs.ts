@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
+import { CountSchema } from '@/lib/validation/common.schema';
 import type { RefreshRequest } from '@/lib/validation/response-history.schema';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
@@ -67,8 +68,8 @@ const ErrorDetailSchema = z.object({
     .array(z.object({ pointer: z.string(), code: z.string() }))
     .max(100)
     .optional(),
-  available: z.number().int().nonnegative().optional(),
-  requested: z.number().int().nonnegative().optional(),
+  available: CountSchema.optional(),
+  requested: CountSchema.optional(),
 });
 
 const jobDiagnostics: Record<string, string> = {

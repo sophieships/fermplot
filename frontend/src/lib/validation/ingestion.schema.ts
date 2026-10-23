@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DataRevisionSchema } from './common.schema';
+import { CountSchema, DataRevisionSchema } from './common.schema';
 import { ResolutionStatusSchema } from './file-upload.schema';
 import { BoundUploadDestinationSchema } from './upload-destination.schema';
 
@@ -8,7 +8,7 @@ const IngestionResultSchema = z.object({
   run_id: z.string().min(1),
   data_revision: DataRevisionSchema,
   filename: z.string(),
-  rows_processed: z.number().int().nonnegative(),
+  rows_processed: CountSchema,
   columns_detected: z.array(z.string()),
   time_ranges: z.record(z.string(), z.array(z.number())),
   resolution_status: ResolutionStatusSchema,
@@ -32,7 +32,7 @@ export const IngestionJobDetailSchema = z.object({
   safe_error_message: z.string().nullable().optional(),
   retry_allowed: z.boolean().default(false),
   result: IngestionResultSchema.nullable().optional(),
-  job_attempt: z.number().int().nonnegative(),
+  job_attempt: CountSchema,
   last_error_at: z.string().nullable().optional(),
   started_at: z.string().nullable().optional(),
   completed_at: z.string().nullable().optional(),
@@ -76,19 +76,19 @@ const IngestionJobListItemSchema = z.object({
   run_name: z.string(),
   // Null when the data source has no uploaded file (API import, or cleared by SET NULL).
   filename: z.string().nullable().optional(),
-  file_size_bytes: z.number().int().nonnegative().nullable().optional(),
+  file_size_bytes: CountSchema.nullable().optional(),
   // Persisted statistics of this job; null means the step has no recorded count.
-  row_count: z.number().int().nonnegative().nullable().optional(),
-  rows_processed: z.number().int().nonnegative().nullable().optional(),
-  samples_created: z.number().int().nonnegative().nullable().optional(),
-  assay_results_created: z.number().int().nonnegative().nullable().optional(),
+  row_count: CountSchema.nullable().optional(),
+  rows_processed: CountSchema.nullable().optional(),
+  samples_created: CountSchema.nullable().optional(),
+  assay_results_created: CountSchema.nullable().optional(),
 });
 
 export const IngestionJobListResponseSchema = z.object({
   jobs: z.array(IngestionJobListItemSchema),
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
   limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
+  offset: CountSchema,
   has_more: z.boolean(),
 });
 

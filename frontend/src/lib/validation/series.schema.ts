@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DatetimeSchema } from './common.schema';
+import { CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
 
 export const SERIES_REPRESENTATION = 'acquisition-v1' as const;
 export const SeriesRepresentationSchema = z.literal(SERIES_REPRESENTATION);
@@ -11,7 +11,7 @@ export const NativeOriginSchema = z.discriminatedUnion('kind', [
     .object({
       schema_version: z.literal(1),
       kind: z.literal('source_relative'),
-      data_source_id: z.string().uuid(),
+      data_source_id: UuidSchema,
     })
     .strict(),
   z.object({ schema_version: z.literal(1), kind: z.literal('sample_collection') }).strict(),
@@ -19,7 +19,7 @@ export const NativeOriginSchema = z.discriminatedUnion('kind', [
     .object({
       schema_version: z.literal(1),
       kind: z.literal('manual_entry'),
-      entry_id: z.string().uuid(),
+      entry_id: UuidSchema,
     })
     .strict(),
 ]);
@@ -28,26 +28,26 @@ export const ObservationOriginSchema = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('source_cell'),
-      data_source_id: z.string().uuid(),
-      row_index: z.number().int().nonnegative(),
+      data_source_id: UuidSchema,
+      row_index: CountSchema,
       column_name: z.string().min(1),
     })
     .strict(),
   z
     .object({
       kind: z.literal('assay_result'),
-      data_source_id: z.string().uuid(),
-      sample_id: z.string().uuid(),
-      measurement_type_id: z.string().uuid(),
+      data_source_id: UuidSchema,
+      sample_id: UuidSchema,
+      measurement_type_id: UuidSchema,
     })
     .strict(),
-  z.object({ kind: z.literal('manual_entry'), entry_id: z.string().uuid() }).strict(),
+  z.object({ kind: z.literal('manual_entry'), entry_id: UuidSchema }).strict(),
 ]);
 
 export const AcquisitionReadSchema = z
   .object({
-    id: z.string().uuid(),
-    run_id: z.string().uuid(),
+    id: UuidSchema,
+    run_id: UuidSchema,
     source_kind: z.enum(['timeseries', 'assay']),
     identity_status: z.enum(['recorded', 'legacy_proven']),
     native_origin: NativeOriginSchema,
@@ -64,7 +64,7 @@ export const SeriesViewSchema = z
     frame: SeriesFrameSchema,
     run_origin_ts_utc: DatetimeSchema.nullable(),
     run_origin_kind: z.string().nullable(),
-    anchor_event_id: z.string().uuid().nullable(),
+    anchor_event_id: UuidSchema.nullable(),
     anchor_event_type: z.string().nullable(),
     anchor_ts_utc: DatetimeSchema.nullable(),
   })
@@ -87,9 +87,9 @@ export const SeriesViewSchema = z
 export const SeriesDescriptorSchema = z
   .object({
     acquisition: AcquisitionReadSchema,
-    metric_id: z.string().uuid(),
+    metric_id: UuidSchema,
     metric_version: z.number().int().nullable(),
-    unit_id: z.string().uuid().nullable(),
+    unit_id: UuidSchema.nullable(),
     unit_symbol: z.string().nullable(),
     method: z.string().nullable(),
     basis: z.string().nullable(),

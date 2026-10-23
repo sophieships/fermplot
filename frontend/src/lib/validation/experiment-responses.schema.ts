@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
+import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { ConditionDecimalSchema } from './experiment-design.schema';
 import { RevisionSchema } from './experiments.schema';
 
@@ -222,9 +222,9 @@ export const ResponseDefinitionSchema = z
 export const ResponsePageSchema = z
   .object({
     responses: z.array(ResponseDefinitionSchema),
-    total: z.number().int().nonnegative(),
+    total: CountSchema,
     limit: z.number().int().positive(),
-    offset: z.number().int().nonnegative(),
+    offset: CountSchema,
   })
   .strict();
 
@@ -304,7 +304,7 @@ export const ResponseJobSchema = z
     state: ResponseJobStateSchema,
     failure_code: z.string().nullable(),
     failure_detail: z.record(z.string(), JsonValueSchema).nullable(),
-    attempt_count: z.number().int().nonnegative(),
+    attempt_count: CountSchema,
     control_revision: RevisionSchema,
     etag: JobEtagSchema,
     cancel_requested_at: DatetimeSchema.nullable(),
@@ -320,9 +320,9 @@ export const ResponseJobSchema = z
 export const ResponseJobPageSchema = z
   .object({
     jobs: z.array(ResponseJobSchema),
-    total: z.number().int().nonnegative(),
+    total: CountSchema,
     limit: z.number().int().min(1).max(200),
-    offset: z.number().int().nonnegative(),
+    offset: CountSchema,
   })
   .strict();
 

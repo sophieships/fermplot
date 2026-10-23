@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { CountSchema, UuidSchema } from './common.schema';
 
 const AccessRequestStatusSchema = z.enum(['pending', 'approved', 'declined']);
 
 const AccessRequestSchema = z.object({
-  id: z.string().uuid(),
+  id: UuidSchema,
   email: z.string().email(),
   display_name: z.string().min(1),
   organization: z.string().nullable(),
@@ -11,17 +12,17 @@ const AccessRequestSchema = z.object({
   status: AccessRequestStatusSchema,
   created_at: z.string().min(1),
   decided_at: z.string().nullable(),
-  decided_by_user_id: z.string().uuid().nullable(),
-  user_id: z.string().uuid().nullable(),
+  decided_by_user_id: UuidSchema.nullable(),
+  user_id: UuidSchema.nullable(),
 });
 
 export const AccessRequestListResponseSchema = z.object({
   requests: z.array(AccessRequestSchema),
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
 });
 
 const UserMembershipSchema = z.object({
-  workspace_id: z.string().uuid(),
+  workspace_id: UuidSchema,
   workspace_slug: z.string().min(1),
   workspace_name: z.string().min(1),
   role: z.string().min(1),
@@ -29,7 +30,7 @@ const UserMembershipSchema = z.object({
 });
 
 const UserReadSchema = z.object({
-  id: z.string().uuid(),
+  id: UuidSchema,
   email: z.string().email(),
   display_name: z.string().min(1),
   is_active: z.boolean(),

@@ -1,7 +1,7 @@
 'use client';
 
 import { SHARED_REFUSALS } from '@/lib/api/problem';
-import { Fact } from './screening-fact';
+import { Fact } from '@/components/fact';
 import { useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -123,20 +123,18 @@ export function ScreeningPreviewReview({
           Preview
         </h2>
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Fact label="Mode" value={SCREENING_MODE_LABEL[preview.mode]} />
-          <Fact label="Plate format" value={`${preview.plate_format} wells`} />
-          <Fact label="Importable rows" value={formatCount(preview.row_count)} />
-          <Fact
-            label="Mapped metric columns"
-            value={formatCount(preview.mapped_metric_count)}
-          />
-          <Fact label="File digest" value={preview.file_sha256.slice(0, 12)} />
-          <Fact label="Manifest digest" value={preview.manifest_digest.slice(0, 12)} />
-          <Fact label="Parser" value={preview.parser_version} />
-          <Fact
-            label="Preview expires"
-            value={preview.expires_at ? new Date(preview.expires_at).toISOString() : '—'}
-          />
+          <Fact label="Mode" numeric>{SCREENING_MODE_LABEL[preview.mode]}</Fact>
+          <Fact label="Plate format" numeric>{`${preview.plate_format} wells`}</Fact>
+          <Fact label="Importable rows" numeric>{formatCount(preview.row_count)}</Fact>
+          <Fact label="Mapped metric columns" numeric>
+            {formatCount(preview.mapped_metric_count)}
+          </Fact>
+          <Fact label="File digest" numeric>{preview.file_sha256.slice(0, 12)}</Fact>
+          <Fact label="Manifest digest" numeric>{preview.manifest_digest.slice(0, 12)}</Fact>
+          <Fact label="Parser" numeric>{preview.parser_version}</Fact>
+          <Fact label="Preview expires" numeric>
+            {preview.expires_at ? new Date(preview.expires_at).toISOString() : '—'}
+          </Fact>
         </dl>
       </section>
 

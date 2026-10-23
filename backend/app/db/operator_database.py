@@ -17,6 +17,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 from app.db.client_dsn import OperatorDatabaseError, client_dbname
+from app.db.operator_read import bounded_read_cursor
 from app.db.worker_diagnostics import collect_worker_diagnostics
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -32,35 +33,33 @@ DEFAULT_STATEMENT_TIMEOUT_MS = 30_000
 
 def inventory(database_url: str) -> dict[str, object]:
     """Return a small read-only inventory of the configured database."""
-    with psycopg.connect(_psycopg_dsn(database_url)) as connection:
-        connection.read_only = True
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT current_database(), current_user,
-                       pg_size_pretty(pg_database_size(current_database()))
-                """
-            )
-            database, role, size = cursor.fetchone()
-            cursor.execute(
-                """
-                SELECT version_num
-                FROM alembic_version
-                LIMIT 1
-                """
-            )
-            revision_row = cursor.fetchone()
-            cursor.execute(
-                """
-                SELECT relname, n_live_tup
-                FROM pg_stat_user_tables
-                ORDER BY relname
-                """
-            )
-            tables = {
-                table_name: estimated_rows
-                for table_name, estimated_rows in cursor.fetchall()
-            }
+    with bounded_read_cursor(_psycopg_dsn(database_url)) as cursor:
+        cursor.execute(
+            """
+            SELECT current_database(), current_user,
+                   pg_size_pretty(pg_database_size(current_database()))
+            """
+        )
+        database, role, size = cursor.fetchone()
+        cursor.execute(
+            """
+            SELECT version_num
+            FROM alembic_version
+            LIMIT 1
+            """
+        )
+        revision_row = cursor.fetchone()
+        cursor.execute(
+            """
+            SELECT relname, n_live_tup
+            FROM pg_stat_user_tables
+            ORDER BY relname
+            """
+        )
+        tables = {
+            table_name: estimated_rows
+            for table_name, estimated_rows in cursor.fetchall()
+        }
     return {
         "database": database,
         "role": role,
@@ -76,12 +75,8 @@ def worker_diagnostics(
     """Report expired leases, old worker transactions and blocked audit inserts."""
     if not math.isfinite(warning_seconds) or warning_seconds <= 0:
         raise OperatorDatabaseError("warning_seconds must be positive")
-    with psycopg.connect(_psycopg_dsn(database_url)) as connection:
-        connection.read_only = True
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT set_config('statement_timeout', '5000', true)")
-            cursor.execute("SELECT set_config('lock_timeout', '500', true)")
-            return collect_worker_diagnostics(cursor, warning_seconds=warning_seconds)
+    with bounded_read_cursor(_psycopg_dsn(database_url)) as cursor:
+        return collect_worker_diagnostics(cursor, warning_seconds=warning_seconds)
 
 
 def performance_baseline(
@@ -105,8 +100,8 @@ def performance_baseline(
         connection report.
 
     Raises:
-        OperatorDatabaseError: If an option is negative or otherwise unsafe.
-        psycopg.Error: If PostgreSQL refuses or times out a baseline query.
+        OperatorDatabaseError: If an option is unsafe or a query exceeds a bound.
+        psycopg.Error: If PostgreSQL refuses a baseline query.
     """
     _parse_url(database_url)
     _require_nonnegative("statement_limit", statement_limit)
@@ -117,28 +112,24 @@ def performance_baseline(
     _require_nonnegative("pool_size", pool_size)
     _require_nonnegative("pool_max_overflow", pool_max_overflow)
 
-    with psycopg.connect(_psycopg_dsn(database_url)) as connection:
-        connection.read_only = True
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT set_config('statement_timeout', %s, true)",
-                (str(statement_timeout_ms),),
-            )
-            database = _database_performance_metadata(cursor)
-            connections = _connection_inventory(
-                cursor,
-                server_max_connections=int(database["max_connections"]),
-                api_processes=api_processes,
-                worker_processes=worker_processes,
-                pool_size=pool_size,
-                pool_max_overflow=pool_max_overflow,
-            )
-            relations = _relation_inventory(cursor)
-            if exact_measurement_counts:
-                _add_exact_measurement_counts(cursor, relations)
-            indexes = _index_inventory(cursor)
-            dataset = _dataset_inventory(cursor, relations)
-            statements = _statement_inventory(cursor, statement_limit)
+    with bounded_read_cursor(
+        _psycopg_dsn(database_url), statement_timeout_ms=statement_timeout_ms
+    ) as cursor:
+        database = _database_performance_metadata(cursor)
+        connections = _connection_inventory(
+            cursor,
+            server_max_connections=int(database["max_connections"]),
+            api_processes=api_processes,
+            worker_processes=worker_processes,
+            pool_size=pool_size,
+            pool_max_overflow=pool_max_overflow,
+        )
+        relations = _relation_inventory(cursor)
+        if exact_measurement_counts:
+            _add_exact_measurement_counts(cursor, relations)
+        indexes = _index_inventory(cursor)
+        dataset = _dataset_inventory(cursor, relations)
+        statements = _statement_inventory(cursor, statement_limit)
 
     return {
         "report_version": 1,

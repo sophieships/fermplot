@@ -1,6 +1,6 @@
 import { RetainedRateContextSchema } from './experiment-responses.schema';
 import { z } from 'zod';
-import { DatetimeSchema, UuidSchema } from './common.schema';
+import { CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 import { MeasurementCategorySchema } from './metrics.schema';
 import { NativeOriginSchema } from './series.schema';
@@ -27,9 +27,9 @@ const ContextSchema = z
   .object({ study: ResponseInputStudySchema, run: ResponseInputRunSchema })
   .strict();
 const page = {
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
   limit: z.number().int().min(1).max(200),
-  offset: z.number().int().nonnegative(),
+  offset: CountSchema,
   selection_mode: z.enum(['page', 'explicit']),
 };
 export const ResponseInputRunPageSchema = z

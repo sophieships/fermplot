@@ -9,6 +9,7 @@ import {
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import type {
@@ -44,14 +45,6 @@ import { countLabel } from '@/lib/count-label';
 
 const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;
 
-function Badge({ text, title }: { text: string; title?: string }) {
-  return (
-    <span className="rounded border px-1.5 py-0.5 text-xs whitespace-nowrap" title={title}>
-      {text}
-    </span>
-  );
-}
-
 function MatrixCell({
   cell,
   updated,
@@ -72,17 +65,21 @@ function MatrixCell({
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono tabular-nums">{display.text}</span>
         {cell.freshness !== 'current' && (
-          <Badge text={FRESHNESS_LABELS[cell.freshness]} title={freshness} />
+          <Badge variant="outline" title={freshness}>
+            {FRESHNESS_LABELS[cell.freshness]}
+          </Badge>
         )}
         {cell.latest_job && cell.latest_job.state !== 'succeeded' && (
           <Badge
-            text={JOB_STATE_LABELS[cell.latest_job.state]}
+            variant="outline"
             title={
               cell.latest_job.failure_code
                 ? `Latest job ${cell.latest_job.state}: ${jobFailureText(cell.latest_job.failure_code)}`
                 : `Latest job ${cell.latest_job.state}`
             }
-          />
+          >
+            {JOB_STATE_LABELS[cell.latest_job.state]}
+          </Badge>
         )}
         {onHistory && (
           <DropdownMenu>

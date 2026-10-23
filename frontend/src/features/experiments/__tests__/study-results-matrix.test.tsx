@@ -373,6 +373,41 @@ describe('Prepared results matrix', () => {
     expect(within(row).getByTitle('Latest job running')).toBeInTheDocument();
   });
 
+  it('renders freshness and job chips as shared badges with their tooltips', async () => {
+    matrix.mockResolvedValue(
+      study({
+        rows: [
+          run({
+            cells: [
+              cell({
+                freshness: 'stale',
+                freshness_reasons: ['spec_changed'],
+                latest_job: {
+                  id: ids.job,
+                  spec_version_id: ids.specVersion,
+                  state: 'failed',
+                  failure_code: 'storage_refused',
+                  control_revision: '9007199254740993',
+                  created_at: '2026-09-05T00:00:00Z',
+                },
+              }),
+            ],
+          }),
+        ],
+      })
+    );
+    render();
+    const row = await screen.findByRole('row', { name: /Run A/ });
+    const freshnessChip = within(row).getByTitle('Stale: the definition changed');
+    expect(freshnessChip).toHaveAttribute('data-slot', 'badge');
+    expect(freshnessChip).toHaveTextContent(/^Stale$/);
+    const jobChip = within(row).getByTitle(
+      'Latest job failed: This workspace has no storage allowance left for results. Ask your administrator to raise it.'
+    );
+    expect(jobChip).toHaveAttribute('data-slot', 'badge');
+    expect(jobChip).toHaveTextContent(/^Failed$/);
+  });
+
   it('refuses an over-capacity cohort explicitly and offers no value sort', async () => {
     matrix.mockResolvedValue(study({ cohort_complete: false, over_capacity: true }));
     render();

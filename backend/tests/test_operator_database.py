@@ -10,17 +10,22 @@ from threading import Event
 from uuid import uuid4
 from pathlib import Path
 
+import psycopg
 import pytest
+from psycopg import sql
 from sqlalchemy.engine import make_url
 
 from app.db.client_dsn import OperatorDatabaseError
 from app.db.operator_database import (
     _backup_command,
     _parse_url,
+    _psycopg_dsn,
     backup,
+    inventory,
     performance_baseline,
     worker_diagnostics,
 )
+from app.db.operator_read import bounded_read_cursor
 
 DATABASE_URL = (
     "postgresql+psycopg://fermplot:secret@localhost:5532/fermplot"
@@ -330,3 +335,45 @@ def test_worker_diagnostics_names_blocked_audit_append_without_query_payload(gua
                 future.result(timeout=5)
     finally:
         engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("command", "table"),
+    [
+        (inventory, "alembic_version"),
+        (worker_diagnostics, "ingestion_jobs"),
+        (performance_baseline, "runs"),
+    ],
+    ids=["inventory", "worker_diagnostics", "performance_baseline"],
+)
+def test_operator_read_fails_at_lock_bound_behind_access_exclusive_lock(
+    guarded_database, monkeypatch, command, table
+):
+    monkeypatch.setattr("app.db.operator_read.LOCK_TIMEOUT_MS", 200)
+    with psycopg.connect(_psycopg_dsn(guarded_database.database_url)) as holder:
+        holder.execute(
+            sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(sql.Identifier(table))
+        )
+        started = time.monotonic()
+        with pytest.raises(OperatorDatabaseError, match="lock_timeout 200 ms"):
+            command(guarded_database.database_url)
+        assert time.monotonic() - started < 2
+        holder.rollback()
+
+
+@pytest.mark.integration
+def test_operator_read_fails_at_statement_bound(guarded_database):
+    dsn = _psycopg_dsn(guarded_database.database_url)
+    started = time.monotonic()
+    with pytest.raises(OperatorDatabaseError, match="statement_timeout 100 ms"):
+        with bounded_read_cursor(dsn, statement_timeout_ms=100) as cursor:
+            cursor.execute("SELECT pg_sleep(5)")
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.integration
+def test_operator_read_refuses_writes(guarded_database):
+    with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+        with bounded_read_cursor(_psycopg_dsn(guarded_database.database_url)) as cursor:
+            cursor.execute("CREATE TEMP TABLE operator_read_probe (id integer)")
