@@ -84,11 +84,14 @@ def require_platform_admin(
 ) -> Principal:
     """Require the platform-admin role."""
     if not principal.registered or "admin" not in principal.platform_roles:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "platform_admin_required"},
-        )
+        raise _platform_admin_required()
     return principal
+
+
+def _platform_admin_required() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN, detail={"code": "platform_admin_required"}
+    )
 
 
 def active_workspace(principal: Principal) -> WorkspaceAccess:
@@ -146,33 +149,11 @@ def get_scoped_object_or_404(
     return result
 
 
-def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
-    """Protect live workspace, identity, credential and membership authority until commit.
-
-    A delegated credential locks its own row where a human session locks its session row,
-    so the command holds the same three-step order and a revocation racing a command waits
-    for the commit rather than landing inside it.
-    """
+def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID | None) -> None:
+    """Share-lock the live identity, then its session or delegated credential row."""
     from app.core.auth import AuthMode, get_auth_mode
-    from app.models.domain import (
-        DelegatedCredential,
-        Role,
-        ServicePrincipal,
-        User,
-        UserSession,
-        Workspace,
-        WorkspaceMembership,
-    )
+    from app.models.domain import DelegatedCredential, ServicePrincipal, User, UserSession
 
-    workspace_id = active_workspace(principal).id
-    workspace = (
-        db.query(Workspace.status)
-        .filter(Workspace.id == workspace_id)
-        .with_for_update(read=True)
-        .first()
-    )
-    if workspace is None or workspace.status != "active":
-        raise workspace_not_found()
     identity_model = User if principal.principal_type == "user" else ServicePrincipal
     identity = (
         db.query(identity_model)
@@ -230,6 +211,27 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     elif get_auth_mode() != AuthMode.DISABLED or not principal.registered:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+
+
+def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
+    """Protect live workspace, identity, credential and membership authority until commit.
+
+    A delegated credential locks its own row where a human session locks its session row,
+    so the command holds the same three-step order and a revocation racing a command waits
+    for the commit rather than landing inside it.
+    """
+    from app.models.domain import Role, Workspace, WorkspaceMembership
+
+    workspace_id = active_workspace(principal).id
+    workspace = (
+        db.query(Workspace.status)
+        .filter(Workspace.id == workspace_id)
+        .with_for_update(read=True)
+        .first()
+    )
+    if workspace is None or workspace.status != "active":
+        raise workspace_not_found()
+    _lock_live_credential(db, principal, workspace_id)
     principal_column = (
         WorkspaceMembership.user_id
         if principal.principal_type == "user"
@@ -252,6 +254,32 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
         allowed = allowed and role_at_least(principal.delegated.role_ceiling, minimum_role)
     if not allowed:
         raise HTTPException(status_code=403, detail={"code": "workspace_permission_denied"})
+
+
+def assert_live_platform_admin(db: Session, principal: Principal) -> None:
+    """Protect live identity, credential and platform-admin grant until commit.
+
+    The ``roles`` row is never locked: deactivating an account locks it ``FOR UPDATE``.
+    """
+    from app.models.domain import Role, ServicePrincipalRole, UserRole
+
+    if principal.credential_type == "delegated":
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    _lock_live_credential(db, principal, None)
+    grant_model, grant_column = (
+        (UserRole, UserRole.user_id)
+        if principal.principal_type == "user"
+        else (ServicePrincipalRole, ServicePrincipalRole.service_principal_id)
+    )
+    grant = (
+        db.query(grant_column)
+        .join(Role, Role.id == grant_model.role_id)
+        .filter(grant_column == principal.id, Role.name == "admin")
+        .with_for_update(read=True, of=grant_model)
+        .first()
+    )
+    if grant is None:
+        raise _platform_admin_required()
 
 
 def assert_command_credential_current(principal: Principal) -> None:
