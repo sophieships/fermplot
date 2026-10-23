@@ -145,7 +145,7 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
                 ExperimentReferenceRun.removed_at.is_(None),
             )
             .order_by(ExperimentReferenceRun.position, ExperimentReferenceRun.id),
-            12,
+            PLANNING_LIMITS["reference_runs"],
         )
         _visible_runs(db, context.workspace_id, {str(row.run_id) for row in references}, lock=True)
     experiment = Experiment(

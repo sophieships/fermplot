@@ -24,7 +24,6 @@ from app.schemas.scientific_queries import (
     ELIGIBLE_OBSERVATION_CEILING,
     PAGE_MAX,
     PAYLOAD_BYTES,
-    PREPARED_REFERENCE_RUN_LIMIT,
     PREPARED_RESPONSE_LIMIT,
     SERIES_DISCOVERED_LIMIT,
     SERIES_MAX_POINT_BUDGET,
@@ -111,7 +110,7 @@ def prepared_limits() -> QueryLimits:
     return QueryLimits(
         **_timeouts(),
         runs=PLANNING_LIMITS["home_runs"],
-        reference_runs=PREPARED_REFERENCE_RUN_LIMIT,
+        reference_runs=PLANNING_LIMITS["reference_runs"],
         responses=PREPARED_RESPONSE_LIMIT,
         page_limit=PAGE_MAX,
     )
@@ -164,12 +163,12 @@ def _shape_refusals(query) -> list[QueryRefusal]:
                 allowed=PLANNING_LIMITS["home_runs"],
             )
         )
-    if len(query.reference_run_ids) > PREPARED_REFERENCE_RUN_LIMIT:
+    if len(query.reference_run_ids) > PLANNING_LIMITS["reference_runs"]:
         refusals.append(
             QueryRefusal(
                 limit="prepared_reference_runs",
                 requested=len(query.reference_run_ids),
-                allowed=PREPARED_REFERENCE_RUN_LIMIT,
+                allowed=PLANNING_LIMITS["reference_runs"],
             )
         )
     if query.response_ids is not None and len(query.response_ids) > PREPARED_RESPONSE_LIMIT:
@@ -369,12 +368,12 @@ def _cohort_refusals(prepared: PreparedStudy) -> list[QueryRefusal]:
                 allowed=PLANNING_LIMITS["home_runs"],
             )
         )
-    if prepared.totals.references > PREPARED_REFERENCE_RUN_LIMIT:
+    if prepared.totals.references > PLANNING_LIMITS["reference_runs"]:
         refusals.append(
             QueryRefusal(
                 limit="prepared_reference_runs",
                 requested=prepared.totals.references,
-                allowed=PREPARED_REFERENCE_RUN_LIMIT,
+                allowed=PLANNING_LIMITS["reference_runs"],
             )
         )
     return refusals

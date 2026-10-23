@@ -68,7 +68,9 @@ class FactorBatch(BaseModel):
     """Atomic batch of factor upserts and retirements."""
 
     model_config = ConfigDict(extra="forbid")
-    factors: list[FactorUpsert | RetireDesignItem] = Field(min_length=1, max_length=20)
+    factors: list[FactorUpsert | RetireDesignItem] = Field(
+        min_length=1, max_length=PLANNING_LIMITS["factors"]
+    )
 
 
 class UnitUpsert(BaseModel):

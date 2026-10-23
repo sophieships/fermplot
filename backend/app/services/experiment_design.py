@@ -204,7 +204,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
                 continue
             before[str(row.id)] = {**old, "position": row.position, "version_id": str(previous.id)}
         changes.append((row, content, position))
-    _capacity(db, FactorDefinition, experiment, added, retired, 20)
+    _capacity(db, FactorDefinition, experiment, added, retired, PLANNING_LIMITS["factors"])
     prospective_names = [content["name"] for _, content, _ in changes if content is not None]
     if len(prospective_names) != len(set(prospective_names)):
         _batch_error("/factors", "duplicate_name")

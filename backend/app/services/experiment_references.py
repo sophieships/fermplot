@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import ExperimentReferenceRun
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_membership import _visible_runs
@@ -63,9 +64,10 @@ def edit_reference(
             ):
                 raise HTTPException(409, detail={"code": "reference_already_exists"})
         else:
-            if query.count() >= 12:
+            limit = PLANNING_LIMITS["reference_runs"]
+            if query.count() >= limit:
                 raise HTTPException(
-                    409, detail={"code": "experiment_reference_capacity_exceeded", "limit": 12}
+                    409, detail={"code": "experiment_reference_capacity_exceeded", "limit": limit}
                 )
             reference = ExperimentReferenceRun(
                 id=uuid4(),

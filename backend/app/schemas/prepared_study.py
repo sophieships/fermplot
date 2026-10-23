@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import model_serializer, Field, TypeAdapter, field_validator, model_validator
 
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import ResponseObjective
 from app.schemas.common import Closed, ClosedStrict, Digest, Revision
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
@@ -156,8 +157,14 @@ def matrix_query_controls(
 class PreparedSelection(MatrixControls, ClosedStrict):
     """Resolve a complete cohort before paging, with explicit reference opt-in."""
 
-    run_ids: list[UUID] | None = Field(None, min_length=1, max_length=512)
-    reference_run_ids: list[UUID] = Field(default_factory=list, max_length=12)
+    run_ids: list[UUID] | None = Field(
+        None,
+        min_length=1,
+        max_length=PLANNING_LIMITS["home_runs"] + PLANNING_LIMITS["reference_runs"],
+    )
+    reference_run_ids: list[UUID] = Field(
+        default_factory=list, max_length=PLANNING_LIMITS["reference_runs"]
+    )
     response_ids: list[UUID] | None = Field(None, min_length=1, max_length=12)
     limit: int = Field(50, ge=1, le=200)
     offset: int = Field(0, ge=0)

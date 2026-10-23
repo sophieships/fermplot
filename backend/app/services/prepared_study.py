@@ -755,7 +755,9 @@ def prepare_study(
     if over_capacity:
         query = query.order_by(Run.id).offset(selection.offset).limit(selection.limit)
     else:
-        query = query.order_by(Run.id).limit(PLANNING_LIMITS["home_runs"] + 12)
+        query = query.order_by(Run.id).limit(
+            PLANNING_LIMITS["home_runs"] + PLANNING_LIMITS["reference_runs"]
+        )
     run_rows = db.execute(query).mappings().all()
     run_ids = [row["id"] for row in run_rows]
     conditions = _conditions(
