@@ -1,6 +1,6 @@
 import { freshnessReasons } from '@/features/artifacts/lib/artifact-display';
 import { pinsDisagree } from '@/features/boards/lib/board-document';
-import { formatCount } from '@/lib/format-number';
+import { formatCount, formatFileSize } from '@/lib/format-number';
 import {
   ArtifactPayloadSchema,
   type ArtifactMaterializationRead,
@@ -85,13 +85,12 @@ export function sizeProblem(materials: readonly ArtifactMaterializationRead[]): 
       .size;
     points += payload.data.retained_point_count;
   }
-  const count = (value: number) => formatCount(value);
   if (panels > CHART_PANEL_MAX)
     return `These items draw ${panels} charts; a published report holds ${CHART_PANEL_MAX}. Remove an item before publishing.`;
   if (points > RETAINED_POINT_MAX)
-    return `These items hold ${count(points)} points; a published report holds ${count(RETAINED_POINT_MAX)}. Remove an item before publishing.`;
+    return `These items hold ${formatCount(points)} points; a published report holds ${formatCount(RETAINED_POINT_MAX)}. Remove an item before publishing.`;
   if (bytes > PAYLOAD_BYTES_MAX)
-    return `These items hold ${Math.round(bytes / 1024 / 1024)} MB of data; a published report holds ${PAYLOAD_BYTES_MAX / 1024 / 1024} MB. Remove an item before publishing.`;
+    return `These items hold ${formatFileSize(bytes)} of data; a published report holds ${formatFileSize(PAYLOAD_BYTES_MAX)}. Remove an item before publishing.`;
   return null;
 }
 
