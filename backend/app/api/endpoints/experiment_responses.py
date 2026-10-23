@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import (
     batch_validation_route,
     command_receipt,
+    experiment_read_errors,
     planning_command_errors,
     run_scoped_command,
 )
@@ -505,13 +506,8 @@ def get_experiment_matrix(
             detail={"code": "invalid_matrix_selection"},
             headers=NO_STORE,
         ) from exc
-    try:
+    with experiment_read_errors():
         return read_study_matrix(db, active_workspace(actor).id, experiment_id, selection)
-    except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), **NO_STORE}
-        if exc.status_code == 404:
-            exc.detail = {"code": "not_found"}
-        raise
 
 
 @router.get(
@@ -551,13 +547,8 @@ def get_experiment_summary(
             422, detail={"code": "invalid_summary_selection"},
             headers=NO_STORE,
         ) from exc
-    try:
+    with experiment_read_errors():
         return read_study_summary(db, active_workspace(actor).id, experiment_id, selection, options)
-    except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), **NO_STORE}
-        if exc.status_code == 404:
-            exc.detail = {"code": "not_found"}
-        raise
 
 
 def _history_visibility(

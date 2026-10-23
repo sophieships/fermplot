@@ -31,6 +31,8 @@ from app.services.command_receipts import (
     PreconditionFailedError,
     PreconditionRequiredError,
 )
+from app.services.experiment_refusals import ExperimentRefused
+from app.services.run_bounds import InvalidRunFilter
 from app.services.scientific_queries import QueryRefused
 from app.services.scientific_catalog import CatalogueEpochChanged
 
@@ -81,12 +83,26 @@ def http_errors() -> Iterator[None]:
 
 @contextmanager
 def query_errors() -> Iterator[None]:
-    """Translate whole-query refusals and keep HTTP refusals private."""
+    """Translate whole-query and prepared-study refusals and keep HTTP refusals private."""
     with http_errors():
         try:
             yield
         except QueryRefused as exc:
             raise exc.as_http() from exc
+        except ExperimentRefused as exc:
+            raise HTTPException(exc.status, detail={"code": exc.code}) from exc
+
+
+@contextmanager
+def experiment_read_errors() -> Iterator[None]:
+    """Translate whole-query and prepared-study refusals and answer every hidden object alike."""
+    with query_errors():
+        try:
+            yield
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                exc.detail = {"code": "not_found"}
+            raise
 
 
 @contextmanager
@@ -134,6 +150,15 @@ def no_store_route(
         return no_store
 
     return _route_class(wrap)
+
+
+@contextmanager
+def run_filter_errors() -> Iterator[None]:
+    """Translate a refused run discovery filter to its 422 with the plain-text detail."""
+    try:
+        yield
+    except InvalidRunFilter as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
 
 
 def _batch_diagnostics(
@@ -220,7 +245,7 @@ def command_errors() -> Iterator[None]:
 
 @contextmanager
 def planning_command_errors() -> Iterator[None]:
-    """Translate catalogue changes as well as the common command refusals."""
+    """Translate catalogue changes and prepared-study refusals as well as the common ones."""
     with command_errors():
         try:
             yield
@@ -229,6 +254,8 @@ def planning_command_errors() -> Iterator[None]:
                 409, detail={"code": "scientific_catalogue_changed"},
                 headers={"Retry-After": "1"},
             ) from exc
+        except ExperimentRefused as exc:
+            raise HTTPException(exc.status, detail={"code": exc.code}, headers=NO_STORE) from exc
 
 
 @contextmanager

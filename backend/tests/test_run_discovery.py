@@ -28,7 +28,8 @@ from app.main import app
 from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
-from app.services.run_discovery import RunDiscoveryFilters, run_discovery_filters
+from app.api.run_discovery import run_discovery_filters
+from app.services.run_discovery import RunDiscoveryFilters
 from tests.factories.run_discovery import create_run_discovery_fixture
 from tests.database_synchronization import _count_statements
 

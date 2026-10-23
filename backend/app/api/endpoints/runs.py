@@ -17,6 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
+from app.api.run_discovery import run_discovery_filters
 from app.core.http import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
@@ -134,7 +135,6 @@ from app.services.run_discovery import (
     facet_statements,
     facet_value,
     run_data_warnings,
-    run_discovery_filters,
     run_sort_criteria,
     run_summary_query,
 )

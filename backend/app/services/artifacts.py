@@ -708,6 +708,7 @@ def prepare(actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
 
     Raises:
         HTTPException: The snapshot was unavailable, or the kind refused the selection.
+        ExperimentRefused: The prepared study refused the selection.
     """
     with scientific_read_session(engine) as snapshot:
         return prepare_artifact(snapshot, actor, spec)

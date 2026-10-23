@@ -318,11 +318,6 @@ def test_matrix_reports_complete_scope_empty_units_and_explicit_reference_state(
 
 
 def test_matrix_bounds_visibility_and_legacy_pages_never_claim_complete_sorting(responses):
-    from fastapi import HTTPException
-    from app.db.database import scientific_read_session
-    from app.schemas.prepared_study import PreparedSelection
-    from app.services.prepared_study import prepare_study
-
     client, engine, _, catalogue = responses
     experiment_id, run_ids, foreign_id = _experiment_with_runs(client, engine, runs=501)
     created = _put_responses(client, experiment_id, {"responses": [
@@ -351,9 +346,6 @@ def test_matrix_bounds_visibility_and_legacy_pages_never_claim_complete_sorting(
         transformed = client.get(path, params=controls)
         assert transformed.status_code == 409, transformed.text
         assert transformed.json()["detail"]["code"] == "prepared_cohort_over_capacity"
-    with scientific_read_session(engine) as db, pytest.raises(HTTPException) as failure:
-        prepare_study(db, DEVELOPMENT_SANDBOX_ID, experiment_id, PreparedSelection())
-    assert failure.value.detail["code"] == "prepared_cohort_over_capacity"
     for params in ({"limit": 201}, [("run_ids", str(run_ids[0]))] * 2,
                    [("response_ids", str(uuid4()))] * 13):
         assert client.get(path, params=params).status_code == 422

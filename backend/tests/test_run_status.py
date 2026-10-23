@@ -7,7 +7,8 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from app.schemas.runs import RunDetail, RunSummary, RunUpdate
-from app.services.run_discovery import RunDiscoveryFilters, run_discovery_filters
+from app.api.run_discovery import run_discovery_filters
+from app.services.run_discovery import RunDiscoveryFilters
 
 
 @pytest.mark.parametrize(

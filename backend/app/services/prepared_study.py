@@ -7,14 +7,11 @@ from decimal import Decimal
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import HTTPException
 from pydantic import JsonValue, ValidationError
 from sqlalchemy import Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
-from app.core.http import NO_STORE
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AnalysisResult,
@@ -53,6 +50,7 @@ from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.artifact_canonical import canonical_bytes
 from app.services.cohort import cohort
+from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.scientific_catalog import read_catalog_epoch
@@ -81,12 +79,6 @@ class RetainedProjection:
     manifest_resolver: str | None = None
 
 
-def _refuse(code: str, status: int = 422):
-    raise HTTPException(
-        status, detail={"code": code}, headers=NO_STORE
-    )
-
-
 def _decimal(value):
     return None if value is None else format(value, "f")
 
@@ -94,7 +86,7 @@ def _decimal(value):
 def _budget(payload) -> int:
     size = len(payload.model_dump_json().encode())
     if size > PREPARED_BYTES:
-        _refuse("prepared_payload_too_large", 413)
+        raise ExperimentRefused("prepared_payload_too_large", 413)
     return size
 
 
@@ -108,7 +100,7 @@ def _bounded_rows(db, statement):
         ).select_from(projected)
     )
     if size > PREPARED_BYTES:
-        _refuse("prepared_payload_too_large", 413)
+        raise ExperimentRefused("prepared_payload_too_large", 413)
     return db.execute(statement)
 
 
@@ -140,7 +132,7 @@ def _responses(db, workspace_id, experiment_id, selected):
     if selected is not None:
         by_id = {row.id: row for row in definitions}
         if set(selected) != set(by_id):
-            raise workspace_not_found()
+            raise ExperimentRefused("not_found", 404)
         definitions = [by_id[identity] for identity in selected]
     versions = db.scalars(
         latest_spec_versions([row.id for row in definitions]).where(
@@ -245,7 +237,7 @@ def _conditions(db, workspace_id, experiment_id, unit_ids):
         )
         size += _budget(payload)
         if size > PREPARED_BYTES:
-            _refuse("prepared_payload_too_large", 413)
+            raise ExperimentRefused("prepared_payload_too_large", 413)
         grouped.setdefault(row["unit_id"], []).append(payload)
     return grouped
 
@@ -563,7 +555,7 @@ def _factor_columns(rows, selection):
     if identities is None:
         identities = sorted(versions, key=lambda identity: (versions[identity].factor_id, identity))
     if not set(identities) <= versions.keys():
-        raise workspace_not_found()
+        raise ExperimentRefused("not_found", 404)
     return [versions[identity] for identity in identities]
 
 
@@ -576,13 +568,13 @@ def _validate_columns(selection, columns, responses):
         if selector.kind == "factor":
             column = factor_ids.get(selector.factor_version_id)
             if column is None:
-                _refuse(f"matrix_{operation}_factor_not_selected")
+                raise ExperimentRefused(f"matrix_{operation}_factor_not_selected")
             if operation == "filter" and column.kind != "numeric":
-                _refuse("matrix_filter_factor_not_numeric")
+                raise ExperimentRefused("matrix_filter_factor_not_numeric")
         if selector.kind == "response" and selector.response_id not in response_ids:
-            _refuse(f"matrix_{operation}_response_not_selected")
+            raise ExperimentRefused(f"matrix_{operation}_response_not_selected")
     if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
-        _refuse("matrix_sort_response_not_selected")
+        raise ExperimentRefused("matrix_sort_response_not_selected")
 
 
 def _decimal_identity(value: str):
@@ -628,7 +620,7 @@ def project_matrix(study: PreparedStudy) -> PreparedStudy:
                    or selection.condition_kind is not None
                    or selection.factor_version_ids is not None)
     if study.over_capacity and transformed:
-        _refuse("prepared_cohort_over_capacity", 409)
+        raise ExperimentRefused("prepared_cohort_over_capacity", 409)
     columns = _factor_columns(study.rows, selection)
     _validate_columns(selection, columns, study.responses)
     if selection.condition_kind is not None:
@@ -740,7 +732,7 @@ def prepare_study(
     )
     response_ids = [response.id for response in responses]
     if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
-        _refuse("matrix_sort_response_not_selected")
+        raise ExperimentRefused("matrix_sort_response_not_selected")
     epoch = read_catalog_epoch(db)
     plan = db.execute(
         select(PilotCatalogueRegistration.id, PilotCatalogueRegistration.plan_digest,
@@ -759,7 +751,7 @@ def prepare_study(
                           or selection.sort is not None or selection.value_filter is not None
                           or selection.group_by is not None or selection.condition_kind is not None
                           or selection.factor_version_ids is not None):
-        _refuse("prepared_cohort_over_capacity", 409)
+        raise ExperimentRefused("prepared_cohort_over_capacity", 409)
     if over_capacity:
         query = query.order_by(Run.id).offset(selection.offset).limit(selection.limit)
     else:
@@ -845,7 +837,7 @@ def prepare_study(
         )
         size += _budget(prepared)
         if size > PREPARED_BYTES:
-            _refuse("prepared_payload_too_large", 413)
+            raise ExperimentRefused("prepared_payload_too_large", 413)
         rows.append(prepared)
     result = PreparedStudy(
         experiment_id=experiment.id,
