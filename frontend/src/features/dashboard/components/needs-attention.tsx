@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useNeedsAttention } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatCount } from '@/lib/format-number';
 
 interface AttentionRow {
   id: string;
@@ -16,7 +17,7 @@ interface AttentionRow {
 }
 
 function pointCount(count: number, label: string): string {
-  return `${count.toLocaleString()} ${label} ${count === 1 ? 'point' : 'points'}`;
+  return `${formatCount(count)} ${label} ${count === 1 ? 'point' : 'points'}`;
 }
 
 function flagSummary(quality: { suspect: number; bad: number } | null): string | null {
@@ -47,7 +48,7 @@ function AttentionSection({
       <h3 className="flex items-center gap-2 text-sm font-medium">
         <Icon className="h-4 w-4 text-destructive" />
         {heading}
-        <span className="tabular-nums text-muted-foreground">{total.toLocaleString()}</span>
+        <span className="tabular-nums text-muted-foreground">{formatCount(total)}</span>
       </h3>
       <ul className="-mx-2">
         {rows.map((row) => (
@@ -66,7 +67,7 @@ function AttentionSection({
       </ul>
       {hidden > 0 ? (
         <Link href={moreHref} className="text-sm text-primary underline-offset-4 hover:underline">
-          {hidden.toLocaleString()} more
+          {formatCount(hidden)} more
         </Link>
       ) : null}
     </section>

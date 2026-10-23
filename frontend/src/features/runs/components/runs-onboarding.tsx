@@ -4,11 +4,12 @@ import { IconUpload, IconWaveSine } from '@tabler/icons-react';
 import Link from 'next/link';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
+import { formatFileSize } from '@/lib/format-number';
 
 const STEPS = [
   {
     title: 'Upload a CSV',
-    detail: 'Bioreactor or AMBR export, up to 2 GB.',
+    detail: `Bioreactor or AMBR export, up to ${formatFileSize(50 * 1024 * 1024)}.`,
   },
   {
     title: 'Review mappings',

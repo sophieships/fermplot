@@ -1531,7 +1531,7 @@ class IngestionWorker:
         empty-replacement rule of `docs/contracts/ingestion-worker.md` requires a
         failed reprocess to leave exactly as it was. A later attempt that curates
         rows clears the cause and restores a demoted upload, through
-        `_restore_demoted_ingestion_artifacts` and `_publish_terminal_result`.
+        `restore_demoted_ingestion_artifacts` and `_publish_terminal_result`.
 
         The cause written here comes from the failure code, never from the
         exception: `GET /data/{file_id}` returns `upload_metadata` whole, and

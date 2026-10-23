@@ -92,7 +92,7 @@ describe('DataLibraryView', () => {
       '/runs/run-1'
     );
     expect(screen.getByText('1,204 rows')).toBeInTheDocument();
-    expect(screen.getByText('4.0 KB')).toBeInTheDocument();
+    expect(screen.getByText('4.0 KiB')).toBeInTheDocument();
   });
 
   it('sends a completed job that landed nothing to its mappings', async () => {

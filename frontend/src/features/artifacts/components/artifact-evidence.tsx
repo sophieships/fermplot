@@ -17,6 +17,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useChartTheme } from '@/lib/chart-theme';
+import { formatCount } from '@/lib/format-number';
 import type {
   ArtifactRendering,
   EvidenceRenderOptions,
@@ -68,7 +69,6 @@ const TABLE_PAGE = 50;
 export function EvidenceTable({ table, locale }: { table: RenderTable; locale: string }) {
   const [shown, setShown] = useState(TABLE_PAGE);
   const rows = table.rows.slice(0, shown);
-  const count = new Intl.NumberFormat(locale);
   return (
     <div className="space-y-2">
       <div className="overflow-x-auto">
@@ -128,7 +128,7 @@ export function EvidenceTable({ table, locale }: { table: RenderTable; locale: s
             Show more rows
           </Button>
           <span className="text-muted-foreground text-sm">
-            Showing {count.format(rows.length)} of {count.format(table.rows.length)}
+            Showing {formatCount(rows.length, locale)} of {formatCount(table.rows.length, locale)}
           </span>
         </div>
       ) : null}

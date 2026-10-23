@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { formatCount } from '@/lib/format-number';
 
 interface RunsTableFooterProps {
   rangeStart: number;
@@ -38,12 +39,12 @@ export function RunsTableFooter({
             <Figure>
               {rangeStart}–{rangeEnd}
             </Figure>{' '}
-            of <Figure>{filteredTotal.toLocaleString('en-GB')}</Figure>{' '}
+            of <Figure>{formatCount(filteredTotal)}</Figure>{' '}
             {filtered ? 'filtered runs' : 'runs'}
             {filtered ? (
               <>
                 {' · '}
-                <Figure>{workspaceTotal.toLocaleString('en-GB')}</Figure> in the workspace
+                <Figure>{formatCount(workspaceTotal)}</Figure> in the workspace
               </>
             ) : null}
           </>

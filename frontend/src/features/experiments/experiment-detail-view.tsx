@@ -22,6 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExperimentDesign } from './components/experiment-design';
 import { ExperimentResponses } from './components/experiment-responses';
 import { StudyResults } from './components/study-results';
+import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
@@ -149,7 +150,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
         >
           <span>
             <span className="font-mono tabular-nums">
-              {experiment.run_count.toLocaleString('en-GB')}
+              {formatCount(experiment.run_count)}
             </span>{' '}
             {pluralize(experiment.run_count, 'run')}
           </span>

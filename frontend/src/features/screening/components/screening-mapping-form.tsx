@@ -5,6 +5,7 @@ import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { formatCount } from '@/lib/format-number';
 import {
   PlateFormatSchema,
   SCREENING_MAX_MAPPED_METRICS,
@@ -189,7 +190,7 @@ export function ScreeningMappingForm({
         {file && (
           <p className="text-muted-foreground text-xs">
             <span className="font-mono">{file.name}</span> ·{' '}
-            <span className="font-mono tabular-nums">{file.size.toLocaleString('en-GB')}</span>{' '}
+            <span className="font-mono tabular-nums">{formatCount(file.size)}</span>{' '}
             bytes
           </p>
         )}

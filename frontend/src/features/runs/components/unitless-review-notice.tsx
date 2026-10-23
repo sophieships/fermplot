@@ -20,6 +20,7 @@ import {
   type UnitReviewPreviewSchema,
 } from '@/lib/api/endpoints/metric-mappings';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatCount } from '@/lib/format-number';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -45,7 +46,7 @@ function WithheldMetricRow({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span>
-        {name}: {count.toLocaleString()} observations withheld because the source reports no unit.
+        {name}: {formatCount(count)} observations withheld because the source reports no unit.
       </span>
       {isAdmin ? (
         <Button size="sm" variant="outline" disabled={pending} onClick={() => onReview(name)}>
@@ -163,7 +164,7 @@ export function UnitlessReviewNotice({
                 <AlertDialogTitle>Confirm {review?.name} is unitless</AlertDialogTitle>
                 <AlertDialogDescription>
                   Confirm only if the listed source columns measure {review?.name} without a unit.
-                  This approves {review?.preview.observation_count.toLocaleString()} observations
+                  This approves {review ? formatCount(review.preview.observation_count) : null} observations
                   for plotting and scientific use.
                 </AlertDialogDescription>
               </AlertDialogHeader>

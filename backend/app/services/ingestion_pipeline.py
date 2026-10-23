@@ -76,7 +76,10 @@ from app.services.attempt_lease import AttemptProgress
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
-from app.services.ingestion_artifacts import demote, restore
+from app.services.ingestion_artifacts import (
+    demote_empty_ingestion_artifacts,
+    restore_demoted_ingestion_artifacts,
+)
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import publish_run_time_frame
@@ -433,13 +436,13 @@ class IngestionPipeline:
             job.status = "completed"
             job.error_message = None
             job.error_detail = None
-            self._restore_demoted_ingestion_artifacts(job)
+            restore_demoted_ingestion_artifacts(self._db, job)
         else:
             message, detail = failure
             job.status = "failed"
             job.error_message = message
             job.error_detail = detail
-            self._demote_empty_ingestion_artifacts(job, message)
+            demote_empty_ingestion_artifacts(self._db, job, message)
         self._db.flush()
         log_event(
             self._db,
@@ -498,18 +501,6 @@ class IngestionPipeline:
             "metric_catalog_size": catalog_size,
             "unresolved_columns": unresolved_columns,
         }
-
-    def _demote_empty_ingestion_artifacts(
-        self,
-        job: IngestionJob,
-        message: str,
-    ) -> None:
-        """Stop an empty ingestion from presenting as a finished upload and run."""
-        demote(self._db, job, message)
-
-    def _restore_demoted_ingestion_artifacts(self, job: IngestionJob) -> None:
-        """Undo a demotion once a rerun curated data for the same source."""
-        restore(self._db, job)
 
     def _handle_pipeline_failure(
         self,

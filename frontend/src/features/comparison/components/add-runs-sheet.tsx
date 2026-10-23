@@ -29,6 +29,7 @@ import {
 } from '@/features/comparison/hooks/use-run-library';
 import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
 import { formatDuration } from '@/features/runs/lib/run-utils';
+import { formatCount } from '@/lib/format-number';
 import { RUN_STATUS_META } from '@/lib/status';
 import type { RunListItem } from '@/lib/validation/runs.schema';
 import { countLabel } from '@/lib/count-label';
@@ -266,7 +267,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
               <div className="flex min-h-[26px] items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 Results
                 <span className="font-mono font-normal tabular-nums">
-                  {library.total.toLocaleString()}
+                  {formatCount(library.total)}
                 </span>
                 {leftOut > 0 && (
                   <span className="font-normal" data-testid="select-all-left-out">

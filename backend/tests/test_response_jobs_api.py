@@ -366,7 +366,7 @@ def test_matrix_snapshot_keeps_context_and_run_revisions_coherent_during_a_concu
     experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=1)
     path = f"/api/experiments/{experiment_id}/matrix"
     before = client.get(path).json()
-    original = prepared_study.cohort
+    original = prepared_study.resolve_cohort
 
     def concurrent_change(db, workspace_id, identity, selection):
         with Session(engine) as writer:
@@ -376,10 +376,10 @@ def test_matrix_snapshot_keeps_context_and_run_revisions_coherent_during_a_concu
             study.record_revision += 1
             study.context_revision += 1
             writer.commit()
-        monkeypatch.setattr(prepared_study, "cohort", original)
+        monkeypatch.setattr(prepared_study, "resolve_cohort", original)
         return original(db, workspace_id, identity, selection)
 
-    monkeypatch.setattr(prepared_study, "cohort", concurrent_change)
+    monkeypatch.setattr(prepared_study, "resolve_cohort", concurrent_change)
     concurrent = client.get(path)
     assert concurrent.status_code == 200, concurrent.text
     assert concurrent.json() == before
