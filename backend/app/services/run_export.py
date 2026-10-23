@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import DateTime, String, cast, or_, and_, func, false, tuple_
 from sqlalchemy.orm import Session, aliased
 
-from app.core.authorization import WORKSPACE_ROLE_LEVEL, scope_workspace_query
+from app.core.authorization import scope_workspace_query
 from app.core.measurement_identity import (
     measurement_metric_identity,
 )
@@ -39,6 +39,7 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
+from app.kernel.roles import role_at_least
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.retained_measurements import measurement_series_statement
@@ -395,9 +396,7 @@ def _iter_members(
 def _is_workspace_admin(actor: Principal) -> bool:
     """Report whether the actor holds at least admin in the resolved workspace context."""
     workspace = actor.active_workspace
-    if workspace is None:
-        return False
-    return WORKSPACE_ROLE_LEVEL.get(workspace.role, -1) >= WORKSPACE_ROLE_LEVEL["admin"]
+    return workspace is not None and role_at_least(workspace.role, "admin")
 
 
 def _drain(buffer: _ChunkedBuffer) -> Iterator[bytes]:

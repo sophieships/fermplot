@@ -18,6 +18,7 @@ from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
+from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import WORKSPACE_ID_HEADER
 from app.models.domain import (
     Role,
@@ -365,24 +366,18 @@ def _delegated_workspace(principal: Principal, active: WorkspaceAccess) -> Works
     The credential never resolves a selection: a bearer with several memberships and no
     ``X-Workspace-ID`` still gets ``workspace_context_required`` rather than this one.
     """
-    from app.core.authorization import WORKSPACE_ROLE_LEVEL
-
     grant = principal.delegated
     if grant.workspace_id != active.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "workspace_not_found"},
         )
-    ceiling = min(
-        WORKSPACE_ROLE_LEVEL.get(active.role, -1),
-        WORKSPACE_ROLE_LEVEL[grant.role_ceiling],
-    )
-    if ceiling < 0:
+    if active.role not in WORKSPACE_ROLES:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "workspace_not_found"},
         )
-    clamped = next(role for role, level in WORKSPACE_ROLE_LEVEL.items() if level == ceiling)
+    clamped = active.role if role_at_least(grant.role_ceiling, active.role) else grant.role_ceiling
     return active.model_copy(update={"role": clamped})
 
 
