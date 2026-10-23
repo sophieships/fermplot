@@ -42,6 +42,21 @@ layer translates it in one of two places:
 A new service does not subclass `HTTPException`, raise one, or add a `_refuse` helper
 that builds one. A service that still does any of these converts when it changes.
 
+## Service refusals (2026-10-22)
+
+This replaces the two translation places above. A service, worker helper or parser that
+refuses raises a `Refusal` from `backend/app/kernel/refusals.py`, or a subclass of it.
+Its kind sets the status; its code, further fields and headers (such as `Retry-After`)
+travel with it. `NotVisible` is the hidden-object `404 {"code": "not_found"}`.
+
+The API renders every `Refusal` in one handler, registered in `backend/app/main.py`. A
+route class or endpoint adds only the `Cache-Control: private, no-store` header, through
+`private_refusals()` in `backend/app/api/command_routes.py`; it never translates a
+refusal type. A refusal with no code answers its text as a plain-string `detail`.
+
+Parser input errors with a stable code and context subclass `CodedError` from the same
+module.
+
 ## Vocabulary (2026-09-11)
 
 **Study** and **experiment** name the same thing: one `experiments` row
