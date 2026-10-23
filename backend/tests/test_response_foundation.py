@@ -1256,22 +1256,22 @@ def test_table_numeric_identity_is_context_independent_and_predicates_keep_sourc
 
 
 def test_table_filter_cannot_hide_original_payload_or_capacity(monkeypatch):
-    from fastapi import HTTPException
     from app.schemas.prepared_study import PreparedSelection
     from app.services import prepared_study
+    from app.services.experiment_refusals import ExperimentRefused
 
     study = _table_study(3)
     study = study.model_copy(update={"selection": PreparedSelection(value_filter={
         "kind": "response", "response_id": study.responses[0].id, "operator": "gt", "value": "1000",
     })})
-    with pytest.raises(HTTPException) as over:
+    with pytest.raises(ExperimentRefused) as over:
         prepared_study.project_matrix(study.model_copy(update={"over_capacity": True, "cohort_complete": False}))
-    assert over.value.status_code == 409
+    assert (over.value.status, over.value.code) == (409, "prepared_cohort_over_capacity")
     monkeypatch.setattr(prepared_study, "PREPARED_BYTES", len(study.model_dump_json().encode()) - 1)
     assert sum(len(row.model_dump_json().encode()) for row in study.rows) < prepared_study.PREPARED_BYTES
-    with pytest.raises(HTTPException) as large:
+    with pytest.raises(ExperimentRefused) as large:
         prepared_study.project_matrix(study)
-    assert large.value.status_code == 413
+    assert (large.value.status, large.value.code) == (413, "prepared_payload_too_large")
 
 
 def test_table_frozen_projection_exports_original_counts_and_selection_without_mutation():

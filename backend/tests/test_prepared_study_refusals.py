@@ -123,6 +123,9 @@ def test_matrix_selection_refusals_match_across_matrix_export_and_scientific_que
             "scientific query": client.post("/api/scientific-queries", json={
                 "kind": "table", "experiment_id": str(experiment_id), **controls,
             }),
+            "scientific estimate": client.post("/api/scientific-queries/estimate", json={
+                "kind": "table", "experiment_id": str(experiment_id), **controls,
+            }),
         }
         for caller, answer in answers.items():
             assert (caller, answer.status_code, answer.json()["detail"]) == (
@@ -166,6 +169,7 @@ def test_an_over_capacity_cohort_refuses_reordering_and_completion(responses):
     })
     assert completed.status_code == 409
     assert completed.json()["detail"] == {"code": "prepared_cohort_over_capacity"}
+    assert completed.headers["Cache-Control"] == PRIVATE
 
 
 def test_a_table_artifact_whose_response_retired_is_refused_inline_and_by_its_worker(
