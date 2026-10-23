@@ -11,6 +11,7 @@ import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { formulaSafe } from '@/lib/csv-safety';
+import { escapeHtml } from '@/lib/escape-html';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { artifactChartOption } from '@/lib/render/artifact-chart-option';
 import type {
@@ -95,15 +96,6 @@ const RENDER_OPTIONS: RenderOptions = {
   ...PUBLICATION_RENDER_OPTIONS,
   theme: PUBLICATION_CHART_THEME,
 };
-
-export function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
 
 function text(value: string): string {
   return escapeHtml(formulaSafe(value));

@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { manifestFixture as uiManifestFixture } from '@/features/reports/__tests__/report-test-fixtures';
-import {
-  escapeHtml,
-  PUBLICATION_PROFILE,
-  renderPublicationHtml,
-} from '../publication-html';
+import { PUBLICATION_PROFILE, renderPublicationHtml } from '../publication-html';
 import { z } from 'zod';
 import { PublicationManifestSchema as UiPublicationManifestSchema } from '@/lib/validation/reports.schema';
 import { ExportPublicationManifestSchema as PublicationManifestSchema } from '../publication-html';
@@ -279,10 +275,6 @@ describe('hostile narrative and labels', () => {
     expect(html).toContain(
       '<li><cite>[1]</cite> artifact ea55f98a-6f22-424d-b224-df6ed205cf3b, version 6193f494-a1d5-4237-8812-48aaee245ca7</li>'
     );
-  });
-
-  it('escapes every HTML special character', () => {
-    expect(escapeHtml(`<>&"'`)).toBe('&lt;&gt;&amp;&quot;&#39;');
   });
 });
 
