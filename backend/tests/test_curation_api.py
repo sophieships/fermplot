@@ -12,7 +12,12 @@ from app.api.endpoints.curation import list_run_curation_actions
 from app.db.database import SessionLocal
 from app.models.domain import CurationAction, Measurement, MeasurementNormalized, Run
 from app.schemas.curation import EditValueRequest
-from app.services.curation_errors import CurationNotFoundError
+from app.services.curation_errors import (
+    CurationConflictError,
+    CurationNotFoundError,
+    CurationValidationError,
+    RemapMetricError,
+)
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
 from tests.identity_doubles import FakeQuery as FilteringQuery
@@ -200,6 +205,39 @@ def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch
     assert response.status_code == 404
     assert response.json()["detail"] == {"code": "not_found"}
     db.rollback.assert_called_once()
+
+
+@pytest.mark.parametrize("error,status,detail", [
+    (CurationNotFoundError("CurationAction", "a-1"), 404, {"code": "not_found"}),
+    (CurationConflictError("already reversed"), 409, "already reversed"),
+    (CurationValidationError("nothing to reverse"), 422, "nothing to reverse"),
+    (
+        RemapMetricError(
+            "reprocess failed",
+            SimpleNamespace(
+                id="00000000-0000-0000-0000-00000000000a", action_type="reverse_action",
+                status="failed",
+            ),
+        ),
+        500,
+        {
+            "code": "reverse_action_reprocess_failed", "message": "reprocess failed",
+            "curation_action_id": "00000000-0000-0000-0000-00000000000a", "status": "failed",
+        },
+    ),
+])
+def test_reverse_endpoint_answers_each_curation_refusal(curation_client, monkeypatch, error,
+                                                        status, detail):
+    client, _ = curation_client
+
+    def fail_reverse(self, action_id, **kwargs):
+        raise error
+
+    monkeypatch.setattr(FakeCorrectionService, "reverse_action", fail_reverse)
+    response = client.post(f"/api/curation/actions/{uuid4()}/reverse", json={"reason": "Undo"})
+
+    assert (response.status_code, response.json()) == (status, {"detail": detail})
+    assert "cache-control" not in response.headers
 
 
 def test_curation_routes_require_auth(client):

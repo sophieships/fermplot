@@ -6,7 +6,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 from sqlalchemy.pool import StaticPool
@@ -54,7 +53,9 @@ def probe():
     application = FastAPI()
     application.include_router(app.router)
     application.state.limiter = limiter
-    application.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    application.add_exception_handler(
+        RateLimitExceeded, app.exception_handlers[RateLimitExceeded]
+    )
     application.add_exception_handler(
         HandlerReached, lambda request, error: JSONResponse({"reached": True})
     )
@@ -95,7 +96,8 @@ def test_get_route_rejects_the_request_after_its_budget(
     )
     with TestClient(probe) as client:
         headers = {"X-Forwarded-For": f"198.51.100.{PATHS.index(path) + 1}"}
-        for _ in range(int(DATA_LIMIT.split("/", 1)[0])):
+        budget = int(DATA_LIMIT.split("/", 1)[0])
+        for _ in range(budget):
             response = client.get(path, headers=headers)
             assert response.status_code == 200, response.text
             if path.startswith("/api/settings"):
@@ -107,4 +109,9 @@ def test_get_route_rejects_the_request_after_its_budget(
                     if path == "/api/settings"
                     else expected
                 )
-        assert client.get(path, headers=headers).status_code == 429
+        refused = client.get(path, headers=headers)
+        assert refused.status_code == 429
+        assert refused.json() == {
+            "detail": "Rate limit exceeded", "limit": f"{budget} per 1 minute",
+        }
+        assert refused.headers["retry-after"] == "60"
