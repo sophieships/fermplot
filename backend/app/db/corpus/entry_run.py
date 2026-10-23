@@ -36,7 +36,7 @@ def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def entry_run(entry: dict[str, Any], timezone_name: str, workspace: Workspace) -> Run:
+def build_corpus_run(entry: dict[str, Any], timezone_name: str, workspace: Workspace) -> Run:
     """Build a corpus run from its manifest entry."""
     return Run(
         id=uuid4(),
