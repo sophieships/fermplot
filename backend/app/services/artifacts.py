@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.http import NO_STORE
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import engine, scientific_read_session
 from app.models.domain import (
     Artifact,
@@ -262,7 +263,7 @@ def read_input_vector(
         )
     return InputVector(
         run_revisions={row[0]: int(row[1]) for row in run_rows},
-        archived_runs=frozenset(row[0] for row in run_rows if row[2] == "archived"),
+        archived_runs=frozenset(row[0] for row in run_rows if row[2] == ARCHIVED_RUN_STATUS),
         experiment_revisions={row[0]: int(row[1]) for row in experiment_rows},
         archived_experiments=frozenset(row[0] for row in experiment_rows if row[2] == "archived"),
         active_spec_versions=active,
