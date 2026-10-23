@@ -20,7 +20,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
     ArtifactMaterialization,

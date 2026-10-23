@@ -66,6 +66,12 @@ from app.core.mail import email_backend
 from app.core.passwords import warm_password_hasher
 from app.core.rate_limit import limiter
 from app.db.database import get_db
+from app.kernel.wire import (
+    IDEMPOTENCY_KEY_HEADER,
+    RECEIPT_ID_HEADER,
+    REPLAYED_HEADER,
+    WORKSPACE_ID_HEADER,
+)
 from app.middleware import (
     AuditContextMiddleware,
     DelegatedPolicyMiddleware,
@@ -254,14 +260,14 @@ else:
             "Authorization",
             "Content-Type",
             "X-API-Key",
-            "X-Workspace-ID",
+            WORKSPACE_ID_HEADER,
             "If-Match",
-            "Idempotency-Key",
+            IDEMPOTENCY_KEY_HEADER,
         ],
     }
 
 cors_config["expose_headers"] = [
-    "ETag", "Command-Receipt-ID", "Command-Replayed", "Location", "Retry-After"
+    "ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"
 ]
 app.add_middleware(CORSMiddleware, **cors_config)
 

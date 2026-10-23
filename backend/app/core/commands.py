@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
-import re
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Header, HTTPException, Response, status
 
-from app.core.http import NO_STORE
+from app.kernel.wire import (
+    IDEMPOTENCY_KEY_HEADER,
+    IDEMPOTENCY_KEY_PATTERN,
+    NO_STORE,
+    RECEIPT_ID_HEADER,
+    REPLAYED_HEADER,
+)
 from app.models.domain import CommandReceipt
 from app.services.command_receipts import (
     PreconditionFailedError,
     PreconditionRequiredError,
 )
-
-IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
-IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._~:-]{8,128}$")
-RECEIPT_ID_HEADER = "Command-Receipt-ID"
-REPLAYED_HEADER = "Command-Replayed"
 
 
 def require_idempotency_key(

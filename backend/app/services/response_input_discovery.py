@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     Acquisition,

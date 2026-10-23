@@ -13,7 +13,7 @@ from mcp.client._memory import InMemoryTransport
 from mcp.client.session import ClientSession
 
 from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
-from app.mcp.client import RECEIPT_ID_HEADER
+from app.kernel.wire import RECEIPT_ID_HEADER
 from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
 from app.mcp.schemas import (
     ResponsesQuery,

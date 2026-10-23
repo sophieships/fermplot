@@ -9,7 +9,7 @@ import anyio
 import httpx2 as httpx
 import pytest
 
-from app.mcp.client import IDEMPOTENCY_KEY_HEADER, RECEIPT_ID_HEADER, REPLAYED_HEADER
+from app.kernel.wire import IDEMPOTENCY_KEY_HEADER, RECEIPT_ID_HEADER, REPLAYED_HEADER
 from app.mcp.journal import CommandJournal, DraftKeyReused
 from app.mcp.tools import build_server
 

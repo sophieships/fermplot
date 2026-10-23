@@ -1,0 +1,15 @@
+"""Header names, cache policy and token shapes that the API and its clients share on the wire."""
+
+import re
+
+NO_STORE = {"Cache-Control": "private, no-store"}
+
+IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
+RECEIPT_ID_HEADER = "Command-Receipt-ID"
+REPLAYED_HEADER = "Command-Replayed"
+WORKSPACE_ID_HEADER = "X-Workspace-ID"
+
+IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._~:-]{8,128}$")
+
+DELEGATED_SECRET_PREFIX = "fp_"
+DELEGATED_SECRET_PATTERN = re.compile(r"^fp_[A-Za-z0-9_-]{43}$")

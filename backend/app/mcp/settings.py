@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from app.core.env import env_float
+from app.kernel.wire import DELEGATED_SECRET_PATTERN
 
 API_ORIGIN = "FERMPLOT_API_ORIGIN"
 API_TOKEN = "FERMPLOT_API_TOKEN"
@@ -16,7 +16,6 @@ WORKSPACE_ID = "FERMPLOT_WORKSPACE_ID"
 APP_ORIGIN = "FERMPLOT_APP_ORIGIN"
 TIMEOUT_SECONDS = "FERMPLOT_API_TIMEOUT_SECONDS"
 DEFAULT_TIMEOUT_SECONDS = 60.0
-DELEGATED_SECRET_PATTERN = re.compile(r"^fp_[A-Za-z0-9_-]{43}$")
 
 
 class AdapterConfigurationError(Exception):

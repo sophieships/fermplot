@@ -24,7 +24,7 @@ from app.core.authorization import (
     require_workspace_viewer,
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import (

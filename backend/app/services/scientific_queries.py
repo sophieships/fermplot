@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.quality import DEFAULT_QUALITY_FILTER, normalize_quality_filter
 from app.db.database import (
     SCIENTIFIC_LOCK_TIMEOUT_MS,

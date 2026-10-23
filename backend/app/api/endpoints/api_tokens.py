@@ -16,7 +16,7 @@ from app.core.commands import (
     apply_receipt_headers,
     require_idempotency_key,
 )
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import AUTH_LIMIT, DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import DelegatedCredential
