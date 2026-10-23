@@ -20,11 +20,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES, decide
-from app.core.clock import utc_now
 from app.core.authorization import (
     assert_command_credential_current,
     assert_live_workspace_authority,
 )
+from app.core.clock import utc_now
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import (
     REPORT_EXPORT_FILE_MAX_BYTES,
