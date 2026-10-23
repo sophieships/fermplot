@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import hashlib
 import tempfile
 from time import monotonic
 import json
@@ -19,6 +18,7 @@ from typing import Any
 from sqlalchemy import DateTime, String, cast, or_, and_, func, false, tuple_
 from sqlalchemy.orm import Session, aliased
 
+from app.core.digests import Sha256Stream
 from app.core.authorization import WORKSPACE_ROLE_LEVEL, scope_workspace_query
 from app.core.measurement_identity import (
     measurement_metric_identity,
@@ -477,7 +477,7 @@ def _write_source(
     source: _Source,
 ) -> Iterator[bytes]:
     """Copy one durable upload into the archive without reading it whole."""
-    digest = hashlib.sha256()
+    digest = Sha256Stream()
     with (
         archive.open(source.member, "w", force_zip64=True) as member,
         source.path.open("rb") as stored,

@@ -10,7 +10,6 @@ are recorded verbatim; a backup certifies nothing as garbage (docs/ops/retained-
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import platform
@@ -26,6 +25,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT, Sha256Stream, canonical_bytes
 from app.db.client_dsn import client_dbname
 from app.models.domain import (
     DataSource,
@@ -228,7 +228,7 @@ def copy_verified(
             raise RetainedBackupError(f"{expected.key} is not a regular file")
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_name(f".copying-{destination.name}")
-        digest = hashlib.sha256()
+        digest = Sha256Stream()
         total = 0
         with open(temporary, "wb") as output:
             while True:
@@ -288,14 +288,14 @@ def write_file_inventory(
     copied: Iterable[CopiedFile], path: Path, *, checkpoint: Checkpoint
 ) -> tuple[str, int, int]:
     """Stream one JSON line per copied file; returns the inventory digest, count and bytes."""
-    digest = hashlib.sha256()
+    digest = Sha256Stream()
     count = 0
     total = 0
     with open(path, "w", encoding="utf-8") as output:
         for item in copied:
             checkpoint()
             line = (
-                json.dumps(
+                canonical_bytes(
                     {
                         "key": item.key,
                         "role": item.role,
@@ -303,9 +303,8 @@ def write_file_inventory(
                         "bytes": item.bytes,
                         "expected_sha256": item.expected_sha256,
                     },
-                    sort_keys=True,
-                    separators=(",", ":"),
-                )
+                    ASCII_COMPACT,
+                ).decode()
                 + "\n"
             )
             output.write(line)
@@ -319,7 +318,7 @@ def write_file_inventory(
 
 def file_sha256(path: Path, *, checkpoint: Checkpoint = lambda: None) -> tuple[str, int]:
     """Digest and length of one file, read in bounded blocks."""
-    digest = hashlib.sha256()
+    digest = Sha256Stream()
     total = 0
     with open(path, "rb") as handle:
         while block := handle.read(COPY_BYTES):

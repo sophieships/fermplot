@@ -6,7 +6,6 @@ The shipped loading half of the synthetic-data toolchain; generation stays under
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import shutil
@@ -19,7 +18,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.digests import ASCII_COMPACT, canonical_digest
+from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.csv_processor import CSVProcessor
 from app.db.bulk import insert_models_in_batches
 from app.db.corpus.entry_run import build_corpus_run
@@ -254,12 +253,8 @@ def _resolve_manifest_artifact(base_dir: Path, relative_path: str) -> Path:
     return resolved
 
 
-def _file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _require_checksum(path: Path, expected: str) -> None:
-    actual = _file_sha256(path)
+    actual = sha256_hex(path.read_bytes())
     if actual != expected:
         raise ValueError(
             f"artifact checksum mismatch for {path.name}: expected {expected}, got {actual}"
@@ -979,7 +974,7 @@ def _changed_artifacts(
         retained = build_durable_upload_path(
             str(source_id), artifact.name, storage_root=storage_root, create=False
         )
-        if not (retained.is_file() and _file_sha256(retained) == digest):
+        if not (retained.is_file() and sha256_hex(retained.read_bytes()) == digest):
             changed.append((retained, artifact.stat().st_size))
     marker = directory / SOURCE_IDENTITY_MARKER
     if not (marker.is_file() and marker.read_bytes() == identity):

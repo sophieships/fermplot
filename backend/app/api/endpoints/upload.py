@@ -1,6 +1,5 @@
 """Endpoint for CSV uploads and ingestion into the database."""
 
-import hashlib
 import logging
 import os
 import shutil
@@ -31,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core.digests import Sha256Stream
 from app.api.command_routes import command_errors, run_scoped_command
 from app.api.endpoints.upload_source import create_run_and_datasource
 from app.core.ambr.options import plan_interpretation
@@ -298,7 +298,7 @@ def _build_durable_upload_path(data_source_id: str, filename: str) -> Path:
 class _HashingWriter:
     """Write-through file wrapper that updates a hash as bytes stream to disk."""
 
-    def __init__(self, destination: BinaryIO, hasher: "hashlib._Hash"):
+    def __init__(self, destination: BinaryIO, hasher: Sha256Stream):
         self._destination = destination
         self._hasher = hasher
         self._written = 0
@@ -316,7 +316,7 @@ class _HashingWriter:
 
 def _stream_upload_to_disk(file: UploadFile, destination: BinaryIO) -> str:
     """Stream an uploaded file to disk while computing a SHA-256 checksum."""
-    hasher = hashlib.sha256()
+    hasher = Sha256Stream()
     file.file.seek(0)
     shutil.copyfileobj(
         file.file,
