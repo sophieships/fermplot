@@ -28,6 +28,7 @@ from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
 from app.api.run_discovery import run_discovery_filters
+from app.kernel.refusals import Refusal
 from app.services.run_bounds import InvalidRunFilter
 from app.services.run_discovery import RunDiscoveryFilters
 from tests.factories.run_discovery import create_run_discovery_fixture
@@ -124,7 +125,7 @@ def test_an_instant_upper_bound_is_taken_literally():
 
 @pytest.mark.parametrize("value", ["last tuesday", "2024-13-01", ""])
 def test_discovery_rejects_a_started_bound_it_cannot_parse(value: str):
-    with pytest.raises(InvalidRunFilter, match="must be an ISO 8601 date or datetime"):
+    with pytest.raises(Refusal, match="must be an ISO 8601 date or datetime"):
         _bounds(value, None)
 
 

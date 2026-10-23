@@ -257,8 +257,13 @@ def test_run_data_window_validation_and_inclusive_boundaries(
     assert closed_alpha["original_point_count"] == 4
     assert closed_alpha["downsampled"] is False
     assert reversed_bounds.status_code == 422
-    for response in invalid_bounds.values():
+    assert reversed_bounds.json() == {
+        "detail": "start_hours must be less than or equal to end_hours"
+    }
+    for (name, value), response in invalid_bounds.items():
         assert response.status_code == 422
+        if value != "not-a-number":
+            assert response.json() == {"detail": f"{name} must be finite"}
 
 
 @pytest.mark.integration

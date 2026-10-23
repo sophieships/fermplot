@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.orm import Session, attributes
 
 from app.core.authorization import workspace_not_found
+from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     Acquisition,
     AssayResult,
@@ -352,7 +353,7 @@ def resolve_window(
         return RetainedWindow(
             kind="event",
             instance_id=row.id,
-            event_hours=(row.event_ts_utc - run.origin_ts_utc).total_seconds() / 3600,
+            event_hours=elapsed_hours(row.event_ts_utc, run.origin_ts_utc),
             evidence=evidence,
         )
     coordinates = []
@@ -385,7 +386,7 @@ def resolve_window(
                     evidence=evidence,
                 )
             timestamp = event.event_ts_utc
-        actual = (timestamp - run.origin_ts_utc).total_seconds() / 3600 if timestamp else hours
+        actual = elapsed_hours(timestamp, run.origin_ts_utc) if timestamp else hours
         if actual is None:
             return RetainedWindow(
                 kind="unresolved", reason=ReasonCode.PHASE_OPEN, evidence=evidence
@@ -510,7 +511,7 @@ def observation_records(
                 and run.origin_ts_utc is not None
             ):
                 if row["timestamp"] is not None:
-                    evaluation_time = (row["timestamp"] - run.origin_ts_utc).total_seconds() / 3600
+                    evaluation_time = elapsed_hours(row["timestamp"], run.origin_ts_utc)
                 elif acquisition.native_origin.kind == "absolute_utc":
                     evaluation_time = None
             yield RetainedObservation(

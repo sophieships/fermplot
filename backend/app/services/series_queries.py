@@ -13,6 +13,7 @@ from sqlalchemy import and_, false, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
+from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     Acquisition,
     AssayResult,
@@ -227,7 +228,7 @@ def _aligned_time_hours(row: RetainedMeasurementRow, anchor_ts: datetime | None)
         return row.time_hours
     # No None guard: an anchored series holding a point without ts_utc is excluded before
     # it reaches here, and a fallback to run-relative hours would mix two frames.
-    return (row.ts_utc - anchor_ts).total_seconds() / 3600
+    return elapsed_hours(row.ts_utc, anchor_ts)
 
 
 def run_detail_read(db: Session, run: Run) -> RunDetail:
