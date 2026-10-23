@@ -34,11 +34,7 @@ _TIMEOUT_SQLSTATES = frozenset({"55P03", "57014"})
 _DEADLOCK_SQLSTATE = "40P01"
 
 
-class CommandError(Refusal):
-    """Base class for command outcomes that map to one stable HTTP response."""
-
-
-class CommandBusyError(CommandError):
+class CommandBusyError(Refusal):
     """The command hit its lock or statement timeout, or lost a deadlock, and was rolled back."""
 
     def __init__(self, message: str | None = None) -> None:
@@ -47,21 +43,21 @@ class CommandBusyError(CommandError):
         )
 
 
-class IdempotencyKeyMismatchError(CommandError):
+class IdempotencyKeyMismatchError(Refusal):
     """The scoped key was already committed for a different request."""
 
     def __init__(self, message: str | None = None) -> None:
         super().__init__(RefusalKind.CONFLICT, "idempotency_key_mismatch", text=message)
 
 
-class PreconditionRequiredError(CommandError):
+class PreconditionRequiredError(Refusal):
     """A versioned edit arrived without ``If-Match``."""
 
     def __init__(self) -> None:
         super().__init__(RefusalKind.PRECONDITION_REQUIRED, "precondition_required")
 
 
-class PreconditionFailedError(CommandError):
+class PreconditionFailedError(Refusal):
     """``If-Match`` did not name the current record revision."""
 
     def __init__(self, *, current_record_revision: int, etag: str) -> None:
