@@ -675,6 +675,7 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
         HTTPException: The selection exceeded a shared ceiling, produced evidence past
             the payload ceiling (413), named a hidden object, or the kind's own
             preconditions were not met.
+        ExperimentRefused: The prepared study refused the selection.
     """
     payload, edges, manifest, extra = _PREPARERS[type(spec)](db, actor, spec)
     ordered = [{**edge, "ordinal": index} for index, edge in enumerate(edges)]

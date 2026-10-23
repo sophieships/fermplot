@@ -543,6 +543,7 @@ def prepare_template(
         HTTPException: A binding names a hidden or absent object, a kind refuses the
             bound selection, the aggregate points, series or payload ceiling is exceeded,
             or the shared deadline passed. Nothing is prepared beyond that point.
+        ExperimentRefused: The prepared study refused a bound selection.
     """
     values = _bound_values(template, bindings)
     specs = {
