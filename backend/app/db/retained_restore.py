@@ -1,7 +1,6 @@
 """Restore one retained bundle into a newly created guarded test database and fresh root."""
 
 import argparse
-import hashlib
 import json
 import os
 import tempfile
@@ -13,6 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.db._files import read_bounded_text, write_private_text
 from app.db.client_dsn import OperatorDatabaseError, client_dbname
 from app.db.retained_client import request_client
@@ -246,7 +246,7 @@ def restore_bundle(
                                 destination_address=destination_address,
                                 actor=actor,
                                 reason=reason,
-                                restore_toc_digest=hashlib.sha256(derived).hexdigest(),
+                                restore_toc_digest=sha256_hex(derived),
                             )
                         check()
                         db.commit()
@@ -259,7 +259,7 @@ def restore_bundle(
         "window_seconds": window_seconds,
         "bundle_digest": manifest["bundle_digest"],
         "backup_id": manifest["backup_id"],
-        "restore_toc_digest": hashlib.sha256(derived).hexdigest(),
+        "restore_toc_digest": sha256_hex(derived),
         "source_address": manifest["source_address"],
         "destination_address": destination_address,
         "destination_root": str(root),

@@ -1,6 +1,5 @@
 """Staged ingestion pipeline: raw -> normalized -> curated."""
 
-import hashlib
 import logging
 import time
 from collections import Counter
@@ -13,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query, Session
 
+from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
     DUPLICATE_TIMESTAMP_CODE,
@@ -548,7 +548,7 @@ class IngestionPipeline:
         key = f"{prefix}{event}"
         if len(key) <= 160:
             return key
-        return f"{prefix}{hashlib.sha256(event.encode('utf-8')).hexdigest()}"
+        return f"{prefix}{sha256_hex(event.encode('utf-8'))}"
 
     def _reset_generation(self, job: IngestionJob) -> None:
         """Remove artifacts owned by this incomplete generation; keep this attempt's intake."""

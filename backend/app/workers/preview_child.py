@@ -9,7 +9,6 @@ reports one JSON line: a detached preview, or a closed refusal that carries no p
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import resource
@@ -27,6 +26,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.authorization import assert_live_workspace_authority
 from app.core.capabilities import require_capability_enabled
 from app.core.clock import utc_now
@@ -42,7 +42,6 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.schemas.retained_inputs import canonical_retained_bytes
 from app.services.command_receipts import is_bounded_wait_error
 from app.services.initiating_authority import (
     INITIATING_AUTHORITY_FIELDS,
@@ -190,22 +189,17 @@ def run_preview(
 
 
 def _input_digest(selected_count: int, sources) -> str:
-    return _digest(
-        canonical_retained_bytes(
-            {
-                "selected_count": selected_count,
-                "sources": [item.model_dump(mode="json") for item in sources],
-            }
-        )
+    return canonical_digest(
+        {
+            "selected_count": selected_count,
+            "sources": [item.model_dump(mode="json") for item in sources],
+        },
+        ASCII_COMPACT_FINITE,
     )
 
 
 def _context_digest(context) -> str:
-    return _digest(canonical_retained_bytes(context))
-
-
-def _digest(payload: bytes) -> str:
-    return hashlib.sha256(payload).hexdigest()
+    return canonical_digest(context.model_dump(mode="json"), ASCII_COMPACT_FINITE)
 
 
 def _read_bounded_line(stream, limit: int) -> str | None:

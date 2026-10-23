@@ -881,7 +881,7 @@ def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypa
     from app.schemas.scientific_queries import TableQuery
     from app.schemas.study_summary import ResponseSummary
     from app.services import artifact_kinds
-    from app.services.artifact_canonical import canonical_bytes
+    from app.core.digests import ARTIFACT_V1, canonical_bytes
 
     study, _, definition, _ = _summary_fixture()
     prepared = study()
@@ -905,7 +905,7 @@ def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypa
     retained = ResponseSummary.model_validate_json(json.dumps(historical))
     monkeypatch.setattr(artifact_kinds, "_summary_for", lambda *args: (retained, response))
     frozen = artifact_kinds._prepare_kpi(None, None, spec)
-    assert canonical_bytes(frozen[0]) == canonical_bytes(live[0])
+    assert canonical_bytes(frozen[0], ARTIFACT_V1) == canonical_bytes(live[0], ARTIFACT_V1)
     assert frozen[1:] == live[1:]
 
 
@@ -1302,7 +1302,7 @@ def test_table_frozen_projection_exports_original_counts_and_selection_without_m
 
 def test_table_retained_artifact_spec_and_presentation_keep_original_hash_inputs():
     from app.schemas.artifacts import ResponseTableSpec
-    from app.services.artifact_canonical import canonical_bytes
+    from app.core.digests import ARTIFACT_V1, canonical_bytes
     from app.services.artifact_kinds import _presentation
 
     query = {"experiment_id": str(uuid4()), "response_ids": None, "run_ids": None,
@@ -1310,7 +1310,7 @@ def test_table_retained_artifact_spec_and_presentation_keep_original_hash_inputs
              "sort_response_id": None, "direction": "asc"}
     original = {"kind": "response_table:v1", "schema_version": 1, "title": "Results", "query": query}
     parsed = ResponseTableSpec.model_validate(original)
-    assert canonical_bytes(parsed.model_dump(mode="json")) == canonical_bytes(original)
+    assert canonical_bytes(parsed.model_dump(mode="json"), ARTIFACT_V1) == canonical_bytes(original, ARTIFACT_V1)
     assert _presentation(parsed) == {"title": "Results", "limit": 50, "offset": 0,
                                      "sort_response_id": None, "direction": "asc"}
     new = ResponseTableSpec.model_validate({**original, "query": {

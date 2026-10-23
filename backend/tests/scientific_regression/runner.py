@@ -11,8 +11,9 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus import loader
-from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload, sha256_json
+from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
@@ -377,7 +378,7 @@ def manifest_for(case, destination):
     manifest = SyntheticRunManifest.model_validate(entry)
     manifest = manifest.model_copy(update={"entry_fingerprint": entry_fingerprint(manifest)})
     manifest = manifest.model_copy(
-        update={"corpus_fingerprint": sha256_json([manifest_fingerprint_payload(manifest)])}
+        update={"corpus_fingerprint": canonical_digest([manifest_fingerprint_payload(manifest)], ASCII_COMPACT)}
     )
     path = destination / "manifest.jsonl"
     path.write_text(manifest.model_dump_json() + "\n")

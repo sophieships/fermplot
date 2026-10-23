@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 from pathlib import Path
 
+from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.csv_processor import CSVProcessor
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
-    sha256_json as _sha256_json,
 )
 from scripts.synth_data.csv_writer import write_csv
 from scripts.synth_data.models import (
@@ -217,8 +216,8 @@ def _manifest_entry(
         run_start_day=recipe.run_start_day,
         csv_path=str(csv_path.relative_to(out_dir)),
         truth_path=str(truth_path.relative_to(out_dir)),
-        csv_sha256=_sha256_file(csv_path),
-        truth_sha256=_sha256_file(truth_path),
+        csv_sha256=sha256_hex(csv_path.read_bytes()),
+        truth_sha256=sha256_hex(truth_path.read_bytes()),
         expected_measurement_count=_measurement_count(csv_path),
         tags=recipe.tags,
         phases=phases,
@@ -236,17 +235,13 @@ def _finalize_manifests(artifacts: list[Artifact]) -> str:
         _manifest_fingerprint_payload(manifest)
         for manifest in sorted(manifests, key=lambda item: item.corpus_run_key)
     ]
-    corpus_fingerprint = _sha256_json(payload)
+    corpus_fingerprint = canonical_digest(payload, ASCII_COMPACT)
     for artifact in artifacts:
         assert artifact.manifest is not None
         artifact.manifest = artifact.manifest.model_copy(
             update={"corpus_fingerprint": corpus_fingerprint}
         )
     return corpus_fingerprint
-
-
-def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _measurement_count(path: Path) -> int:

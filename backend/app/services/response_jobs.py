@@ -1,7 +1,5 @@
 """All-or-nothing recompute admission and explicit cancellation of response jobs."""
 
-import hashlib
-import json
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -10,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.commands import versioned_etag
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
@@ -102,7 +101,7 @@ def job_request_hash(
     plan_digest: str,
 ) -> str:
     """Return the immutable identity of one run/version computation request."""
-    payload = json.dumps(
+    return canonical_digest(
         {
             "run_id": str(run_id),
             "spec_version_id": str(spec_version_id),
@@ -111,10 +110,8 @@ def job_request_hash(
             "implementation_digest": implementation_digest,
             "plan_digest": plan_digest,
         },
-        sort_keys=True,
-        separators=(",", ":"),
+        ASCII_COMPACT,
     )
-    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:

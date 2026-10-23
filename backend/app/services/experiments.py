@@ -1,6 +1,5 @@
 """Workspace study authoring with retained receipts and immutable change evidence."""
 
-import hashlib
 import json
 from typing import Any
 from uuid import UUID, uuid4
@@ -10,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.commands import versioned_etag
 from app.models.domain import (
     AuditAction,
@@ -111,9 +111,7 @@ def record_experiment_change(
     }
     if reason is not None:
         payload["reason"] = reason
-    digest = hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
-    ).hexdigest()
+    digest = canonical_digest(payload, ASCII_COMPACT_STR)
     change_id = change_id or uuid4()
     if len(json.dumps(payload, default=str).encode()) > 8 * 1024 * 1024:
         raise HTTPException(status_code=413, detail={"code": "context_snapshot_too_large"})

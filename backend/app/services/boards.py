@@ -43,7 +43,7 @@ from app.schemas.boards import (
     BoardTemplateProvenance,
     BoardDocument,
 )
-from app.services.artifact_canonical import canonical_bytes
+from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.services.artifacts import decode_cursor, encode_cursor, freshness_of_many
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -312,7 +312,7 @@ def _narrative_pins(
             no citation set can be compared against it.
     """
     try:
-        payload = _MARKDOWN.validate_json(canonical_bytes(materialization.payload))
+        payload = _MARKDOWN.validate_json(canonical_bytes(materialization.payload, ARTIFACT_V1))
     except (ValidationError, ValueError) as exc:
         raise BoardRefused("board_narrative_unsupported") from exc
     return tuple(

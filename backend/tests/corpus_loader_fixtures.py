@@ -8,10 +8,10 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
-    sha256_json as _sha256_json,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
@@ -60,7 +60,7 @@ def _one_entry_manifest(
     )
     manifest = SyntheticRunManifest.model_validate(entry)
     manifest = manifest.model_copy(update={"entry_fingerprint": _entry_fingerprint(manifest)})
-    corpus_fingerprint = _sha256_json([_manifest_fingerprint_payload(manifest)])
+    corpus_fingerprint = canonical_digest([_manifest_fingerprint_payload(manifest)], ASCII_COMPACT)
     manifest = manifest.model_copy(update={"corpus_fingerprint": corpus_fingerprint})
     path = tmp_path / "manifest.jsonl"
     path.write_text(manifest.model_dump_json() + "\n")

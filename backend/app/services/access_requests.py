@@ -13,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.digests import short_fingerprint
 from app.core.clock import utc_now
 from app.core.tokens import (
     TokenClaims,
@@ -21,7 +22,6 @@ from app.core.tokens import (
     InvalidToken,
     invite_ttl,
     issue_invite_token,
-    password_fingerprint,
 )
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.models.domain import (
@@ -290,7 +290,7 @@ def issue_invite(user: User) -> IssuedInvite:
     ttl = invite_ttl()
     token = issue_invite_token(
         user.id,
-        password_fingerprint=password_fingerprint(user.password_hash),
+        password_fingerprint=short_fingerprint((user.password_hash or "").encode()),
         ttl=ttl,
     )
     return IssuedInvite(token=token, expires_at=utc_now() + ttl)
@@ -306,7 +306,7 @@ def _decode_invite(token: str) -> TokenClaims:
 def _validate_invite(user: User | None, claims: TokenClaims) -> User:
     if user is None or not user.is_active:
         raise InvalidInviteError("Invite names no active account")
-    if claims.password_fingerprint != password_fingerprint(user.password_hash):
+    if claims.password_fingerprint != short_fingerprint((user.password_hash or "").encode()):
         raise InvalidInviteError("Invite was already used or superseded")
     return user
 
