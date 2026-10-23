@@ -15,7 +15,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     Acquisition,

@@ -10,6 +10,7 @@ import type {
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
+import { escapeHtml } from '@/lib/escape-html';
 import type { MetricPanelAssayPoint, YAxisScale } from './metric-panel-option';
 import {
   baseLogAxis,
@@ -83,19 +84,6 @@ export interface RunTooltipEntry {
   value?: unknown;
   /** The point's index in its series' data. */
   dataIndex?: number;
-}
-
-const HTML_ESCAPES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-};
-
-// ECharts renders the formatter's return value as HTML, and series names are workspace data.
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
 }
 
 function entryValue(entry: RunTooltipEntry): number | null {

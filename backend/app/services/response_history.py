@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from app.core.authorization import workspace_not_found
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,

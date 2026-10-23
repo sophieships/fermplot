@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
 from app.models.domain import ARTIFACT_PAYLOAD_BYTES, Artifact
 from app.schemas.artifact_templates import (

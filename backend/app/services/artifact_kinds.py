@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AcquisitionSourceSegment,
     ArtifactEdgeKind,

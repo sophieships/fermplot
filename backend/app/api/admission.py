@@ -12,7 +12,7 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, get_authorization_context
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.db.database import engine
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import ADMISSION_TTL_SECONDS

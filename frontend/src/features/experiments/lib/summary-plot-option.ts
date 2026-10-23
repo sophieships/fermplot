@@ -13,6 +13,7 @@ import type {
 import { factorUnitLabel, type FactorUnitLabels } from './factor-unit-label';
 import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { countLabel } from '@/lib/count-label';
+import { escapeHtml } from '@/lib/escape-html';
 
 const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'roundRect', 'pin'] as const;
 const MISSING = 'missing';
@@ -222,13 +223,6 @@ export function summaryPlotModel(
       ? points.filter((point) => !point.secondary).length
       : 0,
   };
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!
-  );
 }
 
 export function pointDescription(

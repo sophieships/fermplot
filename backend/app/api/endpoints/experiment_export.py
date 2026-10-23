@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.admission import demo_preparation
 from app.api.command_routes import experiment_read_errors
 from app.core.authorization import active_workspace, require_workspace_viewer
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal

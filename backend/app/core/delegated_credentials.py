@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -14,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
 from app.core.env import env_int
-from app.core.http import NO_STORE
+from app.kernel.wire import DELEGATED_SECRET_PATTERN, DELEGATED_SECRET_PREFIX, NO_STORE
 from app.db.database import SessionLocal
 from app.models.domain import (
     DelegatedCredential,
@@ -26,9 +25,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import DelegatedGrant, Principal
 
-SECRET_PREFIX = "fp_"
 SECRET_BYTES = 32
-SECRET_PATTERN = re.compile(r"^fp_[A-Za-z0-9_-]{43}$")
 FINGERPRINT_LENGTH = 16
 DEFAULT_TTL_DAYS = 30
 MAXIMUM_TTL_DAYS = 90
@@ -51,12 +48,12 @@ class InvalidDelegatedCredential(Exception):
 
 def issue_secret() -> str:
     """Return a new delegated secret; the caller must show it once and keep no copy."""
-    return SECRET_PREFIX + secrets.token_urlsafe(SECRET_BYTES)
+    return DELEGATED_SECRET_PREFIX + secrets.token_urlsafe(SECRET_BYTES)
 
 
 def looks_delegated(value: str | None) -> bool:
     """Return whether a presented credential selects delegated authentication."""
-    return value is not None and value.startswith(SECRET_PREFIX)
+    return value is not None and value.startswith(DELEGATED_SECRET_PREFIX)
 
 
 def secret_digest(secret: str) -> str:
@@ -144,7 +141,7 @@ def load_live_credential(db: Session, secret: str) -> DelegatedCredential:
     Raises:
         InvalidDelegatedCredential: The secret is malformed, unknown, expired or revoked.
     """
-    if SECRET_PATTERN.match(secret) is None:
+    if DELEGATED_SECRET_PATTERN.match(secret) is None:
         raise InvalidDelegatedCredential("malformed secret")
     credential = (
         db.query(DelegatedCredential)

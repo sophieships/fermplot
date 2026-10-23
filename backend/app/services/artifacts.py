@@ -21,8 +21,8 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
-from app.core.http import NO_STORE
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.kernel.wire import NO_STORE
 from app.db.database import engine, scientific_read_session
 from app.models.domain import (
     Artifact,

@@ -7,7 +7,7 @@ from app.api.command_routes import no_store_route, query_errors
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.authorization import require_workspace_viewer
 from app.core.delegated_credentials import assert_workspace_resource_mode
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal

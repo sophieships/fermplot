@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session
 from app.api.endpoints.api_tokens import require_agent_access
 from app.core import delegated_policy
 from app.core.delegated_credentials import (
-    SECRET_PATTERN,
     fingerprint_of,
     issue_secret,
     looks_delegated,
@@ -230,7 +229,7 @@ def test_a_secret_is_prefixed_random_and_stored_only_as_a_digest():
     second = issue_secret()
 
     assert first != second
-    assert SECRET_PATTERN.match(first)
+    assert re.fullmatch(r"fp_[A-Za-z0-9_-]{43}", first)
     assert len(first) == 46
     assert looks_delegated(first)
     assert not looks_delegated("eyJhbGciOiJIUzI1NiJ9.payload.signature")

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Query, Session
 from app.core.auth import require_auth, resolve_workspace_context
 from app.core.delegated_credentials import database_now, restrict_delegated_resources
 from app.db.database import get_db
+from app.kernel.wire import WORKSPACE_ID_HEADER
 from app.schemas.auth import Principal, WorkspaceAccess
 
 WORKSPACE_ROLE_LEVEL = {
@@ -27,7 +28,7 @@ ModelT = TypeVar("ModelT")
 
 
 def get_authorization_context(
-    x_workspace_id: str | None = Header(None, alias="X-Workspace-ID"),
+    x_workspace_id: str | None = Header(None, alias=WORKSPACE_ID_HEADER),
     principal: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> Principal:

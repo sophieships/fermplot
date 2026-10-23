@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
 from app.api.run_discovery import run_discovery_filters
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
     scientific_catalog_fingerprint,

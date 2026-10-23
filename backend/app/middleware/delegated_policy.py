@@ -14,7 +14,7 @@ from app.core.delegated_policy import (
     selects_delegated_authentication,
 )
 
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 
 DELEGATED_PRINCIPAL_STATE = "delegated_principal"
 WEBSOCKET_POLICY_VIOLATION = 1008

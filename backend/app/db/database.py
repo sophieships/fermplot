@@ -11,7 +11,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.env import env_int
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 
 SCIENTIFIC_READ_TIMEOUT_MS = 10_000
