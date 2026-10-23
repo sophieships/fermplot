@@ -17,6 +17,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.listing import decode_cursor, encode_cursor
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
@@ -228,7 +229,7 @@ def read_requests(
     if state is not None:
         statement = statement.where(ArtifactMaterializationRequest.state == state)
     if cursor is not None:
-        moment, identity = artifact_service.decode_cursor(scope, cursor)
+        moment, identity = decode_cursor(scope, cursor)
         statement = statement.where(
             tuple_(
                 ArtifactMaterializationRequest.created_at, ArtifactMaterializationRequest.id
@@ -247,7 +248,7 @@ def read_requests(
     return ArtifactRequestPage(
         items=[_request_read(row) for row in page],
         next_cursor=(
-            artifact_service.encode_cursor(scope, page[-1].created_at, page[-1].id)
+            encode_cursor(scope, page[-1].created_at, page[-1].id)
             if more and page
             else None
         ),

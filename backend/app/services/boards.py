@@ -20,6 +20,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.listing import decode_cursor, encode_cursor
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
@@ -44,7 +45,7 @@ from app.schemas.boards import (
     BoardDocument,
 )
 from app.core.digests import ARTIFACT_V1, canonical_bytes
-from app.services.artifacts import decode_cursor, encode_cursor, freshness_of_many
+from app.services.artifacts import freshness_of_many
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult

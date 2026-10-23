@@ -8,7 +8,6 @@ then inserts the immutable manifest, edges and materialization and advances the 
 
 from __future__ import annotations
 
-import base64
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.listing import decode_cursor, encode_cursor
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
@@ -75,37 +75,6 @@ class InputsChanged(Refusal):
 
     def __init__(self) -> None:
         super().__init__(RefusalKind.BUSY, "inputs_changed", headers={"Retry-After": "1"})
-
-
-class CursorInvalid(HTTPException):
-    """A list cursor did not belong to this scoped listing."""
-
-    def __init__(self) -> None:
-        super().__init__(422, detail={"code": "invalid_cursor"}, headers=NO_STORE)
-
-
-def encode_cursor(scope: str, moment: datetime, identity: UUID) -> str:
-    """Encode one opaque cursor bound to the listing scope that produced it."""
-    raw = f"{scope}|{moment.isoformat()}|{identity}".encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
-
-
-def decode_cursor(scope: str, cursor: str) -> tuple[datetime, UUID]:
-    """Decode a cursor, refusing one minted for another listing, workspace or parent.
-
-    Raises:
-        CursorInvalid: The cursor is malformed or was scoped to a different listing.
-    """
-    try:
-        padded = cursor + "=" * (-len(cursor) % 4)
-        prefix, moment, identity = base64.urlsafe_b64decode(padded).decode().split("|")
-        if prefix != scope:
-            raise CursorInvalid()
-        return datetime.fromisoformat(moment), UUID(identity)
-    except CursorInvalid:
-        raise
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise CursorInvalid() from exc
 
 
 def visible_artifact(
