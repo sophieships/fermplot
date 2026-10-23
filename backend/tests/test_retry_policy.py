@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from app.services.audit_snapshots import UNCLASSIFIED_FAILURE_CODE
 from app.services.ingestion_failure_messages import (
     GENERIC_FAILURE_MESSAGE,
     safe_failure_message,
 )
 from app.services.upload_destination import UploadDestinationError
-from app.workers.retry_policy import (
+from app.core.attempt_policies import (
     DEFAULT_POLICY,
     FAILURE_POLICIES,
+    UNCLASSIFIED_FAILURE_CODE,
     policy_for,
 )
 
@@ -31,6 +31,7 @@ _CODE_SOURCES = (
     "core/ambr/refusal.py",
     "core/csv_processor.py",
     "core/duplicate_timestamps.py",
+    "core/attempt_policies.py",
     "core/strict_timestamp.py",
     "services/acquisitions.py",
     "services/assay_csv.py",
@@ -40,7 +41,6 @@ _CODE_SOURCES = (
     "services/source_kinds.py",
     "services/unit_resolution.py",
     "workers/ingestion.py",
-    "workers/retry_policy.py",
 )
 
 # Read back off a normalized row's `norm_metadata`, never off a job: a row left
@@ -152,7 +152,7 @@ def test_every_code_ingestion_can_raise_has_a_policy():
     }
     assert missing == {}, (
         "these ingestion failure codes have no retry policy; add them to "
-        f"app/workers/retry_policy.py: {missing}"
+        f"app/core/attempt_policies.py: {missing}"
     )
 
 

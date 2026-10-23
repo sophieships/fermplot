@@ -12,10 +12,11 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from app.services.audit_snapshots import UNCLASSIFIED_FAILURE_CODE
-
 MAX_BACKOFF_SECONDS = 300
 DEFAULT_MAX_ATTEMPTS = 5
+
+# The code an attempt carries when nothing named its failure.
+UNCLASSIFIED_FAILURE_CODE = "ingestion_worker_failed"
 
 # The reaper's own cause: no attempt reported it, so no step names it.
 LEASE_EXPIRED_CODE = "attempt_lease_expired"

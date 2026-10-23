@@ -14,11 +14,11 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
+from app.core.attempt_policies import UNCLASSIFIED_FAILURE_CODE, RetryPolicy, policy_for
 from app.models.domain import IngestionJob
-from app.services.audit_snapshots import UNCLASSIFIED_FAILURE_CODE, WorkerFailureSnapshot
+from app.services.audit_snapshots import WorkerFailureSnapshot
 from app.services.curation_errors import CodedCurationError
 from app.services.ingestion_pipeline import CodedIngestionInputError
-from app.workers.retry_policy import RetryPolicy, policy_for
 
 logger = logging.getLogger(__name__)
 

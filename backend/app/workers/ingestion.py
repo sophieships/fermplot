@@ -21,6 +21,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
+from app.core.attempt_policies import (
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_POLICY,
+    FAILURE_POLICIES,
+    LEASE_EXPIRED_CODE,
+    RetryPolicy,
+)
 from app.models.domain import (
     AuditAction,
     CurationAction,
@@ -57,13 +64,6 @@ from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
 from app.workers.failure_envelope import FailureEnvelope, capture_failure_envelope
 from app.workers.ingestion_result import complete_ingestion_artifacts
-from app.workers.retry_policy import (
-    DEFAULT_MAX_ATTEMPTS,
-    DEFAULT_POLICY,
-    FAILURE_POLICIES,
-    LEASE_EXPIRED_CODE,
-    RetryPolicy,
-)
 
 logger = logging.getLogger(__name__)
 WORKER_FATAL_EXIT_CODE = 70

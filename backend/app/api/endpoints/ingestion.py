@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import policy_for
 from app.core.auth import (
     require_auth,
 )
@@ -38,7 +39,6 @@ from app.workers.ingestion import (
     enqueue_reprocess_job,
     processed_row_count,
 )
-from app.workers.retry_policy import policy_for
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])

@@ -30,7 +30,6 @@ allow_indirect_imports = True
 ignore_imports =
     app.api.endpoints.ingestion -> app.workers.failure_envelope
     app.api.endpoints.ingestion -> app.workers.ingestion
-    app.api.endpoints.ingestion -> app.workers.retry_policy
     app.api.endpoints.upload -> app.workers.ingestion
 
 [importlinter:contract:core-services]
