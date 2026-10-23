@@ -22,6 +22,11 @@ const restrictedSyntax = [
     message:
       'Write sm:max-w-* on DialogContent; an unprefixed max-w-* loses to the base sm:max-w-lg (#905).',
   },
+  {
+    selector:
+      "CallExpression[callee.property.name='replaceAll'][arguments.0.value='_'][arguments.1.value=' ']",
+    message: "Label a code with humanizeCode from '@/lib/status' (#1400).",
+  },
 ];
 
 const sharedSchemaCopies = [
