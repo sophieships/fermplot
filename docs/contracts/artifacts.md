@@ -374,18 +374,30 @@ stored before this module existed, byte for byte.
 
 A caller's own value mapping (readiness evidence, study context values, a model's JSON
 dump) runs before encoding and stays with the caller. `sha256_hex` hashes bytes,
-`Sha256Stream` hashes content read in chunks, and `short_fingerprint` is the first 16
-hex characters; `api_key_fingerprint` and stored API key and delegated secret hashes
-stay 64 hex.
+`Sha256Stream` hashes content read in chunks, `short_fingerprint` is the first 16
+hex characters, and `signed_lock_key` is the one PostgreSQL advisory lock key
+derivation; `api_key_fingerprint` and stored API key and delegated secret hashes stay
+64 hex.
 
-Ruff's `banned-api` rule (`TID251`) refuses `hashlib` and `json.dumps` outside the
-allowlist below, which lives in `backend/pyproject.toml` and only shrinks. `json.dumps`
-is banned whole because the rule cannot see `sort_keys`; the files listed for it encode
-display, report, transport or size-bound JSON and hash none of it.
+Two checks hold the boundary, and each allowlist only shrinks:
 
-- `hashlib`: `app/core/digests.py`; `app/core/csv_processor.py` (SHA-1 column-name
-  suffixes that name stored columns); `alembic/**` (merged revisions are never edited);
-  `tests/**` (tests compute expected digests independently of the code under test).
+- The import-linter contract `only app.core.digests hashes` (`backend/.importlinter`)
+  refuses any import of `hashlib` from the `app` package except by `app/core/digests.py`
+  and `app/core/csv_processor.py` (SHA-1 column-name suffixes that name stored
+  columns).
+- Ruff's `banned-api` rule (`TID251`, `backend/pyproject.toml`) refuses `hashlib` and
+  `json.dumps` in `app/` and `scripts/` outside the per-file allowlist below. Ruff
+  cannot exempt a file from one banned name and not the other, so a file listed for
+  `json.dumps` is exempt from both there; under `app/` the import-linter contract still
+  refuses `hashlib`, and the eight listed `scripts/` files are checked for neither.
+  `json.dumps` is banned whole because the rule cannot see `sort_keys`; the listed files
+  encode display, report, transport or size-bound JSON and hash none of it.
+  `alembic/**` (merged revisions are never edited) and `tests/**` (tests compute
+  expected digests independently of the code under test) are exempt from both names.
+
+The ruff allowlist, by reason:
+
+- The encoder and the column-name hash: `app/core/digests.py`, `app/core/csv_processor.py`.
 - Operator reports and command output: `app/db/adapt_demo_studies.py`,
   `app/db/adopt_canonical_units.py`, `app/db/operator_database.py`,
   `app/db/pilot_catalogue.py`, `app/db/rate_activation.py`, `app/db/retained_backup.py`,

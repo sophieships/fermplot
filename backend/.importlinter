@@ -2,6 +2,16 @@
 root_package = app
 include_external_packages = True
 
+[importlinter:contract:hashlib]
+name = only app.core.digests hashes
+type = forbidden
+source_modules = app
+forbidden_modules = hashlib
+allow_indirect_imports = True
+ignore_imports =
+    app.core.digests -> hashlib
+    app.core.csv_processor -> hashlib
+
 [importlinter:contract:services-api-endpoints]
 name = services never imports api.endpoints
 type = forbidden
