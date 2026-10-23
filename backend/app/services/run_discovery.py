@@ -119,7 +119,7 @@ def validate_run_discovery_filters(
     """Validate the run list and facet filters into one filter set.
 
     Raises:
-        InvalidRunFilter: A value is blank, unparseable, non-finite or out of order.
+        Refusal: A value is blank, unparseable, non-finite or out of order.
     """
     if unassigned and experiment_id is not None:
         raise InvalidRunFilter("unassigned cannot be combined with experiment_id")
