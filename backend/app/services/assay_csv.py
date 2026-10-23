@@ -8,6 +8,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.core.quality import QUALITY_VALUES
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.kernel.refusals import CodedError
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
@@ -15,7 +16,6 @@ from app.services.csv_reader import CsvStructureError, read_csv_document
 
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
-QUALITY_VALUES = frozenset({"good", "suspect", "bad"})
 
 @dataclass
 class ParsedAssayRow:

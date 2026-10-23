@@ -6,10 +6,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.quality import MeasurementQuality
 from app.services.run_data_revisions import DataRevision
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
-QualityValue = Literal["good", "suspect", "bad"]
 # The database refuses non-finite measurement numbers; rejecting them here turns
 # the constraint violation into a 422 naming the field (#649).
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
@@ -117,7 +117,7 @@ class AssayResultRead(BaseModel):
     method: Optional[str] = None
     preparation: Optional[str] = None
     dilution_factor: Optional[float] = None
-    quality: QualityValue
+    quality: MeasurementQuality
     validation_flags: Optional[list[dict[str, Any]]] = None
     result_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
@@ -151,7 +151,7 @@ class AssayResultCreateRequest(BaseModel):
     method: Optional[str] = None
     preparation: Optional[str] = None
     dilution_factor: Optional[Annotated[float, Field(gt=0, allow_inf_nan=False)]] = None
-    quality: QualityValue = "good"
+    quality: MeasurementQuality = "good"
     note: Optional[str] = Field(default=None, min_length=1)
     metadata: Optional[dict[str, Any]] = None
 

@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.quality import MeasurementQuality
 from app.schemas.common import Closed, Digest, Revision
 from app.core.study_limits import SCREENING_LIMITS
 
@@ -33,7 +34,7 @@ class _MappingBase(BaseModel):
     )
     timezone: str | None = Field(default=None, max_length=64)
     method: str | None = Field(default=None, max_length=100)
-    quality: Literal["good", "suspect", "bad"] = "good"
+    quality: MeasurementQuality = "good"
 
 
 class CultureMappingInput(_MappingBase):
