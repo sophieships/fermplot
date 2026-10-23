@@ -18,6 +18,7 @@ from app.core.authorization import (
 )
 from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db
 from app.models.domain import (
     Experiment,
@@ -45,7 +46,6 @@ from app.schemas.experiments import (
     ExperimentChangeRead,
     CommandReceiptRead,
 )
-from app.schemas.runs import ARCHIVED_RUN_STATUS
 
 from app.core.commands import require_idempotency_key, versioned_etag
 from app.services.command_receipts import (

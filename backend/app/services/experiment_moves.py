@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
+from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.models.domain import (
     Experiment,
     ExperimentDesignUnit,
@@ -105,7 +106,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
         run = runs[item["run_id"]]
         if _json_value(run.experiment_id) != item["expected_home_experiment_id"]:
             _binding_conflict(f"/moves/{index}/expected_home_experiment_id", "run_home_changed")
-        if run.status in {"running", "archived"}:
+        if run.status in {RunStatus.RUNNING, ARCHIVED_RUN_STATUS}:
             _binding_conflict(f"/moves/{index}/run_id", "run_not_assignable")
     units = db.query(ExperimentDesignUnit).filter(
         ExperimentDesignUnit.workspace_id == context.workspace_id,
@@ -269,7 +270,8 @@ def _check_capacity(db, workspace_id, parents, changes, new_units):
         ExperimentDesignUnit.experiment_id.in_(parents), ExperimentDesignUnit.retired_at.is_(None),
     ).group_by(ExperimentDesignUnit.experiment_id).all())
     home_counts = dict(db.query(Run.experiment_id, func.count(Run.id)).filter(
-        Run.workspace_id == workspace_id, Run.experiment_id.in_(parents), Run.status != "archived",
+        Run.workspace_id == workspace_id, Run.experiment_id.in_(parents),
+        Run.status != ARCHIVED_RUN_STATUS,
     ).group_by(Run.experiment_id).all())
     for parent in parents.values():
         added = sum(unit.experiment_id == parent.id for unit in new_units)

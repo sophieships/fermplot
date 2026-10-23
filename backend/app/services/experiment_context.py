@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     ConditionAssignment,
     Experiment,
@@ -204,7 +205,8 @@ def capture_experiment_context(db: Session, experiment: Experiment) -> dict:
         .with_for_update()
     )
     if not any(
-        row["experiment_id"] == str(experiment.id) and row["status"] != "archived" for row in runs
+        row["experiment_id"] == str(experiment.id) and row["status"] != ARCHIVED_RUN_STATUS
+        for row in runs
     ):
         raise HTTPException(409, detail={"code": "completion_requires_home_execution"})
     context = study_context(db, experiment, read, runs)

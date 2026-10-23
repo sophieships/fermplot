@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import Experiment, ExperimentReferenceRun, ResponseJob, Run
 
 
@@ -25,7 +26,7 @@ def response_run_state(db: Session, job: ResponseJob) -> tuple[bool, bool]:
         Experiment.id == job.experiment_id,
         Experiment.workspace_id == job.workspace_id,
     )) in {"planned", "active"}
-    member = run.status != "archived" and (
+    member = run.status != ARCHIVED_RUN_STATUS and (
         run.experiment_id == job.experiment_id or referenced
     )
     return editable, member

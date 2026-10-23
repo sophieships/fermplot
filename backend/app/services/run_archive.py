@@ -2,8 +2,9 @@
 
 from sqlalchemy.orm import Session
 
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import AuditAction, Run, TargetType
-from app.schemas.runs import ARCHIVED_RUN_STATUS, RunUpdate
+from app.schemas.runs import RunUpdate
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 

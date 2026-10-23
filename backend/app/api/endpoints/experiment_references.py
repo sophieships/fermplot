@@ -15,6 +15,7 @@ from app.core.authorization import (
 )
 from app.core.commands import require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import ExperimentReferenceRun, Run
 from app.schemas.auth import Principal
@@ -181,7 +182,7 @@ def list_references(
                 added_change_id=row.added_change_id,
                 removed_at=row.removed_at,
                 removed_change_id=row.removed_change_id,
-                historical=status == "archived" or row.removed_at is not None,
+                historical=status == ARCHIVED_RUN_STATUS or row.removed_at is not None,
             )
             for row, name, status in rows
         ],

@@ -2,6 +2,7 @@
 
 from sqlalchemy.orm import Session
 
+from app.core.run_status import RunStatus
 from app.models.domain import DataSource, IngestionJob, Measurement, Run, UploadedFile
 
 RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
@@ -32,11 +33,11 @@ def demote(db: Session, job: IngestionJob, message: str) -> None:
         uploaded_file.upload_metadata = upload_metadata
 
     run = db.get(Run, data_source.run_id)
-    if run is None or run.status != "completed":
+    if run is None or run.status != RunStatus.COMPLETED:
         return
     curated_rows = db.query(Measurement).filter(Measurement.run_id == run.id).count()
     if curated_rows == 0:
-        run.status = "draft"
+        run.status = RunStatus.DRAFT
         run_metadata = dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
         run_metadata[RUN_INGESTION_INCOMPLETE_KEY] = True
         run.run_metadata = run_metadata
@@ -65,5 +66,5 @@ def restore(db: Session, job: IngestionJob) -> None:
     if not run_metadata.pop(RUN_INGESTION_INCOMPLETE_KEY, False):
         return
     run.run_metadata = run_metadata
-    if run.status == "draft":
-        run.status = "completed"
+    if run.status == RunStatus.DRAFT:
+        run.status = RunStatus.COMPLETED

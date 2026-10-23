@@ -12,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.run_status import RunStatus
 from app.models.core import IN_FLIGHT_JOB_STATUSES
 from app.models.domain import (
     DataSource,
@@ -177,8 +178,8 @@ def reprocess_workspace_uploads(
             ))
             if job.status == "completed":
                 run = db.get(Run, run_id)
-                if run is not None and run.status == "draft":
-                    run.status = "completed"
+                if run is not None and run.status == RunStatus.DRAFT:
+                    run.status = RunStatus.COMPLETED
                 bump_run_data_revisions(
                     db,
                     workspace_id=workspace_id,

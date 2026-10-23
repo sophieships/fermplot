@@ -3,6 +3,7 @@
 from sqlalchemy import and_, case, func, literal, or_, select
 
 from app.core.authorization import workspace_not_found
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import ExperimentDesignUnit, ExperimentReferenceRun, Run
 
 
@@ -35,7 +36,7 @@ def cohort(db, workspace_id, experiment_id, selection):
             Run.id,
             Run.name,
             Run.data_revision,
-            (Run.status == "archived").label("archived"),
+            (Run.status == ARCHIVED_RUN_STATUS).label("archived"),
             case(
                 (Run.experiment_id == experiment_id, literal("home")), else_=literal("reference")
             ).label("membership"),
