@@ -41,11 +41,13 @@ ROLE_DEPENDENCIES = {
     "scientist": require_workspace_scientist,
     "admin": require_workspace_admin,
 }
-ROLE_LEVEL = {
-    "viewer": 0,
-    "technician": 1,
-    "scientist": 2,
-    "admin": 3,
+REACHES = {
+    "viewer": {"viewer"},
+    "technician": {"viewer", "technician"},
+    "scientist": {"viewer", "technician", "scientist"},
+    "admin": {"viewer", "technician", "scientist", "admin"},
+    "owner": set(),
+    None: set(),
 }
 
 
@@ -91,20 +93,22 @@ def _dependency_calls(route: APIRoute) -> set[object]:
 
 
 @pytest.mark.acceptance
-@pytest.mark.parametrize("actual_role", ROLE_LEVEL)
-@pytest.mark.parametrize("required_role", ROLE_LEVEL)
+@pytest.mark.parametrize("actual_role", REACHES)
+@pytest.mark.parametrize("required_role", ROLE_DEPENDENCIES)
 def test_workspace_role_hierarchy(
-    actual_role: str,
+    actual_role: str | None,
     required_role: str,
 ):
     dependency = ROLE_DEPENDENCIES[required_role]
+    principal = _principal("viewer")
+    principal.active_workspace = principal.active_workspace.model_copy(update={"role": actual_role})
 
-    if ROLE_LEVEL[actual_role] >= ROLE_LEVEL[required_role]:
-        result = dependency(principal=_principal(actual_role))
+    if required_role in REACHES[actual_role]:
+        result = dependency(principal=principal)
         assert result.active_workspace is not None
     else:
         with pytest.raises(HTTPException) as exc_info:
-            dependency(principal=_principal(actual_role))
+            dependency(principal=principal)
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == {"code": "workspace_permission_denied"}
 

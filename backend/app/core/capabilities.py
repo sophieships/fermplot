@@ -4,12 +4,12 @@ from typing import get_args
 
 from fastapi import HTTPException
 
-from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_policy import granted_operations
 from app.core.digests import ASCII_SPACED, canonical_digest
 from app.core.env import env_bool
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS, SCREENING_LIMITS
+from app.kernel.roles import role_at_least
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
     REPORT_ITEM_LIMIT,
@@ -133,24 +133,24 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
         and workspace
         and not principal.context_required
     )
-    level = WORKSPACE_ROLE_LEVEL.get(workspace.role, -1) if ready else -1
+    role = workspace.role if ready else None
     states = {}
     for name, enabled in configured.items():
         operations = []
-        if name == "planning" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "planning" and role_at_least(role, "viewer"):
             operations.extend(["experiments.read", "experiments.export"])
             if enabled:
                 operations.extend(
                     operation for operation, floor in PLANNING_OPERATIONS.items()
-                    if level >= WORKSPACE_ROLE_LEVEL[floor]
+                    if role_at_least(role, floor)
                 )
-        if name == "responses" and enabled and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "responses" and enabled and role_at_least(role, "viewer"):
             operations.extend(["responses.read", "response_jobs.read"])
             operations.extend(
                 operation for operation, floor in RESPONSE_OPERATIONS.items()
-                if level >= WORKSPACE_ROLE_LEVEL[floor]
+                if role_at_least(role, floor)
             )
-        if name == "artifacts" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "artifacts" and role_at_least(role, "viewer"):
             operations.extend(
                 [
                     "artifacts.read",
@@ -163,25 +163,25 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             if enabled:
                 operations.extend(
                     operation for operation, floor in ARTIFACT_OPERATIONS.items()
-                    if level >= WORKSPACE_ROLE_LEVEL[floor]
+                    if role_at_least(role, floor)
                 )
         if name == "agent_access" and enabled:
             operations.extend(
                 operation for operation, floor in AGENT_ACCESS_OPERATIONS.items()
-                if level >= WORKSPACE_ROLE_LEVEL[floor]
+                if role_at_least(role, floor)
             )
-        if name == "screening" and enabled and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "screening" and enabled and role_at_least(role, "viewer"):
             operations.append("screening.imports.read")
             operations.extend(
                 operation for operation, floor in SCREENING_OPERATIONS.items()
-                if level >= WORKSPACE_ROLE_LEVEL[floor]
+                if role_at_least(role, floor)
             )
-        if name == "reports" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "reports" and role_at_least(role, "viewer"):
             operations.append("reports.read")
             if enabled and principal.principal_type == "user":
                 operations.extend(
                     operation for operation, floor in REPORT_OPERATIONS.items()
-                    if level >= WORKSPACE_ROLE_LEVEL[floor]
+                    if role_at_least(role, floor)
                 )
         states[name] = CapabilityState(enabled=enabled and ready, operations=sorted(operations))
     contract = {

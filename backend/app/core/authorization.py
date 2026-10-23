@@ -12,15 +12,10 @@ from sqlalchemy.orm import Query, Session
 from app.core.auth import require_auth, resolve_workspace_context
 from app.core.delegated_credentials import database_now, restrict_delegated_resources
 from app.db.database import get_db
+from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import WORKSPACE_ID_HEADER
 from app.schemas.auth import Principal, WorkspaceAccess
 
-WORKSPACE_ROLE_LEVEL = {
-    "viewer": 0,
-    "technician": 1,
-    "scientist": 2,
-    "admin": 3,
-}
 # The credential kinds that carry their own expiry and must still be current when a
 # command commits, however long the work between admission and publication took.
 EXPIRING_CREDENTIALS = frozenset({"session", "delegated"})
@@ -60,14 +55,14 @@ def require_workspace_role(
     minimum_role: str,
 ) -> Callable[..., Principal]:
     """Build a dependency enforcing the minimum hierarchical workspace role."""
-    required_level = WORKSPACE_ROLE_LEVEL[minimum_role]
+    if minimum_role not in WORKSPACE_ROLES:
+        raise ValueError(f"unknown workspace role: {minimum_role}")
 
     def dependency(
         principal: Principal = Depends(get_authorization_context),
     ) -> Principal:
         workspace = _active_workspace(principal)
-        actual_level = WORKSPACE_ROLE_LEVEL.get(workspace.role, -1)
-        if actual_level < required_level:
+        if not role_at_least(workspace.role, minimum_role):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={"code": "workspace_permission_denied"},
@@ -249,13 +244,13 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
     )
     if membership is None or not membership.is_active:
         raise workspace_not_found()
-    live_level = WORKSPACE_ROLE_LEVEL.get(membership.name, -1)
+    allowed = role_at_least(membership.name, minimum_role)
     if principal.delegated is not None:
         # The dependency clamps the request role to min(live, ceiling); this final check
         # would otherwise read the unclamped membership and admit a command whose
         # minimum_role sits above the ceiling the credential was issued with.
-        live_level = min(live_level, WORKSPACE_ROLE_LEVEL[principal.delegated.role_ceiling])
-    if live_level < WORKSPACE_ROLE_LEVEL[minimum_role]:
+        allowed = allowed and role_at_least(principal.delegated.role_ceiling, minimum_role)
+    if not allowed:
         raise HTTPException(status_code=403, detail={"code": "workspace_permission_denied"})
 
 
