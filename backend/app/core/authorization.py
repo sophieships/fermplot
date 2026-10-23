@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
@@ -19,7 +19,6 @@ from app.schemas.auth import Principal, WorkspaceAccess
 # The credential kinds that carry their own expiry and must still be current when a
 # command commits, however long the work between admission and publication took.
 EXPIRING_CREDENTIALS = frozenset({"session", "delegated"})
-ModelT = TypeVar("ModelT")
 
 
 def get_authorization_context(
@@ -123,30 +122,6 @@ def parse_id_or_not_found(object_id: str | UUID) -> UUID:
     except ValueError as exc:
         # Unparsed, a malformed id reaches Postgres as an invalid uuid literal and 500s.
         raise workspace_not_found() from exc
-
-
-def get_scoped_object_or_404(
-    db: Session,
-    model: type[ModelT],
-    object_id: Any,
-    principal: Principal,
-) -> ModelT:
-    """Load a direct-owner object without revealing cross-workspace existence."""
-    workspace = active_workspace(principal)
-    result = (
-        restrict_delegated_resources(db.query(model), model.workspace_id, principal)
-        .filter(
-            model.id == object_id,
-            model.workspace_id == workspace.id,
-        )
-        .first()
-    )
-    if result is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "object_not_found"},
-        )
-    return result
 
 
 def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID | None) -> None:

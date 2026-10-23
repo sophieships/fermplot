@@ -72,8 +72,8 @@ only history is truncated.
 Resource mode `workspace` covers the workspace, including runs created later. Resource mode
 `runs` fixes 1 to 12 explicit runs and never grows with study membership; the settings DTO
 says so in `includes_future_study_runs`. Fixed-run grants are enforced in
-`scope_workspace_query` and `get_scoped_object_or_404`, which narrow a `Run` query to the
-allow-list, narrow any run-owned model by its `run_id`, and refuse with 403
+`scope_workspace_query`, which narrows a `Run` query to the
+allow-list, narrows any run-owned model by its `run_id`, and refuses with 403
 `delegated_resource_denied` anything the allow-list cannot express by run lineage.
 
 `X-Workspace-ID` remains the sole request workspace selector. The credential's workspace
