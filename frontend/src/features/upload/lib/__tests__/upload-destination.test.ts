@@ -3,8 +3,9 @@ import { APIError, NetworkError, TimeoutError, ValidationError } from '@/lib/api
 import {
   classifyDestinationUploadFailure,
   destinationFormData,
+  type DestinationUploadRequest,
+  destinationSignature,
   experimentAcceptsUploads,
-  sameDestinationRequest,
   unitEligibility,
 } from '../upload-destination';
 
@@ -22,18 +23,20 @@ const parts = {
 
 describe('destination upload request identity', () => {
   it('treats every fingerprint part as significant', () => {
-    expect(sameDestinationRequest(parts, { ...parts })).toBe(true);
-    expect(sameDestinationRequest(parts, { ...parts, etag: '"experiment:x:4"' })).toBe(false);
-    expect(sameDestinationRequest(parts, { ...parts, timezone: 'Europe/Paris' })).toBe(false);
-    expect(sameDestinationRequest(parts, { ...parts, fileKind: 'assay' })).toBe(false);
+    const same = (other: Omit<DestinationUploadRequest, 'key'>) =>
+      destinationSignature(parts) === destinationSignature(other);
+    expect(same({ ...parts })).toBe(true);
+    expect(same({ ...parts, etag: '"experiment:x:4"' })).toBe(false);
+    expect(same({ ...parts, timezone: 'Europe/Paris' })).toBe(false);
+    expect(same({ ...parts, fileKind: 'assay' })).toBe(false);
     expect(
-      sameDestinationRequest(parts, {
+      same({
         ...parts,
         destination: { ...parts.destination, unit_id: 'dddddddd-1111-4222-8333-444444444444' },
       })
     ).toBe(false);
     expect(
-      sameDestinationRequest(parts, {
+      same({
         ...parts,
         file: new File(['a,b\n1,2'], 'data.csv', { type: 'text/csv', lastModified: 1 }),
       })
