@@ -118,6 +118,15 @@ def _parse_finite(
     return value
 
 
+def _fallback_code(column_name: str) -> str:
+    """Return the review code for a column whose standardized name is empty.
+
+    Upload resolution statuses and stored metric mappings hold this code, so the SHA-1
+    prefix stays: a new digest would stop a re-upload of the column matching its mapping.
+    """
+    return f"unknown_{hashlib.sha1(column_name.encode('utf-8')).hexdigest()[:8]}"
+
+
 def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
     """Track per-column time bounds while parsing raw records."""
     if summary["time_range"] is None:
@@ -491,16 +500,12 @@ class CSVProcessor:
         if result.metric is not None:
             return (result.metric.code, "resolved", None)
         elif len(result.candidates) > 1:
-            review_code = self._standardize_name(column_name)
-            if not review_code:
-                digest = hashlib.sha1(column_name.encode("utf-8")).hexdigest()[:8]
-                review_code = f"unknown_{digest}"
+            review_code = self._standardize_name(column_name) or _fallback_code(column_name)
             return (review_code, "ambiguous", [c[0].code for c in result.candidates])
         else:
             new_code = self._standardize_name(column_name)
             if not new_code:
-                digest = hashlib.sha1(column_name.encode("utf-8")).hexdigest()[:8]
-                fallback_code = f"unknown_{digest}"
+                fallback_code = _fallback_code(column_name)
                 logger.warning(
                     f"Column '{repr(column_name)}' produced empty code; "
                     f"using fallback '{fallback_code}'"

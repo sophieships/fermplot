@@ -68,7 +68,7 @@ def test_workspace_resolution_keeps_punctuation_header_for_review():
 
     code, status, candidates = processor.resolve_variable("!!!")
 
-    assert code.startswith("unknown_")
+    assert code == "unknown_9a7b006d"
     assert (status, candidates) == ("unresolved", None)
     processor.db.add.assert_not_called()
 
@@ -94,6 +94,24 @@ def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate():
     assert candidates == ["glucose_method_hplc", "glucose_method_enzymatic"]
 
 
+def test_ambiguous_column_with_empty_standardized_name_gets_the_fallback_code():
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    candidate_a = MagicMock()
+    candidate_a.code = "mass_dry"
+    candidate_b = MagicMock()
+    candidate_b.code = "mass_wet"
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=100.0,
+        candidates=[(candidate_a, 100.0), (candidate_b, 100.0)],
+    )
+
+    code, status, candidates = processor.resolve_variable("(kg)")
+
+    assert (code, status, candidates) == ("unknown_8898ce5d", "ambiguous", ["mass_dry", "mass_wet"])
+
+
 def test_empty_standardized_name_returns_fallback():
     processor = CSVProcessor(db=MagicMock(), require_db=True)
     processor.resolver = MagicMock()
@@ -106,7 +124,7 @@ def test_empty_standardized_name_returns_fallback():
     code, status, _ = processor.resolve_variable("(kg)")
 
     assert status == "fallback"
-    assert code.startswith("unknown_")
+    assert code == "unknown_8898ce5d"
     processor.db.add.assert_not_called()
 
 
