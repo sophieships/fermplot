@@ -21,7 +21,6 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.env import env_int
 from app.models.domain import (
     ArtifactMaterialization,
@@ -64,7 +63,7 @@ DEFAULT_ALLOWANCE_ENV = "RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES"
 
 def document_digest(document) -> str:
     """Content identity of one measurement, plan or result document."""
-    return canonical_digest(document.model_dump(mode="json"), ASCII_COMPACT_FINITE)
+    return readiness_digest(document.model_dump(mode="json"))
 
 
 def checkpoint(deadline: float, code: str) -> None:
