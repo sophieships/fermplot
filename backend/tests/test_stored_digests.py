@@ -11,18 +11,35 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel
 
+from app.api.endpoints import curation
 from app.core.ambr.options import channel_token, manifest_digest
 from app.core.source_interpretation import SourceInterpretation
 from app.db.corpus.fingerprint import entry_fingerprint
+from app.db.corpus.loader import _source_identity
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.workspace_lock import workspace_lock_key
+from app.mcp.journal import command_identity
 from app.models.screening import ScreeningImportMode, ScreeningPlateFormat
+from app.schemas.curation import MetricRemapRequest
+from app.schemas.retained_inputs import (
+    RetainedChunkReference,
+    RetainedNumber,
+    RetainedObservation,
+    RetainedProvenance,
+    RetainedSourceReference,
+)
+from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
+from app.services import experiments
 from app.services.command_receipts import advisory_lock_key, canonical_request_hash
+from app.services.curation_errors import CurationConflictError, SynchronousRemapError
+from app.services.derived_metrics import _advisory_lock_key as derived_metric_lock_key
 from app.services.experiment_context import encoded_context
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.response_jobs import job_request_hash
+from app.services.retained_execution import _ChunkWriter, _root_digest
 from app.services.retained_storage_operations import document_digest
+from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_readiness import readiness_digest
 from app.services.screening_csv import ScreeningColumnMapping, ScreeningMapping
@@ -143,4 +160,212 @@ def test_a_corpus_entry_fingerprint_is_unchanged():
     entry = json.loads(PREVIEW_MANIFEST.read_text().splitlines()[0])
     assert entry_fingerprint(SyntheticRunManifest.model_validate(entry)) == (
         "b89dc048d008cac96b1d2426c36d4246efee49d9f4ad36c300d33a8bd9ca89a0"
+    )
+
+
+class _Rows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def mappings(self):
+        return self
+
+    def all(self):
+        return self._rows
+
+
+class _Snapshot:
+    """Answers each catalogue read in order with fixed rows."""
+
+    def __init__(self, *results):
+        self._results = list(results)
+
+    def execute(self, statement):
+        return _Rows(self._results.pop(0))
+
+
+def _observation():
+    return RetainedObservation(
+        observation_id=IDENTITY, acquisition_id=None, origin=None,
+        reported_value=RetainedNumber.encode(-0.0), normalized_value=RetainedNumber.encode(1e20),
+        canonical_value=RetainedNumber.encode(math.nan), output_value=RetainedNumber.encode(None),
+        native_time_hours=RetainedNumber.encode(0.1), evaluation_time_hours=RetainedNumber.encode(2.5),
+        timestamp_utc=WHEN, quality="good", nonnumeric_kind=None, value_text="µ", exclusion=None,
+        normalized_id=IDENTITY, raw_measurement_id=None, metric_mapping_id=None, sample_id=None,
+        assay_method=None, ingestion_job_id=None, data_source_id=None, metric_version=2,
+        source_unit_id=None, canonical_unit_id=None, unit_resolution="direct",
+        unit_evidence={"µ": [1, 2.5, None]}, unit_review=None,
+    )
+
+
+def _written_line(record) -> bytes:
+    writer = _ChunkWriter(None, None, None, None, lambda: None)
+    writer.append(record)
+    return bytes(writer.buffer)
+
+
+def test_a_stored_retained_observation_line_is_unchanged():
+    assert _written_line(_observation()) == (
+        b'{"acquisition_id":null,"assay_method":null,"canonical_unit_id":null,'
+        b'"canonical_value":{"hexadecimal":null,"kind":"nan"},"data_source_id":null,'
+        b'"evaluation_time_hours":{"hexadecimal":"0x1.4000000000000p+1","kind":"finite"},'
+        b'"exclusion":null,"ingestion_job_id":null,"kind":"observation","metric_mapping_id":null,'
+        b'"metric_version":2,'
+        b'"native_time_hours":{"hexadecimal":"0x1.999999999999ap-4","kind":"finite"},'
+        b'"nonnumeric_kind":null,"normalized_id":"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51",'
+        b'"normalized_value":{"hexadecimal":"0x1.5af1d78b58c40p+66","kind":"finite"},'
+        b'"observation_id":"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51","origin":null,'
+        b'"output_value":{"hexadecimal":null,"kind":"null"},"quality":"good",'
+        b'"raw_measurement_id":null,"reported_value":{"hexadecimal":"-0x0.0p+0","kind":"finite"},'
+        b'"sample_id":null,"schema_version":1,"source_unit_id":null,'
+        b'"timestamp_utc":"2026-10-22T09:30:00Z","unit_evidence":{"\\u00b5":[1,2.5,null]},'
+        b'"unit_resolution":"direct","unit_review":null,"value_text":"\\u00b5"}\n'
+    )
+
+
+def test_a_stored_retained_provenance_line_is_unchanged():
+    record = RetainedProvenance(category="source", identity=IDENTITY, facts={"µ": [-0.0, 1e20]})
+    assert _written_line(record) == (
+        b'{"category":"source","facts":{"\\u00b5":[-0.0,1e+20]},'
+        b'"identity":"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51","kind":"provenance","schema_version":1}\n'
+    )
+
+
+def test_a_retained_root_digest_is_unchanged():
+    chunk = RetainedChunkReference(
+        ordinal=0, blob_id=IDENTITY, storage_key="chunks/µ", sha256="a" * 64,
+        byte_length=10, record_count=1, kind="observations",
+    )
+    source = RetainedSourceReference(
+        data_source_id=IDENTITY, uploaded_file_id=IDENTITY, role="original_upload",
+        original_storage_key="uploads/µ.csv", storage_key="sources/µ.csv", sha256="b" * 64,
+        byte_length=0, provenance_chunk_ordinal=0,
+    )
+    context = _Document(name="µ", value=1e20, nested={"b": -0.0, "a": None})
+    assert _root_digest(context, [chunk], [source]) == (
+        "1f8558106d8af3160e852c8bc5bcd0478adf2b1c9f3f9e5da5af72aa251d02c9"
+    )
+
+
+def test_an_experiment_change_digest_is_unchanged(monkeypatch):
+    staged = {}
+
+    class _Staged(Exception):
+        pass
+
+    def capture(db, **event):
+        staged.update(event["after"])
+        raise _Staged
+
+    monkeypatch.setattr(experiments, "log_event", capture)
+    context = SimpleNamespace(request=SimpleNamespace(operation="update"), audit=None, workspace_id=IDENTITY)
+    experiment = SimpleNamespace(id=IDENTITY, record_revision=3, context_revision=2)
+    with pytest.raises(_Staged):
+        experiments.record_experiment_change(
+            None, context, experiment, {"µ": Decimal("1.20")}, {"when": WHEN, "v": [-0.0, 1e20]},
+            reason="µ",
+        )
+    assert staged["digest"] == (
+        "3b414b92dd30e66fb6e2bfa7f240cb92f4378cdbbe489bfec7c2091bf632104b"
+    )
+
+
+def test_the_scientific_catalogue_fingerprint_is_unchanged():
+    snapshot = _Snapshot(
+        [{"id": 1, "code": "µ", "molar_mass": Decimal("1.20"), "created_at": WHEN}],
+        [{"id": IDENTITY, "symbol": "°C", "factor": -0.0}],
+    )
+    assert scientific_catalog_fingerprint(snapshot) == (
+        "4d871b4a2cad5a9d2b9d2f0956ed5a0da7829fb1de511967067b842efcc3d2d8"
+    )
+
+
+def test_unit_evidence_fingerprints_are_unchanged():
+    root = UUID("00000000-0000-4000-8000-000000000001")
+    derived = UUID("00000000-0000-4000-8000-000000000002")
+    snapshot = _Snapshot(
+        [{"id": 7, "code": "glucose", "default_unit_id": derived, "data_type": "numeric",
+          "molar_mass": Decimal("180.16"), "method": None, "basis": "µ", "wavelength": None,
+          "assay_type": None}],
+        [{"id": root, "symbol": "g/L", "unit_type": "concentration",
+          "conversion_factor_numerator": 1, "conversion_factor_denominator": 1,
+          "conversion_offset_numerator": 0, "conversion_offset_denominator": 1, "base_unit_id": None},
+         {"id": derived, "symbol": "mg/L", "unit_type": "concentration",
+          "conversion_factor_numerator": 1, "conversion_factor_denominator": 1000,
+          "conversion_offset_numerator": 0, "conversion_offset_denominator": 1, "base_unit_id": root}],
+    )
+    assert unit_evidence_fingerprints(snapshot) == {"7": "5c0f5f21276908204d4140f20be49cf6233922c989f7f81f3518f000eb7894a0"}
+
+
+def test_a_series_id_is_unchanged():
+    descriptor = SeriesDescriptor(
+        acquisition=AcquisitionRead(
+            id=IDENTITY, run_id=IDENTITY, source_kind="timeseries", identity_status="recorded",
+            native_origin={"schema_version": 1, "kind": "absolute_utc"}, instrument_label="µ",
+        ),
+        metric_id=IDENTITY, metric_version=2, unit_id=None, unit_symbol="µg/L", method=None,
+        basis=None, catalog_fingerprint="c" * 64,
+        view=SeriesView(frame="run_relative", run_origin_ts_utc=WHEN, run_origin_kind="declared"),
+    )
+    assert descriptor.series_id() == (
+        "acquisition-v1:7b38f69d98675515edded7e2a6d6c8d52149815dd50bb6059bce0f12ba173dfc"
+    )
+
+
+class _RemapReplay:
+    """Holds a failed keyed remap stored under one fingerprint and records the lock taken."""
+
+    def __init__(self, fingerprint):
+        self.fingerprint = fingerprint
+        self.lock_key = None
+
+    def execute(self, statement, params):
+        self.lock_key = params["key"]
+
+    def query(self, model):
+        return self
+
+    def filter(self, *conditions):
+        return self
+
+    def first(self):
+        return SimpleNamespace(
+            after_json={"fingerprint": self.fingerprint, "status": "job_failed"},
+            target_id=str(IDENTITY),
+        )
+
+
+def _replay_remap(monkeypatch, db):
+    monkeypatch.setattr(curation, "active_workspace", lambda actor: SimpleNamespace(id=IDENTITY))
+    curation._execute_remap_request(
+        db, actor=SimpleNamespace(principal_type="user", id=IDENTITY), ctx=None,
+        idempotency_key=IDENTITY, operation="remap",
+        payload=MetricRemapRequest(measurement_type_code="glucose", reason="µ", clear_unit=True),
+        perform=None,
+    )
+
+
+def test_a_keyed_curation_remap_keeps_its_fingerprint_and_lock(monkeypatch):
+    replay = _RemapReplay("b181323524e09a02e387972ad67c705490cb0b5ffe669d9738962b7020808efa")
+    with pytest.raises(SynchronousRemapError):
+        _replay_remap(monkeypatch, replay)
+    assert replay.lock_key == 699936068921477663
+    with pytest.raises(CurationConflictError):
+        _replay_remap(monkeypatch, _RemapReplay("0" * 64))
+
+
+def test_the_derived_metric_lock_key_is_unchanged():
+    assert derived_metric_lock_key("derived", IDENTITY, "µ") == 5914915766044742921
+
+
+def test_an_mcp_draft_command_identity_is_unchanged():
+    assert command_identity("µ.create", {"b": [-0.0, 1e20], "a": None}) == (
+        '{"bindings": {"a": null, "b": [-0.0, 1e+20]}, "template_key": "\\u00b5.create"}'
+    )
+
+
+def test_a_corpus_source_identity_marker_is_unchanged():
+    assert _source_identity(IDENTITY, UUID("00000000-0000-4000-8000-000000000001")) == (
+        b'{"data_source_id": "3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51", '
+        b'"workspace_id": "00000000-0000-4000-8000-000000000001"}\n'
     )
