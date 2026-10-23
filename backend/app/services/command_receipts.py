@@ -145,6 +145,8 @@ class CommandContext:
     actor: Principal
     audit: AuditContext
     request: CommandRequest
+    deadline: float | None = None
+    """The command budget's ``monotonic()`` deadline, or ``None`` outside the kernel."""
 
 
 @dataclass(frozen=True)
@@ -294,7 +296,7 @@ def _execute_command(
             db.connection(),
             timeout_ms=command_statement_timeout_ms(),
             lock_timeout_ms=command_lock_timeout_ms(),
-        ):
+        ) as deadline:
             db.execute(
                 text("SELECT pg_advisory_xact_lock(:key)"),
                 {
@@ -320,6 +322,7 @@ def _execute_command(
                 actor=actor,
                 audit=audit,
                 request=request,
+                deadline=deadline,
             )
             result = handler(context)
             receipt = CommandReceipt(
