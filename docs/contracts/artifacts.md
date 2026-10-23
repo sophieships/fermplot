@@ -118,7 +118,7 @@ that identity to a same-board evidence key.
 
 ## Canonical JSON and the backend-owned hashes (2026-09-06)
 
-One profile, `artifact-canonical-json-1` in `app/services/artifact_canonical.py`: UTF-8,
+One profile, `artifact-canonical-json-1` (`ARTIFACT_V1` in `app/core/digests.py`): UTF-8,
 sorted object keys, stable array order, literal Unicode, finite numbers only, negative
 zero normalized to zero, string keys only, and an explicit schema version inside every
 document. Non-finite numbers and unsupported types are refused rather than encoded.

@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import REPORT_EXPORT_FILE_MAX_BYTES
 from app.schemas.report_publication import PublicationManifest
-from app.services.artifact_canonical import canonical_digest
+from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.services.command_receipts import is_bounded_wait_error
 from app.workers.child_process import FramedReader
 from app.workers.export_control import (
@@ -299,7 +299,9 @@ class ExportSupervisor:
         sha256 = hashlib.sha256(content).hexdigest()
         digests = {
             **self._build_digests,
-            "payloads": canonical_digest([item.payload_hash for item in manifest.items]),
+            "payloads": canonical_digest(
+                [item.payload_hash for item in manifest.items], ARTIFACT_V1
+            ),
             "profile": claim.renderer_profile,
             "image": claim.renderer_build,
             "echarts": str(report.get("echarts", "")),

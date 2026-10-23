@@ -90,7 +90,6 @@ ignore_imports =
     app.schemas.curation -> app.services.run_data_revisions
     app.schemas.ingestion -> app.services.run_data_revisions
     app.schemas.metrics -> app.services.quality_rules
-    app.schemas.report_publication -> app.services.artifact_canonical
     app.schemas.response_history -> app.services.scientific_methods
     app.schemas.retained_inputs -> app.services.scientific_methods
     app.schemas.runs -> app.services.run_data_revisions

@@ -7,7 +7,7 @@ from uuid import UUID, uuid5
 
 from app.schemas.report_publication import PublicationManifest, chart_panels, parse_manifest
 from app.schemas.artifacts import SeriesPayload
-from app.services.artifact_canonical import canonical_bytes, canonical_digest, payload_digest
+from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_digest, payload_digest
 
 FIXTURES = Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/artifact-payloads"
 NAMESPACE = UUID("3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51")
@@ -41,10 +41,10 @@ def item(position: int, payload: dict, *, title: str, key: str | None = None, **
         "title": title,
         "caption": None,
         "layout": {"width": "full", "page_break_before": False},
-        "definition_hash": canonical_digest({"definition": key}),
+        "definition_hash": canonical_digest({"definition": key}, ARTIFACT_V1),
         "payload_hash": payload_digest(payload),
-        "presentation_hash": canonical_digest({"presentation": key}),
-        "input_vector_hash": canonical_digest({"inputs": key}),
+        "presentation_hash": canonical_digest({"presentation": key}, ARTIFACT_V1),
+        "input_vector_hash": canonical_digest({"inputs": key}, ARTIFACT_V1),
         "payload": payload,
         "warnings": [],
         "captured_renderer_profile": "interactive-v1",
@@ -58,7 +58,7 @@ def evidence_for(items: list[dict]) -> dict:
     runs: dict[str, str] = {}
     experiments: dict[str, str] = {}
     epoch = "45"
-    fingerprint = canonical_digest({"catalogue": epoch})
+    fingerprint = canonical_digest({"catalogue": epoch}, ARTIFACT_V1)
     for entry in items:
         payload = entry["payload"]
         if payload["kind"] == "timeseries:v1":
@@ -97,7 +97,7 @@ def counts_for(items: list[dict], warnings: list[dict]) -> dict:
         "items": len(items),
         "chart_panels": sum(chart_panels(payload) for payload in series),
         "retained_points": sum(payload.retained_point_count for payload in series),
-        "payload_bytes": sum(len(canonical_bytes(entry["payload"])) for entry in items),
+        "payload_bytes": sum(len(canonical_bytes(entry["payload"], ARTIFACT_V1)) for entry in items),
         "warnings": len(warnings) + sum(len(entry["warnings"]) for entry in items),
     }
 

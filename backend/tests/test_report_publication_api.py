@@ -24,7 +24,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.report_publication import PublicationManifest, manifest_digest
-from app.services.artifact_canonical import payload_digest
+from app.core.digests import payload_digest
 from app.services.run_data_revisions import bump_run_data_revisions
 
 from tests.artifact_fixtures import _kpi_spec, _markdown_spec, _table_spec, _timeseries_spec

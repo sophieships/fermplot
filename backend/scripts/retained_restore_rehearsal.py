@@ -79,7 +79,7 @@ from app.services.retained_backup import (
 from tests.retained_replay import replay_retained_scalar
 from app.services.publication_manifests import load_publication_manifest
 from app.services.screening_imports import read_retained_source
-from app.services.artifact_canonical import payload_digest
+from app.core.digests import payload_digest
 from app.services.initiating_authority import initiating_authority_fields
 from app.workers.export_control import load_manifest, finalize_attempt
 from app.services.retained_restore import restore_files

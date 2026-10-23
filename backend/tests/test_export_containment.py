@@ -240,7 +240,7 @@ def test_the_real_renderer_html_carries_the_numbers_and_escapes_hostile_text(exp
         {"type": "paragraph", "content": [{"type": "text", "value": hostile}]},
         {"type": "paragraph", "content": [{"type": "text", "value": '=HYPERLINK("x")'}]},
     ]
-    from app.services.artifact_canonical import payload_digest
+    from app.core.digests import payload_digest
 
     items[3]["payload_hash"] = payload_digest(items[3]["payload"])
     manifest = build_manifest(items, title="Hostile <b>title</b>")

@@ -57,7 +57,8 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.scientific_queries import PAYLOAD_BYTES
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
-from app.services.artifact_canonical import (
+from app.core.digests import (
+    ARTIFACT_V1,
     canonical_bytes,
     canonical_object,
     definition_digest,
@@ -522,7 +523,9 @@ def _prepare_markdown(
     db: Session, actor: Principal, spec: MarkdownSpec
 ) -> tuple[dict, list[dict], dict, dict]:
     """Freeze every citation to the exact materialization the author wrote against."""
-    narrative_bytes = len(canonical_bytes([block.model_dump(mode="json") for block in spec.blocks]))
+    narrative_bytes = len(
+        canonical_bytes([block.model_dump(mode="json") for block in spec.blocks], ARTIFACT_V1)
+    )
     if narrative_bytes > NARRATIVE_BYTES:
         raise ArtifactPreparationError("artifact_narrative_too_large", status=413)
     cited: list[UUID] = []
@@ -679,8 +682,8 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
     """
     payload, edges, manifest, extra = _PREPARERS[type(spec)](db, actor, spec)
     ordered = [{**edge, "ordinal": index} for index, edge in enumerate(edges)]
-    canonical_payload = canonical_object(payload)
-    body = canonical_bytes(canonical_payload)
+    canonical_payload = canonical_object(payload, ARTIFACT_V1)
+    body = canonical_bytes(canonical_payload, ARTIFACT_V1)
     if len(body) > PAYLOAD_BYTES:
         raise ArtifactPreparationError("artifact_payload_too_large", status=413)
     return PreparedArtifact(
