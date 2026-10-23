@@ -7,7 +7,6 @@ one transaction.
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -19,6 +18,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
 from app.core.source_interpretation import current_interpretation
@@ -505,7 +505,7 @@ def read_retained_source(db: Session, batch: ScreeningImportBatch) -> bytes:
             "retained_source_changed",
             f"Retained source is {measured} bytes; the batch recorded {batch.byte_length}",
         )
-    if hashlib.sha256(payload).hexdigest() != batch.file_sha256:
+    if sha256_hex(payload) != batch.file_sha256:
         raise RetainedSourceError(
             "retained_source_changed", "Retained source no longer matches its admitted digest"
         )

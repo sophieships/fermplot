@@ -5,6 +5,7 @@ from typing import get_args
 from fastapi import HTTPException
 
 from app.core.delegated_policy import granted_operations
+from app.core.digests import ASCII_SPACED, canonical_digest
 from app.core.env import env_bool
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS, SCREENING_LIMITS
@@ -22,7 +23,6 @@ from app.schemas.capabilities import (
     DelegatedAuthority,
     SessionCapabilities,
 )
-from app.services.catalogue_json import canonical_digest
 
 PLANNING_OPERATIONS = {
     "experiments.upload_destination": "technician",
@@ -203,7 +203,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
         },
     }
     return SessionCapabilities(
-        schema_digest=canonical_digest(contract, compact=False),
+        schema_digest=canonical_digest(contract, ASCII_SPACED),
         workspace_id=workspace.id if ready else None,
         context_required=principal.context_required,
         capabilities=states,

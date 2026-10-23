@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import stat
@@ -12,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
+from app.core.digests import Sha256Stream, sha256_hex
 from app.services.retained_storage import (
     RetainedStorageError,
     _open_descriptor,
@@ -66,7 +66,7 @@ def verify_retained_file(
         before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode):
             raise RetainedStorageError("retained_path_invalid")
-        digest = hashlib.sha256()
+        digest = Sha256Stream()
         while True:
             checkpoint()
             chunk = os.read(descriptor, COPY_BYTES)
@@ -119,7 +119,7 @@ def read_retained_chunk(
         after = os.fstat(descriptor)
         if _identity(before) != _identity(after) or _identity(after) != _identity(path.stat()):
             raise RetainedStorageError("retained_file_changed")
-        if hashlib.sha256(payload).hexdigest() != expected_sha256:
+        if sha256_hex(payload) != expected_sha256:
             raise RetainedStorageError("retained_digest_mismatch")
         return bytes(payload)
     finally:
@@ -154,7 +154,7 @@ def install_retained_chunk(
     """
     if not 0 < len(payload) <= MAX_CHUNK_BYTES:
         raise RetainedStorageError("retained_chunk_limit")
-    digest = hashlib.sha256(payload).hexdigest()
+    digest = sha256_hex(payload)
     directory = storage_root
     for part in (".scientific-inputs", str(workspace_id), digest[:2]):
         directory = _safe_path(directory / part, storage_root)

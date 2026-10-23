@@ -7,7 +7,6 @@ retain bounded origin samples (docs/contracts/scientific-specifications.md).
 
 from __future__ import annotations
 
-import hashlib
 import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -16,6 +15,7 @@ from fractions import Fraction
 from typing import Literal, Protocol
 from uuid import UUID
 
+from app.core.digests import sha256_hex
 from app.core.quality import QUALITY_VALUES, MeasurementQuality, classify_reading
 from app.schemas.scientific_specs import (
     EmptyParameters,
@@ -26,9 +26,9 @@ from app.schemas.scientific_specs import (
     ExplicitPhases,
     MethodName,
     RateParameters,
-    evaluator_input_basis,
     ScientificSpecV1,
     SourceKind,
+    evaluator_input_basis,
 )
 
 EVALUATOR_VERSION = 1
@@ -40,7 +40,7 @@ def version_digest(component: str, version: int) -> str:
 
     Job, pointer and manifest columns accept only 64 hex characters.
     """
-    return hashlib.sha256(f"{component}:{version}".encode()).hexdigest()
+    return sha256_hex(f"{component}:{version}".encode())
 
 
 IMPLEMENTATION_DIGEST = version_digest("evaluator", EVALUATOR_VERSION)

@@ -24,7 +24,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.catalogue_json import catalogue_digest
+from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
 from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import (
     CatalogueTooLarge,
@@ -53,7 +53,7 @@ class ActivePlan:
 def canonical_plan(plan: PilotCataloguePlan) -> tuple[dict, str]:
     """Return the plan's canonical JSON and the digest the validation report uses."""
     payload = plan.model_dump(mode="json")
-    return payload, catalogue_digest(payload)
+    return payload, canonical_digest(payload, ASCII_COMPACT_FINITE_STR)
 
 
 def register_pilot_plan(

@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from app.models.domain import MeasurementType, Unit, UnitAlias
 from app.schemas.catalogue_readiness import ConversionExpectation, PilotCataloguePlan
-from app.services.catalogue_json import catalogue_digest
+from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
 from app.services.catalogue_readiness import catalogue_snapshot, validate_pilot_catalogue
 from app.services.pilot_catalogue_plans import canonical_plan
 
@@ -230,7 +230,7 @@ def test_catalogue_and_plan_digest_encoding_stays_pinned():
         "id": UUID(int=1), "when": datetime(2026, 9, 11, tzinfo=timezone.utc),
         "nested": [None, True, {"b": 2, "a": 1}],
     }
-    assert catalogue_digest(value) == "fc742c0a493790b1e59eeff145290bb1c30d6ca35b8efe1085ce9095bb7e9036"
+    assert canonical_digest(value, ASCII_COMPACT_FINITE_STR) == "fc742c0a493790b1e59eeff145290bb1c30d6ca35b8efe1085ce9095bb7e9036"
     plan = PilotCataloguePlan(
         schema_version=1, expected_catalogue_digest="0" * 64, reviewer="Fixture μ",
         reviewed_at=datetime(2026, 9, 11, tzinfo=timezone.utc),
@@ -240,9 +240,9 @@ def test_catalogue_and_plan_digest_encoding_stays_pinned():
     payload, digest = canonical_plan(plan)
     assert payload == plan.model_dump(mode="json")
     assert digest == "dd158e950205bbbf33aeede3501280c15e4981f345a1e859c1189f1a9016c9cb"
-    assert catalogue_digest(payload) == digest
+    assert canonical_digest(payload, ASCII_COMPACT_FINITE_STR) == digest
     with pytest.raises(ValueError, match="Out of range float values"):
-        catalogue_digest({"value": float("nan")})
+        canonical_digest({"value": float("nan")}, ASCII_COMPACT_FINITE_STR)
 
 
 def test_rate_relation_pins_approval_and_legacy_catalogue_bytes():

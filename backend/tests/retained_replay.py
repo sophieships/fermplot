@@ -12,6 +12,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy import Engine, select
 
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.authorization import (
     active_workspace,
     assert_live_workspace_authority,
@@ -33,7 +34,6 @@ from app.schemas.retained_inputs import (
     RetainedProvenance,
     RetainedScalarResult,
     RetainedSourceReference,
-    canonical_retained_bytes,
 )
 from app.services.retained_execution import (
     RESOLVER_IMPLEMENTATION_DIGEST,
@@ -156,7 +156,7 @@ def _chunk_records(storage_root, reference, checkpoint):
             record = model.model_validate_json(line)
         except ValidationError:
             raise RetainedStorageError("retained_record_encoding") from None
-        if canonical_retained_bytes(record) != line:
+        if canonical_bytes(record.model_dump(mode="json"), ASCII_COMPACT_FINITE) != line:
             raise RetainedStorageError("retained_chunk_encoding")
         count += 1
         yield record

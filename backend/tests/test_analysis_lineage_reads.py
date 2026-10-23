@@ -15,7 +15,7 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import AnalysisRun, Measurement, MeasurementType, Run
 from app.services import derived_metrics
-from app.services.catalogue_json import canonical_sequence_digest
+from app.core.digests import canonical_sequence_digest
 from app.services.derived_metrics import DerivedMetricService
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
@@ -231,10 +231,10 @@ def test_recompute_and_derived_metric_reads_stay_bounded_beside_a_dense_probe(
     def observe_load(target: Measurement, _context) -> None:
         loaded_measurements.append(target.id)
 
-    def counting_digest(items):
+    def counting_digest(items, profile):
         materialized = list(items)
         hashed_rows.append(len(materialized))
-        return canonical_sequence_digest(materialized)
+        return canonical_sequence_digest(materialized, profile)
 
     monkeypatch.setattr(derived_metrics, "canonical_sequence_digest", counting_digest)
     event.listen(Measurement, "load", observe_load)

@@ -1,6 +1,5 @@
 """Screening plate import: preview a reviewed file, admit one publication, read its result."""
 
-import hashlib
 import logging
 import tempfile
 import uuid
@@ -22,6 +21,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.api.command_routes import run_scoped_command
 from app.api.endpoints.upload import ALLOWED_MIME_TYPES
 from app.core.study_limits import SCREENING_LIMITS
@@ -262,7 +262,7 @@ def post_preview(
             status="completed",
             upload_metadata={
                 "file_kind": "screening",
-                "sha256": hashlib.sha256(payload).hexdigest(),
+                "sha256": sha256_hex(payload),
             },
         )
         db.add(uploaded)

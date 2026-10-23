@@ -1,13 +1,12 @@
 """Acquisition and observation identities carried by scientific read snapshots."""
 
-import hashlib
-import json
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.schemas.common import Closed, Digest
 
 SERIES_REPRESENTATION = "acquisition-v1"
@@ -138,5 +137,4 @@ class SeriesDescriptor(Closed):
                 "acquisition": {"instrument_label", "channel_label", "technical_replicate_label"},
             },
         )
-        encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
-        return f"{SERIES_REPRESENTATION}:{hashlib.sha256(encoded).hexdigest()}"
+        return f"{SERIES_REPRESENTATION}:{canonical_digest(identity, ASCII_COMPACT)}"

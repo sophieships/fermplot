@@ -2,6 +2,16 @@
 root_package = app
 include_external_packages = True
 
+[importlinter:contract:hashlib]
+name = only app.core.digests hashes
+type = forbidden
+source_modules = app
+forbidden_modules = hashlib
+allow_indirect_imports = True
+ignore_imports =
+    app.core.digests -> hashlib
+    app.core.csv_processor -> hashlib
+
 [importlinter:contract:services-api-endpoints]
 name = services never imports api.endpoints
 type = forbidden
@@ -38,7 +48,6 @@ type = forbidden
 source_modules = app.core
 forbidden_modules = app.services
 ignore_imports =
-    app.core.capabilities -> app.services.catalogue_json
     app.core.commands -> app.services.command_receipts
     app.core.csv_processor -> app.services.metric_resolver
     app.core.mail -> app.services.audit
@@ -89,7 +98,6 @@ ignore_imports =
     app.schemas.curation -> app.services.run_data_revisions
     app.schemas.ingestion -> app.services.run_data_revisions
     app.schemas.metrics -> app.services.quality_rules
-    app.schemas.report_publication -> app.services.artifact_canonical
     app.schemas.response_history -> app.services.scientific_methods
     app.schemas.retained_inputs -> app.services.scientific_methods
     app.schemas.runs -> app.services.run_data_revisions

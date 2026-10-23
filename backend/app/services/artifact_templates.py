@@ -44,7 +44,7 @@ from app.schemas.scientific_queries import (
 )
 from app.services import artifacts as artifact_service
 from app.services import boards as board_service
-from app.services.artifact_canonical import canonical_digest
+from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.scientific_queries import estimate_series
@@ -144,7 +144,7 @@ class StarterTemplate:
     @property
     def hash(self) -> str:
         """Return the SHA-256 of this template's canonical declarative definition."""
-        return canonical_digest(self.definition())
+        return canonical_digest(self.definition(), ARTIFACT_V1)
 
 
 def _series_spec(title: str) -> dict:

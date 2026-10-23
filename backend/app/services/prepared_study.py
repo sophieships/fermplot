@@ -1,7 +1,6 @@
 """Read bounded detached study responses without evaluating or replaying observations."""
 
 import json
-import hashlib
 import operator
 from decimal import Decimal
 from dataclasses import dataclass
@@ -50,7 +49,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.artifact_canonical import canonical_bytes
+from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.services.cohort import resolve_cohort
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiment_responses import latest_spec_versions
@@ -606,7 +605,7 @@ def _treatment_id(row, source, factor_universe):
             } for item in sorted(assignments,
                                  key=lambda item: (item.factor_id, item.factor_version_id))],
         }
-    return hashlib.sha256(canonical_bytes(key)).hexdigest()
+    return canonical_digest(key, ARTIFACT_V1)
 
 
 def project_matrix(study: PreparedStudy) -> PreparedStudy:

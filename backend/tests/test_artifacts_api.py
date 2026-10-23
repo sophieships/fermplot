@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.delegated_credentials import fingerprint_of
+from app.core.digests import short_fingerprint
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPER_USER_ID,
@@ -30,7 +30,7 @@ from app.models.domain import (
     ScientificPreparationAdmission,
 )
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
-from app.services.artifact_canonical import canonical_bytes, canonical_object, payload_digest
+from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_object, payload_digest
 from app.services.run_data_revisions import bump_run_data_revisions
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.artifact_fixtures import (
@@ -1058,7 +1058,7 @@ def test_a_delegated_agent_publishes_an_attributed_definition(series_study, api_
                 user_id=DEVELOPER_USER_ID,
                 name="bench agent",
                 secret_hash="d" * 64,
-                fingerprint=fingerprint_of("d" * 64),
+                fingerprint=short_fingerprint(b"d" * 64),
                 role_ceiling="scientist",
                 resource_mode="workspace",
                 expires_at=expiry,
@@ -1074,7 +1074,7 @@ def test_a_delegated_agent_publishes_an_attributed_definition(series_study, api_
         credential_expires_at=expiry,
         delegated=DelegatedGrant(
             credential_id=credential_id,
-            fingerprint=fingerprint_of("d" * 64),
+            fingerprint=short_fingerprint(b"d" * 64),
             workspace_id=DEVELOPMENT_SANDBOX_ID,
             role_ceiling="scientist",
             resource_mode="workspace",
@@ -1211,12 +1211,12 @@ def test_a_listing_cursor_keeps_the_rows_that_share_its_timestamp(series_study):
 def test_a_stored_payload_still_hashes_to_the_digest_it_was_published_under(migrated_engine):
     """PostgreSQL stores jsonb numbers as numeric; the canonical profile spells them its way."""
     values = [1e20, 1e16, 1.7976931348623157e308, 1e-20, 0.1, 2.0, -0.0, 5e-324]
-    document = canonical_object({"kind": "kpi:v1", "values": values})
+    document = canonical_object({"kind": "kpi:v1", "values": values}, ARTIFACT_V1)
     with Session(migrated_engine) as db:
         stored = db.execute(
             select(cast(text(":document"), JSONB)).params(
-                document=canonical_bytes(document).decode()
+                document=canonical_bytes(document, ARTIFACT_V1).decode()
             )
         ).scalar_one()
     assert payload_digest(stored) == payload_digest(document)
-    assert canonical_bytes(stored) == canonical_bytes(document)
+    assert canonical_bytes(stored, ARTIFACT_V1) == canonical_bytes(document, ARTIFACT_V1)

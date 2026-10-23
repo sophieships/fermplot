@@ -55,7 +55,7 @@ from app.schemas.artifacts import (
     SUPPORTED_RENDERER_PROFILES,
 )
 from app.schemas.auth import Principal
-from app.services.artifact_canonical import CanonicalizationError, canonical_bytes, dedup_key
+from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes, dedup_key
 from app.services.artifact_kinds import PreparedArtifact, definition_scope, prepare_artifact
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -333,7 +333,7 @@ def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
     ):
         return False
     try:
-        _PAYLOADS.validate_json(canonical_bytes(materialization.payload))
+        _PAYLOADS.validate_json(canonical_bytes(materialization.payload, ARTIFACT_V1))
     except (ValidationError, CanonicalizationError):
         return False
     return True
