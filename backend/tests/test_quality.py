@@ -6,6 +6,7 @@ import pytest
 
 from app.core.quality import (
     build_validation_flag,
+    classify_reading,
     normalize_quality_filter,
     parse_quality_filter,
     quality_matches_filter,
@@ -200,3 +201,18 @@ def test_quality_matches_filter_excludes_non_member():
 
 def test_quality_matches_filter_excludes_none_when_filter_present():
     assert quality_matches_filter(None, ("good",)) is False
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, "missing"),
+        (float("nan"), "missing"),
+        (float("inf"), "nonfinite"),
+        (float("-inf"), "nonfinite"),
+        (0.0, "finite"),
+        (12.5, "finite"),
+    ],
+)
+def test_classify_reading(value, expected):
+    assert classify_reading(value) == expected
