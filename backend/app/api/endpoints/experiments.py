@@ -17,6 +17,7 @@ from app.core.authorization import (
 )
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import NO_STORE
+from app.core.listing import escape_like
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db
@@ -140,10 +141,7 @@ def list_experiments(
     if status:
         query = query.filter(Experiment.status.in_(status))
     if search is not None:
-        # Same escaping as run discovery: a literal `%` or `_` in a name is a character, not
-        # a wildcard.
-        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        pattern = f"%{escaped}%"
+        pattern = f"%{escape_like(search)}%"
         query = query.filter(
             or_(
                 Experiment.name.ilike(pattern, escape="\\"),
@@ -216,8 +214,7 @@ def list_experiment_owners(
         )
     )
     if search is not None:
-        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        query = query.filter(User.display_name.ilike(f"%{escaped}%", escape="\\"))
+        query = query.filter(User.display_name.ilike(f"%{escape_like(search)}%", escape="\\"))
     total = query.count()
     rows = (
         query.order_by(User.display_name, WorkspaceMembership.id).offset(offset).limit(limit).all()
@@ -260,8 +257,7 @@ def list_experiment_facets(
         .distinct()
     )
     if search is not None:
-        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        query = query.filter(Experiment.program.ilike(f"%{escaped}%", escape="\\"))
+        query = query.filter(Experiment.program.ilike(f"%{escape_like(search)}%", escape="\\"))
     total = query.count()
     rows = query.order_by(Experiment.program).offset(offset).limit(limit).all()
     response.headers.update(NO_STORE)

@@ -36,3 +36,8 @@ def decode_cursor(scope: str, cursor: str) -> tuple[datetime, UUID]:
         raise
     except (ValueError, UnicodeDecodeError) as exc:
         raise CursorInvalid() from exc
+
+
+def escape_like(text: str) -> str:
+    """Make user text match literally inside an ``ILIKE`` pattern escaped with a backslash."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
