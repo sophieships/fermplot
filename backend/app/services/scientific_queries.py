@@ -11,6 +11,7 @@ from app.core.authorization import active_workspace
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.core.quality import DEFAULT_QUALITY_FILTER, normalize_quality_filter
+from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.db.database import (
     SCIENTIFIC_LOCK_TIMEOUT_MS,
     SCIENTIFIC_READ_TIMEOUT_MS,
@@ -23,9 +24,6 @@ from app.schemas.scientific_queries import (
     ELIGIBLE_OBSERVATION_CEILING,
     PAGE_MAX,
     PAYLOAD_BYTES,
-    PREPARED_HOME_RUN_LIMIT,
-    PREPARED_REFERENCE_RUN_LIMIT,
-    PREPARED_RESPONSE_LIMIT,
     SERIES_DISCOVERED_LIMIT,
     SERIES_MAX_POINT_BUDGET,
     SERIES_METRIC_LIMIT,
@@ -110,9 +108,9 @@ def prepared_limits() -> QueryLimits:
     """Report the ceilings one response or table query is admitted under."""
     return QueryLimits(
         **_timeouts(),
-        runs=PREPARED_HOME_RUN_LIMIT,
-        reference_runs=PREPARED_REFERENCE_RUN_LIMIT,
-        responses=PREPARED_RESPONSE_LIMIT,
+        runs=PLANNING_LIMITS["home_runs"],
+        reference_runs=PLANNING_LIMITS["reference_runs"],
+        responses=RESPONSE_DEFINITIONS,
         page_limit=PAGE_MAX,
     )
 
@@ -156,28 +154,28 @@ def _shape_refusals(query) -> list[QueryRefusal]:
         return refusals
 
     refusals = []
-    if query.run_ids is not None and len(query.run_ids) > PREPARED_HOME_RUN_LIMIT:
+    if query.run_ids is not None and len(query.run_ids) > PLANNING_LIMITS["home_runs"]:
         refusals.append(
             QueryRefusal(
                 limit="prepared_home_runs",
                 requested=len(query.run_ids),
-                allowed=PREPARED_HOME_RUN_LIMIT,
+                allowed=PLANNING_LIMITS["home_runs"],
             )
         )
-    if len(query.reference_run_ids) > PREPARED_REFERENCE_RUN_LIMIT:
+    if len(query.reference_run_ids) > PLANNING_LIMITS["reference_runs"]:
         refusals.append(
             QueryRefusal(
                 limit="prepared_reference_runs",
                 requested=len(query.reference_run_ids),
-                allowed=PREPARED_REFERENCE_RUN_LIMIT,
+                allowed=PLANNING_LIMITS["reference_runs"],
             )
         )
-    if query.response_ids is not None and len(query.response_ids) > PREPARED_RESPONSE_LIMIT:
+    if query.response_ids is not None and len(query.response_ids) > RESPONSE_DEFINITIONS:
         refusals.append(
             QueryRefusal(
                 limit="prepared_responses",
                 requested=len(query.response_ids),
-                allowed=PREPARED_RESPONSE_LIMIT,
+                allowed=RESPONSE_DEFINITIONS,
             )
         )
     if not 1 <= query.limit <= PAGE_MAX:
@@ -361,20 +359,20 @@ def _read_prepared(db: Session, actor: Principal, query: PreparedQuery) -> Prepa
 def _cohort_refusals(prepared: PreparedStudy) -> list[QueryRefusal]:
     """Refuse a complete selected cohort larger than the interactive ceilings."""
     refusals = []
-    if prepared.totals.home_runs > PREPARED_HOME_RUN_LIMIT:
+    if prepared.totals.home_runs > PLANNING_LIMITS["home_runs"]:
         refusals.append(
             QueryRefusal(
                 limit="prepared_home_runs",
                 requested=prepared.totals.home_runs,
-                allowed=PREPARED_HOME_RUN_LIMIT,
+                allowed=PLANNING_LIMITS["home_runs"],
             )
         )
-    if prepared.totals.references > PREPARED_REFERENCE_RUN_LIMIT:
+    if prepared.totals.references > PLANNING_LIMITS["reference_runs"]:
         refusals.append(
             QueryRefusal(
                 limit="prepared_reference_runs",
                 requested=prepared.totals.references,
-                allowed=PREPARED_REFERENCE_RUN_LIMIT,
+                allowed=PLANNING_LIMITS["reference_runs"],
             )
         )
     return refusals

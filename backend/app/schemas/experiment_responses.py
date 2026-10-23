@@ -16,12 +16,11 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.models.domain import ResponseJobState, ResponseObjective
 from app.schemas.common import CommandReceiptRead, Revision
 from app.schemas.experiment_design import RetireDesignItem
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
-
-RESPONSE_BATCH_MAX = 12
 
 _DECIMAL = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
 
@@ -78,7 +77,7 @@ class ResponseBatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     responses: list[ResponseUpsert | RetireDesignItem] = Field(
-        min_length=1, max_length=RESPONSE_BATCH_MAX
+        min_length=1, max_length=RESPONSE_DEFINITIONS
     )
 
 

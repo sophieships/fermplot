@@ -2,7 +2,6 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.core.screening_limits import MAX_ROWS
 from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import ScreeningImportMode, ScreeningPlateFormat
 from app.services.screening_csv import (
@@ -299,7 +298,7 @@ def test_a_row_wider_than_the_header_is_rejected():
 
 
 def test_the_row_limit_is_enforced_before_row_validation():
-    body = "".join(f"P{index},A1,S-{index},0.1\n" for index in range(MAX_ROWS + 1))
+    body = "".join(f"P{index},A1,S-{index},0.1\n" for index in range(501))
     manifest = parse(CULTURE_HEADER + body)
 
     assert codes(manifest) == ["row_limit_exceeded"]
