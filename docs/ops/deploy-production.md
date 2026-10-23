@@ -632,7 +632,10 @@ ssh fermplot-alpha 'cd /srv/fermplot/deploy \
 ```
 
 Then the health checks in (d)(5). Re-run the rsync in (d)(2) if the merge touched
-`docker-compose.*.yml` or `docker/nginx/*`.
+`docker-compose.*.yml` or `docker/nginx/*`. If it touched
+`docker/nginx/app-vhost.example.conf`, also reinstall the host vhost with the commands in
+(f) "Host vhost": the rsync updates only the deploy directory, and the host nginx keeps
+serving the old server block from `/etc/nginx` until it is reinstalled and reloaded.
 
 ### Planner cost
 
