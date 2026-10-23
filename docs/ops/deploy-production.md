@@ -90,7 +90,7 @@ Already on the box; do not redo:
 | Root volume | gp3 20 GB |
 | Data volume | gp3 40 GB, ext4, in `/etc/fstab` by UUID with `nofail`, mounted at `/srv/fermplot` |
 | S3 bucket | `s3://fermplot-backups-695259538164`, us-east-1, versioning on, SSE-S3, block public access, lifecycle: current 35d / noncurrent 7d |
-| IAM | role `fermplot-alpha-backup`, attached as the instance profile; no AWS keys on the box. Inline policies: `s3:PutObject` and `s3:ListBucket` on that bucket's `alpha/` prefix; `ses:SendEmail` as `noreply@fermplot.com` on the us-east-1 `fermplot.com` identity and `fermplot-beta` configuration set; `cloudwatch:PutMetricData` in namespace `fermplot/capacity` (added by hand, not in Terraform) |
+| IAM | role `fermplot-alpha-backup`, attached as the instance profile; no AWS keys on the box. Inline policies: `s3:PutObject` and `s3:ListBucket` on that bucket's `alpha/` prefix; `ses:SendEmail` as `noreply@fermplot.com` on the us-east-1 `fermplot.com` identity and `fermplot-beta` configuration set; `cloudwatch:PutMetricData` in namespace `fermplot/capacity` in any region, used by the capacity metrics and the backup heartbeat (added by hand, not in Terraform) |
 | DNS | `alpha.fermplot.com` A -> `<origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
 `nofail` is required: without it a detached data volume stops the box booting into
@@ -734,8 +734,8 @@ assuming a code-only rollback is enough.
 **Backups run on the box.** `scripts/ops/pg-backup-to-s3.sh` pipes
 `pg_dump | gzip | aws s3 cp -` to `s3://fermplot-backups-695259538164/alpha/<UTC date>.sql.gz`,
 logging to `/var/log/fermplot-backup.log`. It needs no AWS keys: the instance profile
-`fermplot-alpha-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and
-nothing else. Versioning keeps an overwritten object for 7 days; the lifecycle rule
+`fermplot-alpha-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and no
+`s3:GetObject`. Versioning keeps an overwritten object for 7 days; the lifecycle rule
 expires current objects at 35.
 
 Install (the script is synced to the box by (d)(2)):
@@ -754,8 +754,44 @@ Root's crontab (`sudo crontab -e`) carries:
 ```
 
 09:41 UTC is off the hour and in the small hours of US Pacific. Root, because the log
-file and the docker socket both need it, and cron mails root on any non-zero exit. The
-script sets its own `PATH`; cron's does not include `docker` or `aws`.
+file and the docker socket both need it. Cron sends no mail: the script writes only to
+its log and the box has no mail agent. The script appends the system directories to
+`PATH`; cron's does not include `docker` or `aws`.
+
+**A failed or missed backup raises an alarm.** After `aws s3 ls` finds the uploaded
+object, the script publishes `backup_succeeded` = 1 (namespace `fermplot/capacity`,
+dimension `Prefix=alpha`, us-east-1); a failed dump, upload or check publishes nothing
+and the script exits 1. The existing `fermplot-cloudwatch-capacity-metric` policy already
+allows this, so the role needs no IAM change. The us-east-1 alarm
+`fermplot-backup-missed` goes to `ALARM` after 26 hours with no heartbeat and notifies
+the SNS topic `fermplot-ses-events`, which mails `sophie@fermplot.com` (see (m)). CloudWatch
+alarms notify only a topic in their own region, which is why the heartbeat goes to
+us-east-1. The topic's policy admitted only SES, so it also names this alarm. Run the
+script once first: with no heartbeat at all the alarm fires within the hour. Create or
+update both from the Mac; rerunning replaces them:
+
+```bash
+aws sns set-topic-attributes --region us-east-1 \
+  --topic-arn arn:aws:sns:us-east-1:695259538164:fermplot-ses-events --attribute-name Policy \
+  --attribute-value '{"Version":"2012-10-17","Statement":[
+    {"Sid":"AllowSESPublish","Effect":"Allow","Principal":{"Service":"ses.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:695259538164:fermplot-ses-events","Condition":{"StringEquals":{"AWS:SourceAccount":"695259538164"}}},
+    {"Sid":"AllowBackupAlarm","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:695259538164:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":"arn:aws:cloudwatch:us-east-1:695259538164:alarm:fermplot-backup-missed"}}}]}'
+aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-backup-missed \
+  --alarm-description "No verified alpha backup in 26 hours (scripts/ops/pg-backup-to-s3.sh)" \
+  --namespace fermplot/capacity --metric-name backup_succeeded --dimensions Name=Prefix,Value=alpha \
+  --statistic Sum --period 3600 --evaluation-periods 26 --datapoints-to-alarm 26 \
+  --threshold 1 --comparison-operator LessThanThreshold --treat-missing-data breaching \
+  --alarm-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
+  --ok-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events
+aws cloudwatch describe-alarms --region us-east-1 --alarm-names fermplot-backup-missed \
+  --query 'MetricAlarms[].{state:StateValue,missing:TreatMissingData}'
+```
+
+Rehearse the alarm by commenting out the cron entry, waiting 26 hours past the last
+heartbeat for the `ALARM` mail, then restoring the entry and running the script once by
+hand, which returns the alarm to `OK`. `aws cloudwatch set-alarm-state --region us-east-1
+--alarm-name fermplot-backup-missed --state-value ALARM --state-reason rehearsal` tests
+only the mail route.
 
 Confirm the schedule and that objects are arriving:
 
