@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-import hashlib
 from itertools import chain
 import logging
 from uuid import UUID, uuid4
@@ -14,7 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
-from app.core.digests import ASCII_COMPACT, canonical_sequence_digest
+from app.core.digests import ASCII_COMPACT, canonical_sequence_digest, sha256_hex
 from app.core.measurement_identity import metric_filter
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -586,8 +585,7 @@ def _required_workspace_id(run_record: Run) -> UUID:
 def _advisory_lock_key(*parts: object) -> int:
     # Length-prefix parts so ("a|b","c") and ("a","b|c") can't collide as a "|" join would.
     payload = "".join(f"{len(text)}:{text}" for text in (str(part) for part in parts))
-    digest = hashlib.sha256(payload.encode()).digest()
-    return int.from_bytes(digest[:8], byteorder="big", signed=True)
+    return int.from_bytes(bytes.fromhex(sha256_hex(payload.encode())[:16]), "big", signed=True)
 
 
 def _primary_numeric_value(result: AnalysisResult) -> float | None:

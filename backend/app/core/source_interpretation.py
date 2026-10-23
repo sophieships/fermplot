@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from typing import Literal, Protocol, cast
+
+from app.core.digests import sha256_hex
 
 SourceKind = Literal["timeseries", "assay"]
 
@@ -40,7 +41,7 @@ class SourceInterpretation:
         )
         if self.options is not None:
             identity += "\x1f" + self.options
-        return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        return sha256_hex(identity.encode("utf-8"))
 
     @property
     def is_current(self) -> bool:

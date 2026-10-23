@@ -12,7 +12,6 @@ on coordinator loss, and owns cleanup of its private work directory.
 from __future__ import annotations
 
 import ctypes
-import hashlib
 import json
 import logging
 import os
@@ -33,7 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import REPORT_EXPORT_FILE_MAX_BYTES
 from app.schemas.report_publication import PublicationManifest
-from app.core.digests import ARTIFACT_V1, canonical_digest
+from app.core.digests import ARTIFACT_V1, canonical_digest, sha256_hex
 from app.services.command_receipts import is_bounded_wait_error
 from app.workers.child_process import FramedReader
 from app.workers.export_control import (
@@ -296,7 +295,7 @@ class ExportSupervisor:
             return "render_failed"
         if len(content) > REPORT_EXPORT_FILE_MAX_BYTES or not content:
             return "output_too_large" if content else "render_failed"
-        sha256 = hashlib.sha256(content).hexdigest()
+        sha256 = sha256_hex(content)
         digests = {
             **self._build_digests,
             "payloads": canonical_digest(

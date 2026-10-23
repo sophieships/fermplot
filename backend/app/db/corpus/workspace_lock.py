@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID
@@ -11,11 +10,13 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
+
 
 def workspace_lock_key(workspace_id: UUID) -> int:
     """Return the stable signed bigint lock key for one workspace."""
-    digest = hashlib.sha256(f"synthetic-corpus:{workspace_id}".encode()).digest()
-    return int.from_bytes(digest[:8], "big", signed=True)
+    digest = sha256_hex(f"synthetic-corpus:{workspace_id}".encode())
+    return int.from_bytes(bytes.fromhex(digest[:16]), "big", signed=True)
 
 
 @contextmanager

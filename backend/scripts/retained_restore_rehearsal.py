@@ -1,7 +1,6 @@
 """Linux-only retained restore rehearsal phases, run by the guarded retained restore Make target."""
 
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -79,7 +78,7 @@ from app.services.retained_backup import (
 from tests.retained_replay import replay_retained_scalar
 from app.services.publication_manifests import load_publication_manifest
 from app.services.screening_imports import read_retained_source
-from app.core.digests import payload_digest
+from app.core.digests import payload_digest, sha256_hex
 from app.services.initiating_authority import initiating_authority_fields
 from app.workers.export_control import load_manifest, finalize_attempt
 from app.services.retained_restore import restore_files
@@ -129,7 +128,7 @@ def lock_identity(root: Path) -> dict:
     """Capture lock-file identities while holding whole-volume exclusion."""
     with retained_file_exclusion(root, whole_volume=True):
         directory = root.parent / (
-            ".fermplot-evidence-locks-" + hashlib.sha256(str(root).encode()).hexdigest()
+            ".fermplot-evidence-locks-" + sha256_hex(str(root).encode())
         )
         locks = [
             {"path": str(path), "device": path.stat().st_dev, "inode": path.stat().st_ino}
@@ -198,7 +197,7 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
                 assert result.value_numeric == value
             upload = db.get_one(UploadedFile, batch.uploaded_file_id)
             assert (root / upload.file_path).read_bytes() == csv_bytes
-            assert batch.file_sha256 == hashlib.sha256(csv_bytes).hexdigest()
+            assert batch.file_sha256 == sha256_hex(csv_bytes)
             culture_sample_id = items[0].published_sample_id
             culture_run_id = items[0].published_run_id
             culture_acquisition_id = items[0].published_acquisition_id
@@ -308,7 +307,7 @@ def release_evidence(engine, root, publication_id, export_id, batch_id):
         assert request.publication_id == output.publication_id == publication_id
         assert request.state == "succeeded"
         assert request.manifest_hash == output.manifest_hash
-        assert output.sha256 == hashlib.sha256(output.content).hexdigest()
+        assert output.sha256 == sha256_hex(output.content)
         assert output.byte_length == len(output.content)
         pins = list(db.scalars(select(ReportPublicationItem).where(
             ReportPublicationItem.publication_id == publication_id
@@ -329,7 +328,7 @@ def release_evidence(engine, root, publication_id, export_id, batch_id):
         source_bytes = read_retained_source(db, batch)
         assert source_bytes == (root / upload.file_path).read_bytes()
         assert upload.workspace_id == WORKSPACE
-        assert batch.file_sha256 == hashlib.sha256(source_bytes).hexdigest()
+        assert batch.file_sha256 == sha256_hex(source_bytes)
         assert batch.byte_length == len(source_bytes)
         items = list(db.scalars(select(ScreeningImportItem).where(
             ScreeningImportItem.batch_id == batch_id
@@ -429,7 +428,7 @@ def source_phase(window: int) -> None:
                     source_type="csv_upload",
                     source_kind="timeseries",
                     source_name=path.name,
-                    checksum=hashlib.sha256(path.read_bytes()).hexdigest(),
+                    checksum=sha256_hex(path.read_bytes()),
                 )
             )
             db.flush()
@@ -695,7 +694,7 @@ def restore_phase(window: int) -> None:
     assert report["capacity_binding"]["devices_differ"]
     assert (
         report["restore_toc_digest"]
-        == hashlib.sha256((EVIDENCE / "restore-client" / "restore.list").read_bytes()).hexdigest()
+        == sha256_hex((EVIDENCE / "restore-client" / "restore.list").read_bytes())
     )
     engine = create_engine(config.migration_database_url)
     try:
