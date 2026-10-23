@@ -25,6 +25,22 @@ A list endpoint uses one of two forms.
 There is no third form. A list that pages another way, such as keyset `after_id` paging,
 moves to the cursor form when the endpoint changes.
 
+## List pagination (2026-10-22)
+
+`backend/app/core/listing.py` is the paging toolkit, and a list endpoint takes what it
+needs from it:
+
+- `encode_cursor` and `decode_cursor` are the cursor codec. A cursor that fails to decode
+  or names another scope raises `CursorInvalid`, a `Refusal` that renders as
+  `422 {"code": "invalid_cursor"}`.
+- `escape_like` makes user search text literal in an `ILIKE` pattern: backslash, `%` and
+  `_` match themselves. Every pattern built from user text goes through it, with
+  `escape="\\"` on the comparison.
+- `OffsetPage` carries `total`, `limit` and `offset`, and every offset list response
+  extends it. A response that lists its rows before the window sets `paging_after` to the
+  field the window follows, so the JSON key order is fixed by the response. A response
+  whose bounds are narrower (`ge=1`, a maximum `limit`) redeclares only those fields.
+
 ## Service refusals (2026-09-11)
 
 On the wire every refusal is an `HTTPException` whose `detail` is an object with a
