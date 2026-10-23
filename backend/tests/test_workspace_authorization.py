@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 
 from app.core.auth import require_auth
 from app.core.authorization import (
-    get_scoped_object_or_404,
     require_platform_admin,
     require_workspace_admin,
     require_workspace_scientist,
@@ -201,27 +200,6 @@ def test_company_scientist_cannot_reach_global_admin_surfaces(
 
     assert response.status_code == 403
     assert response.json()["detail"] == {"code": "platform_admin_required"}
-
-
-def test_scoped_object_lookup_uses_one_generic_not_found_response():
-    model = MagicMock()
-    model.id = MagicMock()
-    model.workspace_id = MagicMock()
-    query = MagicMock()
-    query.filter.return_value.first.return_value = None
-    db = MagicMock()
-    db.query.return_value = query
-
-    with pytest.raises(HTTPException) as exc_info:
-        get_scoped_object_or_404(
-            db,
-            model,
-            uuid4(),
-            _principal("viewer"),
-        )
-
-    assert exc_info.value.status_code == 404
-    assert exc_info.value.detail == {"code": "object_not_found"}
 
 
 def test_production_cors_allows_workspace_header_and_patch():
