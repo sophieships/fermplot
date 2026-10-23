@@ -1,6 +1,6 @@
 import { ObservationOriginSchema, SeriesDescriptorSchema } from './series.schema';
 import { z } from 'zod';
-import { DataRevisionSchema, QualitySchema, UuidSchema } from './common.schema';
+import { CountSchema, DataRevisionSchema, QualitySchema, UuidSchema } from './common.schema';
 
 const MetadataSchema = z.record(z.string(), z.unknown());
 const ValueJsonSchema = z.union([MetadataSchema, z.array(z.unknown())]);
@@ -48,9 +48,9 @@ export const SampleCreateRequestSchema = z
 
 export const SampleListResponseSchema = z.object({
   samples: z.array(SampleReadSchema),
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
   limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
+  offset: CountSchema,
   has_more: z.boolean(),
   next_cursor: UuidSchema.nullable().optional(),
 });
@@ -130,9 +130,9 @@ export const AssayResultCreateRequestSchema = z
 
 export const AssayResultListResponseSchema = z.object({
   assay_results: z.array(AssayResultReadSchema),
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
   limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
+  offset: CountSchema,
   has_more: z.boolean(),
   next_cursor: UuidSchema.nullable().optional(),
 });

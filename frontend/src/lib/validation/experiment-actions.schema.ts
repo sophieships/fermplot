@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PageSchema, UuidSchema } from './common.schema';
+import { CountSchema, PageSchema, UuidSchema } from './common.schema';
 import { PreparedStudySchema } from './prepared-study.schema';
 import {
   ExperimentReceiptSchema,
@@ -278,10 +278,10 @@ export const ExperimentExportSchema = z.object({
   selection: z.object({
     mode: z.enum(['page', 'explicit']),
     unit_ids: z.array(UuidSchema),
-    total_units: z.number().int().nonnegative(),
+    total_units: CountSchema,
     selected_units: z.number().int().min(0).max(200),
     limit: z.number().int().min(1).max(200),
-    offset: z.number().int().nonnegative(),
+    offset: CountSchema,
     has_more: z.boolean(),
     include_retired: z.boolean(),
   }),

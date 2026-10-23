@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CountSchema } from '@/lib/validation/common.schema';
 import { readStoredJson, writeStoredJson } from '@/lib/storage';
 import { countLabel } from '@/lib/count-label';
 
@@ -11,7 +12,7 @@ const RecentCohortSchema = z.object({
   metrics: z.array(z.string().min(1)).nullable(),
   preset: z.string().min(1),
   alignment: z.enum(['inoculation', 'induction', 'clock']),
-  openedAt: z.number().int().nonnegative(),
+  openedAt: CountSchema,
   label: z.string().min(1),
   // Optional: rows stored before run names were kept still parse.
   runNames: z.array(z.string()).optional(),
