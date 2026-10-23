@@ -56,6 +56,7 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.api.refusals import refusal_handler
 from app.core.access_log import install_access_log_redaction
 from app.core.auth import get_auth_mode
 from app.core.capabilities import configured_capabilities
@@ -66,6 +67,7 @@ from app.core.mail import email_backend
 from app.core.passwords import warm_password_hasher
 from app.core.rate_limit import limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal
 from app.kernel.wire import (
     IDEMPOTENCY_KEY_HEADER,
     RECEIPT_ID_HEADER,
@@ -231,6 +233,7 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 app.add_exception_handler(RequestValidationError, _validation_error_handler)
 app.add_exception_handler(CurationError, _curation_error_handler)
+app.add_exception_handler(Refusal, refusal_handler)
 # Innermost: it matches the route the router will pick and sees the response it returns.
 app.add_middleware(DelegatedPolicyMiddleware)
 if performance_timing_enabled():

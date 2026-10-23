@@ -1,0 +1,99 @@
+"""Domain refusals that services raise and the API renders in one place."""
+
+from collections.abc import Mapping
+from enum import StrEnum
+
+from app.kernel.wire import NO_STORE
+
+
+class RefusalKind(StrEnum):
+    """What a refusal means for its caller; each kind answers with one HTTP status."""
+
+    INVALID = "invalid"
+    FORBIDDEN = "forbidden"
+    NOT_FOUND = "not_found"
+    CONFLICT = "conflict"
+    BUSY = "busy"
+    PRECONDITION_FAILED = "precondition_failed"
+    TOO_LARGE = "too_large"
+    PRECONDITION_REQUIRED = "precondition_required"
+    RATE_LIMITED = "rate_limited"
+    FAILED = "failed"
+    UNAVAILABLE = "unavailable"
+
+
+_STATUS = {
+    RefusalKind.INVALID: 422,
+    RefusalKind.FORBIDDEN: 403,
+    RefusalKind.NOT_FOUND: 404,
+    RefusalKind.CONFLICT: 409,
+    RefusalKind.BUSY: 409,
+    RefusalKind.PRECONDITION_FAILED: 412,
+    RefusalKind.TOO_LARGE: 413,
+    RefusalKind.PRECONDITION_REQUIRED: 428,
+    RefusalKind.RATE_LIMITED: 429,
+    RefusalKind.FAILED: 500,
+    RefusalKind.UNAVAILABLE: 503,
+}
+
+
+class CodedError(Exception):
+    """An input error with a stable machine code and the structured context that explains it."""
+
+    code: str
+
+    def __init__(
+        self, message: str, *, code: str | None = None, context: Mapping[str, object] | None = None
+    ) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
+        self.context = dict(context or {})
+
+
+class Refusal(Exception):
+    """A request the domain refuses, with the detail and headers its response carries.
+
+    A refusal with a code answers ``{"code": code, **fields}``; one without answers its
+    ``text`` as a plain string. ``text`` is also the exception's message.
+    """
+
+    def __init__(
+        self,
+        kind: RefusalKind,
+        code: str | None = None,
+        *,
+        text: str | None = None,
+        headers: Mapping[str, str] | None = None,
+        **fields: object,
+    ) -> None:
+        super().__init__(text if text is not None else code)
+        self.kind = kind
+        self.detail: object = text if code is None else {"code": code, **fields}
+        self.headers = dict(headers or {})
+
+    @property
+    def status(self) -> int:
+        """Return the HTTP status this refusal's kind answers with."""
+        return _STATUS[self.kind]
+
+
+class NotVisible(Refusal):
+    """The object does not exist for this caller, so its existence is not revealed."""
+
+    def __init__(self) -> None:
+        super().__init__(RefusalKind.NOT_FOUND, "not_found", headers=NO_STORE)
+
+
+class BatchRefusal(Refusal):
+    """A batch refused as a whole, with one JSON pointer and code per rejected item."""
+
+    def __init__(
+        self,
+        code: str,
+        errors: list[dict[str, str]],
+        *,
+        error_total: int,
+        kind: RefusalKind = RefusalKind.INVALID,
+    ) -> None:
+        super().__init__(kind, code, errors=errors, error_total=error_total)
