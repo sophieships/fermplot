@@ -2,9 +2,9 @@
 
 from sqlalchemy import and_, case, func, literal, or_, select
 
-from app.core.authorization import workspace_not_found
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import ExperimentDesignUnit, ExperimentReferenceRun, Run
+from app.services.experiment_refusals import ExperimentRefused
 
 
 def cohort(db, workspace_id, experiment_id, selection):
@@ -28,7 +28,7 @@ def cohort(db, workspace_id, experiment_id, selection):
         )
     ).all()
     if {row.run_id for row in references} != set(selection.reference_run_ids):
-        raise workspace_not_found()
+        raise ExperimentRefused("not_found", 404)
     reference_ids = [row.run_id for row in references]
     unit = ExperimentDesignUnit
     query = (
@@ -68,5 +68,5 @@ def cohort(db, workspace_id, experiment_id, selection):
         query = query.where(Run.id.in_(selection.run_ids))
         count = db.scalar(select(func.count()).select_from(query.subquery()))
         if count != len(selection.run_ids):
-            raise workspace_not_found()
+            raise ExperimentRefused("not_found", 404)
     return query, {row.run_id: row for row in references}

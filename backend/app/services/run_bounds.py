@@ -2,7 +2,9 @@
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import HTTPException
+
+class InvalidRunFilter(ValueError):
+    """A run discovery filter value was refused; the message is the caller-facing detail."""
 
 
 def parse_started_bound(
@@ -21,10 +23,7 @@ def parse_started_bound(
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field} must be an ISO 8601 date or datetime",
-        ) from exc
+        raise InvalidRunFilter(f"{field} must be an ISO 8601 date or datetime") from exc
     date_only = len(value.strip()) == 10
     if date_only and end_of_day:
         parsed += timedelta(days=1)

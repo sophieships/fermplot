@@ -938,7 +938,7 @@ class TestRunEndpointsWithMocks:
         )
 
     def test_list_runs_rejects_unassigned_with_experiment(self):
-        from app.services.run_discovery import run_discovery_filters
+        from app.api.run_discovery import run_discovery_filters
         with pytest.raises(HTTPException, match="unassigned cannot be combined"):
             run_discovery_filters(unassigned=True, experiment_id=uuid4())
 
