@@ -102,6 +102,7 @@ export const RunDetailSchema = z
     origin_kind: RunOriginKindSchema.nullable(),
     run_start_ts_utc: z.string().nullable().optional(),
     run_end_ts_utc: z.string().nullable().optional(),
+    duration_hours: z.number().nonnegative().finite().nullable().optional(),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     experiment_id: z.string().min(1).nullable().optional(),
     created_at: z.string(),
