@@ -10,12 +10,12 @@ import psycopg
 import pytest
 from sqlalchemy import create_engine
 
+from app.core import attempt_policies as attempt_policies_module
+from app.core.attempt_policies import RetryPolicy
 from app.services.attempt_lease import AttemptLease, LeaseLostError
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
 from app.workers import ingestion as ingestion_module
-from app.workers import retry_policy as retry_policy_module
-from app.workers.retry_policy import RetryPolicy
 from tests.db_doubles import OwnedSourceLeaseDB
 from app.workers.ingestion import (
     WORKER_FATAL_EXIT_CODE,
@@ -213,7 +213,7 @@ def test_a_tighter_policy_ceiling_dead_letters_before_the_job_ceiling(monkeypatc
         {"ingestion_worker_failed": RetryPolicy(True, True, max_attempts=2)},
     )
     monkeypatch.setattr(
-        retry_policy_module,
+        attempt_policies_module,
         "FAILURE_POLICIES",
         {"ingestion_worker_failed": RetryPolicy(True, True, max_attempts=2)},
     )

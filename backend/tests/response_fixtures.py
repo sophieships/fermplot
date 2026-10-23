@@ -1,6 +1,7 @@
 """Shared response authoring, catalogue and worker claim fixtures."""
 
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,6 +16,7 @@ from app.models.domain import MeasurementType, Run, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.workers import response_runtime
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import claim_next_attempt
 
@@ -158,3 +160,16 @@ def _queued_jobs(client, engine, catalogue, *, runs):
 
 def _claim(db, **overrides):
     return claim_next_attempt(db, host=HOST, supervisor_pid=4242, supervisor_start_ticks=1, **overrides)
+
+
+def runtime_supervisor_settings(monkeypatch, tmp_path, builder: str) -> dict:
+    """Return the keyword arguments a response runtime builder gives its supervisor."""
+    for setting in ("ATTEMPT_LEASE", "HEARTBEAT", "SQL_DEADLINE", "WALL_DEADLINE"):
+        monkeypatch.delenv(f"RESPONSE_{setting}_SECONDS", raising=False)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    supervisor = mock.MagicMock()
+    doubles = {"_host": mock.MagicMock(), "control_engine": mock.MagicMock()}
+    for name, double in {**doubles, "ResponseSupervisor": supervisor}.items():
+        monkeypatch.setattr(response_runtime, name, double)
+    getattr(response_runtime, builder)()
+    return supervisor.call_args.kwargs

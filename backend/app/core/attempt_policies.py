@@ -1,9 +1,10 @@
-"""Retry policy for one ingestion attempt, declared per stable failure code.
+"""How many times each job family may run, how long it holds a claim, and when it retries.
 
-The pipeline already names why an attempt failed. This registry is the single
-place that turns one of those names into a decision: whether the worker retries
-it on its own, whether an operator may retry it through the API, and how long an
-automatic retry waits. Nothing classifies a failure by exception class (#661).
+`FAMILY_POLICIES` holds one row per worker family: its attempt ceiling, lease,
+heartbeat, deadlines and backoff. `FAILURE_POLICIES` turns one stable ingestion
+failure code into a decision: whether the worker retries it on its own, whether an
+operator may retry it through the API, and how long an automatic retry waits.
+Nothing classifies a failure by exception class (#661).
 """
 
 from __future__ import annotations
@@ -12,13 +13,101 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from app.services.audit_snapshots import UNCLASSIFIED_FAILURE_CODE
-
 MAX_BACKOFF_SECONDS = 300
 DEFAULT_MAX_ATTEMPTS = 5
 
+# The code an attempt carries when nothing named its failure.
+UNCLASSIFIED_FAILURE_CODE = "ingestion_worker_failed"
+
 # The reaper's own cause: no attempt reported it, so no step names it.
 LEASE_EXPIRED_CODE = "attempt_lease_expired"
+
+
+@dataclass(frozen=True)
+class FamilyPolicy:
+    """The attempt, lease, deadline and backoff numbers of one job family.
+
+    Attributes:
+        max_attempts: Attempts before the job fails as exhausted.
+        lease_seconds: How long a claim stays valid without a renewal, or None when
+            the family holds no lease.
+        heartbeat_seconds: How often the owner renews its lease, or None when the
+            family has no lease or derives the interval from it.
+        sql_deadline_seconds: Statement deadline of the attempt's science, from the
+            claim, or None when the family sets none.
+        wall_deadline_seconds: Deadline of the whole attempt, from the claim and
+            never renewed, or None when the family sets none.
+        backoff_base_seconds: Delay after the first failed attempt.
+        backoff_factor: What each later failed attempt multiplies the delay by.
+        backoff_cap_seconds: The longest delay.
+    """
+
+    max_attempts: int
+    lease_seconds: int | None = None
+    heartbeat_seconds: float | None = None
+    sql_deadline_seconds: int | None = None
+    wall_deadline_seconds: int | None = None
+    backoff_base_seconds: int = 0
+    backoff_factor: int = 1
+    backoff_cap_seconds: int = 0
+
+
+def capped_backoff(attempt: int, *, base: int, factor: int, cap: int) -> int:
+    """Return the delay before the attempt after ``attempt``."""
+    return min(base * factor ** max(attempt - 1, 0), cap)
+
+
+def decide(policy: FamilyPolicy, attempt: int, *, retryable: bool = True) -> int | None:
+    """Return the seconds to wait before the attempt after ``attempt``, or None when none runs."""
+    if not retryable or attempt >= policy.max_attempts:
+        return None
+    return capped_backoff(
+        attempt,
+        base=policy.backoff_base_seconds,
+        factor=policy.backoff_factor,
+        cap=policy.backoff_cap_seconds,
+    )
+
+
+# The lease is renewed every third of its length, so ingestion has no heartbeat of
+# its own. Preview runs once inside its admission deadline and holds no lease.
+FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType({
+    "ingestion": FamilyPolicy(
+        max_attempts=DEFAULT_MAX_ATTEMPTS,
+        lease_seconds=60,
+        backoff_base_seconds=1,
+        backoff_factor=2,
+        backoff_cap_seconds=MAX_BACKOFF_SECONDS,
+    ),
+    "screening": FamilyPolicy(
+        max_attempts=3,
+        lease_seconds=300,
+        heartbeat_seconds=60,
+        backoff_base_seconds=30,
+        backoff_cap_seconds=30,
+    ),
+    "response": FamilyPolicy(
+        max_attempts=3,
+        lease_seconds=120,
+        heartbeat_seconds=20,
+        sql_deadline_seconds=300,
+        wall_deadline_seconds=600,
+    ),
+    "artifact": FamilyPolicy(
+        max_attempts=3,
+        lease_seconds=120,
+        heartbeat_seconds=20,
+        sql_deadline_seconds=300,
+        wall_deadline_seconds=600,
+    ),
+    "preview": FamilyPolicy(max_attempts=1, wall_deadline_seconds=10),
+    "export": FamilyPolicy(
+        max_attempts=3,
+        lease_seconds=30,
+        heartbeat_seconds=5.0,
+        wall_deadline_seconds=120,
+    ),
+})
 
 
 @dataclass(frozen=True)
@@ -53,7 +142,13 @@ class RetryPolicy:
 
     def backoff_seconds(self, attempt: int) -> int:
         """Return the delay before the attempt after ``attempt``."""
-        return min(2 ** max(attempt - 1, 0), self.max_backoff_seconds)
+        ingestion = FAMILY_POLICIES["ingestion"]
+        return capped_backoff(
+            attempt,
+            base=ingestion.backoff_base_seconds,
+            factor=ingestion.backoff_factor,
+            cap=self.max_backoff_seconds,
+        )
 
 
 # Infrastructure, or a bug: the same file may work on the next attempt.

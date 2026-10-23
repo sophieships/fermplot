@@ -507,7 +507,7 @@ attempt's code, and therefore the previous attempt's retry policy.
 
 ### The registry
 
-`app/workers/retry_policy.py` is the single place that turns a failure code into a
+`app/core/attempt_policies.py` is the single place that turns a failure code into a
 decision. Nothing classifies a failure by exception class. Each policy declares
 automatic retry, operator retry, the attempt ceiling and the backoff cap; automatic
 retry keeps the standard `min(2^(attempt-1), 300)` seconds of backoff and the

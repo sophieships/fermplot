@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AuditLog,
@@ -36,7 +37,6 @@ from app.services.correction_service import CorrectionService
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import (
     WORKER_FATAL_EXIT_CODE,
-    DEFAULT_LEASE_SECONDS,
     IngestionWorker,
     enqueue_ingestion_job,
     enqueue_assay_ingestion_job,
@@ -52,13 +52,14 @@ _EXPECTED_ROW_COUNT = 4
 # Renewal runs at a third of this. Short enough to watch, long enough that a stall
 # in the two-CPU VM does not expire the lease and fail the publication fence.
 _OBSERVED_LEASE_SECONDS = 9
+_LEASE_SECONDS = FAMILY_POLICIES["ingestion"].lease_seconds
 
 
 def _run_worker_at_pipeline_barrier(
     database_url: str,
     worker_id: str,
     method_name: str,
-    lease_seconds: int = DEFAULT_LEASE_SECONDS,
+    lease_seconds: int = _LEASE_SECONDS,
     control: Connection | None = None,
 ) -> None:
     """Run the default worker and pause after one production pipeline method."""
@@ -378,7 +379,7 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
             guarded_database.database_url,
             "killed-worker",
             "_step_curate",
-            DEFAULT_LEASE_SECONDS,
+            _LEASE_SECONDS,
         ),
         expected_event="_step_curate",
     )
@@ -479,7 +480,7 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
             guarded_database.database_url,
             "replacement-worker",
             "_replace_canonical_generation",
-            DEFAULT_LEASE_SECONDS,
+            _LEASE_SECONDS,
         ),
         expected_event="_replace_canonical_generation",
     )
@@ -576,7 +577,7 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
                 guarded_database.database_url,
                 "empty-reprocess-worker",
                 "_step_curate",
-                DEFAULT_LEASE_SECONDS,
+                _LEASE_SECONDS,
             ),
             expected_event="_step_curate",
         )
@@ -672,7 +673,7 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
                 guarded_database.database_url,
                 "curation-replay-worker",
                 "_replay_curation_actions",
-                DEFAULT_LEASE_SECONDS,
+                _LEASE_SECONDS,
             ),
             expected_event="_replay_curation_actions",
         )
@@ -871,7 +872,7 @@ def test_a_stolen_lease_stops_a_real_worker_before_publication(
             guarded_database.database_url,
             "stale-worker",
             "_step_curate",
-            DEFAULT_LEASE_SECONDS,
+            _LEASE_SECONDS,
         ),
         expected_event="_step_curate",
     )
@@ -1034,7 +1035,7 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
         )))
     process, control = _start_barrier_process(
         _run_worker_at_pipeline_barrier,
-        (database_url, "assay-crash-worker", barrier, DEFAULT_LEASE_SECONDS),
+        (database_url, "assay-crash-worker", barrier, _LEASE_SECONDS),
         expected_event=barrier,
     )
     try:

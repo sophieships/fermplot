@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.attempt_policies import FAMILY_POLICIES, FamilyPolicy, decide
 from app.core.capabilities import configured_capabilities
 from app.models.domain import (
     ScreeningImportAttempt,
@@ -30,10 +31,6 @@ from app.workers.ingestion import WORKER_FATAL_EXIT_CODE
 
 logger = logging.getLogger(__name__)
 
-MAX_ATTEMPTS = 3
-LEASE_SECONDS = 300
-HEARTBEAT_SECONDS = 60
-RETRY_BACKOFF_SECONDS = 30
 EXHAUSTED_FAILURE_CODE = "attempts_exhausted"
 LEASE_EXPIRED_OUTCOME = "reclaimed"
 
@@ -51,9 +48,16 @@ class PublicationOutcome:
 class ScreeningImportWorker:
     """One worker process's view of the screening publication queue."""
 
-    def __init__(self, db: Session, *, worker_id: str = "screening-worker") -> None:
+    def __init__(
+        self,
+        db: Session,
+        *,
+        worker_id: str = "screening-worker",
+        policy: FamilyPolicy = FAMILY_POLICIES["screening"],
+    ) -> None:
         self._db = db
         self._worker_id = worker_id
+        self._policy = policy
         self._heartbeat_session_factory = sessionmaker(bind=db.get_bind())
 
     def claim_next(
@@ -86,8 +90,8 @@ class ScreeningImportWorker:
             ).scalar_one()
             + 1
         )
-        if number > MAX_ATTEMPTS:
-            self._fail(batch, EXHAUSTED_FAILURE_CODE, {"attempts": MAX_ATTEMPTS})
+        if number > self._policy.max_attempts:
+            self._fail(batch, EXHAUSTED_FAILURE_CODE, {"attempts": self._policy.max_attempts})
             self._db.commit()
             return PublicationOutcome(batch.id, batch.state, EXHAUSTED_FAILURE_CODE)
         now = self._db.scalar(select(func.clock_timestamp()))
@@ -100,7 +104,7 @@ class ScreeningImportWorker:
             token=uuid4(),
             lease_owner=self._worker_id,
             claimed_at=now,
-            lease_expires_at=now + timedelta(seconds=LEASE_SECONDS),
+            lease_expires_at=now + timedelta(seconds=self._policy.lease_seconds),
             heartbeat_at=now,
         )
         self._db.add(attempt)
@@ -165,10 +169,10 @@ class ScreeningImportWorker:
         attempt.released_at = now
         attempt.outcome = "failed"
         attempt.failure_code = error.code
-        retryable = not error.permanent and attempt.attempt_number < MAX_ATTEMPTS
-        if retryable:
+        delay = decide(self._policy, attempt.attempt_number, retryable=not error.permanent)
+        if delay is not None:
             batch.state = ScreeningImportState.QUEUED.value
-            batch.available_at = now + timedelta(seconds=RETRY_BACKOFF_SECONDS)
+            batch.available_at = now + timedelta(seconds=delay)
             batch.control_revision += 1
             self._db.commit()
             logger.warning(
@@ -215,11 +219,11 @@ class ScreeningImportWorker:
                 continue
             attempt.released_at = self._db.scalar(select(func.clock_timestamp()))
             attempt.outcome = LEASE_EXPIRED_OUTCOME
-            if attempt.attempt_number < MAX_ATTEMPTS:
+            if decide(self._policy, attempt.attempt_number) is not None:
                 batch.state = ScreeningImportState.QUEUED.value
                 batch.control_revision += 1
             else:
-                self._fail(batch, EXHAUSTED_FAILURE_CODE, {"attempts": MAX_ATTEMPTS})
+                self._fail(batch, EXHAUSTED_FAILURE_CODE, {"attempts": self._policy.max_attempts})
             reclaimed += 1
         self._db.commit()
         return reclaimed
@@ -236,7 +240,8 @@ class ScreeningImportWorker:
                     ScreeningImportAttempt.lease_expires_at > func.clock_timestamp(),
                 ).values(
                     heartbeat_at=func.clock_timestamp(),
-                    lease_expires_at=func.clock_timestamp() + timedelta(seconds=LEASE_SECONDS),
+                    lease_expires_at=func.clock_timestamp()
+                    + timedelta(seconds=self._policy.lease_seconds),
                 )
             )
             db.commit()
@@ -247,7 +252,7 @@ class ScreeningImportWorker:
         stopped = threading.Event()
 
         def renew() -> None:
-            while not stopped.wait(HEARTBEAT_SECONDS):
+            while not stopped.wait(self._policy.heartbeat_seconds):
                 try:
                     if not self.renew_lease(attempt_id, token):
                         return
