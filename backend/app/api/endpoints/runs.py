@@ -110,7 +110,7 @@ from app.services.series_queries import (
     run_detail_read,
     run_event_summary,
 )
-from app.services.run_archive import archive, snapshot
+from app.services.run_archive import archive_run_with_audit, run_audit_payload
 from app.services.run_data_revisions import (
     bump_run_data_revisions,
     parse_data_revision_wire,
@@ -779,7 +779,7 @@ def update_run(
     Archiving stays on the admin-gated DELETE, so no status here can archive.
     """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
-    before = snapshot(run)
+    before = run_audit_payload(run)
 
     updates = run_update.model_dump(exclude_unset=True)
     declared_origin = updates.pop("origin_ts_utc", None)
@@ -793,7 +793,7 @@ def update_run(
     )
     for field_name, value in updates.items():
         setattr(run, field_name, value)
-    after = snapshot(run)
+    after = run_audit_payload(run)
     if after == before and not origin_published:
         # No state change, so no audit row: before == after would claim a mutation that
         # never ran.
@@ -857,7 +857,7 @@ def archive_run(
     the field can still archive.
     """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
-    return archive(db, run, AuditContext.from_request(request, actor), reason)
+    return archive_run_with_audit(db, run, AuditContext.from_request(request, actor), reason)
 
 
 @router.get(
