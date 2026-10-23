@@ -16,12 +16,12 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter
-from sqlalchemy import func, select, text, tuple_
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.commands import assert_record_revision
-from app.core.listing import decode_cursor, encode_cursor
+from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
@@ -817,25 +817,19 @@ def read_publications(
     statement = select(ReportPublication).where(ReportPublication.workspace_id == workspace_id)
     if board_id is not None:
         statement = statement.where(ReportPublication.board_id == board_id)
-    if cursor is not None:
-        moment, identity = decode_cursor(scope, cursor)
-        statement = statement.where(
-            tuple_(ReportPublication.published_at, ReportPublication.id) < (moment, identity)
-        )
-    rows = list(
-        db.scalars(
-            statement.order_by(
-                ReportPublication.published_at.desc(), ReportPublication.id.desc()
-            ).limit(limit + 1)
-        ).all()
+    page, next_cursor = keyset_page(
+        db,
+        statement,
+        scope=scope,
+        cursor=cursor,
+        limit=limit,
+        moment=ReportPublication.published_at,
+        identity=ReportPublication.id,
     )
-    page, more = rows[:limit], len(rows) > limit
     reported = source_status(db, workspace_id, page)
     return ReportPublicationPage(
         items=[_publication_read(row, reported[row.id]) for row in page],
-        next_cursor=(
-            encode_cursor(scope, page[-1].published_at, page[-1].id) if more and page else None
-        ),
+        next_cursor=next_cursor,
     )
 
 

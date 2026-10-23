@@ -13,11 +13,11 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
-from app.core.listing import decode_cursor, encode_cursor
+from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
@@ -228,31 +228,16 @@ def read_requests(
         statement = statement.where(ArtifactMaterializationRequest.artifact_id == artifact_id)
     if state is not None:
         statement = statement.where(ArtifactMaterializationRequest.state == state)
-    if cursor is not None:
-        moment, identity = decode_cursor(scope, cursor)
-        statement = statement.where(
-            tuple_(
-                ArtifactMaterializationRequest.created_at, ArtifactMaterializationRequest.id
-            )
-            < tuple_(moment, identity)
-        )
-    rows = list(
-        db.scalars(
-            statement.order_by(
-                ArtifactMaterializationRequest.created_at.desc(),
-                ArtifactMaterializationRequest.id.desc(),
-            ).limit(limit + 1)
-        ).all()
+    page, next_cursor = keyset_page(
+        db,
+        statement,
+        scope=scope,
+        cursor=cursor,
+        limit=limit,
+        moment=ArtifactMaterializationRequest.created_at,
+        identity=ArtifactMaterializationRequest.id,
     )
-    page, more = rows[:limit], len(rows) > limit
-    return ArtifactRequestPage(
-        items=[_request_read(row) for row in page],
-        next_cursor=(
-            encode_cursor(scope, page[-1].created_at, page[-1].id)
-            if more and page
-            else None
-        ),
-    )
+    return ArtifactRequestPage(items=[_request_read(row) for row in page], next_cursor=next_cursor)
 
 
 def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> CommandResult:

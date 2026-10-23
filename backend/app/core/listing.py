@@ -1,4 +1,4 @@
-"""Paging toolkit for list endpoints: scoped keyset cursors, literal search and offset pages."""
+"""Paging toolkit for list endpoints: keyset cursors and pages, literal search, offset pages."""
 
 import base64
 from datetime import datetime
@@ -6,6 +6,8 @@ from typing import Any, ClassVar
 from uuid import UUID
 
 from pydantic import BaseModel
+from sqlalchemy import Select, tuple_
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.kernel.refusals import Refusal, RefusalKind
 
@@ -39,6 +41,48 @@ def decode_cursor(scope: str, cursor: str) -> tuple[datetime, UUID]:
         raise
     except (ValueError, UnicodeDecodeError) as exc:
         raise CursorInvalid() from exc
+
+
+def after_cursor(
+    statement: Select,
+    scope: str,
+    cursor: str | None,
+    moment: InstrumentedAttribute,
+    identity: InstrumentedAttribute,
+) -> Select:
+    """Keep rows strictly older than the cursor's key and order them newest first.
+
+    Raises:
+        CursorInvalid: The cursor is malformed or was scoped to a different listing.
+    """
+    if cursor is not None:
+        at, key = decode_cursor(scope, cursor)
+        statement = statement.where(tuple_(moment, identity) < tuple_(at, key))
+    return statement.order_by(moment.desc(), identity.desc())
+
+
+def keyset_page(
+    db: Session,
+    statement: Select,
+    *,
+    scope: str,
+    cursor: str | None,
+    limit: int,
+    moment: InstrumentedAttribute,
+    identity: InstrumentedAttribute,
+) -> tuple[list[Any], str | None]:
+    """Read one newest-first page after the cursor and the cursor for the page after it.
+
+    Raises:
+        CursorInvalid: The cursor is malformed or was scoped to a different listing.
+    """
+    ordered = after_cursor(statement, scope, cursor, moment, identity)
+    rows = list(db.scalars(ordered.limit(limit + 1)).all())
+    page = rows[:limit]
+    if len(rows) <= limit or not page:
+        return page, None
+    last = page[-1]
+    return page, encode_cursor(scope, getattr(last, moment.key), getattr(last, identity.key))
 
 
 def escape_like(text: str) -> str:
