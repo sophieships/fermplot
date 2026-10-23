@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_SPACED, canonical_bytes
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     ConditionAssignment,
@@ -45,9 +46,17 @@ def _field_value(key, value):
     )
 
 
+def _context_document(value):
+    if isinstance(value, dict):
+        return {key: _context_document(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_context_document(item) for item in value]
+    return context_json_value(value)
+
+
 def encoded_context(value: dict, *, maximum: int = CONTEXT_BYTES) -> bytes:
     """Serialize complete evidence, rejecting an oversized payload before publication."""
-    encoded = json.dumps(value, sort_keys=True, default=context_json_value).encode()
+    encoded = canonical_bytes(_context_document(value), ASCII_SPACED)
     if len(encoded) > maximum:
         raise HTTPException(413, detail={"code": "context_snapshot_too_large", "limit": maximum})
     return encoded
