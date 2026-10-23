@@ -7,7 +7,7 @@ from app.models.domain import ExperimentDesignUnit, ExperimentReferenceRun, Run
 from app.services.experiment_refusals import ExperimentRefused
 
 
-def cohort(db, workspace_id, experiment_id, selection):
+def resolve_cohort(db, workspace_id, experiment_id, selection):
     """Resolve the selected runs and their cohort roles."""
     references = db.execute(
         select(
