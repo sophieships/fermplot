@@ -489,7 +489,7 @@ jobs:
         env:
           DETECT_RESULT: ${{ needs.detect-changes.result }}
         run: |
-          echo "::error::detect-changes did not succeed (result=$DETECT_RESULT): the metrics baseline guard or repo-gates failed, or change classification errored."
+          echo "::error::detect-changes did not succeed (result=$DETECT_RESULT): repo-gates failed, or change classification errored."
           exit 1
 
       - name: Fail if change detection chose no gate
