@@ -14,6 +14,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
+from app.core.digests import ASCII_COMPACT, canonical_sequence_digest
 from app.core.measurement_identity import metric_filter
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -36,7 +37,6 @@ from app.services.audit_snapshots import (
     derived_metric_materialization_snapshot,
     json_safe,
 )
-from app.services.catalogue_json import canonical_sequence_digest
 
 
 logger = logging.getLogger(__name__)
@@ -265,7 +265,8 @@ class DerivedMetricService:
                     }
                     for row in rows
                 ),
-            )
+            ),
+            ASCII_COMPACT,
         )
 
     def latest_for_run(

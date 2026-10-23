@@ -39,7 +39,6 @@ type = forbidden
 source_modules = app.core
 forbidden_modules = app.services
 ignore_imports =
-    app.core.capabilities -> app.services.catalogue_json
     app.core.commands -> app.services.command_receipts
     app.core.csv_processor -> app.services.metric_resolver
     app.core.mail -> app.services.audit

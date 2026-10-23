@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan
-from app.services.catalogue_json import catalogue_digest
+from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import symbol_lookup_key
 
@@ -67,7 +67,7 @@ def catalogue_snapshot(
         ]
     return {
         "schema_version": 1,
-        "catalogue_digest": catalogue_digest(definitions),
+        "catalogue_digest": canonical_digest(definitions, ASCII_COMPACT_FINITE_STR),
         "definitions": definitions,
     }
 
@@ -267,7 +267,7 @@ def validate_pilot_catalogue(
         "schema_version": 1,
         "ready": not unique_issues,
         "catalogue_digest": snapshot["catalogue_digest"],
-        "plan_digest": catalogue_digest(plan.model_dump(mode="json")),
+        "plan_digest": canonical_digest(plan.model_dump(mode="json"), ASCII_COMPACT_FINITE_STR),
         "reviewer": plan.reviewer,
         "reviewed_at": plan.reviewed_at.isoformat(),
         "approved_metric_ids": [str(metric.metric_id) for metric in plan.metrics],

@@ -29,7 +29,7 @@ from app.schemas.capabilities import (
     SessionCapabilities,
 )
 from app.schemas.experiment_responses import RESPONSE_BATCH_MAX
-from app.services.catalogue_json import canonical_digest
+from app.core.digests import ASCII_SPACED, canonical_digest
 
 PLANNING_LIMITS = {
     "home_runs": 500,
@@ -226,7 +226,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
         },
     }
     return SessionCapabilities(
-        schema_digest=canonical_digest(contract, compact=False),
+        schema_digest=canonical_digest(contract, ASCII_SPACED),
         workspace_id=workspace.id if ready else None,
         context_required=principal.context_required,
         capabilities=states,

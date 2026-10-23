@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, Select
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
@@ -15,7 +16,6 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.catalogue_json import canonical_digest
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -49,7 +49,7 @@ _NEW_DEFAULTS = {
 
 def canonical_spec_digest(spec: dict) -> str:
     """Return the SHA-256 of an effective spec's canonical JSON."""
-    return canonical_digest(spec, allow_nan=False)
+    return canonical_digest(spec, ASCII_COMPACT_FINITE)
 
 
 def latest_spec_version(db: Session, response_id: UUID) -> ExperimentResponseSpecVersion:

@@ -10,7 +10,7 @@ from app.models.domain import (
     DataSource, Measurement, MeasurementNormalized, MeasurementType, ScientificCatalogEpoch, Unit,
     Workspace,
 )
-from app.services.catalogue_json import canonical_digest
+from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.services.scientific_eligibility import EVIDENCE_KEY
 from app.services.unit_conversion import conversion_root
 
@@ -76,7 +76,7 @@ def scientific_catalog_fingerprint(db: Session) -> str:
         table = model.__table__
         rows = db.execute(select(table).order_by(table.c.id)).mappings().all()
         catalog[table.name] = [dict(row) for row in rows]
-    return canonical_digest(catalog, default=str)
+    return canonical_digest(catalog, ASCII_COMPACT_STR)
 
 
 def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
@@ -101,7 +101,7 @@ def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
             "measurement_types": [metric],
             "units": trees[roots[metric["default_unit_id"]]]
             if metric["default_unit_id"] is not None else [],
-        }, default=str)
+        }, ASCII_COMPACT_STR)
         for metric in metrics
     }
 
