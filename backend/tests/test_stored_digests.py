@@ -14,11 +14,13 @@ from pydantic import BaseModel
 from app.api.endpoints import curation
 from app.core.ambr.options import channel_token, manifest_digest
 from app.core.source_interpretation import SourceInterpretation
+from app.db.adapt_demo_studies import Journal
 from app.db.corpus.fingerprint import entry_fingerprint
-from app.db.corpus.loader import _source_identity
+from app.db.corpus.loader import _source_identity, _validate_manifest_identity
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.mcp.journal import command_identity
+from app.models.domain import MeasurementType, Unit
 from app.models.screening import ScreeningImportMode, ScreeningPlateFormat
 from app.schemas.curation import MetricRemapRequest
 from app.schemas.retained_inputs import (
@@ -30,13 +32,17 @@ from app.schemas.retained_inputs import (
 )
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services import experiments
+from app.services.artifact_templates import StarterTemplate, TemplateItem, TemplateSlot
+from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.command_receipts import advisory_lock_key, canonical_request_hash
 from app.services.curation_errors import CurationConflictError, SynchronousRemapError
 from app.services.derived_metrics import _advisory_lock_key as derived_metric_lock_key
 from app.services.experiment_context import encoded_context
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.prepared_study import _treatment_id
 from app.services.response_jobs import job_request_hash
+from app.services.retained_backup import CopiedFile, file_sha256, write_file_inventory
 from app.services.retained_execution import _ChunkWriter, _root_digest
 from app.services.retained_storage_operations import document_digest
 from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
@@ -326,6 +332,7 @@ class _RemapReplay:
         return self
 
     def filter(self, *conditions):
+        self.idempotency_key = conditions[0].right.value
         return self
 
     def first(self):
@@ -350,6 +357,9 @@ def test_a_keyed_curation_remap_keeps_its_fingerprint_and_lock(monkeypatch):
     with pytest.raises(SynchronousRemapError):
         _replay_remap(monkeypatch, replay)
     assert replay.lock_key == 699936068921477663
+    assert replay.idempotency_key == (
+        "curation-request:09b6ac25718c4a1fdd8acf63874c34f03149eb2aba3a22c145421e6891b82418"
+    )
     with pytest.raises(CurationConflictError):
         _replay_remap(monkeypatch, _RemapReplay("0" * 64))
 
@@ -369,3 +379,85 @@ def test_a_corpus_source_identity_marker_is_unchanged():
         b'{"data_source_id": "3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51", '
         b'"workspace_id": "00000000-0000-4000-8000-000000000001"}\n'
     )
+
+
+def test_retained_backup_inventory_framing_is_unchanged(tmp_path):
+    copied = [
+        CopiedFile(key="uploads/µ.csv", role="original_upload", sha256="a" * 64, bytes=12,
+                   expected_sha256=None),
+        CopiedFile(key="chunks/0", role="chunk", sha256="b" * 64, bytes=3,
+                   expected_sha256="b" * 64),
+    ]
+    inventory = tmp_path / "inventory.jsonl"
+    assert write_file_inventory(copied, inventory, checkpoint=lambda: None) == (
+        "53b5faaa1cc3ab101f108fe05adf931d4f33f49dec55bc627cfcccb705d01964", 2, 15
+    )
+    assert inventory.read_bytes() == (
+        b'{"bytes":12,"expected_sha256":null,"key":"uploads/\\u00b5.csv",'
+        b'"role":"original_upload","sha256":"' + b"a" * 64 + b'"}\n'
+        b'{"bytes":3,"expected_sha256":"' + b"b" * 64 + b'","key":"chunks/0","role":"chunk",'
+        b'"sha256":"' + b"b" * 64 + b'"}\n'
+    )
+    assert file_sha256(inventory) == (
+        "53b5faaa1cc3ab101f108fe05adf931d4f33f49dec55bc627cfcccb705d01964", 369
+    )
+
+
+def test_a_treatment_identity_is_unchanged():
+    assignment = SimpleNamespace(
+        kind="factor", factor_id=IDENTITY, factor_version_id=IDENTITY, value_numeric="1.20",
+        value_categorical="µ", unit_id=None, dimensionless=True,
+    )
+    unit = SimpleNamespace(
+        conditions=[assignment], sample_role="test", design_role="treatment", block_label="B1",
+        replicate_group="R1",
+    )
+    row = SimpleNamespace(id=IDENTITY, unit=unit, membership="member")
+    assert _treatment_id(row, "factor", {IDENTITY}) == (
+        "db0c7b6ac9e9762848859413ee02bafff234529f1ab72081a9ec44c39123ed75"
+    )
+    assert _treatment_id(row, "factor", set()) == (
+        "6f97c2bf53db74c8da559d61f93d7385fb85186a451d70ada8af5f3eab169e1b"
+    )
+
+
+def test_a_starter_template_hash_is_unchanged():
+    template = StarterTemplate(
+        key="µ-template", version=2, title="µ", description="ignored", mode="study",
+        slots=(TemplateSlot(name="runs", slot_type="run_ids", minimum=1, maximum=4),),
+        items=(TemplateItem(item_key="a", kind="kpi", title="µ", spec={"z": -0.0, "a": 1e20},
+                            cites=("b",)),),
+    )
+    assert template.hash == (
+        "c87ae6300a35d5476ca03e82caf2751f37ee0275976d7cbcf96c1c4117e15d6b"
+    )
+
+
+def test_a_catalogue_snapshot_digest_is_unchanged():
+    metric = MeasurementType(id=IDENTITY, code="µ", name="Glucose", molar_mass=Decimal("180.16"),
+                             created_at=WHEN)
+    unit = Unit(id=UUID("00000000-0000-4000-8000-000000000001"), symbol="°C", name="Celsius",
+                conversion_factor_numerator=1, conversion_factor_denominator=1)
+    assert catalogue_snapshot([metric], [unit], [])["catalogue_digest"] == (
+        "d76bf70f3ae5d0f352b30782dfb822e1a9a899c931c29c01ea2063483457ef86"
+    )
+
+
+def test_an_alpha_study_journal_keeps_its_idempotency_keys(tmp_path):
+    sent = []
+    api = SimpleNamespace(request=lambda method, path, body, headers: sent.append(headers) or {})
+    journal = Journal(tmp_path / "journal.json", {"workspace_id": str(IDENTITY), "µ": [1e20]})
+    journal.command(api, "µ:create", "POST", "/api/experiments", {"name": "µ"})
+    assert sent == [{
+        "Idempotency-Key":
+            "alpha-study-de02ea88641fdff500209e62d1ff403be02f14401336959c8286de16e563cc6a"
+    }]
+
+
+def test_the_checked_in_corpus_manifest_verifies_its_corpus_fingerprint():
+    entries = [json.loads(line) for line in PREVIEW_MANIFEST.read_text().splitlines()]
+    _validate_manifest_identity(entries)
+    for entry in entries:
+        entry["corpus_fingerprint"] = entry["corpus_fingerprint"][:-1] + "0"
+    with pytest.raises(ValueError, match="corpus fingerprint mismatch"):
+        _validate_manifest_identity(entries)
