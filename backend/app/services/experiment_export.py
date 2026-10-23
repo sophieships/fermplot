@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.study_limits import MANIFEST_BYTES
 from app.models.domain import (
     ExperimentCompletionSnapshot,
     ExperimentDesignUnit,
@@ -30,7 +31,6 @@ from app.schemas.experiment_lifecycle import (
 from app.schemas.prepared_study import PreparedGroupCount, PreparedSelection, PreparedStudy
 from app.services.csv_safety import SafeCsvWriter
 from app.services.experiment_context import (
-    MANIFEST_BYTES,
     _field_value,
     context_reader,
     encoded_context,

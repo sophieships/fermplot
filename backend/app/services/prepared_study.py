@@ -12,7 +12,7 @@ from sqlalchemy import Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
-from app.core.study_limits import PLANNING_LIMITS
+from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
 from app.models.domain import (
     ActivePilotCataloguePlan,
@@ -63,7 +63,6 @@ from app.services.response_dependencies import (
 )
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 
-PREPARED_BYTES = 5 * 1024**2
 
 
 @dataclass(frozen=True)
