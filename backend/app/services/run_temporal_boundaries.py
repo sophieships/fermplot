@@ -8,7 +8,7 @@ from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.elapsed import elapsed_hours, elapsed_hours_sql, project_instant_sql
-from app.core.quality import DEFAULT_QUALITY_FILTER
+from app.core.quality import DEFAULT_QUALITY_FILTER, missing_reading_sql
 from app.models.domain import (
     DataSource,
     DataSourceOriginProvenance,
@@ -309,9 +309,10 @@ def refresh_run_temporal_boundaries(
 ) -> TemporalBoundaryResult:
     """Restate a run's boundaries as its origin and its latest absolute measurement.
 
-    The duration is measured from 0 h either way: the boundary span for a run with an
-    origin, and the latest good or suspect ``time_hours`` for a run without one. A
-    negative duration means the inputs disagree and is stored as NULL.
+    The duration is measured from 0 h: from the origin to the latest timestamped
+    measurement of any quality for a run with an origin, and the latest finite good or
+    suspect ``time_hours`` for a run without one. A negative duration means the inputs
+    disagree and is stored as NULL.
     """
     origin = _as_utc(run.origin_ts_utc)
     if origin is None:
@@ -324,19 +325,17 @@ def refresh_run_temporal_boundaries(
             select(func.max(Measurement.time_hours)).where(
                 Measurement.run_id == run.id,
                 Measurement.quality.in_(DEFAULT_QUALITY_FILTER),
+                ~missing_reading_sql(Measurement.time_hours),
             )
         ).scalar_one()
     else:
-        end_ts_utc = (
-            _as_utc(
-                session.execute(
-                    select(func.max(Measurement.ts_utc)).where(Measurement.run_id == run.id)
-                ).scalar_one()
-            )
-            or origin
+        max_ts_utc = _as_utc(
+            session.execute(
+                select(func.max(Measurement.ts_utc)).where(Measurement.run_id == run.id)
+            ).scalar_one()
         )
-        result = TemporalBoundaryResult(origin, end_ts_utc)
-        duration_hours = elapsed_hours(end_ts_utc, origin)
+        result = TemporalBoundaryResult(origin, max_ts_utc or origin)
+        duration_hours = None if max_ts_utc is None else elapsed_hours(max_ts_utc, origin)
     if not dry_run:
         run.run_start_ts_utc = result.start_ts_utc
         run.run_end_ts_utc = result.end_ts_utc

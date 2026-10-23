@@ -1,10 +1,11 @@
 """Store one duration per run, read by the run list, its sort, comparison and run detail.
 
-A run with an origin keeps the span of its stored boundaries. A run without one has
-no boundaries, so its duration is the largest good or suspect ``time_hours``, which is
-measured from 0 h like the boundary span. A negative value is stored as NULL, as the
-list showed it. The backfill is one UPDATE of ``runs``; it only reads ``measurements``
-through ``idx_measurements_run_time`` and computes the same value when run again.
+The backfill computes what ``refresh_run_temporal_boundaries`` writes. A run with an
+origin lasts from the origin to its latest timestamped measurement of any quality, and
+is NULL without one. A run without an origin lasts until its largest finite good or
+suspect ``time_hours``. A negative value is stored as NULL. The backfill is one UPDATE
+of ``runs`` that reads ``measurements`` through its run indexes and computes the same
+value when run again.
 
 Revision ID: run_duration_20261022_01
 Revises: interp_options_20261015_01
@@ -26,14 +27,18 @@ def upgrade() -> None:
     op.execute(
         """
         UPDATE runs SET duration_hours = CASE
-            WHEN origin_ts_utc IS NOT NULL THEN
-                CASE WHEN run_end_ts_utc >= run_start_ts_utc
-                    THEN EXTRACT(EPOCH FROM run_end_ts_utc - run_start_ts_utc) / 3600.0
-                END
+            WHEN origin_ts_utc IS NOT NULL THEN (
+                SELECT EXTRACT(EPOCH FROM max(m.ts_utc) - runs.origin_ts_utc) / 3600.0
+                FROM measurements m
+                WHERE m.run_id = runs.id
+                HAVING max(m.ts_utc) >= runs.origin_ts_utc
+            )
             ELSE (
                 SELECT max(m.time_hours)
                 FROM measurements m
-                WHERE m.run_id = runs.id AND m.quality IN ('good', 'suspect')
+                WHERE m.run_id = runs.id
+                    AND m.quality IN ('good', 'suspect')
+                    AND m.time_hours <> 'NaN'::double precision
                 HAVING max(m.time_hours) >= 0
             )
         END
