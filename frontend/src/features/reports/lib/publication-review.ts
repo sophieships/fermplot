@@ -1,5 +1,6 @@
 import { freshnessReasons } from '@/features/artifacts/lib/artifact-display';
 import { pinsDisagree } from '@/features/boards/lib/board-document';
+import { formatCount } from '@/lib/format-number';
 import {
   ArtifactPayloadSchema,
   type ArtifactMaterializationRead,
@@ -84,7 +85,7 @@ export function sizeProblem(materials: readonly ArtifactMaterializationRead[]): 
       .size;
     points += payload.data.retained_point_count;
   }
-  const count = (value: number) => value.toLocaleString('en-GB');
+  const count = (value: number) => formatCount(value);
   if (panels > CHART_PANEL_MAX)
     return `These items draw ${panels} charts; a published report holds ${CHART_PANEL_MAX}. Remove an item before publishing.`;
   if (points > RETAINED_POINT_MAX)

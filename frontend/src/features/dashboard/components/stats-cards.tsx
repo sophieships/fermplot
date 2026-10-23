@@ -11,6 +11,7 @@ import {
   useDashboardStats,
 } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatCount } from '@/lib/format-number';
 
 interface StatCardProps {
   title: string;
@@ -38,7 +39,7 @@ function StatCard({
           {isLoading ? (
             <Skeleton className="h-8 w-16" />
           ) : (
-            <div className="text-2xl font-bold">{value?.toLocaleString() ?? '--'}</div>
+            <div className="text-2xl font-bold">{value == null ? '--' : formatCount(value)}</div>
           )}
         </CardContent>
       </Card>

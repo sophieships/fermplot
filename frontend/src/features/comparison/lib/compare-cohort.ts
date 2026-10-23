@@ -4,6 +4,7 @@ import type {
 } from '@/components/charts/metric-panel-option';
 import type { MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
+import { formatCount } from '@/lib/format-number';
 import { numericExtent } from '@/lib/numeric-extent';
 import {
   acquisitionDetailLabel,
@@ -303,9 +304,9 @@ export function cohortPanelFootnote(panel: CohortPanel): string | null {
   const oneSeriesPerRun =
     new Set(panel.series.map((entry) => entry.runId)).size === panel.series.length;
   if (oneSeriesPerRun && new Set(shown).size === 1 && new Set(original).size === 1) {
-    return `${shown[0].toLocaleString()} of ${original[0].toLocaleString()} points per run shown`;
+    return `${formatCount(shown[0])} of ${formatCount(original[0])} points per run shown`;
   }
-  const total = (counts: number[]) => counts.reduce((sum, count) => sum + count, 0).toLocaleString();
+  const total = (counts: number[]) => formatCount(counts.reduce((sum, count) => sum + count, 0));
   return `${total(shown)} of ${total(original)} points shown`;
 }
 

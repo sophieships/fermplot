@@ -10,6 +10,7 @@ import {
 } from '@/components/charts/panel-table-sheet';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { formatCount } from '@/lib/format-number';
 import { observationOriginLabel } from '@/lib/series-identity';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import type { Quality } from '@/lib/validation/common.schema';
@@ -99,8 +100,8 @@ export function CohortTableSheet({
       }
       description={
         all.length > rows.length
-          ? `First ${rows.length.toLocaleString()} of ${all.length.toLocaleString()} observations, across ${panel?.series.length ?? 0} independent series. Export the panel as CSV for all of them.`
-          : `${all.length.toLocaleString()} observations, across ${panel?.series.length ?? 0} independent series, as plotted.`
+          ? `First ${formatCount(rows.length)} of ${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series. Export the panel as CSV for all of them.`
+          : `${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series, as plotted.`
       }
       columns={columns}
       data={rows}

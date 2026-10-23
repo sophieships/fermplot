@@ -1,3 +1,4 @@
+import { formatCount } from '@/lib/format-number';
 import { humanizeCode } from '@/lib/status';
 import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 
@@ -15,7 +16,7 @@ export function EligibilityExclusionNotice({
   return (
     <details className="rounded-md border px-3 py-2 text-xs text-muted-foreground">
       <summary className="cursor-pointer font-medium">
-        {count.toLocaleString()} {noun} withheld before quality filtering
+        {formatCount(count)} {noun} withheld before quality filtering
       </summary>
       <ul className="mt-2 space-y-1">
         {exclusions.map((entry, index) => (
@@ -34,7 +35,7 @@ export function EligibilityExclusionNotice({
             {entry.acquisition_id
               ? `acquisition ${entry.acquisition_id.slice(0, 8)}`
               : 'unresolved acquisition'}
-            : {entry.count.toLocaleString()} · {humanizeCode(entry.ineligibility_reason)}
+            : {formatCount(entry.count)} · {humanizeCode(entry.ineligibility_reason)}
             {entry.unit ? ` (${entry.unit})` : ''}
           </li>
         ))}

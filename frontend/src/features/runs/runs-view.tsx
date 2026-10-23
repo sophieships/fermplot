@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
+import { formatCount } from '@/lib/format-number';
 import { readStored, writeStored } from '@/lib/storage';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -484,7 +485,7 @@ function RunsViewContent() {
             <>
               <span>
                 <span className="font-mono tabular-nums">
-                  {(workspaceTotal ?? total).toLocaleString('en-GB')}
+                  {formatCount(workspaceTotal ?? total)}
                 </span>{' '}
                 runs in this workspace
               </span>
@@ -495,7 +496,7 @@ function RunsViewContent() {
                   </span>
                   <span>
                     <span className="font-mono tabular-nums">
-                      {total.toLocaleString('en-GB')}
+                      {formatCount(total)}
                     </span>{' '}
                     match these filters
                   </span>

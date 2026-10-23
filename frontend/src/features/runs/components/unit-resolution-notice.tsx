@@ -2,6 +2,7 @@
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { AssayExclusionReason, AssayOverlayExclusion } from '@/lib/assay-overlay';
+import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/validation/runs.schema';
 
@@ -29,7 +30,7 @@ const COLUMN_ORDER: readonly RunDataUnresolvedUnit['reason'][] = ['unresolved', 
 function columnLabel(column: RunDataUnresolvedUnit): string {
   const symbol = formatUnitSymbol(column.unit_symbol);
   const suffix = symbol ? ` (${symbol})` : '';
-  return `${column.column_name}${suffix}: ${column.row_count.toLocaleString()} rows`;
+  return `${column.column_name}${suffix}: ${formatCount(column.row_count)} rows`;
 }
 
 const EXCLUSION_SENTENCE: Record<AssayExclusionReason, string> = {
@@ -55,7 +56,7 @@ function exclusionLabel(exclusion: AssayOverlayExclusion): string {
     .filter((symbol): symbol is string => symbol !== null)
     .join(', ');
   const suffix = symbols ? ` (${symbols})` : '';
-  return `${exclusion.metricCode}${suffix}: ${exclusion.count.toLocaleString()} results`;
+  return `${exclusion.metricCode}${suffix}: ${formatCount(exclusion.count)} results`;
 }
 
 /** Source-unit warnings and assay points that cannot be placed on a scientific axis. */

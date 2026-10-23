@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatCount } from '@/lib/format-number';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { MAX_COMPARISON_RUNS, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -134,7 +135,7 @@ function RunsSection({
           Runs
           {response ? (
             <span className="text-muted-foreground ml-2 font-mono text-xs tabular-nums">
-              {total.toLocaleString('en-GB')}
+              {formatCount(total)}
             </span>
           ) : null}
         </h2>

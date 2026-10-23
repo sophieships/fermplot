@@ -29,6 +29,7 @@ import {
   usePanelFailures,
 } from '@/features/runs/components/metric-panel-boundary';
 import { countLabel, pluralize } from '@/lib/count-label';
+import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 
 // Container query, not viewport. The stop is under the design's 920px content width
@@ -135,7 +136,7 @@ export function CohortPanelGrid({
         const { omitted } = metricPanelLogOmissions(chart);
         return omitted === 0
           ? null
-          : `Log needs values above 0; ${omitted.toLocaleString()} ${pluralize(omitted, 'point')} ${pluralize(omitted, 'is', 'are')} 0 or below.`;
+          : `Log needs values above 0; ${formatCount(omitted)} ${pluralize(omitted, 'point')} ${pluralize(omitted, 'is', 'are')} 0 or below.`;
       }),
     [linearCharts]
   );
