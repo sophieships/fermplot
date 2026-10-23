@@ -96,7 +96,7 @@ function DesignChange({
                   .map((item) => (
                     <div key={item}>
                       <dt className="inline text-muted-foreground">
-                        {fieldLabels[item] ?? item.replaceAll('_', ' ')}:{' '}
+                        {fieldLabels[item] ?? humanizeCode(item)}:{' '}
                       </dt>
                       <dd className="inline break-words">
                         {Array.isArray(oldRow[item])
@@ -117,7 +117,7 @@ function DesignChange({
                   .filter((item) => item.endsWith('_id'))
                   .map((item) => (
                     <p key={item} className="break-all">
-                      {item.replaceAll('_', ' ')}: {readableValue(item, oldRow[item])} →{' '}
+                      {humanizeCode(item)}: {readableValue(item, oldRow[item])} →{' '}
                       {readableValue(item, row[item])}
                     </p>
                   ))}
@@ -181,7 +181,7 @@ function BindingHistory({ before, after }: { before: unknown; after: unknown }) 
                 <p className="break-all">Run ID: {id}</p>
                 {['experiment_id', 'unit_id', 'binding_id'].map((field) => (
                   <p key={field} className="break-all">
-                    {field.replaceAll('_', ' ')}: {readableValue(field, previous[field])} →{' '}
+                    {humanizeCode(field)}: {readableValue(field, previous[field])} →{' '}
                     {readableValue(field, current[field])}
                   </p>
                 ))}

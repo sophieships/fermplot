@@ -25,6 +25,7 @@ import {
   type ExperimentCreate,
   type ExperimentDetail,
 } from '@/lib/validation/experiments.schema';
+import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ExperimentReferencePicker } from './experiment-reference-picker';
 
@@ -385,7 +386,7 @@ function MetadataForm({
               <dl className="space-y-1 break-words">
                 {Object.entries(draftFrom(latest)).map(([name, value]) => (
                   <div key={name}>
-                    <dt className="font-medium">{name.replaceAll('_', ' ')}</dt>
+                    <dt className="font-medium">{humanizeCode(name)}</dt>
                     <dd>
                       {name === 'owner_membership_id'
                         ? (latest.owner?.display_name ?? 'Not assigned')

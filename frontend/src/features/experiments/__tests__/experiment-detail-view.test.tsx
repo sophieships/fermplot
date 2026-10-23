@@ -62,6 +62,7 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
     id: experimentId,
     name: 'Glucose feed screen',
     description: 'Two-factor DOE on feed rate and pH.\nSecond line.',
+    experiment_type: 'process_development',
     status: 'active',
     run_count: 3,
     created_at: '2026-08-01T09:00:00Z',
@@ -162,6 +163,7 @@ describe('Experiment page', () => {
     );
     const facts = screen.getByTestId('experiment-detail-facts');
     expect(facts).toHaveTextContent('3 runs');
+    expect(screen.getByText('Process development')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View in runs' })).toHaveAttribute(
       'href',
       `/runs?experiment_id=${experimentId}`

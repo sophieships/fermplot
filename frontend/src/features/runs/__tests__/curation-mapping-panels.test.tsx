@@ -372,6 +372,7 @@ describe('MappingReviewPanel', () => {
     render(<MappingReviewPanel runId={runId} />);
 
     await waitFor(() => expect(screen.getByText('OD 600 (AU)')).toBeInTheDocument());
+    expect(screen.getByText('Auto created')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
     expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id);

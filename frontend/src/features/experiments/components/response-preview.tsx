@@ -17,6 +17,7 @@ import {
 } from '../lib/preview-display';
 import { buildSpec, sameSpec, rateAuthoringError, type SpecDraft } from '../lib/response-drafts';
 import { REASON_LABELS, scalarDisplay } from '@/lib/results-display';
+import { humanizeCode } from '@/lib/status';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';
@@ -59,7 +60,7 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
               <dt>
                 {reason === 'log_unit_incompatible'
                   ? 'Excluded — unit incompatible with natural log'
-                  : reason.replaceAll('_', ' ')}
+                  : humanizeCode(reason)}
               </dt>
               <dd>{count}</dd>
             </div>
