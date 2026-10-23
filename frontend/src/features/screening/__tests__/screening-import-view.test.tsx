@@ -181,6 +181,20 @@ describe('screening import — preview', () => {
     );
   });
 
+  it('states the preview counts as terms with tabular values', async () => {
+    vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview({ row_count: 1200 }));
+    view();
+    const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    const facts = await screen.findByTestId('screening-preview');
+    const label = within(facts).getByText('Importable rows');
+    expect(label).toHaveRole('term');
+    const rows = label.nextElementSibling;
+    expect(rows).toHaveRole('definition');
+    expect(rows).toHaveTextContent('1,200');
+    expect(rows).toHaveClass('tabular-nums');
+  });
+
   it('never offers a structural column of the chosen mode as a metric', async () => {
     view();
     const user = userEvent.setup();
