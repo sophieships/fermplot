@@ -1,4 +1,4 @@
-version = "033a03d584a75d5cf7cf2644ff4694c88f6a3c3c"
+version = "2ab936d19b4b0e227d3ef3b0110c6224346c5414"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
@@ -161,3 +161,85 @@ version = "033a03d584a75d5cf7cf2644ff4694c88f6a3c3c"
 "frontend/src/lib/validation/artifacts.schema.ts" = 25504
 "frontend/src/lib/validation/runs.schema.ts" = 33316
 "frontend/src/providers/__tests__/auth-provider.test.tsx" = 26659
+
+[metrics]
+baseline = "scripts/metrics-baseline.json"
+node_bin = "frontend/node_modules/.bin"
+
+[metrics.metric."backend.import_cycles"]
+tool = "grimp"
+package = "app"
+count = "cycles"
+cwd = "backend"
+target = 0
+
+[metrics.metric."backend.modules_in_cycles"]
+tool = "grimp"
+package = "app"
+count = "modules"
+cwd = "backend"
+target = 0
+
+[metrics.metric."frontend.import_cycles"]
+tool = "madge"
+root = "src"
+ts_config = "tsconfig.json"
+cwd = "frontend"
+target = 0
+
+[metrics.metric."backend.clone_tokens"]
+tool = "jscpd"
+format = "python"
+paths = ["backend/app", "backend/scripts", "backend/alembic/versions", "backend/tests"]
+ignore = "**/__pycache__/**,**/alembic/baseline/**"
+percent = "backend.clone_percent"
+
+[metrics.metric."frontend.clone_tokens"]
+tool = "jscpd"
+format = "typescript,tsx"
+paths = ["frontend/src", "frontend/scripts"]
+ignore = "**/node_modules/**,**/.next/**"
+percent = "frontend.clone_percent"
+
+[metrics.metric."backend.vulture_findings"]
+tool = "vulture"
+paths = ["app"]
+whitelist = "vulture_whitelist.py"
+cwd = "backend"
+target = 0
+
+[metrics.metric."frontend.knip_findings"]
+tool = "knip"
+cwd = "frontend"
+target = 0
+
+[metrics.metric."repo.over_cap_files"]
+tool = "over_cap"
+target = 0
+
+[metrics.metric."backend.mutation_score"]
+tool = "recorded"
+direction = "higher"
+
+[metrics.metric."frontend.mutation_score"]
+tool = "recorded"
+direction = "higher"
+
+[metrics.ignore_list.vulture_whitelist]
+kind = "lines"
+file = "backend/vulture_whitelist.py"
+
+[metrics.ignore_list.knip_ignores]
+kind = "json"
+file = "frontend/knip.json"
+keys = ["ignore", "ignoreDependencies", "ignoreBinaries", "ignoreUnresolved"]
+
+[metrics.ignore_list.importlinter_ignores]
+kind = "pattern"
+file = "backend/.importlinter"
+pattern = '^\s+\S+\s*->\s*\S+'
+
+[metrics.ignore_list.depcruise_ignores]
+kind = "pattern"
+file = "frontend/.dependency-cruiser.cjs"
+pattern = "pathNot"

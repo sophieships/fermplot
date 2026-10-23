@@ -1,40 +1,28 @@
 {
- "commit": "7b9875132ac1bc99deb72f4e3a02d62bb14f5f3d",
- "measured": "2026-10-20",
+ "commit": "136fb0d6259fd9c59587447964579707218026e0",
+ "measured": "2026-10-22",
  "metrics": {
   "backend.import_cycles": 8,
   "backend.modules_in_cycles": 28,
   "frontend.import_cycles": 3,
-  "backend.clone_tokens": 58066,
-  "frontend.clone_tokens": 75253,
-  "backend.vulture_findings": 730,
+  "backend.clone_tokens": 88398,
+  "frontend.clone_tokens": 76885,
+  "backend.vulture_findings": 728,
   "frontend.knip_findings": 243,
-  "repo.over_cap_files": 186,
+  "repo.over_cap_files": 157,
   "backend.mutation_score": 0.721,
   "frontend.mutation_score": 0.591
  },
- "targets": {
-  "backend.import_cycles": 0,
-  "backend.modules_in_cycles": 0,
-  "frontend.import_cycles": 0,
-  "backend.clone_tokens": null,
-  "frontend.clone_tokens": null,
-  "backend.vulture_findings": 0,
-  "frontend.knip_findings": 0,
-  "repo.over_cap_files": 0,
-  "backend.mutation_score": null,
-  "frontend.mutation_score": null
- },
  "detail": {
-  "backend.clone_percent": 4.04,
-  "frontend.clone_percent": 4.92
+  "backend.clone_percent": 4.7,
+  "frontend.clone_percent": 4.87
  },
  "split_groups": {},
  "split_file_coupling": {},
  "ignore_lists": {
   "vulture_whitelist": 0,
   "knip_ignores": 2,
-  "importlinter_ignores": 53,
+  "importlinter_ignores": 50,
   "depcruise_ignores": 9
  },
  "recorded_scope": {
