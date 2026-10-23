@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.study_limits import PREPARED_BYTES
 from app.models.domain import FactorDefinition
 from app.schemas.prepared_study import (
     PreparedCell,
@@ -35,7 +36,7 @@ from app.schemas.study_summary import (
     SummaryPlotPoint,
     SummaryRunContext,
 )
-from app.services.prepared_study import PREPARED_BYTES, prepare_study
+from app.services.prepared_study import prepare_study
 from app.services.scientific_methods import Outcome
 
 

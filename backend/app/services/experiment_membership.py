@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
     ExperimentDesignUnit,
     ExperimentReferenceRun,
@@ -151,7 +152,9 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
             new_units.append(unit)
         new_homes += run.experiment_id is None
         changes.append((run, unit))
-    _capacity(db, ExperimentDesignUnit, experiment, len(new_units), 0, 500)
+    _capacity(
+        db, ExperimentDesignUnit, experiment, len(new_units), 0, PLANNING_LIMITS["planned_units"]
+    )
     current_home_count = (
         db.query(func.count(Run.id))
         .filter(
@@ -161,8 +164,9 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         )
         .scalar()
     )
-    if new_homes and current_home_count + new_homes > 500:
-        raise HTTPException(409, detail={"code": "experiment_capacity_exceeded", "limit": 500})
+    limit = PLANNING_LIMITS["home_runs"]
+    if new_homes and current_home_count + new_homes > limit:
+        raise HTTPException(409, detail={"code": "experiment_capacity_exceeded", "limit": limit})
     placements = [row.placement for row in new_units if row.placement is not None]
     if len(placements) != len(set(placements)):
         _batch_error("/bindings", "duplicate_placement")

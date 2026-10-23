@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.db.corpus.manifest import EventType
 
 STUDIES_SCHEMA_VERSION = 1
@@ -25,11 +26,6 @@ ReplicateKind = Literal["biological", "technical", "unspecified"]
 ResponseObjective = Literal["maximize", "minimize", "target", "within_range", "descriptive"]
 StudyStatus = Literal["active", "completed"]
 ConditionValue = float | int | str
-
-MAX_FACTORS = 20
-MAX_UNITS = 500
-MAX_RESPONSES = 12
-MAX_REFERENCES = 12
 
 Label = Annotated[str, Field(min_length=1, max_length=120)]
 
@@ -277,10 +273,14 @@ class StudyDefinition(_Closed):
     program: str | None = Field(default=None, max_length=120)
     objective: str | None = Field(default=None, max_length=10000)
     description: str | None = Field(default=None, max_length=10000)
-    factors: list[StudyFactor] = Field(default_factory=list, max_length=MAX_FACTORS)
-    units: list[StudyUnit] = Field(min_length=1, max_length=MAX_UNITS)
-    references: list[StudyReference] = Field(default_factory=list, max_length=MAX_REFERENCES)
-    responses: list[StudyResponse] = Field(default_factory=list, max_length=MAX_RESPONSES)
+    factors: list[StudyFactor] = Field(
+        default_factory=list, max_length=PLANNING_LIMITS["factors"]
+    )
+    units: list[StudyUnit] = Field(min_length=1, max_length=PLANNING_LIMITS["planned_units"])
+    references: list[StudyReference] = Field(
+        default_factory=list, max_length=PLANNING_LIMITS["reference_runs"]
+    )
+    responses: list[StudyResponse] = Field(default_factory=list, max_length=RESPONSE_DEFINITIONS)
     lifecycle: StudyLifecycle = Field(default_factory=StudyLifecycle)
 
     @model_validator(mode="after")

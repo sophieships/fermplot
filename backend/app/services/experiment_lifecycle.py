@@ -7,14 +7,11 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
 from app.models.domain import ExperimentCompletionSnapshot
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.completion_responses import completion_scalar_pins, freeze_completion_responses
-from app.services.experiment_context import (
-    MANIFEST_BYTES,
-    capture_experiment_context,
-    encoded_context,
-)
+from app.services.experiment_context import capture_experiment_context, encoded_context
 from app.services.experiments import (
     assert_experiment_revision,
     experiment_command_result,
@@ -107,7 +104,7 @@ def transition_experiment(
                     "context": frozen_context,
                     "response_manifest": manifest,
                 },
-                maximum=MANIFEST_BYTES + 8 * 1024 * 1024,
+                maximum=MANIFEST_BYTES + CONTEXT_BYTES,
             )
         ).hexdigest()
         db.add(

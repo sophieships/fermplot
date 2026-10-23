@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
 from app.api.endpoints.upload import ALLOWED_MIME_TYPES
-from app.core.screening_limits import MAX_FILE_BYTES
+from app.core.study_limits import SCREENING_LIMITS
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -122,11 +122,10 @@ def _parse_mapping(mapping: str = Form(...)) -> ScreeningMapping:
 
 
 def _read_bounded(upload: UploadFile) -> bytes:
-    payload = upload.file.read(MAX_FILE_BYTES + 1)
-    if len(payload) > MAX_FILE_BYTES:
-        raise HTTPException(
-            413, detail={"code": "screening_file_too_large", "limit_bytes": MAX_FILE_BYTES}
-        )
+    limit = SCREENING_LIMITS["file_bytes"]
+    payload = upload.file.read(limit + 1)
+    if len(payload) > limit:
+        raise HTTPException(413, detail={"code": "screening_file_too_large", "limit_bytes": limit})
     if not payload:
         raise HTTPException(422, detail={"code": "screening_file_empty"})
     return payload

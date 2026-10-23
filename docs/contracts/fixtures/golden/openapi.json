@@ -7173,7 +7173,7 @@
       },
       "ExecutionBindingBatch": {
         "additionalProperties": false,
-        "description": "Atomic execution assignments for at most 500 planned units.",
+        "description": "Atomic execution assignments, bounded by the planned-unit limit.",
         "properties": {
           "bindings": {
             "items": {
@@ -26646,7 +26646,7 @@
       },
       "UnitBatch": {
         "additionalProperties": false,
-        "description": "Atomic batch of at most 500 planned-unit upserts and retirements.",
+        "description": "Atomic batch of planned-unit upserts and retirements, bounded by the planned-unit limit.",
         "properties": {
           "units": {
             "items": {

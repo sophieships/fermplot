@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import configured_capabilities
+from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.models.domain import (
     Experiment,
     ExperimentCompletionScalarPin,
@@ -62,7 +63,7 @@ def freeze_completion_responses(
         .order_by(ExperimentResponseDefinition.id)
         .with_for_update(read=True)
     ).all()
-    if len(definitions) > 12:
+    if len(definitions) > RESPONSE_DEFINITIONS:
         raise HTTPException(409, detail={"code": "prepared_responses_over_capacity"})
     response_ids = [row.id for row in sorted(definitions, key=lambda row: (row.position, row.id))]
     run_ids = [UUID(run["id"]) for run in frozen_context["runs"]]

@@ -10,6 +10,7 @@ from sqlalchemy import func, null, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
     ConditionAssignment,
     Experiment,
@@ -203,7 +204,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
                 continue
             before[str(row.id)] = {**old, "position": row.position, "version_id": str(previous.id)}
         changes.append((row, content, position))
-    _capacity(db, FactorDefinition, experiment, added, retired, 20)
+    _capacity(db, FactorDefinition, experiment, added, retired, PLANNING_LIMITS["factors"])
     prospective_names = [content["name"] for _, content, _ in changes if content is not None]
     if len(prospective_names) != len(set(prospective_names)):
         _batch_error("/factors", "duplicate_name")
@@ -317,7 +318,9 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
                 continue
             before[str(row.id)] = old
         changes.append((row, content))
-    _capacity(db, ExperimentDesignUnit, experiment, added, retired, 500)
+    _capacity(
+        db, ExperimentDesignUnit, experiment, added, retired, PLANNING_LIMITS["planned_units"]
+    )
     placements = [
         content["placement"]
         for _, content in changes

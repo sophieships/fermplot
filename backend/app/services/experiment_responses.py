@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, Select
 from sqlalchemy.orm import Session
 
+from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
@@ -27,7 +28,6 @@ from app.services.experiment_design import (
 )
 from app.services.experiments import publish_experiment_change, visible_experiment
 
-RESPONSE_LIMIT = 12
 DEFINITION_FIELDS = (
     "label",
     "position",
@@ -179,7 +179,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             ):
                 context_changed = True
         changes.append((row, content, spec, digest))
-    _capacity(db, ExperimentResponseDefinition, experiment, added, retired, RESPONSE_LIMIT)
+    _capacity(db, ExperimentResponseDefinition, experiment, added, retired, RESPONSE_DEFINITIONS)
     changed_ids = {row.id for row, *_ in changes}
     untouched = [
         definition

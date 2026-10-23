@@ -21,8 +21,8 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
-from app.core.screening_limits import PREVIEW_TTL_HOURS, REPORTED_PROBLEM_LIMIT
 from app.core.source_interpretation import current_interpretation
+from app.core.study_limits import SCREENING_LIMITS
 from app.models.domain import (
     Acquisition,
     AssayResult,
@@ -60,7 +60,7 @@ from app.services.unit_resolution import load_unit_resolver, units_share_dimensi
 from app.services.upload_storage import resolve_upload_path
 
 BATCH_ETAG_KIND = "screening_import"
-PREVIEW_TTL = timedelta(hours=PREVIEW_TTL_HOURS)
+PREVIEW_TTL = timedelta(hours=SCREENING_LIMITS["preview_ttl_hours"])
 
 CultureWellState = Literal[
     "unoccupied", "planned_unexecuted", "executed_no_result", "executed_with_result"
@@ -542,7 +542,7 @@ def create_preview(
     manifest = parse_screening_csv(payload, mapping, interpretation=interpretation)
     targets, target_problems, plate = resolve_targets(db, workspace_id, experiment, manifest)
     beyond_the_file = _mapping_problems(db, mapping) + target_problems
-    problems = (list(manifest.problems) + beyond_the_file)[:REPORTED_PROBLEM_LIMIT]
+    problems = (list(manifest.problems) + beyond_the_file)[:SCREENING_LIMITS["reported_problems"]]
     total = manifest.problem_total + len(beyond_the_file)
 
     batch = _existing_batch(
@@ -566,7 +566,7 @@ def create_preview(
         return ScreeningPreview(
             batch=None,
             manifest=manifest,
-            problems=tuple(problems[:REPORTED_PROBLEM_LIMIT]),
+            problems=tuple(problems[:SCREENING_LIMITS["reported_problems"]]),
             problem_total=total,
             plate=tuple(plate),
             record_revision=experiment.record_revision,
@@ -624,7 +624,7 @@ def create_preview(
     return ScreeningPreview(
         batch=batch,
         manifest=manifest,
-        problems=tuple(problems[:REPORTED_PROBLEM_LIMIT]),
+        problems=tuple(problems[:SCREENING_LIMITS["reported_problems"]]),
         problem_total=total,
         plate=tuple(plate),
         record_revision=experiment.record_revision,

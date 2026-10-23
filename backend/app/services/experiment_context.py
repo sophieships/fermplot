@@ -10,6 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.core.study_limits import CONTEXT_BYTES
 from app.models.domain import (
     ConditionAssignment,
     Experiment,
@@ -23,8 +24,6 @@ from app.models.domain import (
 )
 from app.services.scientific_catalog import read_catalog_epoch
 
-CONTEXT_BYTES = 8 * 1024 * 1024
-MANIFEST_BYTES = 16 * 1024 * 1024
 PAGE_SIZE = 200
 
 

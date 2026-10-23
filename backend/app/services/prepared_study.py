@@ -12,6 +12,7 @@ from sqlalchemy import Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
+from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES, RESPONSE_DEFINITIONS
 from app.kernel.refusals import RefusalKind
 from app.models.domain import (
     ActivePilotCataloguePlan,
@@ -62,8 +63,6 @@ from app.services.response_dependencies import (
 )
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 
-PREPARED_BYTES = 5 * 1024**2
-HOME_LIMIT = 500
 
 
 @dataclass(frozen=True)
@@ -128,7 +127,7 @@ def _responses(db, workspace_id, experiment_id, selected):
     definitions = db.scalars(
         query.order_by(
             ExperimentResponseDefinition.position, ExperimentResponseDefinition.id
-        ).limit(12 if selected is not None else 4)
+        ).limit(RESPONSE_DEFINITIONS if selected is not None else 4)
     ).all()
     if selected is not None:
         by_id = {row.id: row for row in definitions}
@@ -747,7 +746,7 @@ def prepare_study(
     plan_id, plan_digest = (plan.id, plan.plan_digest) if plan is not None else (None, None)
     query, references = resolve_cohort(db, workspace_id, experiment_id, selection)
     totals = _totals(db, query, workspace_id, experiment_id, total_responses)
-    over_capacity = totals.home_runs > HOME_LIMIT
+    over_capacity = totals.home_runs > PLANNING_LIMITS["home_runs"]
     if over_capacity and (require_complete or selection.sort_response_id is not None
                           or selection.sort is not None or selection.value_filter is not None
                           or selection.group_by is not None or selection.condition_kind is not None
@@ -756,7 +755,9 @@ def prepare_study(
     if over_capacity:
         query = query.order_by(Run.id).offset(selection.offset).limit(selection.limit)
     else:
-        query = query.order_by(Run.id).limit(HOME_LIMIT + 12)
+        query = query.order_by(Run.id).limit(
+            PLANNING_LIMITS["home_runs"] + PLANNING_LIMITS["reference_runs"]
+        )
     run_rows = db.execute(query).mappings().all()
     run_ids = [row["id"] for row in run_rows]
     conditions = _conditions(

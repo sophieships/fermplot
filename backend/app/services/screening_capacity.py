@@ -8,11 +8,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.core.study_limits import SCREENING_LIMITS
 from app.models.domain import Experiment, ExperimentDesignUnit, ExperimentReferenceRun, Run
 from app.services.screening_csv import ScreeningProblem
-
-
-MAX_CULTURE_POSITIONS = 500
 
 
 def culture_capacity_problems(
@@ -34,21 +32,21 @@ def culture_capacity_problems(
             Run.status != ARCHIVED_RUN_STATUS,
         )
     ).scalar_one()
+    limit = SCREENING_LIMITS["culture_positions"]
     problems = []
-    if positions > MAX_CULTURE_POSITIONS:
+    if positions > limit:
         problems.append(
             ScreeningProblem(
                 "study_positions_exceeded",
-                f"The study declares {positions} placed positions; the limit is "
-                f"{MAX_CULTURE_POSITIONS}",
+                f"The study declares {positions} placed positions; the limit is {limit}",
             )
         )
-    if homes + incoming > MAX_CULTURE_POSITIONS:
+    if homes + incoming > limit:
         problems.append(
             ScreeningProblem(
                 "study_capacity_exceeded",
                 f"The study holds {homes} executions and the file adds {incoming}; the limit "
-                f"is {MAX_CULTURE_POSITIONS}",
+                f"is {limit}",
             )
         )
     return problems

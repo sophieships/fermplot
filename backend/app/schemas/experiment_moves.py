@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.common import CommandReceiptRead, Revision
 from app.schemas.experiment_lifecycle import Reason
 from app.schemas.experiment_membership import ExecutionBinding
@@ -23,7 +24,7 @@ class ExecutionMoveBatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     reason: Reason
-    moves: list[ExecutionMove] = Field(min_length=1, max_length=500)
+    moves: list[ExecutionMove] = Field(min_length=1, max_length=PLANNING_LIMITS["planned_units"])
     expected_revisions: dict[UUID, Annotated[Revision, Field(max_length=19)]] | None = Field(
         None, max_length=1000
     )
