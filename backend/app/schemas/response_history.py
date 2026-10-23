@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, JsonValue
 
+from app.core.listing import OffsetPage
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.retained_inputs import (
     ResolverReason,
@@ -82,9 +83,10 @@ class ResponseHistoryEntry(ClosedStrict):
     metadata: ResponseHistoryMetadata
 
 
-class ResponseHistoryPage(ClosedStrict):
+class ResponseHistoryPage(OffsetPage, ClosedStrict):
     """A bounded page of complete immutable scalar evidence for one response and run."""
 
+    paging_after = "entries"
     experiment_id: UUID
     response_id: UUID
     run_id: UUID
