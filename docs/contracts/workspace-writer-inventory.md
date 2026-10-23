@@ -701,3 +701,29 @@ handler rejects writes neither the change nor an audit row.
 
 `app/api/endpoints/docs.py` serves only the platform-admin schema reads and writes nothing,
 so its row in the HTTP writers table no longer applies.
+
+## Platform commands (2026-10-22)
+
+Global writes to settings, units, metrics, users and access requests stay outside the
+workspace spine: no workspace owns their rows and `command_receipts.workspace_id` stays
+non-null. They run under the platform command rule, `execute_platform_command`
+(`app/services/platform_commands.py`), reached from a route through
+`run_platform_command` (`app/api/command_routes.py`), which applies the route's error
+policy after the rollback. In one transaction the executor:
+
+- runs the command budget (`COMMAND_STATEMENT_TIMEOUT_MS`, default 15 s, and
+  `COMMAND_LOCK_TIMEOUT_MS`, default 5 s) and passes its deadline to the handler;
+- takes the serializer the writer passes, if any, before any authority row is locked;
+- re-checks live platform-admin authority (`assert_live_platform_admin`): it share-locks
+  the identity, then the session, then the actor's `admin` grant in `user_roles` or
+  `service_principal_roles`, and never locks the `roles` row;
+- runs the handler, which stages the change and its strict audit row, then flushes,
+  checks that the credential is still current and commits once.
+
+It writes no receipt. A lost grant answers `403 platform_admin_required`; a revoked,
+expired, deactivated or delegated credential answers `401 credential_revoked`; a
+platform refusal is never a `404`. A lock or statement timeout, a deadlock or an
+exhausted budget rolls back and answers `409 command_busy` with `Retry-After: 1`.
+Writers that pass the same serializer run one after the other, so the second re-checks
+authority after the first commits. A writer listed here keeps its admission-time
+`require_platform_admin` gate and bare commit until it moves onto the executor.
