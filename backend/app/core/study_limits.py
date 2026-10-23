@@ -20,6 +20,7 @@ SCREENING_LIMITS = {
 CONTEXT_BYTES = 8 * 1024 * 1024
 MANIFEST_BYTES = 16 * 1024 * 1024
 PREPARED_BYTES = 5 * 1024**2
+RESPONSE_DEFINITIONS = 12
 
 CULTURE_REQUIRED_COLUMNS = ("plate_key", "well", "sample_code")
 CULTURE_TIME_COLUMNS = ("sample_time_hours", "sample_ts_utc", "run_origin_ts_utc")

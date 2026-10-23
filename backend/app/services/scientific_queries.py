@@ -11,7 +11,7 @@ from app.core.authorization import active_workspace
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.core.quality import DEFAULT_QUALITY_FILTER, normalize_quality_filter
-from app.core.study_limits import PLANNING_LIMITS
+from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.db.database import (
     SCIENTIFIC_LOCK_TIMEOUT_MS,
     SCIENTIFIC_READ_TIMEOUT_MS,
@@ -24,7 +24,6 @@ from app.schemas.scientific_queries import (
     ELIGIBLE_OBSERVATION_CEILING,
     PAGE_MAX,
     PAYLOAD_BYTES,
-    PREPARED_RESPONSE_LIMIT,
     SERIES_DISCOVERED_LIMIT,
     SERIES_MAX_POINT_BUDGET,
     SERIES_METRIC_LIMIT,
@@ -111,7 +110,7 @@ def prepared_limits() -> QueryLimits:
         **_timeouts(),
         runs=PLANNING_LIMITS["home_runs"],
         reference_runs=PLANNING_LIMITS["reference_runs"],
-        responses=PREPARED_RESPONSE_LIMIT,
+        responses=RESPONSE_DEFINITIONS,
         page_limit=PAGE_MAX,
     )
 
@@ -171,12 +170,12 @@ def _shape_refusals(query) -> list[QueryRefusal]:
                 allowed=PLANNING_LIMITS["reference_runs"],
             )
         )
-    if query.response_ids is not None and len(query.response_ids) > PREPARED_RESPONSE_LIMIT:
+    if query.response_ids is not None and len(query.response_ids) > RESPONSE_DEFINITIONS:
         refusals.append(
             QueryRefusal(
                 limit="prepared_responses",
                 requested=len(query.response_ids),
-                allowed=PREPARED_RESPONSE_LIMIT,
+                allowed=RESPONSE_DEFINITIONS,
             )
         )
     if not 1 <= query.limit <= PAGE_MAX:

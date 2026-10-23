@@ -8,7 +8,7 @@ from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_policy import granted_operations
 from app.core.env import env_bool
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
-from app.core.study_limits import PLANNING_LIMITS, SCREENING_LIMITS
+from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS, SCREENING_LIMITS
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
     REPORT_ITEM_LIMIT,
@@ -22,7 +22,6 @@ from app.schemas.capabilities import (
     DelegatedAuthority,
     SessionCapabilities,
 )
-from app.schemas.experiment_responses import RESPONSE_BATCH_MAX
 from app.services.catalogue_json import canonical_digest
 
 PLANNING_OPERATIONS = {
@@ -43,7 +42,7 @@ PLANNING_OPERATIONS = {
     "experiments.classify_legacy": "admin",
 }
 RESPONSE_LIMITS = {
-    "responses": RESPONSE_BATCH_MAX,
+    "responses": RESPONSE_DEFINITIONS,
     "recompute_pairs": 6144,
     "queued_jobs": 500,
     "active_jobs": 2,

@@ -12,7 +12,7 @@ from sqlalchemy import Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
-from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES
+from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES, RESPONSE_DEFINITIONS
 from app.kernel.refusals import RefusalKind
 from app.models.domain import (
     ActivePilotCataloguePlan,
@@ -127,7 +127,7 @@ def _responses(db, workspace_id, experiment_id, selected):
     definitions = db.scalars(
         query.order_by(
             ExperimentResponseDefinition.position, ExperimentResponseDefinition.id
-        ).limit(12 if selected is not None else 4)
+        ).limit(RESPONSE_DEFINITIONS if selected is not None else 4)
     ).all()
     if selected is not None:
         by_id = {row.id: row for row in definitions}
