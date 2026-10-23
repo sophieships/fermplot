@@ -100,7 +100,7 @@ class UnitUpsert(BaseModel):
 
 
 class UnitBatch(BaseModel):
-    """Atomic batch of at most 500 planned-unit upserts and retirements."""
+    """Atomic batch of planned-unit upserts and retirements, bounded by the planned-unit limit."""
 
     model_config = ConfigDict(extra="forbid")
     units: list[UnitUpsert | RetireDesignItem] = Field(
@@ -188,7 +188,7 @@ class ConditionBatch(BaseModel):
 
     @model_validator(mode="after")
     def validate_matrix_extent(self) -> "ConditionBatch":
-        """Limit one batch to 500 units and 20 distinct factors."""
+        """Limit one batch to the planned-unit and factor limits."""
         units, factors = PLANNING_LIMITS["planned_units"], PLANNING_LIMITS["factors"]
         if len({item.unit_id for item in self.assignments}) > units:
             raise ValueError(f"At most {units} units can be edited together")

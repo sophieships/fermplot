@@ -41,7 +41,7 @@ class ExecutionBinding(BaseModel):
 
 
 class ExecutionBindingBatch(BaseModel):
-    """Atomic execution assignments for at most 500 planned units."""
+    """Atomic execution assignments, bounded by the planned-unit limit."""
 
     model_config = ConfigDict(extra="forbid")
     bindings: list[ExecutionBinding] = Field(
