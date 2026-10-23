@@ -713,10 +713,14 @@ policy after the rollback. In one transaction the executor:
 
 - runs the command budget (`COMMAND_STATEMENT_TIMEOUT_MS`, default 15 s, and
   `COMMAND_LOCK_TIMEOUT_MS`, default 5 s) and passes its deadline to the handler;
-- takes the serializer the writer passes, if any, before any authority row is locked;
-- re-checks live platform-admin authority (`assert_live_platform_admin`): it share-locks
-  the identity, then the session, then the actor's `admin` grant in `user_roles` or
-  `service_principal_roles`, and never locks the `roles` row;
+- takes the serializer the writer passes, if any, before any authority row is locked.
+  The serializer must take a transaction-scoped lock such as `pg_advisory_xact_lock`; a
+  session-level advisory lock outlives the commit and blocks every later command;
+- re-checks live platform-admin authority (`assert_live_platform_admin`). For a human
+  it share-locks the `users` row, then the `user_sessions` row, then the `admin` grant in
+  `user_roles`. For an API-key service principal, which has no session row, it
+  share-locks the `service_principals` row and checks its key hash, then the `admin`
+  grant in `service_principal_roles`. It never locks the `roles` row;
 - runs the handler, which stages the change and its strict audit row, then flushes,
   checks that the credential is still current and commits once.
 

@@ -24,7 +24,9 @@ def execute_platform_command[ResultT](
     command writes, including its audit row; no receipt is written. ``serializer`` takes
     the consumer's own lock before any authority row is locked, so two commands that
     pass the same one run one after the other and the second re-checks the first's
-    committed authority.
+    committed authority. The serializer must take a transaction-scoped lock such as
+    ``pg_advisory_xact_lock``; a session-level advisory lock outlives the commit and
+    blocks every later command.
 
     Raises:
         CommandBusyError: A lock or statement timeout, a deadlock or the budget ended it.
