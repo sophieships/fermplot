@@ -1,14 +1,17 @@
-"""Shared command transport preserves family-specific refusals and retained receipts."""
+"""Command refusals render their envelopes and the shared transport keeps retained receipts."""
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException, Request, Response
+from fastapi import FastAPI, Request, Response
+from fastapi.testclient import TestClient
 
 from app.api import command_routes
+from app.api.refusals import refusal_handler
 from app.core.commands import apply_receipt_headers
+from app.kernel.refusals import Refusal
 from app.models.domain import CommandReceipt
 from app.schemas.artifacts import ArtifactReceiptRead, ArtifactResultRead
 from app.services.artifacts import InputsChanged
@@ -22,46 +25,30 @@ from app.services.scientific_catalog import CatalogueEpochChanged
 @pytest.mark.parametrize(
     "error,status,detail,headers",
     [
-        (CommandBusyError(), 409, {"code": "command_busy"}, {"Retry-After": "1"}),
-        (IdempotencyKeyMismatchError(), 409, {"code": "idempotency_key_mismatch"}, None),
-        (PreconditionRequiredError(), 428, {"code": "precondition_required"}, None),
+        (CommandBusyError(), 409, {"code": "command_busy"}, {"retry-after": "1"}),
+        (IdempotencyKeyMismatchError(), 409, {"code": "idempotency_key_mismatch"}, {}),
+        (PreconditionRequiredError(), 428, {"code": "precondition_required"}, {}),
         (PreconditionFailedError(current_record_revision=19, etag='"retained"'), 412,
          {"code": "precondition_failed", "current_record_revision": "19", "etag": '"retained"'},
-         None),
+         {}),
+        (CatalogueEpochChanged(), 409, {"code": "scientific_catalogue_changed"},
+         {"retry-after": "1"}),
+        (InputsChanged(), 409, {"code": "inputs_changed"}, {"retry-after": "1"}),
     ],
 )
-def test_common_command_refusal_envelopes(error, status, detail, headers):
-    with pytest.raises(HTTPException) as caught, command_routes.command_errors():
-        raise error
-    assert (caught.value.status_code, caught.value.detail, caught.value.headers) == (
-        status, detail, headers,
-    )
-    assert caught.value.__cause__ is error
+def test_command_refusals_render_their_envelopes(error, status, detail, headers):
+    app = FastAPI(exception_handlers={Refusal: refusal_handler})
 
-
-@pytest.mark.parametrize(
-    "policy,error,code",
-    [
-        (command_routes.planning_command_errors, CatalogueEpochChanged(),
-         "scientific_catalogue_changed"),
-        (command_routes.artifact_command_errors, InputsChanged(), "inputs_changed"),
-    ],
-)
-def test_family_refusals_are_exclusive(policy, error, code):
-    with pytest.raises(HTTPException) as caught, policy():
-        raise error
-    assert caught.value.status_code == 409
-    assert caught.value.detail == {"code": code}
-    assert caught.value.headers == {"Retry-After": "1"}
-    with pytest.raises(type(error)), command_routes.command_errors():
+    @app.post("/probe")
+    def probe():
         raise error
 
-
-def test_move_policy_does_not_translate_stale_precondition():
-    error = PreconditionFailedError(current_record_revision=19, etag='"retained"')
-    with pytest.raises(PreconditionFailedError) as caught, command_routes.move_command_errors():
-        raise error
-    assert caught.value is error
+    response = TestClient(app).post("/probe")
+    assert (response.status_code, response.json()) == (status, {"detail": detail})
+    assert {
+        name: value for name, value in response.headers.items()
+        if name not in {"content-length", "content-type"}
+    } == headers
 
 
 def _receipt():
@@ -119,7 +106,6 @@ def test_runner_forwards_transaction_callbacks_and_request_attribution(monkeypat
     assert command_routes.run_scoped_command(
         request, db, actor, command, handler=handler, check_visibility=visibility,
         minimum_role="technician", capability="artifacts",
-        errors=command_routes.artifact_command_errors,
     ) is outcome
     audit = captured.pop("audit")
     assert captured == {

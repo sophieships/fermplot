@@ -4,13 +4,13 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 
-from fastapi import HTTPException
 from psycopg.errors import LockNotAvailable, QueryCanceled
 from sqlalchemy import Connection, Engine, create_engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.env import env_int
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 
@@ -19,8 +19,15 @@ SCIENTIFIC_STATEMENT_TIMEOUT_MS = 5_000
 SCIENTIFIC_LOCK_TIMEOUT_MS = 250
 
 
-class ScientificReadUnavailable(Exception):
+class ScientificReadUnavailable(Refusal):
     """Scientific preparation exhausted its transaction or contention budget."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            RefusalKind.UNAVAILABLE,
+            "scientific_read_unavailable",
+            headers={**NO_STORE, "Retry-After": "1"},
+        )
 
 
 DATABASE_URL = os.getenv("DATABASE_URL")
@@ -84,12 +91,5 @@ def scientific_read_session(bind: Engine | Connection) -> Iterator[Session]:
 
 def get_scientific_db() -> Iterator[Session]:
     """Yield a snapshot independent of the authentication transaction."""
-    try:
-        with scientific_read_session(engine) as db:
-            yield db
-    except ScientificReadUnavailable as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={"code": "scientific_read_unavailable"},
-            headers={**NO_STORE, "Retry-After": "1"},
-        ) from exc
+    with scientific_read_session(engine) as db:
+        yield db

@@ -6,7 +6,7 @@ import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from fastapi import HTTPException, Request, status
+from fastapi import Request
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.routing import Match
@@ -29,6 +29,7 @@ from app.core.delegated_credentials import (
     record_last_use,
     resolve_delegated_grant,
 )
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE, WORKSPACE_ID_HEADER
 from app.db.database import SessionLocal, engine
 from app.models.domain import Role, Workspace, WorkspaceMembership
@@ -36,10 +37,6 @@ from app.schemas.auth import DelegatedGrant, Principal
 
 logger = logging.getLogger(__name__)
 
-ROUTE_DENIED_DETAIL = {"code": "delegated_route_denied"}
-SCOPE_DENIED_DETAIL = {"code": "delegated_scope_denied"}
-RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}
-WORKSPACE_NOT_FOUND_DETAIL = {"code": "workspace_not_found"}
 WORKSPACE_MODE = frozenset({"workspace"})
 EITHER_MODE = frozenset({"workspace", "runs"})
 
@@ -288,11 +285,6 @@ def granted_operations(scopes: frozenset[str], resource_mode: str) -> list[str]:
     )
 
 
-def _refuse(status_code: int, detail: dict) -> HTTPException:
-    """Return a delegated refusal that no shared cache may retain."""
-    return HTTPException(status_code=status_code, detail=detail, headers=NO_STORE)
-
-
 def _credential_candidates(headers) -> list[str]:
     authorization = headers.get("Authorization")
     bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
@@ -334,7 +326,7 @@ def _assert_live_workspace(db: Session, request: Request, principal: Principal) 
     reads no workspace of its own and would otherwise never test the grant.
 
     Raises:
-        HTTPException: 404 ``workspace_not_found`` when the request selects another
+        Refusal: 404 ``workspace_not_found`` when the request selects another
             workspace, when the bearer's membership of the granted one is gone or
             inactive, when that workspace is not active, or when the live role is not
             one the ceiling can be compared against.
@@ -342,7 +334,7 @@ def _assert_live_workspace(db: Session, request: Request, principal: Principal) 
     grant = principal.delegated
     selected = _parse_workspace_id(request.headers.get(WORKSPACE_ID_HEADER))
     if selected is not None and selected != grant.workspace_id:
-        raise _refuse(status.HTTP_404_NOT_FOUND, WORKSPACE_NOT_FOUND_DETAIL)
+        raise Refusal(RefusalKind.NOT_FOUND, "workspace_not_found", headers=NO_STORE)
     role = (
         db.query(Role.name)
         .join(WorkspaceMembership, WorkspaceMembership.role_id == Role.id)
@@ -356,22 +348,22 @@ def _assert_live_workspace(db: Session, request: Request, principal: Principal) 
         .scalar()
     )
     if role is None or role not in WORKSPACE_ROLE_LEVEL:
-        raise _refuse(status.HTTP_404_NOT_FOUND, WORKSPACE_NOT_FOUND_DETAIL)
+        raise Refusal(RefusalKind.NOT_FOUND, "workspace_not_found", headers=NO_STORE)
 
 
 def _authorize(operation: str, grant: DelegatedGrant) -> None:
     """Refuse the request unless this operation is explicitly open to this credential.
 
     Raises:
-        HTTPException: 403 naming which of the three ceilings closed the operation.
+        Refusal: 403 naming which of the three ceilings closed the operation.
     """
     allowance = allowance_for(operation)
     if allowance is None:
-        raise _refuse(status.HTTP_403_FORBIDDEN, ROUTE_DENIED_DETAIL)
+        raise Refusal(RefusalKind.FORBIDDEN, "delegated_route_denied", headers=NO_STORE)
     if not allowance.scopes <= grant.scopes:
-        raise _refuse(status.HTTP_403_FORBIDDEN, SCOPE_DENIED_DETAIL)
+        raise Refusal(RefusalKind.FORBIDDEN, "delegated_scope_denied", headers=NO_STORE)
     if grant.resource_mode not in allowance.resource_modes:
-        raise _refuse(status.HTTP_403_FORBIDDEN, RESOURCE_DENIED_DETAIL)
+        raise Refusal(RefusalKind.FORBIDDEN, "delegated_resource_denied", headers=NO_STORE)
 
 
 def resolve_delegated_request(request: Request) -> Principal:
@@ -394,10 +386,10 @@ def resolve_delegated_request(request: Request) -> Principal:
 
     Raises:
         HTTPException: 401 on an unusable credential, a conflicting credential pair, an
-            unclassified path or a disabled ``agent_access`` capability, 403 when the
-            operation, scope set or resource mode does not cover it, 404 when the
-            granted workspace is no longer live for this bearer, 503 when the credential
-            row stayed locked past the guard's ceiling.
+            unclassified path or a disabled ``agent_access`` capability, 503 when the
+            credential row stayed locked past the guard's ceiling.
+        Refusal: 403 when the operation, scope set or resource mode does not cover it,
+            404 when the granted workspace is no longer live for this bearer.
     """
     from app.core.capabilities import configured_capabilities
 
@@ -451,8 +443,8 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
 
     Raises:
         HTTPException: The shared 401 when no edge principal backs the presented
-            credential or when that credential stopped being live while the endpoint ran,
-            403 when the matched operation is not the authorized one.
+            credential or when that credential stopped being live while the endpoint ran.
+        Refusal: 403 when the matched operation is not the authorized one.
     """
     if not selects_delegated_authentication(request.headers):
         yield

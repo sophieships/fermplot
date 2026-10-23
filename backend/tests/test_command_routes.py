@@ -18,7 +18,9 @@ from app.api.endpoints import (
     response_preview,
     scientific_queries,
 )
+from app.api.refusals import refusal_handler
 from app.db.database import ScientificReadUnavailable
+from app.kernel.refusals import Refusal, RefusalKind
 from app.main import _validation_error_handler
 from app.schemas.scientific_queries import QueryRefusal
 from app.services.scientific_queries import QueryRefused
@@ -31,7 +33,9 @@ class Payload(BaseModel):
 
 
 def _app(family, endpoint, *, dependencies=()):
-    app = FastAPI(exception_handlers={RequestValidationError: _validation_error_handler})
+    app = FastAPI(exception_handlers={
+        RequestValidationError: _validation_error_handler, Refusal: refusal_handler,
+    })
     router = APIRouter(route_class=family.router.route_class)
     router.add_api_route(
         "/probe", endpoint, methods=["POST", "PATCH"], dependencies=list(dependencies),
@@ -81,35 +85,27 @@ def test_route_family_preserves_validation_and_cache_policy(family, code, privat
         assert "cache-control" not in invalid.headers
 
 
-@pytest.mark.parametrize("family,error_type,status", [
-    (artifacts, QueryRefused, 413),
-    (artifacts, ScientificReadUnavailable, 503),
-    (scientific_queries, QueryRefused, 413),
-    (scientific_queries, ScientificReadUnavailable, None),
-    (response_preview, QueryRefused, None),
-    (response_input_discovery, ScientificReadUnavailable, None),
-    (report_exports, QueryRefused, None),
+@pytest.mark.parametrize("family", [
+    artifacts, scientific_queries, response_preview, response_input_discovery, report_exports,
 ])
-def test_scientific_refusals_are_only_translated_by_the_existing_families(family, error_type, status):
+@pytest.mark.parametrize("error_type", [QueryRefused, ScientificReadUnavailable])
+def test_scientific_refusals_render_privately_in_every_family(family, error_type):
     refusal = QueryRefusal(limit="request_bytes", requested=2, allowed=1)
-    error = QueryRefused([refusal], status=413) if error_type is QueryRefused else error_type()
 
     def endpoint():
-        raise error
+        if error_type is QueryRefused:
+            raise QueryRefused([refusal], kind=RefusalKind.TOO_LARGE)
+        raise ScientificReadUnavailable()
 
-    client = TestClient(_app(family, endpoint))
-    if status is None:
-        with pytest.raises(error_type):
-            client.post("/probe")
-        return
-    response = client.post("/probe")
-    assert response.status_code == status
+    response = TestClient(_app(family, endpoint)).post("/probe")
     assert response.headers["cache-control"] == "private, no-store"
     if error_type is QueryRefused:
+        assert response.status_code == 413
         assert response.json() == {"detail": {
             "code": "scientific_query_refused", "refusals": [refusal.model_dump()],
         }}
     else:
+        assert response.status_code == 503
         assert response.json() == {"detail": {"code": "scientific_read_unavailable"}}
         assert response.headers["retry-after"] == "1"
 

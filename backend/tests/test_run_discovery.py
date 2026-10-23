@@ -8,7 +8,6 @@ from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
@@ -29,6 +28,7 @@ from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
 from app.api.run_discovery import run_discovery_filters
+from app.services.run_bounds import InvalidRunFilter
 from app.services.run_discovery import RunDiscoveryFilters
 from tests.factories.run_discovery import create_run_discovery_fixture
 from tests.database_synchronization import _count_statements
@@ -124,24 +124,24 @@ def test_an_instant_upper_bound_is_taken_literally():
 
 @pytest.mark.parametrize("value", ["last tuesday", "2024-13-01", ""])
 def test_discovery_rejects_a_started_bound_it_cannot_parse(value: str):
-    with pytest.raises(HTTPException, match="must be an ISO 8601 date or datetime"):
+    with pytest.raises(InvalidRunFilter, match="must be an ISO 8601 date or datetime"):
         _bounds(value, None)
 
 
 # `after=2026-08-24&before=2026-08-23` is inverted by one day, and the date-only upper bound
 # advances to 2026-08-24 before the comparison, so a `>` check saw two equal instants.
 def test_discovery_rejects_a_window_inverted_by_a_single_day():
-    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+    with pytest.raises(InvalidRunFilter, match="started_after must be earlier than"):
         _bounds("2026-08-24", "2026-08-23")
 
 
 def test_discovery_rejects_identical_instant_bounds():
-    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+    with pytest.raises(InvalidRunFilter, match="started_after must be earlier than"):
         _bounds("2026-08-24T10:00:00Z", "2026-08-24T10:00:00Z")
 
 
 def test_discovery_rejects_an_inverted_started_window():
-    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+    with pytest.raises(InvalidRunFilter, match="started_after must be earlier than"):
         run_discovery_filters(
             status=None,
             started_after="2025-07-01",
@@ -164,7 +164,7 @@ def test_discovery_rejects_an_inverted_started_window():
 
 
 def test_discovery_rejects_a_blank_status():
-    with pytest.raises(HTTPException, match="status values cannot be empty"):
+    with pytest.raises(InvalidRunFilter, match="status values cannot be empty"):
         run_discovery_filters(
             status=[" "],
             started_after=None,
@@ -188,7 +188,7 @@ def test_discovery_rejects_a_blank_status():
 
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
 def test_discovery_rejects_non_finite_scale_bounds(bound: float):
-    with pytest.raises(HTTPException, match="scale_l bounds must be finite") as error:
+    with pytest.raises(InvalidRunFilter, match="scale_l bounds must be finite") as error:
         run_discovery_filters(
             status=None,
             started_after=None,
@@ -209,7 +209,7 @@ def test_discovery_rejects_non_finite_scale_bounds(bound: float):
             tag=None,
         )
 
-    assert error.value.status_code == 422
+    assert error.value.status == 422
 
 
 def test_model_summary_treats_malformed_discovery_values_as_missing():

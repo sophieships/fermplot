@@ -8,7 +8,8 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 import pytest
 
-from app.api.command_routes import command_errors, run_scoped_command
+from app.api.command_routes import run_scoped_command
+from app.kernel.refusals import Refusal
 from app.schemas.experiments import ExperimentCreate
 from app.services.command_receipts import CommandRequest
 from app.services.experiments import create_experiment
@@ -40,10 +41,11 @@ def _command(db, actor, key, handler):
             check_visibility=lambda: None,
             minimum_role="scientist",
             capability="planning",
-            errors=command_errors,
         )
     except HTTPException as exc:
         return exc.status_code, exc.detail
+    except Refusal as exc:
+        return exc.status, exc.detail
     return 201, None
 
 

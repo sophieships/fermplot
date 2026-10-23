@@ -5,7 +5,6 @@ from uuid import UUID
 
 from fastapi import Query
 
-from app.api.command_routes import run_filter_errors
 from app.schemas.runs import MAX_SEED, MIN_SEED
 from app.services.run_discovery import RunDiscoveryFilters, validate_run_discovery_filters
 
@@ -35,26 +34,25 @@ def run_discovery_filters(
     tag: list[str] | None = Query(None),
 ) -> RunDiscoveryFilters:
     """Validate the run list and facet query parameters into one filter set."""
-    with run_filter_errors():
-        return validate_run_discovery_filters(
-            status=status,
-            started_after=started_after,
-            started_before=started_before,
-            experiment_id=experiment_id,
-            unassigned=unassigned,
-            flagged=flagged,
-            ids=ids,
-            search=search,
-            program=program,
-            site=site,
-            organism=organism,
-            product=product,
-            model_key=model_key,
-            operation_mode=operation_mode,
-            anomaly_profile=anomaly_profile,
-            campaign=campaign,
-            seed=seed,
-            scale_l_min=scale_l_min,
-            scale_l_max=scale_l_max,
-            tag=tag,
-        )
+    return validate_run_discovery_filters(
+        status=status,
+        started_after=started_after,
+        started_before=started_before,
+        experiment_id=experiment_id,
+        unassigned=unassigned,
+        flagged=flagged,
+        ids=ids,
+        search=search,
+        program=program,
+        site=site,
+        organism=organism,
+        product=product,
+        model_key=model_key,
+        operation_mode=operation_mode,
+        anomaly_profile=anomaly_profile,
+        campaign=campaign,
+        seed=seed,
+        scale_l_min=scale_l_min,
+        scale_l_max=scale_l_max,
+        tag=tag,
+    )

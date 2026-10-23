@@ -12,6 +12,7 @@ from sqlalchemy import Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
+from app.kernel.refusals import RefusalKind
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AnalysisResult,
@@ -86,7 +87,7 @@ def _decimal(value):
 def _budget(payload) -> int:
     size = len(payload.model_dump_json().encode())
     if size > PREPARED_BYTES:
-        raise ExperimentRefused("prepared_payload_too_large", 413)
+        raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
     return size
 
 
@@ -100,7 +101,7 @@ def _bounded_rows(db, statement):
         ).select_from(projected)
     )
     if size > PREPARED_BYTES:
-        raise ExperimentRefused("prepared_payload_too_large", 413)
+        raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
     return db.execute(statement)
 
 
@@ -132,7 +133,7 @@ def _responses(db, workspace_id, experiment_id, selected):
     if selected is not None:
         by_id = {row.id: row for row in definitions}
         if set(selected) != set(by_id):
-            raise ExperimentRefused("not_found", 404)
+            raise ExperimentRefused("not_found", RefusalKind.NOT_FOUND)
         definitions = [by_id[identity] for identity in selected]
     versions = db.scalars(
         latest_spec_versions([row.id for row in definitions]).where(
@@ -237,7 +238,7 @@ def _conditions(db, workspace_id, experiment_id, unit_ids):
         )
         size += _budget(payload)
         if size > PREPARED_BYTES:
-            raise ExperimentRefused("prepared_payload_too_large", 413)
+            raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
         grouped.setdefault(row["unit_id"], []).append(payload)
     return grouped
 
@@ -555,7 +556,7 @@ def _factor_columns(rows, selection):
     if identities is None:
         identities = sorted(versions, key=lambda identity: (versions[identity].factor_id, identity))
     if not set(identities) <= versions.keys():
-        raise ExperimentRefused("not_found", 404)
+        raise ExperimentRefused("not_found", RefusalKind.NOT_FOUND)
     return [versions[identity] for identity in identities]
 
 
@@ -620,7 +621,7 @@ def project_matrix(study: PreparedStudy) -> PreparedStudy:
                    or selection.condition_kind is not None
                    or selection.factor_version_ids is not None)
     if study.over_capacity and transformed:
-        raise ExperimentRefused("prepared_cohort_over_capacity", 409)
+        raise ExperimentRefused("prepared_cohort_over_capacity", RefusalKind.CONFLICT)
     columns = _factor_columns(study.rows, selection)
     _validate_columns(selection, columns, study.responses)
     if selection.condition_kind is not None:
@@ -751,7 +752,7 @@ def prepare_study(
                           or selection.sort is not None or selection.value_filter is not None
                           or selection.group_by is not None or selection.condition_kind is not None
                           or selection.factor_version_ids is not None):
-        raise ExperimentRefused("prepared_cohort_over_capacity", 409)
+        raise ExperimentRefused("prepared_cohort_over_capacity", RefusalKind.CONFLICT)
     if over_capacity:
         query = query.order_by(Run.id).offset(selection.offset).limit(selection.limit)
     else:
@@ -837,7 +838,7 @@ def prepare_study(
         )
         size += _budget(prepared)
         if size > PREPARED_BYTES:
-            raise ExperimentRefused("prepared_payload_too_large", 413)
+            raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
         rows.append(prepared)
     result = PreparedStudy(
         experiment_id=experiment.id,

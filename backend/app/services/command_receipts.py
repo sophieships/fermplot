@@ -20,6 +20,7 @@ from app.core.authorization import (
 )
 from app.core.capabilities import require_capability_enabled
 from app.core.env import env_int
+from app.kernel.refusals import Refusal, RefusalKind
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
@@ -33,27 +34,44 @@ _TIMEOUT_SQLSTATES = frozenset({"55P03", "57014"})
 _DEADLOCK_SQLSTATE = "40P01"
 
 
-class CommandError(Exception):
+class CommandError(Refusal):
     """Base class for command outcomes that map to one stable HTTP response."""
 
 
 class CommandBusyError(CommandError):
     """The command hit its lock or statement timeout, or lost a deadlock, and was rolled back."""
 
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(
+            RefusalKind.BUSY, "command_busy", text=message, headers={"Retry-After": "1"}
+        )
+
 
 class IdempotencyKeyMismatchError(CommandError):
     """The scoped key was already committed for a different request."""
 
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(RefusalKind.CONFLICT, "idempotency_key_mismatch", text=message)
+
 
 class PreconditionRequiredError(CommandError):
     """A versioned edit arrived without ``If-Match``."""
+
+    def __init__(self) -> None:
+        super().__init__(RefusalKind.PRECONDITION_REQUIRED, "precondition_required")
 
 
 class PreconditionFailedError(CommandError):
     """``If-Match`` did not name the current record revision."""
 
     def __init__(self, *, current_record_revision: int, etag: str) -> None:
-        super().__init__("stale precondition")
+        super().__init__(
+            RefusalKind.PRECONDITION_FAILED,
+            "precondition_failed",
+            text="stale precondition",
+            current_record_revision=str(current_record_revision),
+            etag=etag,
+        )
         self.current_record_revision = current_record_revision
         self.etag = etag
 
