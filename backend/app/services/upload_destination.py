@@ -14,6 +14,7 @@ from app.core.authorization import (
 )
 from app.core.capabilities import require_capability_enabled
 from app.core.commands import versioned_etag
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     DataSource,
     UploadedFile,
@@ -118,7 +119,7 @@ def lock_destination(
         )
         if run is None:
             raise workspace_not_found()
-        if run.experiment_id is not None or run.status == "archived":
+        if run.experiment_id is not None or run.status == ARCHIVED_RUN_STATUS:
             raise HTTPException(409, detail={"code": "run_home_conflict"})
     unit = (
         db.query(ExperimentDesignUnit)
@@ -142,7 +143,7 @@ def lock_destination(
         .filter(
             Run.workspace_id == workspace_id,
             Run.experiment_id == experiment.id,
-            Run.status != "archived",
+            Run.status != ARCHIVED_RUN_STATUS,
         )
         .scalar()
     )

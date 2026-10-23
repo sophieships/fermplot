@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import Experiment, ExperimentDesignUnit, ExperimentReferenceRun, Run
 from app.services.screening_csv import ScreeningProblem
 
@@ -30,7 +31,7 @@ def culture_capacity_problems(
         select(func.count(Run.id)).where(
             Run.workspace_id == workspace_id,
             Run.experiment_id == experiment.id,
-            Run.status != "archived",
+            Run.status != ARCHIVED_RUN_STATUS,
         )
     ).scalar_one()
     problems = []
@@ -59,7 +60,7 @@ def eligible_run_ids(db: Session, workspace_id: UUID, experiment_id: UUID) -> se
         select(Run.id).where(
             Run.workspace_id == workspace_id,
             Run.experiment_id == experiment_id,
-            Run.status != "archived",
+            Run.status != ARCHIVED_RUN_STATUS,
         )
     ).scalars()
     references = db.execute(

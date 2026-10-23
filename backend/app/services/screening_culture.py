@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 
 from app.core.commands import versioned_etag
+from app.core.run_status import RunStatus
 from app.models.domain import (
     AcquisitionSourceSegment,
     DataSource,
@@ -145,7 +146,7 @@ def publish_culture(
             id=uuid4(),
             workspace_id=batch.workspace_id,
             name=row.run_name or culture_placement(row.plate_key, row.well),
-            status="completed",
+            status=RunStatus.COMPLETED,
             execution_kind=RunExecutionKind.CULTURE_WELL.value,
             timezone=inputs.mapping.timezone,
             origin_ts_utc=row.source_time.origin_ts_utc,

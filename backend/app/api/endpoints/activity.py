@@ -9,11 +9,11 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import require_workspace_viewer, scope_workspace_query
 from app.core.rate_limit import DATA_LIMIT, limiter
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db
 from app.models.domain import AnalysisRun, Run
 from app.schemas.activity import ActivityEvent, ActivityResponse
 from app.schemas.auth import Principal
-from app.schemas.runs import ARCHIVED_RUN_STATUS
 
 router = APIRouter()
 

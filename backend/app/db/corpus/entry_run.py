@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+from app.core.run_status import RunStatus
 from app.models.domain import Run, Workspace
 
 
@@ -42,7 +43,7 @@ def entry_run(entry: dict[str, Any], timezone_name: str, workspace: Workspace) -
         workspace_id=workspace.id,
         name=entry["run_name"],
         description=f"Synthetic {entry['organism']} process for {entry['product']}",
-        status="completed",
+        status=RunStatus.COMPLETED,
         timezone=timezone_name,
         run_metadata=_run_metadata(entry),
     )
