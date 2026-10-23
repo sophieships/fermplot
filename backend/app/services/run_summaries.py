@@ -4,13 +4,13 @@ from collections.abc import Iterable
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Float, and_, case, cast, func, literal, null, select
+from sqlalchemy import and_, case, func, null, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.measurement_identity import metric_filter
-from app.core.quality import DEFAULT_QUALITY_FILTER
+from app.core.quality import DEFAULT_QUALITY_FILTER, missing_reading_sql
 from app.models.domain import DataSource, Measurement, MeasurementType, MetricMapping
 from app.schemas.auth import Principal
 from app.schemas.run_summaries import (
@@ -153,8 +153,7 @@ def summary_metric_aggregates(
 
     def usable(columns):
         return and_(
-            columns.value_numeric.isnot(None),
-            columns.value_numeric != cast(literal("NaN"), Float),
+            ~missing_reading_sql(columns.value_numeric),
             columns.quality.in_(DEFAULT_QUALITY_FILTER),
         )
 

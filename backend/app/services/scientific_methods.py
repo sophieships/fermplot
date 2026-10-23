@@ -16,7 +16,7 @@ from fractions import Fraction
 from typing import Literal, Protocol
 from uuid import UUID
 
-from app.core.quality import QUALITY_VALUES, MeasurementQuality
+from app.core.quality import QUALITY_VALUES, MeasurementQuality, classify_reading
 from app.schemas.scientific_specs import (
     EmptyParameters,
     EventSelection,
@@ -733,7 +733,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         value, time = observation.value, observation.time_hours
         if observation.quality not in allowed_quality:
             counts["quality_excluded"] += 1
-        elif value is None or math.isnan(value):
+        elif classify_reading(value) == "missing":
             counts["missing_value"] += 1
         elif time is None and time_required:
             counts["untimed"] += 1
