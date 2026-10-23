@@ -239,6 +239,22 @@ describe('Upload into a planned unit', () => {
     expect(screen.getByText(/Has execution/)).toBeInTheDocument();
   });
 
+  it('wraps a long unit note inside its fact', async () => {
+    const note = 'Feed-line-swapped-after-the-second-sampling-window-'.repeat(4);
+    serveStudy(experiment(), [unit(unitId, { note }), unit(boundUnitId, { current_run_id: runId })]);
+    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+
+    await chooseUnitDestination();
+
+    const review = screen.getByTestId('upload-destination-review');
+    const label = within(review).getByText('Unit note');
+    expect(label).toHaveRole('term');
+    const value = label.nextElementSibling;
+    expect(value).toHaveRole('definition');
+    expect(value).toHaveTextContent(note);
+    expect(value).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
   it('sends the closed destination with its key and exact If-Match, then reports queued', async () => {
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();

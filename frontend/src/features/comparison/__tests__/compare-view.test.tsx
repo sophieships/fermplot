@@ -389,6 +389,18 @@ describe('CompareView', () => {
     }
   });
 
+  it('lists the plotted metrics and the window as terms with tabular values', async () => {
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+
+    const terms = screen.getAllByRole('term').map((term) => term.textContent);
+    expect(terms).toEqual(['Metrics', 'Window']);
+    const window = screen.getByTestId('compare-window');
+    expect(window).toHaveRole('definition');
+    expect(window).toHaveTextContent('0–24 h');
+    expect(window).toHaveClass('tabular-nums');
+  });
+
   it('requests and displays the selected alignment, omitting the default from the URL', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.compare).mockImplementation(
