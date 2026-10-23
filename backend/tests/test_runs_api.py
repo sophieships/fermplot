@@ -1283,6 +1283,30 @@ class TestRunEndpointsWithMocks:
         )
         mock_db.query.assert_not_called()
 
+    @pytest.mark.parametrize(
+        ("catalog", "status"),
+        [("b" * 64, 409), ("B" * 64, 422), ("b" * 63, 422)],
+        ids=["lowercase-64", "uppercase", "63-chars"],
+    )
+    def test_get_run_data_checks_the_catalog_digest_form(
+        self, catalog, status, api_client, principal_factory
+    ):
+        mock_db = MagicMock()
+        run_query = MagicMock()
+        run_query.filter.return_value.filter.return_value.first.return_value = self._create_mock_run()
+        mock_db.query.return_value = run_query
+        client = self._client_with_db(api_client, principal_factory, mock_db)
+        response = client.get(
+            f"/api/runs/{RUN_A_ID}/data",
+            params={"series_representation": "acquisition-v1", "catalog": catalog},
+        )
+
+        assert response.status_code == status, response.text
+        if status == 409:
+            assert response.json()["detail"]["current_catalog_fingerprint"] == "a" * 64
+        else:
+            assert [error["loc"][-1] for error in response.json()["detail"]] == ["catalog"]
+
     @pytest.mark.parametrize("max_points", [9, 10001], ids=["below", "above"])
     def test_get_run_data_rejects_max_points_outside_the_boundary(
         self, max_points, api_client, principal_factory

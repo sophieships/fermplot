@@ -95,6 +95,20 @@ def test_manifest_recomputes_each_entry_fingerprint(tmp_path):
         _read_manifest(manifest_path)
 
 
+@pytest.mark.parametrize(
+    "field", ["corpus_fingerprint", "entry_fingerprint", "csv_sha256", "truth_sha256"]
+)
+@pytest.mark.parametrize("digest", ["A" * 64, "a" * 63], ids=["uppercase", "63-chars"])
+def test_manifest_refuses_a_malformed_sha256(tmp_path, field, digest):
+    manifest_path = _one_entry_manifest(tmp_path / "corpus")
+    entry = json.loads(manifest_path.read_text())
+    entry[field] = digest
+    manifest_path.write_text(json.dumps(entry) + "\n")
+
+    with pytest.raises(ValueError, match=field):
+        _read_manifest(manifest_path)
+
+
 @pytest.mark.integration
 def test_dry_run_is_read_only(requires_postgres, tmp_path):
     session_factory, engine = _session_factory()

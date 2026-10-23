@@ -303,3 +303,44 @@ def test_confirmation_audit_names_the_admin_and_request(client, unitless):
     assert audit.actor == principal.display_name
     assert audit.request_id == confirmed.headers["X-Request-ID"]
     assert {review["actor"] for review in _reviews(run_id)} == {principal.display_name}
+
+
+def test_preview_digest_is_64_lowercase_hex(client, unitless):
+    run_id, ids, _ = unitless
+    digest = client.get(f"/api/runs/{run_id}/dimensionless-review/{ids['ph']}").json()[
+        "manifest_digest"
+    ]
+    assert len(digest) == 64
+    assert set(digest) <= set("0123456789abcdef")
+
+
+@pytest.mark.parametrize("digest", ["A" * 64, "a" * 63], ids=["uppercase", "63-chars"])
+def test_confirmation_refuses_a_malformed_digest(client, unitless, digest):
+    run_id, ids, _ = unitless
+    url = f"/api/runs/{run_id}/dimensionless-review/{ids['ph']}"
+    response = client.post(url, json={"manifest_digest": digest, "dimensionless": True})
+    assert response.status_code == 422, response.text
+    assert [error["loc"][-1] for error in response.json()["detail"]] == ["manifest_digest"]
+    assert _reviews(run_id) == []
+
+
+@pytest.mark.parametrize("stored", ["A" * 64, "a" * 63], ids=["uppercase", "63-chars"])
+def test_stored_review_with_a_malformed_digest_is_not_eligible(client, unitless, stored):
+    run_id, ids, _ = unitless
+    data_url = f"/api/runs/{run_id}/data?series_representation=acquisition-v1"
+    url = f"/api/runs/{run_id}/dimensionless-review/{ids['ph']}"
+    preview = client.get(url).json()
+    confirmed = client.post(
+        url, json={"manifest_digest": preview["manifest_digest"], "dimensionless": True}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert {row["variable_name"] for row in client.get(data_url).json()["variables"]} == {"ph"}
+    with SessionLocal() as db:
+        for row in db.scalars(select(Measurement).where(Measurement.run_id == run_id)):
+            if REVIEW_KEY in (row.measurement_metadata or {}):
+                review = {**row.measurement_metadata[REVIEW_KEY], "manifest_digest": stored}
+                row.measurement_metadata = {**row.measurement_metadata, REVIEW_KEY: review}
+        db.commit()
+    data = client.get(data_url).json()
+    assert data["variables"] == []
+    assert {row["variable_name"] for row in data["eligibility_exclusions"]} == {"od_600", "ph"}
