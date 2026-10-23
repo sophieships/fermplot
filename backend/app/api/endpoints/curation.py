@@ -18,7 +18,7 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.digests import ASCII_SPACED, canonical_digest, sha256_hex
+from app.core.digests import ASCII_SPACED, canonical_digest, sha256_hex, signed_lock_key
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -128,7 +128,7 @@ def _execute_remap_request(
             [operation, payload.model_dump(mode="json")], ASCII_SPACED
         )
         db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {
-            "key": int.from_bytes(bytes.fromhex(digest[:16]), "big", signed=True),
+            "key": signed_lock_key(identity.encode()),
         })
         record = db.query(AuditLog).filter(AuditLog.idempotency_key == key).first()
         if record is not None:

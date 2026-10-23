@@ -163,6 +163,11 @@ def short_fingerprint(data: bytes) -> str:
     return sha256_hex(data)[:16]
 
 
+def signed_lock_key(data: bytes) -> int:
+    """Return the PostgreSQL advisory lock key: the first 8 SHA-256 bytes as a signed bigint."""
+    return int.from_bytes(bytes.fromhex(sha256_hex(data)[:16]), "big", signed=True)
+
+
 class Sha256Stream:
     """A SHA-256 fed in chunks, for content too large to hold in memory."""
 

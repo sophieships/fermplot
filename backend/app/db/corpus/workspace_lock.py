@@ -10,13 +10,12 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
+from app.core.digests import signed_lock_key
 
 
 def workspace_lock_key(workspace_id: UUID) -> int:
     """Return the stable signed bigint lock key for one workspace."""
-    digest = sha256_hex(f"synthetic-corpus:{workspace_id}".encode())
-    return int.from_bytes(bytes.fromhex(digest[:16]), "big", signed=True)
+    return signed_lock_key(f"synthetic-corpus:{workspace_id}".encode())
 
 
 @contextmanager

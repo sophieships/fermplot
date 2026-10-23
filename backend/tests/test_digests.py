@@ -24,6 +24,7 @@ from app.core.digests import (
     canonical_sequence_digest,
     sha256_hex,
     short_fingerprint,
+    signed_lock_key,
 )
 
 pytestmark = pytest.mark.core
@@ -138,6 +139,7 @@ def test_a_canonical_object_is_the_normalized_document():
 def test_sha256_primitives_agree():
     assert sha256_hex(b"") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     assert short_fingerprint(b"") == "e3b0c44298fc1c14"
+    assert signed_lock_key(b"") == 0xE3B0C44298FC1C14 - 2**64
     stream = Sha256Stream()
     for chunk in (b"fer", b"m", b"plot"):
         stream.update(chunk)
