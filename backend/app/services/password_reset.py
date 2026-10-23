@@ -10,13 +10,13 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.digests import short_fingerprint
 from app.core.tokens import (
     InvalidToken,
     TokenClaims,
     TokenType,
     decode_token,
     issue_password_reset_token,
-    password_fingerprint,
     password_reset_ttl,
 )
 from app.models.domain import User
@@ -40,7 +40,7 @@ def issue_password_reset(user: User) -> IssuedReset:
     ttl = password_reset_ttl()
     token = issue_password_reset_token(
         user.id,
-        password_fingerprint=password_fingerprint(user.password_hash),
+        password_fingerprint=short_fingerprint((user.password_hash or "").encode()),
         ttl=ttl,
     )
     return IssuedReset(token=token, expires_at=datetime.now(UTC) + ttl)
@@ -56,7 +56,7 @@ def _decode_password_reset(token: str) -> TokenClaims:
 def _validate_password_reset(user: User | None, claims: TokenClaims) -> User:
     if user is None or not user.is_active:
         raise InvalidPasswordResetError("Reset names no active account")
-    if claims.password_fingerprint != password_fingerprint(user.password_hash):
+    if claims.password_fingerprint != short_fingerprint((user.password_hash or "").encode()):
         raise InvalidPasswordResetError("Reset was already used or superseded")
     return user
 

@@ -11,9 +11,9 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.models.domain import Experiment, Run, ScreeningImportAttempt, ScreeningImportBatch
 from app.services import screening_culture
-from app.services.screening_csv import canonical_digest
 from app.workers import screening as screening_worker
 from app.workers.ingestion import WORKER_FATAL_EXIT_CODE
 
@@ -148,7 +148,7 @@ def test_mid_plate_worker_loss_rolls_back_and_retries_once(screening, guarded_da
         with Session(engine) as observer:
             batch = observer.get(ScreeningImportBatch, batch_id)
             manifest = batch.result_manifest
-            assert batch.result_digest == outcome.result_digest == canonical_digest(manifest)
+            assert batch.result_digest == outcome.result_digest == canonical_digest(manifest, ASCII_COMPACT)
             attempts = observer.scalars(select(ScreeningImportAttempt).where(
                 ScreeningImportAttempt.batch_id == batch_id
             ).order_by(ScreeningImportAttempt.attempt_number)).all()

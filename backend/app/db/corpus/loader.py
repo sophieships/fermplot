@@ -19,13 +19,13 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.csv_processor import CSVProcessor
 from app.db.bulk import insert_models_in_batches
 from app.db.corpus.entry_run import build_corpus_run
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
-    sha256_json as _sha256_json,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.workspace_lock import workspace_corpus_lock
@@ -196,7 +196,7 @@ def _validate_manifest_identity(entries: list[dict[str, Any]]) -> None:
                 f"calculated {calculated_entry_fingerprint}"
             )
     canonical_payload = [_manifest_fingerprint_payload(entry) for entry in validated_entries]
-    actual_fingerprint = _sha256_json(canonical_payload)
+    actual_fingerprint = canonical_digest(canonical_payload, ASCII_COMPACT)
     declared_fingerprint = next(iter(fingerprints))
     if actual_fingerprint != declared_fingerprint:
         raise ValueError(

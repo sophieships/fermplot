@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.delegated_credentials import fingerprint_of
+from app.core.digests import short_fingerprint
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPER_USER_ID,
@@ -1056,7 +1056,7 @@ def test_a_delegated_agent_publishes_an_attributed_definition(series_study, api_
                 user_id=DEVELOPER_USER_ID,
                 name="bench agent",
                 secret_hash="d" * 64,
-                fingerprint=fingerprint_of("d" * 64),
+                fingerprint=short_fingerprint(b"d" * 64),
                 role_ceiling="scientist",
                 resource_mode="workspace",
                 expires_at=expiry,
@@ -1072,7 +1072,7 @@ def test_a_delegated_agent_publishes_an_attributed_definition(series_study, api_
         credential_expires_at=expiry,
         delegated=DelegatedGrant(
             credential_id=credential_id,
-            fingerprint=fingerprint_of("d" * 64),
+            fingerprint=short_fingerprint(b"d" * 64),
             workspace_id=DEVELOPMENT_SANDBOX_ID,
             role_ceiling="scientist",
             resource_mode="workspace",

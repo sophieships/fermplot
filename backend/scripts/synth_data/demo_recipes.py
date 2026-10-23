@@ -7,13 +7,10 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.csv_processor import CSVProcessor
 from scripts.synth_data.models import Event, Phase, SyntheticRunManifest
-from scripts.synth_data.simulator import (
-    _entry_fingerprint,
-    _manifest_fingerprint_payload,
-    _sha256_json,
-)
+from scripts.synth_data.simulator import _entry_fingerprint, _manifest_fingerprint_payload
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 SAMPLE_DATA_DIR = BACKEND_DIR / "sample-data"
@@ -164,11 +161,12 @@ def build_sandbox_manifest(
             manifest.model_copy(update={"entry_fingerprint": _entry_fingerprint(manifest)})
         )
 
-    corpus_fingerprint = _sha256_json(
+    corpus_fingerprint = canonical_digest(
         [
             _manifest_fingerprint_payload(manifest)
             for manifest in sorted(manifests, key=lambda item: item.corpus_run_key)
-        ]
+        ],
+        ASCII_COMPACT,
     )
     finalized = [
         manifest.model_copy(update={"corpus_fingerprint": corpus_fingerprint})

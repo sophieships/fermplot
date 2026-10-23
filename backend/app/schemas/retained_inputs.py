@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, JsonValue, field_validator, model_validator
+from pydantic import Field, JsonValue, field_validator, model_validator
 
 from app.schemas.catalogue_readiness import PilotMetricApproval, RateApproval, RateUnitPin
 from app.schemas.common import ClosedStrict, Digest, Revision
@@ -382,11 +381,3 @@ class ScalarSourceEvidence(_RetainedModel):
     role: Literal["original_upload", "synthetic_truth"]
     sha256: Digest
     byte_length: int = Field(ge=0)
-
-
-def canonical_retained_bytes(value: BaseModel | dict) -> bytes:
-    """Encode complete retained records deterministically without non-JSON numbers."""
-    content = value.model_dump(mode="json") if isinstance(value, BaseModel) else value
-    return json.dumps(content, sort_keys=True, separators=(",", ":"), allow_nan=False).encode(
-        "utf-8"
-    )

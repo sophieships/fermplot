@@ -7,11 +7,11 @@ import hashlib
 import json
 from pathlib import Path
 
+from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.csv_processor import CSVProcessor
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
-    sha256_json as _sha256_json,
 )
 from scripts.synth_data.csv_writer import write_csv
 from scripts.synth_data.models import (
@@ -236,7 +236,7 @@ def _finalize_manifests(artifacts: list[Artifact]) -> str:
         _manifest_fingerprint_payload(manifest)
         for manifest in sorted(manifests, key=lambda item: item.corpus_run_key)
     ]
-    corpus_fingerprint = _sha256_json(payload)
+    corpus_fingerprint = canonical_digest(payload, ASCII_COMPACT)
     for artifact in artifacts:
         assert artifact.manifest is not None
         artifact.manifest = artifact.manifest.model_copy(

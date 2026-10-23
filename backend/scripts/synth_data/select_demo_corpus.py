@@ -7,7 +7,8 @@ import shutil
 from collections import defaultdict
 from pathlib import Path
 
-from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload, sha256_json
+from app.core.digests import ASCII_COMPACT, canonical_digest
+from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
 from app.db.corpus.loader import read_manifest
 from app.db.corpus.manifest import SyntheticRunManifest
 
@@ -62,7 +63,9 @@ def write_subset(source: Path, destination: Path) -> list[dict]:
         model = SyntheticRunManifest.model_validate(entry)
         model.entry_fingerprint = entry_fingerprint(model)
         models.append(model)
-    fingerprint = sha256_json([manifest_fingerprint_payload(model) for model in models])
+    fingerprint = canonical_digest(
+        [manifest_fingerprint_payload(model) for model in models], ASCII_COMPACT
+    )
     for model in models:
         model.corpus_fingerprint = fingerprint
     path = destination / "manifest.jsonl"

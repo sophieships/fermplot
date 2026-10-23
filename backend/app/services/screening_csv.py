@@ -7,7 +7,6 @@ blocks the commit.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
@@ -17,6 +16,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.screening_limits import (
     MAX_FILE_BYTES,
     MAX_MAPPED_METRIC_COLUMNS,
@@ -134,7 +134,7 @@ class ScreeningMapping:
     @property
     def digest(self) -> str:
         """Return the SHA-256 that the batch identity and the commit request both name."""
-        return canonical_digest(self.canonical)
+        return canonical_digest(self.canonical, ASCII_COMPACT)
 
 
 @dataclass(frozen=True)
@@ -282,14 +282,7 @@ class ScreeningManifest:
     @property
     def digest(self) -> str:
         """Return the SHA-256 the commit request must repeat."""
-        return canonical_digest(self.canonical)
-
-
-def canonical_digest(payload: object) -> str:
-    """Return the SHA-256 of one canonical JSON document."""
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+        return canonical_digest(self.canonical, ASCII_COMPACT)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -651,7 +644,7 @@ def parse_screening_csv(
     and a manifest with any problem can only be previewed.
     """
     problems = _Collector()
-    file_sha256 = hashlib.sha256(payload).hexdigest()
+    file_sha256 = sha256_hex(payload)
     mapped_columns = tuple(column.column for column in mapping.columns)
 
     def finish(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -12,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
+from app.core.digests import sha256_hex
 from app.core.env import env_int
 from app.kernel.wire import DELEGATED_SECRET_PATTERN, DELEGATED_SECRET_PREFIX, NO_STORE
 from app.db.database import SessionLocal
@@ -26,7 +26,6 @@ from app.models.domain import (
 from app.schemas.auth import DelegatedGrant, Principal
 
 SECRET_BYTES = 32
-FINGERPRINT_LENGTH = 16
 DEFAULT_TTL_DAYS = 30
 MAXIMUM_TTL_DAYS = 90
 MAXIMUM_ACTIVE_PER_USER_WORKSPACE = 20
@@ -54,16 +53,6 @@ def issue_secret() -> str:
 def looks_delegated(value: str | None) -> bool:
     """Return whether a presented credential selects delegated authentication."""
     return value is not None and value.startswith(DELEGATED_SECRET_PREFIX)
-
-
-def secret_digest(secret: str) -> str:
-    """Return the stored SHA-256 hex digest of a delegated secret."""
-    return hashlib.sha256(secret.encode()).hexdigest()
-
-
-def fingerprint_of(digest: str) -> str:
-    """Return the public, non-invertible identifier derived from a stored digest."""
-    return hashlib.sha256(digest.encode()).hexdigest()[:FINGERPRINT_LENGTH]
 
 
 def last_use_interval() -> timedelta:
@@ -145,7 +134,7 @@ def load_live_credential(db: Session, secret: str) -> DelegatedCredential:
         raise InvalidDelegatedCredential("malformed secret")
     credential = (
         db.query(DelegatedCredential)
-        .filter(DelegatedCredential.secret_hash == secret_digest(secret))
+        .filter(DelegatedCredential.secret_hash == sha256_hex(secret.encode()))
         .populate_existing()
         .with_for_update(read=True)
         .first()

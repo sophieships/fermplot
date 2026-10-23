@@ -7,16 +7,11 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from app.core.digests import short_fingerprint
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
 from app.core.passwords import verify_password
-from app.core.tokens import (
-    TokenType,
-    decode_token,
-    issue_access_token,
-    issue_invite_token,
-    password_fingerprint,
-)
+from app.core.tokens import TokenType, decode_token, issue_access_token, issue_invite_token
 from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
 from app.models.domain import (
     AccessRequest,
@@ -625,7 +620,7 @@ def test_get_invite_refuses_a_bad_token(api_client):
     client = api_client(db=db)
     expired = issue_invite_token(
         user.id,
-        password_fingerprint=password_fingerprint(None),
+        password_fingerprint=short_fingerprint(b""),
         ttl=timedelta(seconds=-1),
     )
 
@@ -731,7 +726,7 @@ def test_accept_invite_refuses_a_used_token(api_client):
     user = make_user(password_hash="$argon2id$already-set")
     db = FakeIdentityDB(users=[user])
     client = api_client(db=db)
-    stale = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
+    stale = issue_invite_token(user.id, password_fingerprint=short_fingerprint(b""))
 
     response = client.post(
         "/api/auth/accept-invite",
