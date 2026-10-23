@@ -76,6 +76,7 @@ def test_context_deadline_is_the_budget_deadline(planning, monkeypatch):
     assert late == (409, {"code": "command_busy"}, {"Retry-After": "1"})
     assert _counts(engine) == (0, 0, 0, 0)
 
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "5000")
     remaining = []
     with Session(engine) as db:
 
