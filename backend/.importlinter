@@ -97,15 +97,13 @@ ignore_imports =
     app.schemas.samples -> app.services.run_data_revisions
 
 [importlinter:contract:db-database-http]
-name = db.database never imports fastapi or core.http
+name = db.database never imports fastapi
 type = forbidden
 source_modules = app.db.database
 forbidden_modules =
     fastapi
-    app.core.http
 ignore_imports =
     app.db.database -> fastapi
-    app.db.database -> app.core.http
 
 [importlinter:contract:workers-fastapi]
 name = workers never imports fastapi

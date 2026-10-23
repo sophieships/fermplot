@@ -16,7 +16,7 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db

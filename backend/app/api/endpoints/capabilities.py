@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from app.core.authorization import get_authorization_context
 from app.core.capabilities import session_capabilities
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.schemas.auth import Principal
 from app.schemas.capabilities import SessionCapabilities

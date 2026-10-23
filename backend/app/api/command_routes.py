@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.capabilities import PLANNING_LIMITS
 from app.core.commands import apply_receipt_headers, versioned_etag
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.db.database import ScientificReadUnavailable
 from app.models.domain import CommandReceipt
 from app.schemas.auth import Principal

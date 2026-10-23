@@ -33,7 +33,7 @@ from app.core.authorization import (
 )
 from app.core.capabilities import require_capability_enabled
 from app.core.commands import apply_receipt_headers, require_idempotency_key, versioned_etag
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (

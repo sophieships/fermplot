@@ -54,6 +54,7 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import SessionLocal, get_db
+from app.kernel.wire import IDEMPOTENCY_KEY_HEADER
 from app.models.domain import (
     AuditAction,
     DataSource,
@@ -977,7 +978,7 @@ def upload_file(
     file_kind: UploadFileKind = Form("timeseries"),
     ambr_options: str | None = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
-    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(None, alias=IDEMPOTENCY_KEY_HEADER),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),

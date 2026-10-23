@@ -29,7 +29,7 @@ from app.core.delegated_credentials import (
     record_last_use,
     resolve_delegated_grant,
 )
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE, WORKSPACE_ID_HEADER
 from app.db.database import SessionLocal, engine
 from app.models.domain import Role, Workspace, WorkspaceMembership
 from app.schemas.auth import DelegatedGrant, Principal
@@ -340,7 +340,7 @@ def _assert_live_workspace(db: Session, request: Request, principal: Principal) 
             one the ceiling can be compared against.
     """
     grant = principal.delegated
-    selected = _parse_workspace_id(request.headers.get("X-Workspace-ID"))
+    selected = _parse_workspace_id(request.headers.get(WORKSPACE_ID_HEADER))
     if selected is not None and selected != grant.workspace_id:
         raise _refuse(status.HTTP_404_NOT_FOUND, WORKSPACE_NOT_FOUND_DETAIL)
     role = (
