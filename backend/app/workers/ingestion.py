@@ -25,6 +25,7 @@ from app.core.attempt_policies import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_POLICY,
     FAILURE_POLICIES,
+    FAMILY_POLICIES,
     LEASE_EXPIRED_CODE,
     RetryPolicy,
 )
@@ -78,7 +79,6 @@ _UNIT_NOTICE_SENTENCES = {
 # job warnings, so a third one must fail at import rather than at the reader.
 assert set(_UNIT_NOTICE_SENTENCES) == set(UNIT_NOTICE_REASONS.values())
 
-DEFAULT_LEASE_SECONDS = 60
 INGESTION_NOTIFY_CHANNEL = "fermplot_ingestion_jobs"
 LISTENER_APPLICATION_NAME = "fermplot-ingestion-listener"
 LISTENER_MAX_BACKOFF_SECONDS = 60.0
@@ -580,7 +580,7 @@ class IngestionWorker:
         *,
         pipeline_cls: type[IngestionPipeline] = IngestionPipeline,
         worker_id: str | None = None,
-        lease_seconds: int = DEFAULT_LEASE_SECONDS,
+        lease_seconds: int = FAMILY_POLICIES["ingestion"].lease_seconds,
         heartbeat_session_factory: Callable[[], Session] | None = None,
         now: Callable[[], datetime] | None = None,
     ):

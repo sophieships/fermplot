@@ -9,9 +9,10 @@ import threading
 
 from sqlalchemy.orm import sessionmaker
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.env import env_float, env_int
 from app.workers.engine import create_worker_engine
-from app.workers.ingestion import DEFAULT_LEASE_SECONDS, IngestionWorker
+from app.workers.ingestion import IngestionWorker
 from app.workers.screening import ScreeningImportWorker
 from app.workers.session_purge import DEFAULT_SESSION_PURGE_SECONDS
 from app.workers.session_purge import run_until_stopped as purge_sessions_until_stopped
@@ -38,7 +39,8 @@ def main() -> int:
         "INGESTION_WORKER_POLL_SECONDS", default=5.0, minimum=0, blank="parse",
     )
     lease_seconds = env_int(
-        "INGESTION_WORKER_LEASE_SECONDS", default=DEFAULT_LEASE_SECONDS, minimum=0, blank="parse",
+        "INGESTION_WORKER_LEASE_SECONDS", default=FAMILY_POLICIES["ingestion"].lease_seconds,
+        minimum=0, blank="parse",
     )
     purge_seconds = env_float(
         "SESSION_PURGE_INTERVAL_SECONDS", default=DEFAULT_SESSION_PURGE_SECONDS,

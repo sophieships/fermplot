@@ -19,6 +19,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES, decide
 from app.core.clock import utc_now
 from app.core.authorization import (
     assert_command_credential_current,
@@ -49,10 +50,7 @@ from app.workers.attempt_updates import bound_control_session, lock_unreleased_a
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused
 
-MAX_ATTEMPTS = 3
-DEFAULT_LEASE_SECONDS = 30
-DEFAULT_HEARTBEAT_SECONDS = 5.0
-WALL_DEADLINE_SECONDS = 120
+_POLICY = FAMILY_POLICIES["export"]
 ATTACHMENT_BUDGET_MS = 30_000
 RENDERED = "rendered"
 TRANSIENT_FAILURES = frozenset(
@@ -155,7 +153,7 @@ def expire_lost_attempts(db: Session) -> int:
             .with_for_update()
         ).scalar_one()
         if request.finished_at is None:
-            if request.attempt_count < MAX_ATTEMPTS:
+            if decide(_POLICY, request.attempt_count) is not None:
                 request.state = "queued"
             else:
                 request.state = "failed"
@@ -175,8 +173,8 @@ def claim_next_request(
     supervisor_start_ticks: int,
     renderer_profile: str,
     renderer_build: str,
-    lease_seconds: int = DEFAULT_LEASE_SECONDS,
-    wall_deadline_seconds: float = WALL_DEADLINE_SECONDS,
+    lease_seconds: int = _POLICY.lease_seconds,
+    wall_deadline_seconds: float = _POLICY.wall_deadline_seconds,
 ) -> ExportClaim | None:
     """Claim the oldest queued request of this worker's profile, and commit the claim.
 
@@ -189,7 +187,7 @@ def claim_next_request(
         .where(
             ReportExportRequest.state == "queued",
             ReportExportRequest.renderer_profile == renderer_profile,
-            ReportExportRequest.attempt_count < MAX_ATTEMPTS,
+            ReportExportRequest.attempt_count < _POLICY.max_attempts,
         )
         .order_by(ReportExportRequest.created_at, ReportExportRequest.id)
         .limit(1)
@@ -273,7 +271,7 @@ def record_child_identity(
 
 
 def heartbeat_attempt(
-    db: Session, claim: ExportClaim, *, lease_seconds: int = DEFAULT_LEASE_SECONDS
+    db: Session, claim: ExportClaim, *, lease_seconds: int = _POLICY.lease_seconds
 ) -> bool:
     """Renew the lease of the exact attempt and token, or report that it is gone."""
     bound_control_session(db)
@@ -519,7 +517,7 @@ def finalize_attempt(
         select(ReportExportRequest).where(ReportExportRequest.id == request_id).with_for_update()
     ).scalar_one()
     if request.finished_at is None and request.attempt_count == attempt.attempt_number:
-        if code in TRANSIENT_FAILURES and request.attempt_count < MAX_ATTEMPTS:
+        if decide(_POLICY, request.attempt_count, retryable=code in TRANSIENT_FAILURES) is not None:
             request.state = "queued"
         else:
             request.state = "failed"

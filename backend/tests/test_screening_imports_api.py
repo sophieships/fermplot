@@ -1,6 +1,7 @@
 """Screening import preview, commit and publication against PostgreSQL."""
 
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
@@ -9,6 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.auth import require_auth
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -1212,11 +1214,8 @@ def test_screening_final_fence_uses_wall_time(screening, monkeypatch):
 def test_screening_worker_renews_a_live_claim_during_publication(screening, monkeypatch):
     import threading
 
-    from app.workers import screening as worker_module
-
     client, engine, catalogue = screening
     _admit_two_wells(client, engine, catalogue)
-    monkeypatch.setattr(worker_module, "HEARTBEAT_SECONDS", 0.01)
     renewed = threading.Event()
     original_renew = ScreeningImportWorker.renew_lease
     original_publish = screening_publish.publish_culture
@@ -1235,7 +1234,10 @@ def test_screening_worker_renews_a_live_claim_during_publication(screening, monk
 
     monkeypatch.setattr(ScreeningImportWorker, "renew_lease", renew)
     monkeypatch.setattr(screening_publish, "publish_culture", wait_for_renewal)
-    assert _publish(engine).state == "published"
+    fast = replace(FAMILY_POLICIES["screening"], heartbeat_seconds=0.01)
+    with Session(engine) as db:
+        worker = ScreeningImportWorker(db, worker_id="test-worker", policy=fast)
+        assert worker.run_once().state == "published"
 
 
 def test_screening_concurrent_studies_recheck_replicates_under_the_run_lock(screening, monkeypatch):
