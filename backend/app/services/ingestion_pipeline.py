@@ -29,6 +29,7 @@ from app.core.source_interpretation import (
     stored_interpretation,
 )
 from app.db.bulk import insert_models_in_batches
+from app.kernel.refusals import CodedError
 from app.models.domain import (
     AssayResult,
     AuditAction,
@@ -113,7 +114,7 @@ def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRa
     return db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
 
 
-class CodedIngestionInputError(ValueError):
+class CodedIngestionInputError(CodedError, ValueError):
     """Carry a stable parser code across the worker's rollback boundary."""
 
     def __init__(
@@ -123,9 +124,7 @@ class CodedIngestionInputError(ValueError):
         code: str,
         context: dict[str, Any] | None = None,
     ) -> None:
-        self.code = code
-        self.context = dict(context or {})
-        super().__init__(message)
+        super().__init__(message, code=code, context=context)
 
 
 class AssayRowResolutionError(CodedIngestionInputError):
