@@ -13,6 +13,8 @@ from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.quality import classify_reading, missing_reading_sql
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.integration
 LEGACY_QUARANTINE_ID = "00000000-0000-4000-8000-000000000099"
@@ -254,6 +256,33 @@ def _insert_measurement(
     )
 
     return measurement_id
+
+
+def test_missing_reading_sql_agrees_with_classify_reading(guarded_database):
+    readings = [None, float("nan"), float("inf"), float("-inf"), 0.0, 12.5]
+    rows = sa.values(
+        sa.column("position", sa.Integer), sa.column("reading", sa.Float), name="readings"
+    ).data(list(enumerate(readings)))
+    engine = sa.create_engine(guarded_database.database_url)
+    try:
+        with engine.connect() as conn:
+            sql_missing = conn.execute(
+                sa.select(rows.c.position)
+                .where(missing_reading_sql(rows.c.reading))
+                .order_by(rows.c.position)
+            ).scalars().all()
+            sql_present = conn.execute(
+                sa.select(rows.c.position)
+                .where(~missing_reading_sql(rows.c.reading))
+                .order_by(rows.c.position)
+            ).scalars().all()
+    finally:
+        engine.dispose()
+
+    python_missing = [i for i, value in enumerate(readings) if classify_reading(value) == "missing"]
+    assert sql_missing == [0, 1]
+    assert python_missing == [0, 1]
+    assert sql_present == [2, 3, 4, 5]
 
 
 def test_quality_constraints_accept_valid_values(guarded_database):
