@@ -46,7 +46,7 @@ class PublicationInputs:
         return self.manifest.rows
 
 
-def data_source(
+def create_screening_data_source(
     db: Session,
     batch: ScreeningImportBatch,
     *,
@@ -188,7 +188,7 @@ def publish_culture(
     published: dict[int, dict] = {}
     for row in inputs.rows:
         run = runs[row.row_number]
-        source = data_source(
+        source = create_screening_data_source(
             db,
             batch,
             run_id=run.id,

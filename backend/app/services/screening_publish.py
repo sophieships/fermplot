@@ -53,7 +53,7 @@ from app.services.screening_csv import (
 )
 from app.services.screening_culture import (
     PublicationInputs,
-    data_source,
+    create_screening_data_source,
     publish_culture,
     well_placement,
     write_observations,
@@ -298,7 +298,7 @@ def _publish_sample_assay(
         item = inputs.items[row.row_number]
         source = sources.get(item.target_run_id)
         if source is None:
-            source = data_source(
+            source = create_screening_data_source(
                 db, batch, run_id=item.target_run_id, mapping=inputs.mapping, relative_frame=False
             )
             sources[item.target_run_id] = source

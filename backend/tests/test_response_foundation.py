@@ -1342,7 +1342,7 @@ def test_table_artifact_pins_the_first_512_candidates_even_when_filter_matches_n
         assert selection.value_filter is not None
         return select(Run).where(Run.workspace_id == workspace_id), {}
 
-    monkeypatch.setattr(artifact_kinds, "cohort", cohort)
+    monkeypatch.setattr(artifact_kinds, "resolve_cohort", cohort)
     monkeypatch.setenv("ENV", "development")
     engine = create_engine(guarded_database.database_url)
     try:

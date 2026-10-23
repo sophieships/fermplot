@@ -14,7 +14,7 @@ from app.services.audit_context import AuditContext
 RUN_AUDIT_SERVER_FIELDS = ("origin_kind",)
 
 
-def snapshot(run: Run) -> dict:
+def run_audit_payload(run: Run) -> dict:
     """Return the patchable run fields and derived audit fields."""
     # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
     # snapshot, plus the fields the server derives from one.
@@ -24,7 +24,7 @@ def snapshot(run: Run) -> dict:
     }
 
 
-def archive(db: Session, run: Run, ctx: AuditContext, reason: str | None) -> None:
+def archive_run_with_audit(db: Session, run: Run, ctx: AuditContext, reason: str | None) -> None:
     """Archive a run and record the deletion audit event."""
     if run.status == ARCHIVED_RUN_STATUS:
         # No state change, so no audit row: before == after would claim a mutation that
@@ -32,7 +32,7 @@ def archive(db: Session, run: Run, ctx: AuditContext, reason: str | None) -> Non
         return None
 
     # `archive_reason` on both sides so before and after have the same shape.
-    before = {**snapshot(run), "archive_reason": None}
+    before = {**run_audit_payload(run), "archive_reason": None}
     run.status = ARCHIVED_RUN_STATUS
     db.flush()
 
@@ -43,7 +43,7 @@ def archive(db: Session, run: Run, ctx: AuditContext, reason: str | None) -> Non
         target_type=TargetType.RUN,
         target_id=str(run.id),
         before=before,
-        after={**snapshot(run), "archive_reason": reason},
+        after={**run_audit_payload(run), "archive_reason": reason},
         workspace_id=run.workspace_id,
     )
     warn_if_audit_not_staged(
