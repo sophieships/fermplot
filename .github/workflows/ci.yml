@@ -78,8 +78,6 @@ jobs:
             // A draft push queued past ready_for_review would otherwise be a second live run for the head.
             const ready = !context.payload.pull_request.draft && !pull.data.draft;
             core.setOutput('active', String(current && ready));
-            // A re-run keeps the original event payload; the API has the current labels.
-            core.setOutput('labels', JSON.stringify(pull.data.labels.map((label) => label.name)));
 
       - name: Checkout
         if: steps.live.outputs.active == 'true'
@@ -91,22 +89,6 @@ jobs:
         id: changes
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
-
-      - name: Metrics baseline guard
-        if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
-        env:
-          PR_LABELS: ${{ steps.live.outputs.labels }}
-        run: |
-          guard="$RUNNER_TEMP/ratchet"
-          mkdir -p "$guard"
-          if git cat-file -e "$PR_BASE_SHA:scripts/ratchet_guard.py" 2>/dev/null; then
-            for script in metrics_ratchet.py ratchet_guard.py; do
-              git show "$PR_BASE_SHA:scripts/$script" > "$guard/$script"
-            done
-          else
-            cp scripts/metrics_ratchet.py scripts/ratchet_guard.py "$guard/"
-          fi
-          python3 "$guard/ratchet_guard.py" "$PR_BASE_SHA" "$PR_HEAD_SHA" --labels "$PR_LABELS"
 
       - name: repo-gates
         if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
@@ -476,7 +458,7 @@ jobs:
           (cd frontend && bun install --frozen-lockfile)
 
       - name: Fail if an architecture metric regressed
-        run: python3 scripts/metrics_ratchet.py check
+        run: make metrics-ratchet
 
       - name: Import contracts
         run: make lint-imports

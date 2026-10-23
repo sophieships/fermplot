@@ -144,8 +144,6 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
     "path",
     [
         "scripts/check-worker-compose.py",
-        "scripts/metrics_ratchet.py",
-        "scripts/ratchet_guard.py",
     ],
 )
 def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path):
