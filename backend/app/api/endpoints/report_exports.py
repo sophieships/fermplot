@@ -6,12 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import (
-    artifact_command_errors,
-    no_store_route,
-    run_scoped_command,
-    versioned_command_response,
-)
+from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
@@ -74,7 +69,6 @@ def post_report_export(
         ),
         minimum_role="technician",
         capability="reports",
-        errors=artifact_command_errors,
     )
     return versioned_command_response(
         response, outcome, ReportExportReceiptRead, ReportExportResultRead,

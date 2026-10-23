@@ -9,11 +9,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.api.refusals import refusal_response
 from app.core.delegated_policy import (
     resolve_delegated_request,
     selects_delegated_authentication,
 )
-
+from app.kernel.refusals import Refusal
 from app.kernel.wire import NO_STORE
 
 DELEGATED_PRINCIPAL_STATE = "delegated_principal"
@@ -59,6 +60,9 @@ class DelegatedPolicyMiddleware:
                 headers=refusal.headers,
             )
             await response(scope, receive, send)
+            return
+        except Refusal as refusal:
+            await refusal_response(refusal)(scope, receive, send)
             return
         state[DELEGATED_PRINCIPAL_STATE] = principal
 

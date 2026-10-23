@@ -100,8 +100,6 @@ type = forbidden
 source_modules = app.db.database
 forbidden_modules =
     fastapi
-ignore_imports =
-    app.db.database -> fastapi
 
 [importlinter:contract:workers-fastapi]
 name = workers never imports fastapi

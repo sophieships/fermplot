@@ -10,7 +10,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 import pytest
 
-from app.api.command_routes import http_errors, run_scoped_command
+from app.api.command_routes import run_scoped_command
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     COMPANY_SCIENTIST_USER_ID,
@@ -344,7 +344,6 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
                 check_visibility=lambda: None,
                 minimum_role="scientist",
                 capability="planning",
-                errors=http_errors,
             )
         assert db.execute(text("SHOW statement_timeout")).scalar_one() == "0"
         db.rollback()
@@ -546,7 +545,6 @@ def test_live_authority_locks_prevent_revocation_during_publication(planning, re
             check_visibility=lambda: None,
             minimum_role="scientist",
             capability="planning",
-            errors=http_errors,
         )
         assert outcome.receipt.status_code == 201
     assert _counts(engine) == (1, 1, 1, 1)
@@ -582,7 +580,6 @@ def test_access_expiring_during_command_cannot_publish(planning):
                 check_visibility=lambda: None,
                 minimum_role="scientist",
                 capability="planning",
-                errors=http_errors,
             )
         assert caught.value.status_code == 401
     assert _counts(engine) == (0, 0, 0, 0)

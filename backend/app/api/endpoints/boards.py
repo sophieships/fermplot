@@ -5,13 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import (
-    artifact_command_errors,
-    no_store_route,
-    preparation_errors,
-    run_scoped_command,
-    versioned_command_response,
-)
+from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
@@ -44,7 +38,7 @@ from app.services.command_receipts import (
 )
 
 router = APIRouter(
-    route_class=no_store_route("invalid_board_request", refusals=preparation_errors)
+    route_class=no_store_route("invalid_board_request")
 )
 
 
@@ -125,7 +119,6 @@ def post_board(
         check_visibility=lambda: None,
         capability="artifacts",
         minimum_role="technician",
-        errors=artifact_command_errors,
     )
     return _receipt(response, outcome, location=f"/api/boards/{outcome.receipt.result_id}")
 
@@ -189,7 +182,6 @@ def put_board(
         check_visibility=lambda: _editable(db, actor, board_id),
         capability="artifacts",
         minimum_role="technician",
-        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)
 
@@ -235,6 +227,5 @@ def post_board_archive(
         ),
         capability="artifacts",
         minimum_role="technician",
-        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)

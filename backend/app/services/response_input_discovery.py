@@ -3,10 +3,10 @@
 import json
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
 from sqlalchemy.orm import Session
 
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
@@ -43,12 +43,6 @@ from app.services.scientific_rate_units import load_rate_units
 METADATA_BYTES = 256 * 1024
 
 
-def _refuse(code, status=422):
-    raise HTTPException(
-        status, detail={"code": code}, headers=NO_STORE
-    )
-
-
 def _study(db, workspace_id, experiment_id):
     row = (
         db.execute(
@@ -62,7 +56,7 @@ def _study(db, workspace_id, experiment_id):
         .first()
     )
     if row is None:
-        _refuse("not_found", 404)
+        raise NotVisible()
     return ResponseInputStudy.model_validate(dict(row))
 
 
@@ -102,7 +96,7 @@ def _context(db, workspace_id, experiment_id, run_id, as_reference):
         query = query.where(Run.experiment_id == experiment_id)
     row = db.execute(query).mappings().first()
     if row is None:
-        _refuse("not_found", 404)
+        raise NotVisible()
     return ResponseInputContext(study=study, run=ResponseInputRun.model_validate(dict(row)))
 
 
@@ -117,9 +111,11 @@ def _bounded_records(db, statement, *, overhead, expected_count=None, missing_co
         ).select_from(projected)
     ).one()
     if expected_count is not None and count != expected_count:
-        _refuse(missing_code, 404)
+        raise Refusal(RefusalKind.NOT_FOUND, missing_code, headers=NO_STORE)
     if size + overhead + max(count - 1, 0) > METADATA_BYTES:
-        _refuse("response_input_metadata_too_large", 413)
+        raise Refusal(
+            RefusalKind.TOO_LARGE, "response_input_metadata_too_large", headers=NO_STORE
+        )
     return [dict(row) for row in db.execute(statement).mappings()]
 
 
@@ -149,7 +145,9 @@ def _page(db, query, identity, selection, envelope):
 
 def _finish(payload):
     if len(payload.model_dump_json().encode()) > METADATA_BYTES:
-        _refuse("response_input_metadata_too_large", 413)
+        raise Refusal(
+            RefusalKind.TOO_LARGE, "response_input_metadata_too_large", headers=NO_STORE
+        )
     return payload
 
 
@@ -267,7 +265,7 @@ def list_run_acquisitions(
     """List one run's recorded streams without a study context."""
     visible = db.scalar(select(Run.id).where(Run.workspace_id == workspace_id, Run.id == run_id))
     if visible is None:
-        _refuse("not_found", 404)
+        raise NotVisible()
     query = _acquisitions(workspace_id, run_id, source_kind, search)
     page, rows = _page(db, query, Acquisition.id, selection, {"run_id": str(run_id)})
     return _finish(
@@ -345,7 +343,7 @@ def list_input_phases(
 def selected_metrics(db: Session, ids: list[UUID]) -> SelectedMetricsRead:
     """Resolve every selected UUID regardless of activity/review browse filters."""
     if not 1 <= len(ids) <= 12 or len(set(ids)) != len(ids):
-        _refuse("invalid_metric_selection")
+        raise Refusal(RefusalKind.INVALID, "invalid_metric_selection", headers=NO_STORE)
     epoch = str(read_catalog_epoch(db))
     query = select(
         MeasurementType.id,

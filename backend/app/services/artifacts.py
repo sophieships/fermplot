@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.db.database import engine, scientific_read_session
 from app.models.domain import (
@@ -69,8 +70,11 @@ FRESHNESS_SCAN_LIMIT = 500
 FRESHNESS_WINDOW = 100
 
 
-class InputsChanged(Exception):
+class InputsChanged(Refusal):
     """The frozen input vector no longer matches the current one; nothing was published."""
+
+    def __init__(self) -> None:
+        super().__init__(RefusalKind.BUSY, "inputs_changed", headers={"Retry-After": "1"})
 
 
 class CursorInvalid(HTTPException):

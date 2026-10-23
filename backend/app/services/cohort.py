@@ -3,6 +3,7 @@
 from sqlalchemy import and_, case, func, literal, or_, select
 
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.kernel.refusals import RefusalKind
 from app.models.domain import ExperimentDesignUnit, ExperimentReferenceRun, Run
 from app.services.experiment_refusals import ExperimentRefused
 
@@ -28,7 +29,7 @@ def resolve_cohort(db, workspace_id, experiment_id, selection):
         )
     ).all()
     if {row.run_id for row in references} != set(selection.reference_run_ids):
-        raise ExperimentRefused("not_found", 404)
+        raise ExperimentRefused("not_found", RefusalKind.NOT_FOUND)
     reference_ids = [row.run_id for row in references]
     unit = ExperimentDesignUnit
     query = (
@@ -68,5 +69,5 @@ def resolve_cohort(db, workspace_id, experiment_id, selection):
         query = query.where(Run.id.in_(selection.run_ids))
         count = db.scalar(select(func.count()).select_from(query.subquery()))
         if count != len(selection.run_ids):
-            raise ExperimentRefused("not_found", 404)
+            raise ExperimentRefused("not_found", RefusalKind.NOT_FOUND)
     return query, {row.run_id: row for row in references}

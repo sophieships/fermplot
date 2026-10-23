@@ -56,6 +56,7 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.api.refusals import refusal_handler, refusal_response
 from app.core.access_log import install_access_log_redaction
 from app.core.auth import get_auth_mode
 from app.core.capabilities import configured_capabilities
@@ -66,6 +67,7 @@ from app.core.mail import email_backend
 from app.core.passwords import warm_password_hasher
 from app.core.rate_limit import limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import (
     IDEMPOTENCY_KEY_HEADER,
     RECEIPT_ID_HEADER,
@@ -76,13 +78,6 @@ from app.middleware import (
     AuditContextMiddleware,
     DelegatedPolicyMiddleware,
     TrustedOriginMiddleware,
-)
-from app.services.curation_errors import (
-    CurationConflictError,
-    CurationError,
-    CurationNotFoundError,
-    RemapMetricError,
-    SynchronousRemapError,
 )
 
 logger = logging.getLogger(__name__)
@@ -127,14 +122,10 @@ def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSON
             "limit": exc.detail,
         },
     )
-    return JSONResponse(
-        status_code=429,
-        content={
-            "detail": "Rate limit exceeded",
-            "limit": exc.detail,
-        },
-        headers={"Retry-After": "60"},
+    refusal = Refusal(
+        RefusalKind.RATE_LIMITED, text="Rate limit exceeded", headers={"Retry-After": "60"}
     )
+    return refusal_response(refusal, limit=exc.detail)
 
 
 # Pydantic echoes the rejected value to the sender, so a password in a 422 body would
@@ -196,41 +187,10 @@ def _validation_error_handler(request: Request, exc: RequestValidationError) -> 
     )
 
 
-def _curation_error_handler(request: Request, exc: CurationError) -> JSONResponse:
-    """Translate typed curation errors into stable HTTP responses."""
-    if isinstance(exc, SynchronousRemapError):
-        return JSONResponse(status_code=500, content={"detail": {
-            "code": "remap_metric_reprocess_failed", "message": str(exc),
-            "job_id": str(exc.job_id), "status": "dead_letter",
-        }})
-    if isinstance(exc, RemapMetricError):
-        return JSONResponse(
-            status_code=500,
-            content={
-                "detail": {
-                    "code": f"{exc.action_type}_reprocess_failed",
-                    "message": str(exc),
-                    "curation_action_id": str(exc.action_id),
-                    "status": exc.action_status,
-                }
-            },
-        )
-    if isinstance(exc, CurationNotFoundError):
-        return JSONResponse(
-            status_code=404,
-            content={"detail": {"code": "not_found"}},
-        )
-    if isinstance(exc, CurationConflictError):
-        status_code = 409
-    else:
-        status_code = 422
-    return JSONResponse(status_code=status_code, content={"detail": str(exc)})
-
-
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 app.add_exception_handler(RequestValidationError, _validation_error_handler)
-app.add_exception_handler(CurationError, _curation_error_handler)
+app.add_exception_handler(Refusal, refusal_handler)
 # Innermost: it matches the route the router will pick and sees the response it returns.
 app.add_middleware(DelegatedPolicyMiddleware)
 if performance_timing_enabled():

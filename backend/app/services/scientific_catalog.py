@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, attributes
 
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     DataSource, Measurement, MeasurementNormalized, MeasurementType, ScientificCatalogEpoch, Unit,
     Workspace,
@@ -26,8 +27,16 @@ _UNIT_FIELDS = (
 _FINGERPRINT = MeasurementNormalized.norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"].astext
 
 
-class CatalogueEpochChanged(RuntimeError):
+class CatalogueEpochChanged(Refusal, RuntimeError):
     """The catalogue changed while scientific publication inputs were assembled."""
+
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(
+            RefusalKind.BUSY,
+            "scientific_catalogue_changed",
+            text=message,
+            headers={"Retry-After": "1"},
+        )
 
 
 def read_catalog_epoch(db: Session) -> int:

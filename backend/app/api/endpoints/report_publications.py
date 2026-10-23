@@ -5,13 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import (
-    artifact_command_errors,
-    no_store_route,
-    preparation_errors,
-    run_scoped_command,
-    versioned_command_response,
-)
+from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
@@ -34,7 +28,7 @@ from app.services.boards import visible_board
 from app.services.command_receipts import CommandRequest
 
 router = APIRouter(
-    route_class=no_store_route("invalid_publication_request", refusals=preparation_errors)
+    route_class=no_store_route("invalid_publication_request")
 )
 
 
@@ -75,7 +69,6 @@ def post_board_publish(
         check_visibility=lambda: visible_board(db, active_workspace(actor).id, board_id),
         minimum_role="scientist",
         capability="reports",
-        errors=artifact_command_errors,
     )
     return versioned_command_response(
         response, outcome, ReportPublicationReceiptRead, ReportPublicationResultRead,

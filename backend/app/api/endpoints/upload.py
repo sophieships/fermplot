@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.digests import Sha256Stream
-from app.api.command_routes import command_errors, run_scoped_command
+from app.api.command_routes import run_scoped_command
 from app.api.endpoints.upload_source import create_run_and_datasource
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
@@ -54,6 +54,7 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import SessionLocal, get_db
+from app.kernel.refusals import Refusal
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER
 from app.models.domain import (
     AuditAction,
@@ -917,7 +918,6 @@ def _queue_destination_upload(
             ),
             minimum_role="technician",
             capability="planning",
-            errors=command_errors,
         )
         committed = not outcome.replayed
         receipt = outcome.receipt
@@ -1382,7 +1382,7 @@ def upload_file(
             if not committed:
                 _cleanup_upload_file(stored_file_path, workspace_id, file_id)
             raise HTTPException(409, detail={"code": exc.code}) from exc
-        except HTTPException:
+        except (HTTPException, Refusal):
             db.rollback()
             if not committed:
                 _cleanup_upload_file(stored_file_path, workspace_id, file_id)

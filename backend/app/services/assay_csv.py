@@ -9,6 +9,7 @@ from datetime import datetime
 
 from app.core.digests import sha256_hex
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
+from app.kernel.refusals import CodedError
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 from app.services.csv_reader import CsvStructureError, read_csv_document
 
@@ -74,7 +75,7 @@ class ResolvedSampleMetadata:
     phase_label: str | None
 
 
-class AssayCSVError(ValueError):
+class AssayCSVError(CodedError, ValueError):
     """Raised when an assay CSV is structurally invalid or a row fails validation."""
 
     def __init__(
@@ -84,9 +85,7 @@ class AssayCSVError(ValueError):
         code: str = "assay_csv_invalid",
         context: dict[str, object] | None = None,
     ) -> None:
-        self.code = code
-        self.context = dict(context or {})
-        super().__init__(message)
+        super().__init__(message, code=code, context=context)
 
 
 def _optional(value: str) -> str | None:
