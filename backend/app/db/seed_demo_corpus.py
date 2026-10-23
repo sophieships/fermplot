@@ -712,8 +712,8 @@ def push_corpus(
     if made.returncode != 0:
         raise DemoCorpusError(
             f"Could not create {remote_dir} on {target.ssh_host} (exit "
-            f"{made.returncode}). It is probably root-owned; see the demo-corpus "
-            "step in docs/ops/deploy-production.md."
+            f"{made.returncode}). It is probably root-owned; see the ownership "
+            "step in docs/ops/company-history-corpus.md."
         )
     copied = runner(corpus_copy_command(corpus_dir, target, remote_dir), check=False)
     if copied.returncode != 0:

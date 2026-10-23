@@ -46,7 +46,7 @@ services:
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/backend-data:/app/data
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/storage:/app/storage
       # :ro: the corpus is produced outside the image and rsynced to the host path
-      # (docs/ops/deploy-production.md). Service-level bind so a box with no corpus still starts.
+      # (docs/ops/company-history-corpus.md). Service-level bind so a box with no corpus still starts.
       - ${FERMPLOT_CORPUS_ROOT:-/srv/fermplot/corpus}:/corpus:ro
     entrypoint: ["/app/docker-entrypoint.sh"]
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
