@@ -14,13 +14,13 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.quality import MeasurementQuality
 from app.core.run_status import RunStatus
 from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
 from app.models.domain import ExperimentStatus
 from app.schemas.common import Closed
 from app.schemas.prepared_study import MatrixControls
 
-MeasurementQuality = Literal["good", "suspect", "bad"]
 SeriesRepresentation = Literal["acquisition-v1"]
 
 SELECTION_MAX_RUNS = 512

@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.quality import SelectableQuality
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.db.corpus.manifest import EventType
 
@@ -159,7 +160,7 @@ class StudyResponse(_Closed):
     window: ResponseWindow = Field(default_factory=AllWindow)
     # The frozen sidecar cannot express a rate input basis or fit parameters.
     method: Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"]
-    quality: list[Literal["good", "suspect"]] = Field(default_factory=lambda: ["good"])
+    quality: list[SelectableQuality] = Field(default_factory=lambda: ["good"])
 
     @model_validator(mode="after")
     def _consistent(self) -> StudyResponse:

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.core.digests import Sha256Stream
 from app.core.authorization import WORKSPACE_ROLE_LEVEL, scope_workspace_query
+from app.core.quality import QUALITY_VALUES
 from app.core.measurement_identity import (
     measurement_metric_identity,
 )
@@ -537,7 +538,7 @@ def _manifest(
         "catalog_fingerprint": scientific_catalog_fingerprint(db),
         "selection": {
             "components": sorted(include),
-            "qualities": ["good", "suspect", "bad"],
+            "qualities": list(QUALITY_VALUES),
             "resolution": "full",
             "frame": "run_relative",
             "ineligible_values": "withheld",

@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import Field, JsonValue, field_validator, model_validator
 
+from app.core.quality import MeasurementQuality
 from app.schemas.catalogue_readiness import PilotMetricApproval, RateApproval, RateUnitPin
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
@@ -113,7 +114,7 @@ class RetainedObservation(_RetainedModel):
     native_time_hours: RetainedNumber
     evaluation_time_hours: RetainedNumber
     timestamp_utc: datetime | None
-    quality: Literal["good", "suspect", "bad"]
+    quality: MeasurementQuality
     nonnumeric_kind: Literal["text", "json", "binary"] | None
     value_text: str | None
     exclusion: ResolverReason | None
