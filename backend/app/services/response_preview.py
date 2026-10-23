@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
 from app.core.authorization import (
     active_workspace,
@@ -27,7 +28,6 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.response_preview import (
-    PREVIEW_TOTAL_SECONDS,
     ResponsePreview,
     ResponsePreviewRequest,
 )
@@ -37,6 +37,8 @@ from app.services.experiments import visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
 from app.services.scientific_admission import admit_preparation
+
+_POLICY = FAMILY_POLICIES["preview"]
 
 
 def _conflict(code: str) -> HTTPException:
@@ -131,7 +133,7 @@ def admit_preview(
         db,
         workspace_id=workspace_id,
         principal_id=actor.id,
-        ttl_seconds=PREVIEW_TOTAL_SECONDS,
+        ttl_seconds=_POLICY.wall_deadline_seconds,
         now=moment,
     )
     plan = active_plan(db)

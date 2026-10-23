@@ -17,8 +17,8 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.models.domain import ScientificPreviewAttempt
-from app.schemas.response_preview import PREVIEW_TOTAL_SECONDS
 from app.schemas.response_preview import ResponsePreviewRequest
 from app.services.response_preview import admit_preview, cancel_preview
 from app.workers.preview_supervisor import PREVIEW_ADDRESS_SPACE_BYTES
@@ -163,7 +163,10 @@ def test_the_wall_timer_ends_running_work_after_parent_loss(contained_preview):
         supervisor.kill()
         supervisor.wait(timeout=10)
         assert _alive(held.child_pid, held.child_start_ticks)
-        _wait(lambda: not _alive(held.child_pid, held.child_start_ticks), timeout=PREVIEW_TOTAL_SECONDS)
+        _wait(
+            lambda: not _alive(held.child_pid, held.child_start_ticks),
+            timeout=FAMILY_POLICIES["preview"].wall_deadline_seconds,
+        )
         assert _preview(contained_preview.engine).released_at is None
         assert datetime.now(timezone.utc) >= preview.deadline_at
 
@@ -187,7 +190,7 @@ def test_cancellation_ends_running_work_before_its_deadline(contained_preview, m
         with Session(contained_preview.engine) as db:
             cancel_preview(db, preview.id, preview.token)
             db.commit()
-        output, _ = supervisor.communicate(timeout=PREVIEW_TOTAL_SECONDS)
+        output, _ = supervisor.communicate(timeout=FAMILY_POLICIES["preview"].wall_deadline_seconds)
         assert supervisor.returncode == 0 and output.strip() == "done"
         assert datetime.now(timezone.utc) < preview.deadline_at
         assert not _alive(child.child_pid, child.child_start_ticks)

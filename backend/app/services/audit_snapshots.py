@@ -126,10 +126,6 @@ class ErrorSnapshot(TypedDict):
     message: str
 
 
-# The code an attempt carries when nothing named its failure.
-UNCLASSIFIED_FAILURE_CODE = "ingestion_worker_failed"
-
-
 class WorkerFailureSnapshot(TypedDict):
     """Structured worker failure payload stored on ingestion jobs."""
 

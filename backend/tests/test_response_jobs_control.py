@@ -44,6 +44,7 @@ from tests.response_fixtures import (
     _spec,
     _versions,
     responses as responses,
+    runtime_supervisor_settings,
 )
 
 pytestmark = pytest.mark.integration
@@ -108,6 +109,34 @@ def test_claims_respect_slots_fence_heartbeats_and_route_failures_to_retry_or_te
         assert finalize(second, "internal_error", True) == "failed"
         db.commit()
         assert db.get(ResponseJob, second.job_id).attempt_count == 1
+
+
+def test_a_response_job_runs_three_immediate_attempts_on_a_two_minute_lease(responses, monkeypatch, tmp_path):
+    client, engine, actor, catalogue = responses
+    settings = runtime_supervisor_settings(monkeypatch, tmp_path, "build_supervisor")
+    _queued_jobs(client, engine, catalogue, runs=1)
+    windows, states = [], []
+    with Session(engine) as db:
+        while (claimed := _claim(
+            db,
+            lease_seconds=settings["lease_seconds"],
+            sql_deadline_seconds=settings["sql_deadline_seconds"],
+            wall_deadline_seconds=settings["wall_deadline_seconds"],
+        )) is not None:
+            attempt = db.get_one(ResponseJobAttempt, claimed.attempt_id)
+            windows.append((
+                attempt.lease_expires_at - claimed.claimed_at,
+                claimed.sql_deadline_at - claimed.claimed_at,
+                claimed.wall_deadline_at - claimed.claimed_at,
+            ))
+            states.append(finalize_attempt(
+                db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=claimed.token,
+                code="lease_expired", exit_confirmed=True, backend_confirmed=True, actor_name="test",
+            ))
+            db.commit()
+    assert states == ["queued", "queued", "failed"]
+    assert windows == [(timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))] * 3
+    assert settings["heartbeat_seconds"] == 20
 
 
 def test_result_pointer_guard_rejects_mismatched_execution_and_older_evidence(responses):

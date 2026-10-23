@@ -1,6 +1,7 @@
 """Screening import preview, commit and publication against PostgreSQL."""
 
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
@@ -9,6 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.auth import require_auth
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -1212,11 +1214,8 @@ def test_screening_final_fence_uses_wall_time(screening, monkeypatch):
 def test_screening_worker_renews_a_live_claim_during_publication(screening, monkeypatch):
     import threading
 
-    from app.workers import screening as worker_module
-
     client, engine, catalogue = screening
     _admit_two_wells(client, engine, catalogue)
-    monkeypatch.setattr(worker_module, "HEARTBEAT_SECONDS", 0.01)
     renewed = threading.Event()
     original_renew = ScreeningImportWorker.renew_lease
     original_publish = screening_publish.publish_culture
@@ -1235,7 +1234,56 @@ def test_screening_worker_renews_a_live_claim_during_publication(screening, monk
 
     monkeypatch.setattr(ScreeningImportWorker, "renew_lease", renew)
     monkeypatch.setattr(screening_publish, "publish_culture", wait_for_renewal)
-    assert _publish(engine).state == "published"
+    fast = replace(FAMILY_POLICIES["screening"], heartbeat_seconds=0.01)
+    with Session(engine) as db:
+        worker = ScreeningImportWorker(db, worker_id="test-worker", policy=fast)
+        assert worker.run_once().state == "published"
+
+
+def test_screening_runs_three_attempts_on_a_five_minute_lease_thirty_seconds_apart(screening, monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    from app.workers import screening as worker_module
+
+    client, engine, catalogue = screening
+    _, body = _admit_two_wells(client, engine, catalogue)
+    heartbeats = []
+
+    class _StoppedAtFirstWait(threading.Event):
+        def wait(self, timeout=None):
+            heartbeats.append(timeout)
+            return True
+
+    def refuse(db, batch, attempt):
+        raise screening_publish.ScreeningPublicationError("publication_failed", "refused")
+
+    monkeypatch.setattr(
+        worker_module, "threading", SimpleNamespace(Event=_StoppedAtFirstWait, Thread=threading.Thread)
+    )
+    monkeypatch.setattr(worker_module, "publish_batch", refuse)
+    states, delays = [], []
+    while (outcome := _publish(engine)) is not None:
+        states.append(outcome.state)
+        if outcome.state != "queued":
+            continue
+        with Session(engine) as db:
+            delays.append(db.execute(text(
+                "SELECT b.available_at - a.released_at FROM screening_import_batches b"
+                " JOIN screening_import_attempts a ON a.batch_id = b.id WHERE b.id = :id"
+                " ORDER BY a.attempt_number DESC LIMIT 1"
+            ), {"id": body["batch_id"]}).scalar_one())
+            db.execute(text("UPDATE screening_import_batches SET available_at = now() WHERE id = :id"), {"id": body["batch_id"]})
+            db.commit()
+    with engine.connect() as connection:
+        leases = connection.execute(text(
+            "SELECT lease_expires_at - claimed_at FROM screening_import_attempts"
+            " WHERE batch_id = :id ORDER BY attempt_number"
+        ), {"id": body["batch_id"]}).scalars().all()
+    assert states == ["queued", "queued", "failed"]
+    assert delays == [timedelta(seconds=30)] * 2
+    assert leases == [timedelta(seconds=300)] * 3
+    assert heartbeats == [60] * 3
 
 
 def test_screening_concurrent_studies_recheck_replicates_under_the_run_lock(screening, monkeypatch):

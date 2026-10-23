@@ -1,6 +1,7 @@
 """Real worker and database loss during a complete 384-row screening publication."""
 
 import multiprocessing
+from dataclasses import replace
 import time
 from multiprocessing.connection import Connection
 from unittest.mock import Mock
@@ -11,6 +12,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.models.domain import Experiment, Run, ScreeningImportAttempt, ScreeningImportBatch
 from app.services import screening_culture
@@ -32,11 +34,16 @@ from tests.screening_fixtures import (
 
 pytestmark = [pytest.mark.integration, pytest.mark.fault_injection]
 
+_SHORT_LEASE = replace(
+    FAMILY_POLICIES["screening"],
+    lease_seconds=9,
+    heartbeat_seconds=1,
+    backoff_base_seconds=0,
+    backoff_cap_seconds=0,
+)
+
 
 def _publish_at_row_192(database_url: str, worker_id: str, control: Connection) -> None:
-    screening_worker.LEASE_SECONDS = 9
-    screening_worker.HEARTBEAT_SECONDS = 1
-    screening_worker.RETRY_BACKOFF_SECONDS = 0
     engine = create_engine(database_url, connect_args={"application_name": worker_id})
     original = screening_culture.write_observations
 
@@ -63,7 +70,9 @@ def _publish_at_row_192(database_url: str, worker_id: str, control: Connection) 
     try:
         with Session(engine) as db:
             try:
-                screening_worker.ScreeningImportWorker(db, worker_id=worker_id).run_once()
+                screening_worker.ScreeningImportWorker(
+                    db, worker_id=worker_id, policy=_SHORT_LEASE
+                ).run_once()
             except OperationalError:
                 control.send("connection_lost")
             else:

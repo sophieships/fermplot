@@ -54,6 +54,7 @@ from tests.artifact_fixtures import (
     series_study as series_study,
 )
 from tests.preview_fixtures import _dead_pid
+from tests.response_fixtures import runtime_supervisor_settings
 
 pytestmark = pytest.mark.integration
 
@@ -322,6 +323,43 @@ def test_a_transient_failure_requeues_only_once_its_containment_is_proven(series
     assert _request(series_study.engine, request_id).state == "queued"
     second = _claim(series_study.engine)
     assert second is not None and second.attempt_number == 2
+
+
+def test_an_artifact_request_runs_three_immediate_attempts_on_a_two_minute_lease(
+    series_study, monkeypatch, tmp_path
+):
+    settings = runtime_supervisor_settings(monkeypatch, tmp_path, "build_artifact_supervisor")
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    _async_refresh(series_study, artifact_id)
+    states = []
+    while (claim := _claim(
+        series_study.engine,
+        lease_seconds=settings["lease_seconds"],
+        sql_deadline_seconds=settings["sql_deadline_seconds"],
+        wall_deadline_seconds=settings["wall_deadline_seconds"],
+    )) is not None:
+        with Session(series_study.engine) as db:
+            states.append(finalize_attempt(
+                db,
+                request_id=claim.request_id,
+                attempt_id=claim.attempt_id,
+                token=claim.token,
+                code="supervisor_lost",
+                exit_confirmed=True,
+                backend_confirmed=True,
+            ))
+            db.commit()
+    with series_study.engine.connect() as connection:
+        windows = connection.execute(text(
+            "SELECT lease_expires_at - claimed_at, sql_deadline_at - claimed_at,"
+            " wall_deadline_at - claimed_at FROM artifact_materialization_attempts"
+            " ORDER BY attempt_number"
+        )).all()
+    assert states == ["queued", "queued", "failed"]
+    assert [tuple(window) for window in windows] == [
+        (timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))
+    ] * 3
+    assert settings["heartbeat_seconds"] == 20
 
 
 def test_a_superseded_attempt_can_no_longer_transition_its_request(series_study):
