@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
+import { DatetimeSchema, JsonValueSchema, QualitySchema, UuidSchema } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 
 /** `SCREENING_LIMITS` in `backend/app/core/capabilities.py`. */
@@ -10,7 +10,6 @@ export const SCREENING_REPORTED_PROBLEMS = 100;
 
 export const ScreeningModeSchema = z.enum(['culture_endpoint:v1', 'sample_assay:v1']);
 export const PlateFormatSchema = z.enum(['96', '384']);
-export const ScreeningQualitySchema = z.enum(['good', 'suspect', 'bad']);
 const ScreeningStateSchema = z.enum(['previewed', 'queued', 'running', 'published', 'failed']);
 const CultureWellStateSchema = z.enum([
   'unoccupied',
@@ -66,7 +65,7 @@ const MappingBaseShape = {
   columns: z.array(ScreeningColumnInputSchema).min(1).max(SCREENING_MAX_MAPPED_METRICS),
   timezone: z.string().max(64).nullable(),
   method: z.string().max(100).nullable(),
-  quality: ScreeningQualitySchema,
+  quality: QualitySchema,
 };
 
 export const ScreeningMappingSchema = z
@@ -226,7 +225,6 @@ export const ScreeningResultSchema = z
 
 export type ScreeningMode = z.infer<typeof ScreeningModeSchema>;
 export type PlateFormat = z.infer<typeof PlateFormatSchema>;
-export type ScreeningQuality = z.infer<typeof ScreeningQualitySchema>;
 export type CultureWellState = z.infer<typeof CultureWellStateSchema>;
 export type ScreeningMapping = z.infer<typeof ScreeningMappingSchema>;
 export type ScreeningCommitRequest = z.infer<typeof ScreeningCommitRequestSchema>;
