@@ -43,6 +43,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
         assert relative.duration_hours == 60.0
 
     ids = _measurement_ids_by_hour(relative_run)
+    actions = {}
     for route, hour in (("mark-suspect", 48.0), ("mark-invalid", 60.0)):
         response = client.post(
             f"/api/curation/measurements/{route}",
@@ -50,6 +51,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
             headers=headers,
         )
         assert response.status_code == 200, response.text
+        actions[route] = response.json()["id"]
 
     listing = client.get("/api/runs", headers=headers)
     assert listing.status_code == 200, listing.text
@@ -84,3 +86,14 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     assert compared.status_code == 200, compared.text
     summaries = {run["id"]: run["duration_hours"] for run in compared.json()["runs"]}
     assert summaries == {relative_run: 48.0, day_run: 24.0}
+
+    reversed_invalid = client.post(
+        f"/api/curation/actions/{actions['mark-invalid']}/reverse",
+        json={"reason": "Probe was fine"},
+        headers=headers,
+    )
+    assert reversed_invalid.status_code == 200, reversed_invalid.text
+    restored = client.get(f"/api/runs/{relative_run}", headers=headers)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["duration_hours"] == 60.0
+
