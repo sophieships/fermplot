@@ -20,7 +20,7 @@ def _source_upload(
     return data_source, uploaded_file
 
 
-def demote(db: Session, job: IngestionJob, message: str) -> None:
+def demote_empty_ingestion_artifacts(db: Session, job: IngestionJob, message: str) -> None:
     """Stop an empty ingestion from presenting as a finished upload and run."""
     data_source, uploaded_file = _source_upload(db, job)
     if data_source is None:
@@ -43,7 +43,7 @@ def demote(db: Session, job: IngestionJob, message: str) -> None:
         run.run_metadata = run_metadata
 
 
-def restore(db: Session, job: IngestionJob) -> None:
+def restore_demoted_ingestion_artifacts(db: Session, job: IngestionJob) -> None:
     """Undo a demotion once a rerun curated data for the same source."""
     data_source, uploaded_file = _source_upload(db, job)
     if data_source is None:
