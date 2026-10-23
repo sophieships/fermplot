@@ -1,5 +1,5 @@
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -124,6 +124,9 @@ describe('Experiment metadata authoring', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
     expect(await screen.findByText('Remote title')).toBeInTheDocument();
+    const latestFields = screen.getByText('Remote title').closest('dl')!;
+    expect(within(latestFields).getByText('Experiment type')).toBeInTheDocument();
+    expect(within(latestFields).getByText('Owner membership ID')).toBeInTheDocument();
     expect(screen.getByLabelText(/Name/)).toHaveValue('My draft');
     await user.click(
       screen.getByRole('button', {

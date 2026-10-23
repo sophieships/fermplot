@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PageSchema, UuidSchema } from './common.schema';
+import { CountSchema, PageSchema, UuidSchema } from './common.schema';
 
 export const RevisionSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
 export const ExperimentStatusFilterSchema = z.enum([
@@ -21,7 +21,7 @@ const ExperimentSchema = z.object({
   name: z.string(),
   description: z.string().nullable().optional(),
   status: ExperimentStatusFilterSchema,
-  run_count: z.number().int().nonnegative(),
+  run_count: CountSchema,
   created_at: z.string(),
   updated_at: z.string(),
   objective: z.string().nullable(),
@@ -32,8 +32,8 @@ const ExperimentSchema = z.object({
   predecessor_id: UuidSchema.nullable(),
   record_revision: RevisionSchema,
   context_revision: RevisionSchema,
-  planned_unit_count: z.number().int().nonnegative(),
-  bound_unit_count: z.number().int().nonnegative(),
+  planned_unit_count: CountSchema,
+  bound_unit_count: CountSchema,
   started_at: z.string().datetime({ offset: true }).nullable(),
   completed_at: z.string().datetime({ offset: true }).nullable(),
   archived_at: z.string().datetime({ offset: true }).nullable(),

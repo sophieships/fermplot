@@ -46,7 +46,7 @@ import type {
 import { countLabel } from '@/lib/count-label';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { processStatusMeta } from '@/lib/status';
+import { humanizeCode, processStatusMeta } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { CURATION_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
@@ -88,10 +88,6 @@ function measurementLabel(measurement: CuratableMeasurement): string {
   return measurement.curated_quality ? `${label} · ${measurement.curated_quality}` : label;
 }
 
-function actionLabel(actionType: string): string {
-  return actionType.replaceAll('_', ' ');
-}
-
 interface ReverseActionDialogProps {
   action: CurationAction;
   disabled: boolean;
@@ -131,7 +127,7 @@ function ReverseActionDialog({
             variant="ghost"
             size="sm"
             disabled={disabled || blockedReason !== undefined}
-            aria-label={`Reverse ${actionLabel(action.action_type)}`}
+            aria-label={`Reverse ${humanizeCode(action.action_type)}`}
           >
             <IconRotate className="size-4" />
           </Button>
@@ -147,7 +143,7 @@ function ReverseActionDialog({
         <div className="grid gap-3 text-sm">
           <div className="grid gap-1">
             <span className="text-muted-foreground">Action type</span>
-            <span>{actionLabel(action.action_type)}</span>
+            <span>{humanizeCode(action.action_type)}</span>
           </div>
           <div className="grid gap-1">
             <span className="text-muted-foreground">Created</span>
@@ -550,7 +546,9 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               <TableBody>
                 {actions.map((action) => (
                   <TableRow key={action.id}>
-                    <TableCell className="font-medium">{actionLabel(action.action_type)}</TableCell>
+                    <TableCell className="font-medium">
+                      {humanizeCode(action.action_type)}
+                    </TableCell>
                     <TableCell>
                       <StatusMetaBadge meta={processStatusMeta(action.status)} />
                     </TableCell>

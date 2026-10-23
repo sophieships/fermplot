@@ -17,6 +17,7 @@ from typing import Literal
 from uuid import UUID
 
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
+from app.core.elapsed import elapsed_hours
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 from app.core.study_limits import (
@@ -451,7 +452,7 @@ def _culture_time(
                 column="run_origin_ts_utc",
             )
             return None
-        implied = (observed - origin).total_seconds() / 3600
+        implied = elapsed_hours(observed, origin)
         if abs(implied - elapsed) > TIME_CONSISTENCY_TOLERANCE_HOURS:
             problems.add(
                 "time_inconsistent",

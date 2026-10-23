@@ -21,6 +21,7 @@ from app.core.ambr.package import StationPackage
 from app.core.ambr.refusal import AmbrRefusal, echo
 from app.core.csv_processor import CSVProcessor
 from app.core.duplicate_timestamps import DuplicateTimestampError
+from app.core.elapsed import elapsed_hours, elapsed_origin
 from app.core.record_producers import (
     OriginKind,
     ParseResult,
@@ -311,16 +312,14 @@ class Ambr250Producer:
                 )
                 instants.append(ts_utc)
 
-        base = self.origin_ts_utc
-        if self.origin_kind != "declared" and instants:
-            earliest = min(instants)
-            if base is None or earliest < base:
-                base = earliest
+        base = elapsed_origin(
+            self.origin_ts_utc, instants, declared=self.origin_kind == "declared"
+        )
         by_token = {summary["column_name"]: summary for summary in variables}
         for raw in records:
             ts_utc = raw["ts_utc"]
             if base is not None and ts_utc is not None:
-                raw["time_hours"] = (ts_utc - base).total_seconds() / 3600.0
+                raw["time_hours"] = elapsed_hours(ts_utc, base)
             summary = by_token[raw["column_name"]]
             hours = raw["time_hours"]
             summary["point_count"] += 1

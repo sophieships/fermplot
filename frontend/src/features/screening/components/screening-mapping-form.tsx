@@ -10,8 +10,8 @@ import {
   PlateFormatSchema,
   SCREENING_MAX_MAPPED_METRICS,
   ScreeningModeSchema,
-  ScreeningQualitySchema,
 } from '@/lib/validation/screening.schema';
+import { QualitySchema } from '@/lib/validation/common.schema';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
 import { metricLabel, SCREENING_MODE_LABEL, SCREENING_MODE_MEANING } from '../lib/screening-import';
 import {
@@ -270,11 +270,11 @@ export function ScreeningMappingForm({
             onChange={(event) =>
               onDraftChange({
                 ...draft,
-                quality: ScreeningQualitySchema.parse(event.target.value),
+                quality: QualitySchema.parse(event.target.value),
               })
             }
           >
-            {ScreeningQualitySchema.options.map((quality) => (
+            {QualitySchema.options.map((quality) => (
               <option key={quality} value={quality}>
                 {quality}
               </option>

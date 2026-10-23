@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
@@ -257,6 +258,36 @@ def replay_command(
     return CommandOutcome(receipt=existing, replayed=True, experiments=references)
 
 
+@contextmanager
+def command_budget(db: Session, operation: str | None) -> Iterator[float]:
+    """Bound one command transaction by the command budget and yield its deadline.
+
+    Every failure rolls the transaction back; a lock or statement timeout, a deadlock or
+    an exhausted budget is re-raised as ``command_busy``.
+
+    Raises:
+        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
+    """
+    try:
+        with transaction_budget(
+            db.connection(),
+            timeout_ms=command_statement_timeout_ms(),
+            lock_timeout_ms=command_lock_timeout_ms(),
+        ) as deadline:
+            yield deadline
+    except DBAPIError as exc:
+        db.rollback()
+        if is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE:
+            raise CommandBusyError(operation) from exc
+        raise
+    except TransactionBudgetExceeded as exc:
+        db.rollback()
+        raise CommandBusyError(operation) from exc
+    except BaseException:
+        db.rollback()
+        raise
+
+
 def _execute_command(
     db: Session,
     *,
@@ -285,91 +316,75 @@ def _execute_command(
     if capability is None and request.operation != "response_job.cancel":
         raise ValueError("only response_job.cancel may run without its capability gate")
     workspace = active_workspace(actor)
-    try:
-        with transaction_budget(
-            db.connection(),
-            timeout_ms=command_statement_timeout_ms(),
-            lock_timeout_ms=command_lock_timeout_ms(),
-        ) as deadline:
-            db.execute(
-                text("SELECT pg_advisory_xact_lock(:key)"),
-                {
-                    "key": advisory_lock_key(
-                        workspace.id, actor.id, request.operation, request.idempotency_key
-                    )
-                },
-            )
-            assert_live_workspace_authority(db, actor, minimum_role)
-            check_visibility()
-            if capability is not None:
-                require_capability_enabled(capability)
-            existing = _committed_receipt(db, workspace.id, actor, request)
-            if existing is not None:
-                references = receipt_experiment_references(db, existing)
-                db.expunge(existing)
-                db.rollback()
-                return CommandOutcome(receipt=existing, replayed=True, experiments=references)
+    with command_budget(db, request.operation) as deadline:
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {
+                "key": advisory_lock_key(
+                    workspace.id, actor.id, request.operation, request.idempotency_key
+                )
+            },
+        )
+        assert_live_workspace_authority(db, actor, minimum_role)
+        check_visibility()
+        if capability is not None:
+            require_capability_enabled(capability)
+        existing = _committed_receipt(db, workspace.id, actor, request)
+        if existing is not None:
+            references = receipt_experiment_references(db, existing)
+            db.expunge(existing)
+            db.rollback()
+            return CommandOutcome(receipt=existing, replayed=True, experiments=references)
 
-            context = CommandContext(
-                receipt_id=uuid4(),
-                workspace_id=workspace.id,
-                actor=actor,
-                audit=audit,
-                request=request,
-                deadline=deadline,
-            )
-            result = handler(context)
-            receipt = CommandReceipt(
-                id=context.receipt_id,
-                workspace_id=workspace.id,
-                principal_id=actor.id,
-                principal_type=actor.principal_type,
-                operation=request.operation,
-                idempotency_key=request.idempotency_key,
-                request_hash=request.request_hash,
-                status_code=result.status_code,
-                result_kind=result.result_kind,
-                result_id=result.result_id,
-                result_record_revision=result.record_revision,
-                result_context_revision=result.context_revision,
-                experiment_id=result.experiment_id,
-                result_experiment_ids=(
-                    [row.experiment_id for row in result.experiments]
-                    if result.result_kind == "experiment_move"
-                    else None
+        context = CommandContext(
+            receipt_id=uuid4(),
+            workspace_id=workspace.id,
+            actor=actor,
+            audit=audit,
+            request=request,
+            deadline=deadline,
+        )
+        result = handler(context)
+        receipt = CommandReceipt(
+            id=context.receipt_id,
+            workspace_id=workspace.id,
+            principal_id=actor.id,
+            principal_type=actor.principal_type,
+            operation=request.operation,
+            idempotency_key=request.idempotency_key,
+            request_hash=request.request_hash,
+            status_code=result.status_code,
+            result_kind=result.result_kind,
+            result_id=result.result_id,
+            result_record_revision=result.record_revision,
+            result_context_revision=result.context_revision,
+            experiment_id=result.experiment_id,
+            result_experiment_ids=(
+                [row.experiment_id for row in result.experiments]
+                if result.result_kind == "experiment_move"
+                else None
+            ),
+        )
+        db.add(receipt)
+        references = result.experiments
+        if result.result_kind == "experiment":
+            references = (
+                ExperimentResultReference(
+                    result.experiment_id, result.record_revision, result.context_revision
                 ),
             )
-            db.add(receipt)
-            references = result.experiments
-            if result.result_kind == "experiment":
-                references = (
-                    ExperimentResultReference(
-                        result.experiment_id, result.record_revision, result.context_revision
-                    ),
-                )
-            db.add_all(
-                CommandReceiptExperiment(
-                    receipt_id=receipt.id,
-                    experiment_id=row.experiment_id,
-                    workspace_id=workspace.id,
-                    record_revision=row.record_revision,
-                    context_revision=row.context_revision,
-                )
-                for row in references
+        db.add_all(
+            CommandReceiptExperiment(
+                receipt_id=receipt.id,
+                experiment_id=row.experiment_id,
+                workspace_id=workspace.id,
+                record_revision=row.record_revision,
+                context_revision=row.context_revision,
             )
-            db.flush()
-            assert_command_credential_current(actor)
-            db.expunge(receipt)
-            db.commit()
-    except DBAPIError as exc:
-        db.rollback()
-        if is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE:
-            raise CommandBusyError(request.operation) from exc
-        raise
-    except TransactionBudgetExceeded as exc:
-        db.rollback()
-        raise CommandBusyError(request.operation) from exc
-    except BaseException:
-        db.rollback()
-        raise
+            for row in references
+        )
+        db.flush()
+        assert_command_credential_current(actor)
+        db.expunge(receipt)
+        db.commit()
     return CommandOutcome(receipt=receipt, replayed=False, experiments=result.experiments)

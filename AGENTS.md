@@ -104,6 +104,9 @@ study and revision names, and timestamp column defaults.
   takes the advisory lock, re-checks live workspace authority and records a receipt.
   The older pattern of an admission-time `Depends(require_workspace_*)` plus a bare
   `db.commit()` (as in `api/endpoints/samples.py`) is not copied into new code.
+  Global writes (settings, units, metrics, users, access requests) go through
+  `run_platform_command` and `execute_platform_command` (`services/platform_commands.py`)
+  instead (`docs/contracts/workspace-writer-inventory.md`, "Platform commands").
 - Tests assert behaviour through the public API, the database or rendered output. Do not
   assert constants, enum values, model field lists or generated SQL text. Put shared
   doubles and factories in `backend/tests/conftest.py` or an existing helper module.

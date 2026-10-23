@@ -1,7 +1,6 @@
 """Endpoints for run-centric data access."""
 
 import logging
-import math
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -32,6 +31,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
+from app.core.elapsed import elapsed_hours, validate_hour_window
 from app.core.performance import performance_phase
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -54,6 +54,7 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.auth import Principal
+from app.schemas.common import DIGEST_PATTERN
 from app.schemas.series import (
     SERIES_REPRESENTATION,
     SeriesRepresentation,
@@ -156,9 +157,6 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
 }
 
 
-SECONDS_PER_HOUR = 3600.0
-
-
 def _duration_from_timestamps(start: datetime | None, end: datetime | None) -> float | None:
     """Hours between a run's absolute start and end, or None when either is missing.
 
@@ -166,7 +164,7 @@ def _duration_from_timestamps(start: datetime | None, end: datetime | None) -> f
     """
     if start is None or end is None:
         return None
-    hours = (end - start).total_seconds() / SECONDS_PER_HOUR
+    hours = elapsed_hours(end, start)
     return hours if hours >= 0 else None
 
 
@@ -877,7 +875,7 @@ def get_run_data(
     ] = None,
     start_hours: Annotated[float | None, Query()] = None,
     end_hours: Annotated[float | None, Query()] = None,
-    catalog: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
+    catalog: Annotated[str | None, Query(pattern=DIGEST_PATTERN)] = None,
     rev: Annotated[
         str | None,
         Query(description="Exact canonical run data revision expected by this read."),
@@ -954,14 +952,7 @@ def get_run_data(
                 selected_metrics.append(metric)
                 seen_metrics.add(metric)
 
-    for name, bound in (("start_hours", start_hours), ("end_hours", end_hours)):
-        if bound is not None and not math.isfinite(bound):
-            raise HTTPException(status_code=422, detail=f"{name} must be finite")
-    if start_hours is not None and end_hours is not None and start_hours > end_hours:
-        raise HTTPException(
-            status_code=422,
-            detail="start_hours must be less than or equal to end_hours",
-        )
+    validate_hour_window(start_hours, end_hours)
 
     with performance_phase("db_fetch") as phase:
         prepared = prepare_series(

@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/table';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
 
@@ -26,10 +27,6 @@ interface MappingReviewPanelProps {
 }
 
 const MAPPINGS_PAGE_SIZE = 100;
-
-function methodLabel(value: string): string {
-  return value.replaceAll('_', ' ');
-}
 
 function UnitCell({ mapping }: { mapping: MetricMapping }): React.ReactElement {
   const label = {
@@ -192,7 +189,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                   <TableCell>
                     <UnitCell mapping={mapping} />
                   </TableCell>
-                  <TableCell>{methodLabel(mapping.resolution_method)}</TableCell>
+                  <TableCell>{humanizeCode(mapping.resolution_method)}</TableCell>
                   <TableCell>{Math.round(mapping.confidence)}%</TableCell>
                   <TableCell>{mapping.source_data_context.raw_count}</TableCell>
                   <TableCell className="text-right">

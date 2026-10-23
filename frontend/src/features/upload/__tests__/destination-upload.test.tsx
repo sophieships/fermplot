@@ -239,6 +239,22 @@ describe('Upload into a planned unit', () => {
     expect(screen.getByText(/Has execution/)).toBeInTheDocument();
   });
 
+  it('wraps a long unit note inside its fact', async () => {
+    const note = 'Feed-line-swapped-after-the-second-sampling-window-'.repeat(4);
+    serveStudy(experiment(), [unit(unitId, { note }), unit(boundUnitId, { current_run_id: runId })]);
+    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+
+    await chooseUnitDestination();
+
+    const review = screen.getByTestId('upload-destination-review');
+    const label = within(review).getByText('Unit note');
+    expect(label).toHaveRole('term');
+    const value = label.nextElementSibling;
+    expect(value).toHaveRole('definition');
+    expect(value).toHaveTextContent(note);
+    expect(value).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
   it('sends the closed destination with its key and exact If-Match, then reports queued', async () => {
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
@@ -439,6 +455,45 @@ describe('Upload into a planned unit', () => {
     expect(screen.queryByTestId('upload-destination-review')).toBeNull();
     expect(screen.getByText('data.csv')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+  });
+
+  it('clears the destination when the context read is refused', async () => {
+    mocks.experimentGet.mockRejectedValue(new APIError(404, 'Not Found'));
+    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    fireEvent.click(
+      screen.getByRole('radio', { name: 'A new run bound to a planned unit in an experiment' })
+    );
+    fireEvent.click(await screen.findByRole('radio', { name: /Glucose feed screen/ }));
+    fireEvent.click(await screen.findByRole('radio', { name: /Reactor A/ }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'A new run on its own' })).toBeChecked()
+    );
+    expect(screen.queryByText(/Could not load the destination/)).toBeNull();
+  });
+
+  it('keeps the destination and shows the failure when a non-API error carries a 404 status', async () => {
+    mocks.experimentGet.mockRejectedValue(
+      Object.assign(new Error('Proxy refused the request'), { status: 404 })
+    );
+    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    fireEvent.click(
+      screen.getByRole('radio', { name: 'A new run bound to a planned unit in an experiment' })
+    );
+    fireEvent.click(await screen.findByRole('radio', { name: /Glucose feed screen/ }));
+    fireEvent.click(await screen.findByRole('radio', { name: /Reactor A/ }));
+
+    expect(
+      await screen.findByText(
+        'Could not load the destination: Proxy refused the request',
+        {},
+        { timeout: 3000 }
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('radio', { name: 'A new run bound to a planned unit in an experiment' })
+    ).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Reactor A/ })).toBeChecked();
   });
 
   it('holds the selection through a transient capability check and drops it on withdrawal', async () => {

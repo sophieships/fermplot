@@ -1,3 +1,4 @@
+import { humanizeCode } from '@/lib/status';
 import type { PublicationSourceStatus } from '@/lib/validation/reports.schema';
 
 const SOURCE = {
@@ -17,7 +18,7 @@ export function SourceStatus({ status }: { status: PublicationSourceStatus }) {
       </p>
       {status.reasons.length ? (
         <p className="text-muted-foreground text-xs">
-          {status.reasons.map((reason) => reason.replaceAll('_', ' ')).join(', ')}
+          {status.reasons.map(humanizeCode).join(', ')}
         </p>
       ) : null}
     </div>

@@ -1,0 +1,79 @@
+"""Run-relative elapsed time: hours from an origin, in Python and as PostgreSQL expressions."""
+
+import math
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import ColumnElement, func, literal, text
+from sqlalchemy.dialects.postgresql import TIMESTAMP
+
+from app.kernel.refusals import Refusal, RefusalKind
+
+
+def elapsed_hours(instant: datetime, origin: datetime) -> float:
+    """Return the hours from ``origin`` to ``instant``."""
+    return (instant - origin).total_seconds() / 3600.0
+
+
+def elapsed_hours_sql(instant: ColumnElement[datetime], origin: datetime) -> ColumnElement[float]:
+    """Build the PostgreSQL expression for the hours from ``origin`` to ``instant``."""
+    return func.extract("epoch", instant - origin) / 3600.0
+
+
+def project_instant(hours: float, origin: datetime) -> datetime:
+    """Place elapsed hours on ``origin`` with PostgreSQL interval-multiplication precision."""
+    # PostgreSQL rounds the interval microseconds after binary64 multiplication;
+    # timedelta(hours=...) rounds differently at some fractional microseconds.
+    return origin.astimezone(UTC) + timedelta(microseconds=round(hours * 3_600_000_000))
+
+
+def project_instant_sql(hours: ColumnElement[float], origin: datetime) -> ColumnElement[datetime]:
+    """Build the PostgreSQL expression placing elapsed hours on ``origin``."""
+    return literal(origin, TIMESTAMP(timezone=True)) + hours * text("INTERVAL '1 hour'")
+
+
+def elapsed_origin(
+    base: datetime | None, instants: Iterable[datetime], *, declared: bool
+) -> datetime | None:
+    """Return the origin a producer measures hours from.
+
+    A declared origin wins. Otherwise the earliest instant replaces ``base`` when it is
+    earlier, or when there is no base.
+    """
+    if declared:
+        return base
+    earliest = min(instants, default=None)
+    if earliest is not None and (base is None or earliest < base):
+        return earliest
+    return base
+
+
+def parse_day_bound(value: str | None, field: str, *, end_of_day: bool = False) -> datetime | None:
+    """Parse a ``started_*`` bound as UTC, treating a date-only value as a whole day.
+
+    ``run_start_ts_utc`` is timestamptz, so a naive bound would be read in the session's
+    zone. A date-only upper bound advances to the following midnight (applied exclusively).
+    """
+    if value is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise Refusal(
+            RefusalKind.INVALID, text=f"{field} must be an ISO 8601 date or datetime"
+        ) from exc
+    date_only = len(value.strip()) == 10
+    if date_only and end_of_day:
+        parsed += timedelta(days=1)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def validate_hour_window(start_hours: float | None, end_hours: float | None) -> None:
+    """Refuse an hour window with a non-finite bound or a start after its end."""
+    for name, bound in (("start_hours", start_hours), ("end_hours", end_hours)):
+        if bound is not None and not math.isfinite(bound):
+            raise Refusal(RefusalKind.INVALID, text=f"{name} must be finite")
+    if start_hours is not None and end_hours is not None and start_hours > end_hours:
+        raise Refusal(
+            RefusalKind.INVALID, text="start_hours must be less than or equal to end_hours"
+        )

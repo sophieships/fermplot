@@ -1,6 +1,6 @@
 'use client';
 
-import { Fact } from './screening-fact';
+import { Fact } from '@/components/fact';
 import Link from 'next/link';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -35,12 +35,12 @@ function ResultManifest({ result }: { result: ScreeningResult }) {
         What this import wrote
       </h3>
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-        <Fact label="Source rows" value={formatCount(counts.rows)} />
-        <Fact label="Runs created" value={formatCount(counts.runs_created)} />
-        <Fact label="Runs affected" value={formatCount(counts.runs_affected)} />
-        <Fact label="Samples" value={formatCount(counts.samples)} />
-        <Fact label="Acquisitions" value={formatCount(counts.acquisitions)} />
-        <Fact label="Assay results" value={formatCount(counts.assay_results)} />
+        <Fact label="Source rows" numeric>{formatCount(counts.rows)}</Fact>
+        <Fact label="Runs created" numeric>{formatCount(counts.runs_created)}</Fact>
+        <Fact label="Runs affected" numeric>{formatCount(counts.runs_affected)}</Fact>
+        <Fact label="Samples" numeric>{formatCount(counts.samples)}</Fact>
+        <Fact label="Acquisitions" numeric>{formatCount(counts.acquisitions)}</Fact>
+        <Fact label="Assay results" numeric>{formatCount(counts.assay_results)}</Fact>
       </dl>
       {study.record_revision && study.context_revision && (
         <p className="text-muted-foreground text-sm">The batch was added to the experiment.</p>
@@ -133,10 +133,10 @@ export function ScreeningBatchStatus({ batchId, experimentId }: { batchId: strin
         {STATE_TEXT[data.state]}
       </p>
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Fact label="Mode" value={SCREENING_MODE_LABEL[data.mode]} />
-        <Fact label="Plate format" value={`${data.plate_format} wells`} />
-        <Fact label="Rows" value={formatCount(data.row_count)} />
-        <Fact label="Problems" value={formatCount(data.problem_count)} />
+        <Fact label="Mode" numeric>{SCREENING_MODE_LABEL[data.mode]}</Fact>
+        <Fact label="Plate format" numeric>{`${data.plate_format} wells`}</Fact>
+        <Fact label="Rows" numeric>{formatCount(data.row_count)}</Fact>
+        <Fact label="Problems" numeric>{formatCount(data.problem_count)}</Fact>
       </dl>
       {data.failure_code && (
         <Alert variant="error">
