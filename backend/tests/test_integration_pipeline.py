@@ -14,6 +14,7 @@ from app.models.domain import (
     Run,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.run_temporal_boundaries import RunTimeFramePublication
 
 
 class TestFullPipelineFlow:
@@ -63,6 +64,11 @@ class TestFullPipelineFlow:
             patch.object(pipeline, "_step_normalize"),
             patch.object(pipeline, "_step_validate"),
             patch.object(pipeline, "_step_curate"),
+            # The time frame reads measurements this double does not hold.
+            patch(
+                "app.services.ingestion_pipeline.publish_run_time_frame",
+                return_value=RunTimeFramePublication(None, False, 0, 0),
+            ),
         ):
             job = pipeline.run(
                 file_path=file_path,
