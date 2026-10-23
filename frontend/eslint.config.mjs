@@ -10,6 +10,38 @@ const compat = new FlatCompat({
   baseDirectory: __dirname,
 });
 
+const restrictedSyntax = [
+  {
+    selector: "JSXAttribute[name.name='lazyUpdate'], Property[key.name='lazyUpdate']",
+    message:
+      'lazyUpdate parks setOption until a frame arrives; with none, the chart keeps its previous frame (#449).',
+  },
+  {
+    selector:
+      "JSXOpeningElement[name.name='DialogContent'] > JSXAttribute[name.name='className'] Literal[value=/(^|\\s)max-w-/]",
+    message:
+      'Write sm:max-w-* on DialogContent; an unprefixed max-w-* loses to the base sm:max-w-lg (#905).',
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='replaceAll'][arguments.0.value='_'][arguments.1.value=' ']",
+    message: "Label a code with humanizeCode from '@/lib/status' (#1400).",
+  },
+];
+
+const sharedSchemaCopies = [
+  {
+    selector:
+      "CallExpression[callee.property.name='nonnegative'][callee.object.callee.property.name='int'][callee.object.callee.object.callee.property.name='number'][callee.object.callee.object.callee.object.name='z']",
+    message: 'Use CountSchema from @/lib/validation/common.schema (#1399).',
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='uuid'][callee.object.callee.property.name='string'][callee.object.callee.object.name='z']",
+    message: 'Use UuidSchema from @/lib/validation/common.schema (#1399).',
+  },
+];
+
 const eslintConfig = [
   ...compat.extends('next/core-web-vitals', 'next/typescript'),
   {
@@ -20,24 +52,14 @@ const eslintConfig = [
       'fermplot/no-swallowed-errors': 'error',
       'no-restricted-syntax': [
         'error',
-        {
-          selector: "JSXAttribute[name.name='lazyUpdate'], Property[key.name='lazyUpdate']",
-          message:
-            'lazyUpdate parks setOption until a frame arrives; with none, the chart keeps its previous frame (#449).',
-        },
-        {
-          selector:
-            "JSXOpeningElement[name.name='DialogContent'] > JSXAttribute[name.name='className'] Literal[value=/(^|\\s)max-w-/]",
-          message:
-            'Write sm:max-w-* on DialogContent; an unprefixed max-w-* loses to the base sm:max-w-lg (#905).',
-        },
-        {
-          selector:
-            "CallExpression[callee.property.name='replaceAll'][arguments.0.value='_'][arguments.1.value=' ']",
-          message: "Label a code with humanizeCode from '@/lib/status' (#1400).",
-        },
+        ...restrictedSyntax,
+        ...sharedSchemaCopies,
       ],
     },
+  },
+  {
+    files: ['src/lib/validation/common.schema.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax] },
   },
   {
     files: ['src/lib/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}', 'src/hooks/**/*.{ts,tsx}'],

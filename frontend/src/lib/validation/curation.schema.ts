@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QualitySchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
+import { CountSchema, QualitySchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
 
 const CurationActionTypeSchema = z.enum([
   'mark_invalid',
@@ -20,7 +20,7 @@ export const CurationActionSchema = z.object({
   actor: z.string().min(1),
   reason: z.string().nullable().optional(),
   note: z.string().nullable().optional(),
-  affected_count: z.number().int().nonnegative(),
+  affected_count: CountSchema,
   affected_measurement_ids: z.array(UuidSchema),
   selection_query: z.record(z.string(), z.unknown()).nullable().optional(),
   before_state: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -34,9 +34,9 @@ export const CurationActionSchema = z.object({
 
 export const CurationActionListResponseSchema = z.object({
   run_id: UuidSchema,
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
   limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
+  offset: CountSchema,
   actions: z.array(CurationActionSchema),
 });
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CountSchema } from './common.schema';
 
 /**
  * `last` is the value at the largest curated time, not the largest value. It is null when more
@@ -7,16 +8,16 @@ import { z } from 'zod';
 export const RunSummaryAggregationSchema = z.enum(['last', 'mean', 'min', 'max']);
 
 const RunSummaryQualitySchema = z.object({
-  good: z.number().int().nonnegative(),
-  suspect: z.number().int().nonnegative(),
-  bad: z.number().int().nonnegative(),
+  good: CountSchema,
+  suspect: CountSchema,
+  bad: CountSchema,
 });
 
 const RunSummarySparklineSchema = z
   .object({
     times: z.array(z.number()),
     values: z.array(z.number()),
-    original_point_count: z.number().int().nonnegative(),
+    original_point_count: CountSchema,
   })
   .superRefine((sparkline, ctx) => {
     if (sparkline.times.length !== sparkline.values.length) {
@@ -35,22 +36,22 @@ const RunSummaryUnavailableReasonSchema = z.enum([
 ]);
 
 const RunSummaryMetricValueSchema = z.object({
-  series_count: z.number().int().nonnegative(),
+  series_count: CountSchema,
   unavailable_reason: RunSummaryUnavailableReasonSchema.nullable(),
-  excluded_observation_count: z.number().int().nonnegative(),
+  excluded_observation_count: CountSchema,
   code: z.string().min(1),
   aggregation: RunSummaryAggregationSchema,
   value: z.number().finite().nullable().optional(),
   unit: z.string().min(1).nullable().optional(),
-  tie_count: z.number().int().nonnegative().nullable().optional(),
+  tie_count: CountSchema.nullable().optional(),
 });
 
 const RunSummaryEntrySchema = z.object({
-  sparkline_series_count: z.number().int().nonnegative(),
+  sparkline_series_count: CountSchema,
   sparkline_unavailable_reason: RunSummaryUnavailableReasonSchema.nullable(),
   run_id: z.string().min(1),
   quality: RunSummaryQualitySchema,
-  mappings_to_review: z.number().int().nonnegative(),
+  mappings_to_review: CountSchema,
   sparkline: RunSummarySparklineSchema.nullable().optional(),
   metrics: z.array(RunSummaryMetricValueSchema).default([]),
 });

@@ -7,8 +7,8 @@ import {
   type ScreeningMapping,
   ScreeningMappingSchema,
   type ScreeningMode,
-  type ScreeningQuality,
 } from '@/lib/validation/screening.schema';
+import type { Quality } from '@/lib/validation/common.schema';
 
 export interface ColumnDraft {
   column: string;
@@ -21,7 +21,7 @@ export interface MappingDraft {
   plateFormat: PlateFormat | '';
   timezone: string;
   method: string;
-  quality: ScreeningQuality;
+  quality: Quality;
   columns: ColumnDraft[];
 }
 

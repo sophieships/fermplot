@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DataRevisionSchema } from './common.schema';
+import { CountSchema, DataRevisionSchema } from './common.schema';
 
 const FileKindSchema = z.enum(['timeseries', 'assay']);
 
@@ -41,7 +41,7 @@ export const FileUploadResponseSchema = z.object({
   data_revision: DataRevisionSchema,
   filename: z.string(),
   status: z.string(),
-  rows_processed: z.number().int().nonnegative(),
+  rows_processed: CountSchema,
   columns_detected: z.array(z.string()),
   time_ranges: z.record(z.string(), z.array(z.number())),
   resolution_status: ResolutionStatusSchema.nullable().optional(),
