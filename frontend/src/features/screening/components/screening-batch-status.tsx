@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { formatCount } from '@/lib/format-number';
 import type { ScreeningBatch, ScreeningResult } from '@/lib/validation/screening.schema';
 import { useScreeningBatch, useScreeningResult } from '../hooks/use-screening-batch';
 import { SCREENING_FAILURE_CODE, SCREENING_MODE_LABEL } from '../lib/screening-import';
@@ -34,12 +35,12 @@ function ResultManifest({ result }: { result: ScreeningResult }) {
         What this import wrote
       </h3>
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-        <Fact label="Source rows" value={counts.rows.toLocaleString('en-GB')} />
-        <Fact label="Runs created" value={counts.runs_created.toLocaleString('en-GB')} />
-        <Fact label="Runs affected" value={counts.runs_affected.toLocaleString('en-GB')} />
-        <Fact label="Samples" value={counts.samples.toLocaleString('en-GB')} />
-        <Fact label="Acquisitions" value={counts.acquisitions.toLocaleString('en-GB')} />
-        <Fact label="Assay results" value={counts.assay_results.toLocaleString('en-GB')} />
+        <Fact label="Source rows" value={formatCount(counts.rows)} />
+        <Fact label="Runs created" value={formatCount(counts.runs_created)} />
+        <Fact label="Runs affected" value={formatCount(counts.runs_affected)} />
+        <Fact label="Samples" value={formatCount(counts.samples)} />
+        <Fact label="Acquisitions" value={formatCount(counts.acquisitions)} />
+        <Fact label="Assay results" value={formatCount(counts.assay_results)} />
       </dl>
       {study.record_revision && study.context_revision && (
         <p className="text-muted-foreground text-sm">The batch was added to the experiment.</p>
@@ -134,8 +135,8 @@ export function ScreeningBatchStatus({ batchId, experimentId }: { batchId: strin
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <Fact label="Mode" value={SCREENING_MODE_LABEL[data.mode]} />
         <Fact label="Plate format" value={`${data.plate_format} wells`} />
-        <Fact label="Rows" value={data.row_count.toLocaleString('en-GB')} />
-        <Fact label="Problems" value={data.problem_count.toLocaleString('en-GB')} />
+        <Fact label="Rows" value={formatCount(data.row_count)} />
+        <Fact label="Problems" value={formatCount(data.problem_count)} />
       </dl>
       {data.failure_code && (
         <Alert variant="error">

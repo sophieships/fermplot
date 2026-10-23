@@ -6,6 +6,7 @@ import {
   isValidationError,
 } from '@/lib/api/errors';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
+import { formatCount } from '@/lib/format-number';
 import type {
   ScreeningBatch,
   ScreeningMapping,
@@ -76,7 +77,7 @@ export function commitBlockMessage(block: NonNullable<CommitBlock>): string {
     case 'nothing_to_commit':
       return 'This file yielded no importable row, so there is nothing to commit.';
     case 'problems':
-      return `${block.total.toLocaleString('en-GB')} ${block.total === 1 ? 'problem blocks' : 'problems block'} this import. An import is all or nothing: fix the file or the mapping and preview it again.`;
+      return `${formatCount(block.total)} ${block.total === 1 ? 'problem blocks' : 'problems block'} this import. An import is all or nothing: fix the file or the mapping and preview it again.`;
     case 'expired':
       return 'This preview expired. Preview the same file again to revalidate it against the experiment as it stands now.';
     case 'already':

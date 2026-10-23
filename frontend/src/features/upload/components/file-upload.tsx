@@ -10,6 +10,7 @@ import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { formatFileSize } from '@/lib/format-number';
 import {
   type FileKind,
   type FileUploadOutcome,
@@ -365,7 +366,7 @@ export default function FileUpload({
                 <div>
                   <p className="text-sm font-medium text-foreground">{file.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {(file.size / 1024).toFixed(2)} KB - {file.type}
+                    {formatFileSize(file.size)} - {file.type}
                   </p>
                 </div>
                 <button

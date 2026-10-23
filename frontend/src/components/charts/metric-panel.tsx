@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useChartTheme } from '@/lib/chart-theme';
+import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 import { pluralize } from '@/lib/count-label';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
@@ -370,7 +371,7 @@ export function MetricPanel({
       </div>
       {omissions !== null && omissions.omitted > 0 && (
         <p className="mt-1.5 text-xs text-muted-foreground">
-          {omissions.omitted.toLocaleString()} nonpositive{' '}
+          {formatCount(omissions.omitted)} nonpositive{' '}
           {pluralize(omissions.omitted, 'point')} not drawn on the log axis
         </p>
       )}

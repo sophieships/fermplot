@@ -2,6 +2,7 @@
 
 import { UnitlessReviewNotice } from '@/features/runs/components/unitless-review-notice';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
+import { formatCount } from '@/lib/format-number';
 import {
   seriesCanUseRunAnnotations,
   seriesClockOriginMs,
@@ -459,7 +460,7 @@ export function DataTab({
         />
         {data.assay_projection_count > 0 && (
           <p className="text-xs text-muted-foreground">
-            {data.assay_projection_count.toLocaleString()} assay observations already appear as
+            {formatCount(data.assay_projection_count)} assay observations already appear as
             measurements and are not plotted twice.
           </p>
         )}

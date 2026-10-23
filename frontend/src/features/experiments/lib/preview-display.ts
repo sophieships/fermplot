@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { SHARED_REFUSALS } from '@/lib/api/problem';
+import { formatCount } from '@/lib/format-number';
 import type { RetainedWindow } from '@/lib/validation/prepared-study.schema';
 import {
   PREVIEW_REQUEST_BYTES,
@@ -94,7 +95,7 @@ export function previewWindowSummary(window: RetainedWindow): string {
 }
 
 export function sourceSummary(source: ScalarSourceEvidence): string {
-  return `${SOURCE_ROLE_LABELS[source.role]} · ${source.byte_length.toLocaleString('en-GB')} bytes`;
+  return `${SOURCE_ROLE_LABELS[source.role]} · ${formatCount(source.byte_length)} bytes`;
 }
 
 export function elapsedLabel(elapsedMs: number): string {

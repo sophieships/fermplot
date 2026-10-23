@@ -7,6 +7,7 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/componen
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDashboardActivity } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatCount } from '@/lib/format-number';
 import { formatZonelessTimestamp, localZoneName } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import type { ActivityEvent } from '@/lib/validation/activity.schema';
@@ -20,11 +21,11 @@ function describe(event: ActivityEvent): { title: string; detail: string | null 
   if (event.kind === 'runs') {
     return event.count === 1
       ? { title: 'Run added', detail: event.label }
-      : { title: `${event.count.toLocaleString()} runs added`, detail: null };
+      : { title: `${formatCount(event.count)} runs added`, detail: null };
   }
   return event.count === 1
     ? { title: 'Analysis run', detail: event.label ? humanizeCode(event.label) : null }
-    : { title: `${event.count.toLocaleString()} analyses run`, detail: null };
+    : { title: `${formatCount(event.count)} analyses run`, detail: null };
 }
 
 function eventHref(event: ActivityEvent): string | null {

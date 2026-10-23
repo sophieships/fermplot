@@ -7,10 +7,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { useDashboardExperiments } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatCount } from '@/lib/format-number';
 import { formatDate } from '@/lib/format-timestamp';
 
 function runCount(count: number): string {
-  return count === 1 ? '1 run' : `${count.toLocaleString()} runs`;
+  return count === 1 ? '1 run' : `${formatCount(count)} runs`;
 }
 
 export function ExperimentsOverview(): React.ReactElement {
@@ -85,7 +86,7 @@ export function ExperimentsOverview(): React.ReactElement {
           Experiments
           {activeTotal ? (
             <span className="ml-2 text-sm font-normal text-muted-foreground">
-              {activeTotal.toLocaleString()} active
+              {formatCount(activeTotal)} active
             </span>
           ) : null}
         </CardTitle>

@@ -1,4 +1,5 @@
 import { formatMeasurementValue, NO_VALUE } from './format-measurement';
+import { formatCount } from './format-number';
 import { formatTimestamp } from './format-timestamp';
 import { humanizeCode } from './status';
 
@@ -13,7 +14,7 @@ export function formatFieldValue(value: unknown): string {
   if (value === null || value === undefined || value === '') return NO_VALUE;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'number')
-    return Number.isInteger(value) ? value.toLocaleString('en-US') : formatMeasurementValue(value);
+    return Number.isInteger(value) ? formatCount(value) : formatMeasurementValue(value);
   if (typeof value === 'string')
     return ISO_DATETIME.test(value) ? formatTimestamp(value, value) : value;
   if (Array.isArray(value)) return value.length ? value.map(formatFieldValue).join(', ') : NO_VALUE;

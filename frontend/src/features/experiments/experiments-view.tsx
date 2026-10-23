@@ -9,6 +9,7 @@ import type { ExperimentsListParams } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { pluralize } from '@/lib/count-label';
+import { formatCount } from '@/lib/format-number';
 import { ExperimentsNoMatches, ExperimentsOnboarding } from './components/experiments-empty-state';
 import { ExperimentsSkeleton, ExperimentsTableSkeleton } from './components/experiments-skeleton';
 import { ExperimentsTable } from './components/experiments-table';
@@ -78,12 +79,12 @@ function ExperimentsViewContent() {
             <span className="bg-muted block h-3 w-40 rounded" aria-hidden="true" />
           ) : !response || onboarding ? null : hasActiveFilters ? (
             <>
-              <span className="font-mono tabular-nums">{total.toLocaleString('en-GB')}</span>{' '}
+              <span className="font-mono tabular-nums">{formatCount(total)}</span>{' '}
               {pluralize(total, 'experiment matches', 'experiments match')} these filters
             </>
           ) : (
             <>
-              <span className="font-mono tabular-nums">{total.toLocaleString('en-GB')}</span>{' '}
+              <span className="font-mono tabular-nums">{formatCount(total)}</span>{' '}
               {pluralize(total, 'experiment')} in this workspace
             </>
           )}

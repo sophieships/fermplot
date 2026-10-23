@@ -12,6 +12,7 @@ import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { useQueryWriter } from '@/hooks/use-query-writer';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { logError } from '@/lib/error-utils';
+import { formatCount } from '@/lib/format-number';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import { SCREENING_MAX_FILE_BYTES, SCREENING_MAX_ROWS } from '@/lib/validation/screening.schema';
 import { ScreeningBatchStatus } from './components/screening-batch-status';
@@ -138,7 +139,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
             >
               {experiment.data?.name ?? 'this experiment'}
             </Link>
-            . At most {SCREENING_MAX_ROWS.toLocaleString('en-GB')} rows, committed all at once or
+            . At most {formatCount(SCREENING_MAX_ROWS)} rows, committed all at once or
             not at all.
           </>
         }

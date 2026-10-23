@@ -319,7 +319,7 @@ describe('publication dialog', () => {
     );
     await openReview();
     for (const said of screen.getAllByText(
-      'These items hold 17 MB of data; a published report holds 16 MB. Remove an item before publishing.'
+      'These items hold 17 MiB of data; a published report holds 16 MiB. Remove an item before publishing.'
     ))
       expect(said).toBeVisible();
     expect(publishButton()).toBeDisabled();

@@ -26,18 +26,9 @@ import { useQueryWriter } from '@/hooks/use-query-writer';
 import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { pluralize } from '@/lib/count-label';
+import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
-
-const NUMBER = new Intl.NumberFormat();
-
-function formatFileSize(bytes: number | null | undefined): string {
-  if (bytes === null || bytes === undefined) return '—';
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`;
-  return `${(kb / 1024).toFixed(kb / 1024 < 10 ? 1 : 0)} MB`;
-}
 
 function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {
   return (
@@ -78,7 +69,7 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
                 <JobOutput job={job} />
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {formatFileSize(job.file_size_bytes)}
+                {job.file_size_bytes == null ? '—' : formatFileSize(job.file_size_bytes)}
               </TableCell>
               <TableCell className="whitespace-nowrap">
                 {formatTimestamp(job.completed_at ?? job.created_at, '—')}
@@ -194,7 +185,7 @@ function DataLibraryContent(): React.ReactElement {
           <CardTitle>Data sources</CardTitle>
           {total > 0 && (
             <CardDescription>
-              {`${NUMBER.format(total)} ${pluralize(total, 'ingestion')}, newest first`}
+              {`${formatCount(total)} ${pluralize(total, 'ingestion')}, newest first`}
             </CardDescription>
           )}
         </CardHeader>

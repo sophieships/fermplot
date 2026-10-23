@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { formatCount } from '@/lib/format-number';
 
 interface LibraryFooterProps {
   rangeStart: number;
@@ -40,7 +41,7 @@ export function LibraryFooter({
             <Figure>
               {rangeStart}–{rangeEnd}
             </Figure>{' '}
-            of <Figure>{total.toLocaleString('en-GB')}</Figure> {noun}
+            of <Figure>{formatCount(total)}</Figure> {noun}
           </>
         )}
       </p>

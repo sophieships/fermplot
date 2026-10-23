@@ -22,6 +22,12 @@ describe('RunsOnboarding', () => {
     ]);
   });
 
+  it('names the upload size cap in IEC units', () => {
+    render(<RunsOnboarding />);
+
+    expect(screen.getByText('Bioreactor or AMBR export, up to 50 MiB.')).toBeInTheDocument();
+  });
+
   it('does not offer a clear-filters action', () => {
     render(<RunsOnboarding />);
 
