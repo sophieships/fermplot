@@ -27,10 +27,12 @@ from app.services.metric_resolver import MetricResolver
 logger = logging.getLogger(__name__)
 
 NON_FINITE_ERROR_CODE = "non_finite_value"
+CSV_PARSE_INVALID = "csv_parse_invalid"
 REPORTED_SKIPPED_VALUE_LIMIT = 20
 # pandas suffixes duplicate headers with ".1", ".2"; both patterns accept that.
 TIME_HOURS_HEADER = re.compile(r"^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$", re.IGNORECASE)
 TIMESTAMP_HEADER = re.compile(r"^\s*timestamp(?:\.\d+)?\s*$", re.IGNORECASE)
+PANDAS_ERROR_LINE = re.compile(r"\bline (\d+)")
 
 
 class NonFiniteValueError(ValueError):
@@ -118,6 +120,28 @@ def _parse_finite(
     return value
 
 
+class CsvStructureError(ValueError):
+    """Raised when the file's rows do not fit its header; ``context`` says how."""
+
+    def __init__(self, message: str, context: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.context = context
+
+
+def _parse_invalid(error: Exception, context: dict[str, Any] | None) -> ParseResult:
+    """Return the ``csv_parse_invalid`` refusal for a file that is not readable CSV."""
+    result: ParseResult = {
+        "success": False,
+        "error": str(error),
+        "error_code": CSV_PARSE_INVALID,
+        "raw_records": [],
+        "metadata": {},
+    }
+    if context is not None:
+        result["error_context"] = context
+    return result
+
+
 def _fallback_code(column_name: str) -> str:
     """Return the review code for a column whose standardized name is empty.
 
@@ -196,7 +220,10 @@ class CSVProcessor:
             # pandas turns the first column into the index when data rows carry one more
             # field than the header; the loop below reads index labels as row positions.
             if not isinstance(df.index, pd.RangeIndex):
-                raise ValueError("CSV data rows have more fields than the header")
+                raise CsvStructureError(
+                    "CSV data rows have more fields than the header",
+                    {"failure": "extra_fields", "header_fields": len(df.columns)},
+                )
             source_text_df = pd.read_csv(
                 file_path,
                 dtype=str,
@@ -392,15 +419,20 @@ class CSVProcessor:
                 "metadata": {},
             }
 
-        except (ValueError, pd.errors.ParserError, KeyError) as e:
+        except CsvStructureError as e:
+            logger.error("CSV raw parsing rejected the file's structure: %s", e)
+            return _parse_invalid(e, e.context)
+
+        except pd.errors.ParserError as e:
+            logger.error("CSV raw parsing could not tokenize the file: %s", e)
+            line = PANDAS_ERROR_LINE.search(str(e))
+            return _parse_invalid(
+                e, {"failure": "tokenize", "line": int(line[1]) if line else None}
+            )
+
+        except (ValueError, KeyError) as e:
             logger.error(f"CSV raw parsing failed: {e}", exc_info=True)
-            return {
-                "success": False,
-                "error": str(e),
-                "error_code": "csv_parse_invalid",
-                "raw_records": [],
-                "metadata": {},
-            }
+            return _parse_invalid(e, None)
 
     def _identify_time_groups(self, df: pd.DataFrame) -> dict[int, dict[str, Any]]:
         """Map time columns to their dependent measurement columns."""

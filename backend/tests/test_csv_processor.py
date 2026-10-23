@@ -280,6 +280,27 @@ def test_parse_to_raw_rejects_non_finite_value(write_csv, bad_value):
     assert result["raw_records"] == []
 
 
+def test_parse_to_raw_refuses_rows_with_more_fields_than_the_header(write_csv):
+    path = write_csv("Time (h),OD 600\n0.0,0.1,7\n1.0,0.2,9\n")
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is False
+    assert result["error_code"] == "csv_parse_invalid"
+    assert result["error_context"] == {"failure": "extra_fields", "header_fields": 2}
+    assert result["raw_records"] == []
+
+
+def test_parse_to_raw_names_the_line_pandas_cannot_tokenize(write_csv):
+    path = write_csv("Time (h),OD 600\n0.0,0.1\n1.0,0.2,9,8\n")
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is False
+    assert result["error_code"] == "csv_parse_invalid"
+    assert result["error_context"] == {"failure": "tokenize", "line": 3}
+
+
 @pytest.mark.parametrize("bad_time", NON_FINITE_CELLS)
 def test_parse_to_raw_rejects_non_finite_time(write_csv, bad_time):
     path = write_csv(f"Time (h),OD 600\n0.0,0.1\n{bad_time},0.5\n")

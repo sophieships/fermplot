@@ -306,6 +306,25 @@ class TestStepParse:
         }
         assert batches == []
 
+    def test_parse_stores_the_structure_refusal_on_the_job(self, write_csv):
+        source, job, pipeline = self._source_and_pipeline()
+
+        batches, patcher = _capture_bulk_inserts()
+        with patcher, pytest.raises(CodedIngestionInputError) as refused:
+            pipeline._step_parse(
+                job, write_csv("Time (h),OD 600\n0.0,0.1,7\n"), str(source.id)
+            )
+
+        assert refused.value.code == "csv_parse_invalid"
+        assert job.error_detail == {
+            "step": "parse",
+            "message": "CSV data rows have more fields than the header",
+            "code": "csv_parse_invalid",
+            "failure": "extra_fields",
+            "header_fields": 2,
+        }
+        assert batches == []
+
     def test_parse_fails_on_bad_csv(self, write_csv):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
