@@ -12,7 +12,7 @@ from app.services.run_discovery import RunDiscoveryFilters, validate_run_discove
 def run_discovery_filters(
     status: list[str] | None = Query(None),
     # `str`, not `datetime`: FastAPI's datetime coercion reads a date-only value as midnight
-    # and erases the whole-day meaning `parse_started_bound` gives it.
+    # and erases the whole-day meaning `parse_day_bound` gives it.
     started_after: str | None = Query(None),
     started_before: str | None = Query(None),
     experiment_id: UUID | None = Query(None),

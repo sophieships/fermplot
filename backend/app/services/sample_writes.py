@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     AcquisitionSourceSegment,
     AssayResult,
@@ -37,7 +38,7 @@ def project_sample_hours(db: Session, sample: Sample) -> None:
         timestamp = sample.sample_ts_utc
         if timestamp.tzinfo is None:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
-        sample.sample_time_hours = (timestamp - run.origin_ts_utc).total_seconds() / 3600.0
+        sample.sample_time_hours = elapsed_hours(timestamp, run.origin_ts_utc)
 
 
 def create_sample(

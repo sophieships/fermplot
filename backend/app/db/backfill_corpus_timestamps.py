@@ -18,6 +18,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.elapsed import elapsed_hours
 from app.db.corpus.manifest import MIN_FEED_PHASE_FRACTION
 from app.db.corpus.timestamps import count_measurements_needing_timestamps
 from app.models.domain import (
@@ -196,7 +197,7 @@ def _event_offsets_hours(db: Session, run: Run) -> dict[str, float]:
         return {}
     first_ts = min(event.event_ts_utc for event in events)
     return {
-        event.event_type: (event.event_ts_utc - first_ts).total_seconds() / 3600.0
+        event.event_type: elapsed_hours(event.event_ts_utc, first_ts)
         for event in events
     }
 

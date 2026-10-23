@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
+from app.core.elapsed import parse_day_bound
 from app.core.quality import FLAGGED_QUALITIES
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import DataSource, Experiment, IngestionJob, Measurement, Run
@@ -41,7 +42,7 @@ from app.schemas.runs import (
     RunSortField,
     RunSortOrder,
 )
-from app.services.run_bounds import InvalidRunFilter, parse_started_bound
+from app.services.run_bounds import InvalidRunFilter
 
 DISCOVERY_STRING_FIELDS = (
     "program",
@@ -118,7 +119,7 @@ def validate_run_discovery_filters(
     """Validate the run list and facet filters into one filter set.
 
     Raises:
-        InvalidRunFilter: A value is blank, unparseable, non-finite or out of order.
+        Refusal: A value is blank, unparseable, non-finite or out of order.
     """
     if unassigned and experiment_id is not None:
         raise InvalidRunFilter("unassigned cannot be combined with experiment_id")
@@ -129,8 +130,8 @@ def validate_run_discovery_filters(
             raise InvalidRunFilter("status values cannot be empty")
         if normalized_status not in normalized_statuses:
             normalized_statuses.append(normalized_status)
-    after_bound = parse_started_bound(started_after, "started_after")
-    before_bound = parse_started_bound(started_before, "started_before", end_of_day=True)
+    after_bound = parse_day_bound(started_after, "started_after")
+    before_bound = parse_day_bound(started_before, "started_before", end_of_day=True)
     # `>=`, not `>`: the upper bound is exclusive, so equal bounds are an empty window and
     # must be refused. `after=X&before=X` is still X's whole day: its upper bound is X+1.
     if after_bound is not None and before_bound is not None and after_bound >= before_bound:
