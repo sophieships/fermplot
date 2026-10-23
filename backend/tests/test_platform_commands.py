@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Event
 from time import monotonic, sleep
 from uuid import uuid4
@@ -219,21 +219,70 @@ def test_statement_past_the_platform_budget_is_busy_and_commits_nothing(platform
 
 def test_error_policy_translates_after_the_rollback(platform):
     engine, first, second = platform
+    seen_by_policy = []
 
     @contextmanager
     def policy():
         try:
             yield
         except LookupError as exc:
+            seen_by_policy.append(
+                db.scalar(select(User.display_name).where(User.id == second.id))
+            )
             raise HTTPException(404, detail={"code": "user_not_found"}) from exc
 
     def rename_then_fail(deadline):
         _rename(db, second.id, "half-done")
+        db.flush()
         raise LookupError("target vanished")
 
     with Session(engine) as db:
         outcome = _outcome(db, first, rename_then_fail, errors=policy())
     assert outcome == (404, {"code": "user_not_found"}, None)
+    assert seen_by_policy == ["second-admin"]
+    assert _name(engine, second.id) == "second-admin"
+
+
+def test_a_lock_held_on_the_admin_role_does_not_block_a_platform_command(
+    platform, monkeypatch
+):
+    engine, first, second = platform
+    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
+    with Session(engine) as blocker, Session(engine) as db:
+        blocker.execute(text("SELECT id FROM roles WHERE name = 'admin' FOR UPDATE"))
+        outcome = _outcome(db, first, lambda deadline: _rename(db, second.id, "unblocked"))
+        blocker.rollback()
+    assert outcome == _COMMITTED
+    assert _name(engine, second.id) == "unblocked"
+
+
+def test_credential_expiring_during_the_handler_answers_401_and_commits_nothing(platform):
+    engine, first, second = platform
+    expires_at = datetime.now(timezone.utc) + timedelta(milliseconds=200)
+    actor = first.model_copy(update={"credential_expires_at": expires_at})
+
+    def rename_past_the_expiry(deadline):
+        _rename(db, second.id, "after-expiry")
+        sleep(0.3)
+
+    with Session(engine) as db:
+        outcome = _outcome(db, actor, rename_past_the_expiry)
+    assert outcome == _REVOKED
+    assert _name(engine, second.id) == "second-admin"
+
+
+def test_serializer_past_the_statement_timeout_is_busy(platform, monkeypatch):
+    engine, first, second = platform
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "300")
+
+    def slow_serializer():
+        db.execute(text("SELECT pg_sleep(0.6)"))
+
+    with Session(engine) as db:
+        outcome = _outcome(
+            db, first, lambda deadline: _rename(db, second.id, "late"), serializer=slow_serializer
+        )
+    assert outcome == _BUSY
     assert _name(engine, second.id) == "second-admin"
 
 
