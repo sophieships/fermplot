@@ -1,4 +1,4 @@
-version = "08e2335dd59a2d389b37a75435b2af44dc5934e8"
+version = "0549b2f21ebae488dc25e34815ace5b70a488ec1"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
@@ -205,6 +205,7 @@ percent = "frontend.clone_percent"
 tool = "vulture"
 paths = ["app"]
 whitelist = "vulture_whitelist.py"
+ignore_decorators = ["@cli.command"]
 cwd = "backend"
 target = 0
 
