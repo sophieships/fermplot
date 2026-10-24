@@ -1,20 +1,20 @@
 {
- "commit": "d06977c863a242d10c946480eace645aaab9fee3",
+ "commit": "387213f41801d08de7c6bf415660ad5e8f500838",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 7,
   "backend.modules_in_cycles": 26,
   "frontend.import_cycles": 3,
-  "backend.clone_tokens": 88347,
+  "backend.clone_tokens": 88189,
   "frontend.clone_tokens": 77126,
-  "backend.vulture_findings": 730,
+  "backend.vulture_findings": 723,
   "frontend.knip_findings": 243,
   "repo.over_cap_files": 157,
   "backend.mutation_score": 0.721,
   "frontend.mutation_score": 0.591
  },
  "detail": {
-  "backend.clone_percent": 4.65,
+  "backend.clone_percent": 4.64,
   "frontend.clone_percent": 4.87
  },
  "split_groups": {},
