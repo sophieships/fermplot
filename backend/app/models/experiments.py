@@ -7,6 +7,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -304,6 +305,7 @@ class Run(Base):
     origin_kind = Column(String(20), nullable=True)
     run_start_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     run_end_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    duration_hours = Column(Float, nullable=True)
     run_metadata = Column("metadata", JSONB, nullable=True)
     data_revision = Column(BigInteger, nullable=False, server_default=text("0"))
     created_at = Column(

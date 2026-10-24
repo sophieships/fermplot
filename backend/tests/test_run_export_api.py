@@ -64,6 +64,7 @@ def _run():
         origin_kind="declared",
         run_start_ts_utc=NOW,
         run_end_ts_utc=None,
+        duration_hours=None,
         run_metadata=None,
         experiment_id=None,
         created_at=NOW,
