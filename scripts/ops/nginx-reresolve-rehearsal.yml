@@ -1,0 +1,44 @@
+name: fermplot-nginx-rehearsal
+
+services:
+  backend:
+    image: nginx:alpine
+    container_name: fermplot-rehearsal-backend
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["printf 'events {}\\nhttp { server { listen 8000; return 401; } }\\n' > /tmp/stub.conf && exec nginx -c /tmp/stub.conf -g 'daemon off;'"]
+    networks:
+      - fermplot_network
+
+  frontend:
+    image: nginx:alpine
+    container_name: fermplot-rehearsal-frontend
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["printf 'events {}\\nhttp { server { listen 3000; return 200; } }\\n' > /tmp/stub.conf && exec nginx -c /tmp/stub.conf -g 'daemon off;'"]
+    networks:
+      - frontend_network
+
+  # The production service, so the image, entrypoint and template mounts are the deployed ones.
+  nginx:
+    extends:
+      file: ../../docker-compose.prod.yml
+      service: nginx
+    container_name: fermplot-rehearsal-nginx
+    depends_on: !override
+      - backend
+      - frontend
+    ports: !override
+      - "127.0.0.1:18080:80"
+
+# Fixed subnets: the rehearsal pins a squatter to the upstream's old address with --ip.
+networks:
+  fermplot_network:
+    name: fermplot-rehearsal-backend-net
+    ipam:
+      config:
+        - subnet: 10.231.84.0/24
+  frontend_network:
+    name: fermplot-rehearsal-frontend-net
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.231.85.0/24

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CountSchema, UuidSchema } from './common.schema';
 import {
   DelegatedResourceModeSchema,
   DelegatedRoleCeilingSchema,
@@ -26,7 +27,7 @@ const DelegatedAuthoritySchema = z
     resource_mode: DelegatedResourceModeSchema,
     role_ceiling: DelegatedRoleCeilingSchema,
     scopes: z.array(DelegatedScopeSchema),
-    run_count: z.number().int().nonnegative(),
+    run_count: CountSchema,
     expires_at: z.string().datetime({ offset: true }),
     operations: z.array(z.string().min(1)),
   })
@@ -36,7 +37,7 @@ export const SessionCapabilitiesSchema = z
   .object({
     schema_version: z.literal(1),
     schema_digest: z.string().regex(/^[0-9a-f]{64}$/),
-    workspace_id: z.string().uuid().nullable(),
+    workspace_id: UuidSchema.nullable(),
     context_required: z.boolean(),
     capabilities: z
       .object({
@@ -48,7 +49,7 @@ export const SessionCapabilitiesSchema = z
         screening: CapabilityStateSchema,
       })
       .strict(),
-    limits: z.record(z.number().int().nonnegative()),
+    limits: z.record(CountSchema),
     delegated: DelegatedAuthoritySchema.nullable(),
   })
   .strict();

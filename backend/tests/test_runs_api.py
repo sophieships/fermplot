@@ -749,6 +749,7 @@ class TestRunEndpointsWithMocks:
         run.origin_kind = overrides.get("origin_kind")
         run.run_start_ts_utc = overrides.get("run_start_ts_utc", datetime.now(timezone.utc))
         run.run_end_ts_utc = overrides.get("run_end_ts_utc")
+        run.duration_hours = overrides.get("duration_hours")
         run.run_metadata = overrides.get("run_metadata", {"source": "test"})
         for field in (
             "program",
@@ -914,7 +915,6 @@ class TestRunEndpointsWithMocks:
         assert result.total == 1
         assert result.runs[0].id == str(mock_run.id)
         assert result.runs[0].experiment_id == str(mock_run.experiment_id)
-        assert result.runs[0].duration_hours == 30.0
 
     @staticmethod
     def _no_filters():
@@ -1282,6 +1282,30 @@ class TestRunEndpointsWithMocks:
             error["loc"][-1] == "series_representation" for error in comparison.json()["detail"]
         )
         mock_db.query.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("catalog", "status"),
+        [("b" * 64, 409), ("B" * 64, 422), ("b" * 63, 422)],
+        ids=["lowercase-64", "uppercase", "63-chars"],
+    )
+    def test_get_run_data_checks_the_catalog_digest_form(
+        self, catalog, status, api_client, principal_factory
+    ):
+        mock_db = MagicMock()
+        run_query = MagicMock()
+        run_query.filter.return_value.filter.return_value.first.return_value = self._create_mock_run()
+        mock_db.query.return_value = run_query
+        client = self._client_with_db(api_client, principal_factory, mock_db)
+        response = client.get(
+            f"/api/runs/{RUN_A_ID}/data",
+            params={"series_representation": "acquisition-v1", "catalog": catalog},
+        )
+
+        assert response.status_code == status, response.text
+        if status == 409:
+            assert response.json()["detail"]["current_catalog_fingerprint"] == "a" * 64
+        else:
+            assert [error["loc"][-1] for error in response.json()["detail"]] == ["catalog"]
 
     @pytest.mark.parametrize("max_points", [9, 10001], ids=["below", "above"])
     def test_get_run_data_rejects_max_points_outside_the_boundary(
@@ -2215,6 +2239,7 @@ def _stored_run(**overrides):
         "origin_kind": None,
         "run_start_ts_utc": now,
         "run_end_ts_utc": None,
+        "duration_hours": None,
         "run_metadata": {"program": "alpha"},
         "created_at": now,
         "updated_at": now,

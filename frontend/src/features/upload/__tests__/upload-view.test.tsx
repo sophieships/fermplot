@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import UploadView from '../upload-view';
+import { UploadQueuedAlert } from '../components/upload-ingestion-outcome';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const state = vi.hoisted(() => ({ role: 'viewer' }));
@@ -75,4 +76,32 @@ describe('upload page by workspace role', () => {
     });
     expect(screen.getByText('data.csv')).toBeInTheDocument();
   });
+});
+
+it('labels the current ingestion step in words', () => {
+  render(
+    <UploadQueuedAlert
+      acceptedUpload={{
+        job_id: 'job-1',
+        filename: 'data.csv',
+        status: 'pending',
+        run: null,
+        destination: null,
+        place: null,
+      }}
+      jobDetail={{
+        id: 'job-1',
+        data_source_id: 'source-1',
+        run_id: 'run-1',
+        status: 'running',
+        current_step: 'operator_retry',
+        step_details: {},
+        retry_allowed: false,
+        job_attempt: 1,
+        created_at: '2026-10-22T00:00:00Z',
+        updated_at: '2026-10-22T00:00:00Z',
+      }}
+    />
+  );
+  expect(screen.getByText('Operator retry')).toBeInTheDocument();
 });

@@ -3,7 +3,7 @@
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
-from time import monotonic, sleep
+from time import monotonic
 from uuid import UUID, uuid4
 
 import pytest
@@ -54,7 +54,7 @@ from tests.artifact_fixtures import (
     series_study as series_study,
 )
 from tests.preview_fixtures import _dead_pid
-from tests.response_fixtures import runtime_supervisor_settings
+from tests.response_fixtures import clock_after, runtime_supervisor_settings
 
 pytestmark = pytest.mark.integration
 
@@ -747,9 +747,9 @@ def test_the_watchdog_releases_an_orphaned_attempt_and_ends_its_backend(series_s
             host=HOST,
             supervisor_pid=_dead_pid(),
             supervisor_start_ticks=1,
-            lease_seconds=1,
-            wall_deadline_seconds=2,
-            sql_deadline_seconds=1,
+            lease_seconds=60,
+            wall_deadline_seconds=60,
+            sql_deadline_seconds=60,
         )
     assert claim is not None
 
@@ -769,10 +769,10 @@ def test_the_watchdog_releases_an_orphaned_attempt_and_ends_its_backend(series_s
             assert attempt.admission_id is not None
             backend_pid = attempt.backend_pid
 
-        sleep(2.5)
         watchdog = ResponseWatchdog(
             control_engine(_database_url(series_study.engine), "fermplot-artifact-watchdog"),
             host=HOST,
+            now=clock_after(61),
         )
         assert watchdog.run_once() >= 1
     finally:
@@ -785,7 +785,7 @@ def test_the_watchdog_releases_an_orphaned_attempt_and_ends_its_backend(series_s
     with Session(series_study.engine) as db:
         attempt = db.get(ArtifactMaterializationAttempt, claim.attempt_id)
         assert attempt.finished_at is not None
-        assert attempt.terminal_reason in ("deadline_exceeded", "supervisor_lost")
+        assert attempt.terminal_reason == "deadline_exceeded"
         assert attempt.exit_confirmed_at is not None
         assert attempt.backend_pid is None and attempt.released_at is not None
         assert db.get(ScientificPreparationAdmission, attempt.admission_id).finished_at is not None

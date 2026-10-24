@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { plannedUnitLabel } from '@/features/experiments/lib/design-utils';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
+import { isAccessRefusal } from '@/lib/api/errors';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
 import type { UploadDestinationAccepted } from '@/lib/validation/upload-destination.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -27,15 +28,6 @@ export interface DestinationAccess {
 type DestinationMode = 'run' | 'unit';
 
 const NO_DESTINATION: DestinationSelection = { experimentId: null, unitId: null };
-
-function isDeniedRead(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'status' in error &&
-    [401, 403, 404].includes(Number((error as { status: unknown }).status))
-  );
-}
 
 export function useDestinationUploadSection({
   scopeKey,
@@ -100,7 +92,7 @@ export function useDestinationUploadSection({
     contextQuery.error !== null &&
     destinationActive &&
     !context &&
-    isDeniedRead(contextQuery.error);
+    isAccessRefusal(contextQuery.error);
   useEffect(() => {
     if (contextDenied) {
       discardDestinationUpload();

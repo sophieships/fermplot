@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
+import { CountSchema, UuidSchema } from './common.schema';
 
 const MappingResolutionMethodSchema = z.enum([
   'exact',
@@ -51,7 +51,7 @@ const MetricMappingDataSourceSummarySchema = z.object({
 });
 
 const MetricMappingSampleValueSchema = z.object({
-  row_index: z.number().int().nonnegative(),
+  row_index: CountSchema,
   time_hours: z.number().nullable().optional(),
   value_raw: z.string().nullable().optional(),
   value_numeric: z.number().nullable().optional(),
@@ -59,7 +59,7 @@ const MetricMappingSampleValueSchema = z.object({
 });
 
 const MetricMappingSourceContextSchema = z.object({
-  raw_count: z.number().int().nonnegative(),
+  raw_count: CountSchema,
   unit_raw_values: z.array(z.string()),
   time_hours_min: z.number().nullable().optional(),
   time_hours_max: z.number().nullable().optional(),
@@ -89,9 +89,9 @@ export const MetricMappingSchema = z.object({
 
 export const MetricMappingListResponseSchema = z.object({
   mappings: z.array(MetricMappingSchema),
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
   limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
+  offset: CountSchema,
   has_more: z.boolean(),
 });
 

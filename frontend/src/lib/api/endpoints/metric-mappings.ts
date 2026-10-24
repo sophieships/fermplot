@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DataRevisionSchema } from '@/lib/validation/common.schema';
+import { DataRevisionSchema, UuidSchema } from '@/lib/validation/common.schema';
 import {
   type MappingConfirmationState,
   type MappingResolutionMethod,
@@ -31,7 +31,7 @@ export const UnitReviewPreviewSchema = z.object({
   sources: z.array(z.string()).min(1).max(1000),
 });
 
-const UnitReviewAvailabilitySchema = z.object({ metric_ids: z.array(z.string().uuid()) });
+const UnitReviewAvailabilitySchema = z.object({ metric_ids: z.array(UuidSchema) });
 
 export const metricMappingsAPI = {
   listUnitlessReviewable: (runId: string) =>

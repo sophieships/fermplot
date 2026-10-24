@@ -2,6 +2,7 @@
 
 import { IconChevronDown, IconDownload } from '@tabler/icons-react';
 import type * as React from 'react';
+import { Fact } from '@/components/fact';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -71,30 +72,16 @@ export function CompareHeader({
       }
     >
       {runCount > 0 && (
-        <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs">
-          <Fact
-            label="Metrics"
-            // Falls back to the plotted count while the catalog request is in flight, never "of 0".
-            value={`${plottedMetricCount} of ${availableMetricCount || plottedMetricCount}`}
-          />
-          <Fact
-            label="Window"
-            value={xDomain ? alignmentWindowLabel(alignment, xDomain) : '—'}
-            testId="compare-window"
-          />
+        <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1">
+          <Fact label="Metrics" numeric>
+            {/* Falls back to the plotted count while the catalog request is in flight, never "of 0". */}
+            {`${plottedMetricCount} of ${availableMetricCount || plottedMetricCount}`}
+          </Fact>
+          <Fact label="Window" numeric testId="compare-window">
+            {xDomain ? alignmentWindowLabel(alignment, xDomain) : '—'}
+          </Fact>
         </dl>
       )}
     </PageHeader>
-  );
-}
-
-function Fact({ label, value, testId }: { label: string; value: string; testId?: string }) {
-  return (
-    <div>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-mono tabular-nums" data-testid={testId}>
-        {value}
-      </dd>
-    </div>
   );
 }

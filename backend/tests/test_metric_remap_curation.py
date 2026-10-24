@@ -132,7 +132,11 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch, api
     from app.api.endpoints import curation
 
     FakeCorrectionService.instances = []
-    db = SimpleNamespace(commit=lambda: None, rollback=lambda: None)
+    db = SimpleNamespace(
+        commit=lambda: None,
+        rollback=lambda: None,
+        query=lambda _model: SimpleNamespace(filter=lambda *_criteria: []),
+    )
     monkeypatch.setattr(curation, "CorrectionService", FakeCorrectionService)
     monkeypatch.setattr(
         curation,

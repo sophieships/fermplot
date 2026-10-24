@@ -1,7 +1,7 @@
 """Shared private-response policies, bounded batch validation and command transport."""
 
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request, Response
@@ -26,6 +26,7 @@ from app.services.command_receipts import (
     CommandRequest,
     CommandResult,
 )
+from app.services.platform_commands import execute_platform_command
 
 RouteHandler = Callable[[Request], Awaitable[Response]]
 
@@ -175,6 +176,22 @@ def run_scoped_command(
         check_visibility=check_visibility,
         handler=handler,
     )
+
+
+def run_platform_command[ResultT](
+    db: Session,
+    actor: Principal,
+    *,
+    handler: Callable[[float], ResultT],
+    serializer: Callable[[], None] | None = None,
+    errors: AbstractContextManager[object] = nullcontext(),
+) -> ResultT:
+    """Run a platform command and translate its domain errors after the rollback.
+
+    ``errors`` wraps the whole command, so a translated refusal leaves nothing staged.
+    """
+    with errors:
+        return execute_platform_command(db, actor=actor, handler=handler, serializer=serializer)
 
 
 def command_receipt[ReceiptT: CommandReceiptRead](

@@ -15,8 +15,6 @@ import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 
-const MS_PER_HOUR = 3_600_000;
-
 interface RunHeaderProps {
   run: RunDetail;
   workspaceRole: string | undefined;
@@ -24,12 +22,7 @@ interface RunHeaderProps {
   onArchived: () => void;
 }
 
-function runDuration(run: RunDetail): string | null {
-  if (!run.run_start_ts_utc || !run.run_end_ts_utc) return null;
-  const start = Date.parse(run.run_start_ts_utc);
-  const end = Date.parse(run.run_end_ts_utc);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
-  const hours = (end - start) / MS_PER_HOUR;
+function headerDuration(hours: number): string {
   return hours >= DAYS_FROM_HOURS ? `${formatDuration(hours)} · ${hours.toFixed(0)} h` : formatDuration(hours);
 }
 
@@ -76,7 +69,11 @@ export function RunHeader({ run, workspaceRole, onRunUpdated, onArchived }: RunH
       value: run.run_end_ts_utc ? formatTimestamp(run.run_end_ts_utc) : null,
       title: timestampTitle(run.run_end_ts_utc),
     },
-    { label: 'Duration', value: runDuration(run), title: undefined },
+    {
+      label: 'Duration',
+      value: run.duration_hours == null ? null : headerDuration(run.duration_hours),
+      title: undefined,
+    },
   ].filter((entry): entry is { label: string; value: string; title: string | undefined } =>
     entry.value !== null
   );

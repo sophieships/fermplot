@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
+import { CountSchema } from '@/lib/validation/common.schema';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import type { VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -19,7 +20,7 @@ const ErrorDetailSchema = z.object({
     .array(z.object({ pointer: z.string(), code: z.string() }))
     .max(100)
     .optional(),
-  error_total: z.number().int().nonnegative().optional(),
+  error_total: CountSchema.optional(),
 });
 const diagnosticMessages: Record<string, string> = {
   ...SHARED_REFUSALS,

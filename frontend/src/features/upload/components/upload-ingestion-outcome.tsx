@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { humanizeCode } from '@/lib/status';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
 import type { QueuedUpload } from '../hooks/use-upload-ingestion';
 
@@ -47,7 +48,11 @@ export function UploadQueuedAlert({
           <dt className="text-current/75">State</dt>
           <dd className="font-medium capitalize">{jobDetail?.status ?? acceptedUpload.status}</dd>
           <dt className="text-current/75">Current step</dt>
-          <dd>{jobDetail?.current_step?.replaceAll('_', ' ') ?? 'Waiting for a worker'}</dd>
+          <dd>
+            {jobDetail?.current_step
+              ? humanizeCode(jobDetail.current_step)
+              : 'Waiting for a worker'}
+          </dd>
           <dt className="text-current/75">Job</dt>
           <dd className="truncate font-mono">{acceptedUpload.job_id}</dd>
         </dl>

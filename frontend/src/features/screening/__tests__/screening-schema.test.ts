@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ScreeningBatch } from '@/lib/validation/screening.schema';
 import {
   ScreeningBatchSchema,
+  ScreeningMappingSchema,
   ScreeningPreviewSchema,
   ScreeningResultSchema,
 } from '@/lib/validation/screening.schema';
@@ -50,5 +51,23 @@ describe('screening responses', () => {
     );
     expect(parsed.manifest.counts.runs_created).toBe(0);
     expect(parsed.manifest.study).toEqual({});
+  });
+
+  it.each([
+    ['good', true],
+    ['suspect', true],
+    ['bad', true],
+    ['excellent', false],
+    ['', false],
+  ])('reads a mapping quality of %j as valid: %s', (quality, valid) => {
+    const mapping = {
+      mode: 'culture_endpoint:v1',
+      plate_format: '96',
+      columns: [{ column: 'OD600', measurement_type_id: ids.metric, unit_id: null }],
+      timezone: null,
+      method: null,
+      quality,
+    };
+    expect(ScreeningMappingSchema.safeParse(mapping).success).toBe(valid);
   });
 });

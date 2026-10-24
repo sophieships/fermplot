@@ -485,7 +485,6 @@ def test_response_discovery_metadata_pages_omit_large_blobs_and_refuse_bytes_bef
     responses, monkeypatch,
 ):
     from sqlalchemy import event
-    from app.api.endpoints import runs
     from app.db import database
     from app.models.domain import Acquisition, ProcessPhase, RunEvent
     from app.services import scientific_methods
@@ -527,7 +526,6 @@ def test_response_discovery_metadata_pages_omit_large_blobs_and_refuse_bytes_bef
         queries.append(lowered)
 
     monkeypatch.setattr(scientific_methods, "evaluate", no_science)
-    monkeypatch.setattr(runs, "_measured_durations", no_science)
     base = f"/api/experiments/{experiment_id}/response-input-runs/{run_id}"
     event.listen(database.engine, "before_cursor_execute", record)
     try:
