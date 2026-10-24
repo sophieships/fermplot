@@ -299,15 +299,13 @@ def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
 
 
 # `program`, `site` and `scale_l` sort by the same JSONB extraction the filters and summary
-# columns use. `duration_hours` has no measurement-extent fallback (`_measured_durations` in
-# the run endpoints): that is a grouped scan of measurements, and ORDER BY would run it over
-# the whole corpus.
+# columns use.
 _RUN_SORT_EXPRESSIONS = {
     "name": Run.name,
     "status": Run.status,
     "start_time": Run.run_start_ts_utc,
     "end_time": Run.run_end_ts_utc,
-    "duration_hours": Run.run_end_ts_utc - Run.run_start_ts_utc,
+    "duration_hours": Run.duration_hours,
     "created_at": Run.created_at,
     "program": _metadata_text("program"),
     "site": _metadata_text("site"),
@@ -340,6 +338,7 @@ def run_summary_query(db: Session):
         Run.origin_kind.label("origin_kind"),
         Run.run_start_ts_utc.label("run_start_ts_utc"),
         Run.run_end_ts_utc.label("run_end_ts_utc"),
+        Run.duration_hours.label("duration_hours"),
         Run.created_at.label("created_at"),
         Run.experiment_id.label("experiment_id"),
         *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),

@@ -20932,6 +20932,18 @@
             ],
             "title": "Description"
           },
+          "duration_hours": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Hours"
+          },
           "experiment_id": {
             "anyOf": [
               {

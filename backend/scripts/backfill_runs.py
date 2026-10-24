@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.domain import DataSource, Measurement, Run, UploadedFile
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from scripts.workspace_cli import resolve_workspace
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -185,6 +186,7 @@ def backfill_file(session: Session, uploaded_file: UploadedFile, workspace_id) -
         run.id,
         workspace_id,
     )
+    refresh_run_temporal_boundaries(session, run)
     bump_run_data_revisions(
         session,
         workspace_id=workspace_id,

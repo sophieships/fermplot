@@ -85,6 +85,7 @@ def test_backfill_commits_only_target_orphans_and_one_revision(legacy):
             "UTC",
             1,
         )
+        assert run.duration_hours == 1.0
         assert source.workspace_id == uploaded.workspace_id
         assert source.source_metadata == {"backfilled": True}
         saved = [observed.get(Measurement, row.id) for row in rows]
