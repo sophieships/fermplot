@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, inspect, select
 from sqlalchemy.orm import defer, make_transient
 
 from app.db.bulk import insert_models_in_batches
@@ -63,13 +63,17 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
         Measurement.acquisition_id.is_(None),
         Measurement.measurement_type_id.isnot(None),
     )
-    rows = db.scalars(select(Measurement).where(*unevidenced).order_by(Measurement.id)).all()
+    # Migration tests seed this fixture at revisions before the curated condition exists;
+    # at head the loaded condition must travel with the row into its re-insert.
+    columns = {column["name"] for column in inspect(db.get_bind()).get_columns("measurements")}
+    load = [] if "value_condition" in columns else [defer(Measurement.value_condition)]
+    rows = db.scalars(
+        select(Measurement).where(*unevidenced).options(*load).order_by(Measurement.id)
+    ).all()
     for row in rows:
         db.expunge(row)
         make_transient(row)
-    db.execute(
-        delete(Measurement).where(*unevidenced).execution_options(synchronize_session=False)
-    )
+    db.execute(delete(Measurement).where(*unevidenced).execution_options(synchronize_session=False))
     for row in rows:
         if row.value_json is None:
             del row.value_json
@@ -82,18 +86,22 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
             []
             if new_acquisition
             else db.scalars(
-                select(Measurement).where(
+                select(Measurement)
+                .where(
                     Measurement.run_id == run_id,
                     Measurement.measurement_type_id == _metric_id,
                     Measurement.acquisition_id.isnot(None),
                 )
+                .options(*load)
             ).all()
         )
         if previous:
             assert len({row.acquisition_id for row in previous}) == 1
             segment = db.get(AcquisitionSourceSegment, previous[0].acquisition_source_segment_id)
             source = db.get(
-                DataSource, segment.data_source_id, options=[defer(DataSource.interpretation_options)]
+                DataSource,
+                segment.data_source_id,
+                options=[defer(DataSource.interpretation_options)],
             )
             job = db.get(IngestionJob, previous[0].ingestion_job_id)
             origin_offset = max(row.observation_origin["row_index"] for row in previous) + 1

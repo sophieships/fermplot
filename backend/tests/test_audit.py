@@ -1082,6 +1082,7 @@ def test_middleware_catches_attribute_error_on_state():
     assert response.headers["X-Request-ID"]
 
 
+@requires_guarded_postgres
 def test_create_run_event_endpoint_writes_audit_log(requires_postgres, client, monkeypatch):
     api_key = "audit-run-event"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()

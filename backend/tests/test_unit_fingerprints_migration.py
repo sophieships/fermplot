@@ -3,7 +3,7 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, insert, select, text
 from sqlalchemy.orm import Session, defer
 
 from app.models.domain import AssayResult, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Sample, Unit, Workspace
@@ -36,14 +36,16 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
             db.add(metric)
             db.flush()
             for ordinal in range(4):
-                db.add(Measurement(run_id=run.id, workspace_id=workspace_id,
-                                   measurement_type_id=metric.id, measurement_type_version=1,
-                                   unit_id=unit.id, time_hours=ordinal, value_numeric=ordinal + 1,
-                                   quality="good"))
+                db.execute(insert(Measurement).values(
+                    id=uuid4(), run_id=run.id, workspace_id=workspace_id,
+                    measurement_type_id=metric.id, measurement_type_version=1,
+                    unit_id=unit.id, time_hours=ordinal, value_numeric=ordinal + 1,
+                    quality="good"))
             db.flush()
             establish_scientific_read_fixture(db, run_ids=[run.id])
             global_digest = scientific_catalog_fingerprint(db)
             observations = db.scalars(select(Measurement).where(Measurement.run_id == run.id)
+                                     .options(defer(Measurement.value_condition))
                                      .order_by(Measurement.time_hours)).all()
             for ordinal, row in enumerate(observations):
                 fingerprint = global_digest if ordinal % 2 == 0 else "old-catalogue"
