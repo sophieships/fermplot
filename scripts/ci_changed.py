@@ -35,6 +35,7 @@ BACKEND_SCRIPTS = (
     "scripts/metrics_ratchet.py",
     "scripts/pack_ambr_station.py",
     "scripts/ratchet_guard.py",
+    "scripts/ops/pg-backup-to-s3.sh",
 )
 
 # Contract files the backend tests read; the rest of docs/ is prose no test reads.
