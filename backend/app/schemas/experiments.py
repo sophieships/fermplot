@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
+from app.core.listing import OffsetPage
 from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead, Revision
 
 ExperimentTypeInput = Literal[
@@ -111,13 +112,11 @@ class ExperimentDetail(ExperimentRead):
     predecessor: ExperimentPredecessor | None
 
 
-class ExperimentListResponse(BaseModel):
+class ExperimentListResponse(OffsetPage):
     """Paginated list of workspace experiments."""
 
+    paging_after = "experiments"
     experiments: list[ExperimentRead]
-    total: int
-    limit: int
-    offset: int
 
 
 class ExperimentChangeRead(BaseModel):
@@ -140,13 +139,11 @@ class ExperimentChangeRead(BaseModel):
     created_at: datetime
 
 
-class ExperimentActivityResponse(BaseModel):
+class ExperimentActivityResponse(OffsetPage):
     """Bounded page of authored changes ordered newest first."""
 
+    paging_after = "changes"
     changes: list[ExperimentChangeRead]
-    total: int
-    limit: int
-    offset: int
 
 
 class CommandResultRead(BaseModel):
@@ -170,19 +167,15 @@ class ExperimentOwnerOption(BaseModel):
     is_active: Literal[True] = True
 
 
-class ExperimentOwnersResponse(BaseModel):
+class ExperimentOwnersResponse(OffsetPage):
     """Bounded workspace directory for owner selection."""
 
+    paging_after = "owners"
     owners: list[ExperimentOwnerOption]
-    total: int
-    limit: int
-    offset: int
 
 
-class ExperimentFacetsResponse(BaseModel):
+class ExperimentFacetsResponse(OffsetPage):
     """Bounded distinct program suggestions from workspace studies."""
 
+    paging_after = "programs"
     programs: list[str]
-    total: int
-    limit: int
-    offset: int

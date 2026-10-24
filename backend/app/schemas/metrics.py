@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.listing import OffsetPage
 from app.services.quality_rules import validate_rule_configs
 
 MeasurementCategoryType = Literal["process_variable", "offline_assay", "calculated", "derived"]
@@ -214,13 +215,12 @@ class MetricListItem(BaseModel):
     updated_at: datetime
 
 
-class MetricListResponse(BaseModel):
+class MetricListResponse(OffsetPage):
     """Paginated list of metrics."""
 
+    paging_after = "metrics"
     metrics: list[MetricListItem]
     total: int = Field(..., ge=0)
-    limit: int
-    offset: int
 
 
 class MetricResolveRequest(BaseModel):

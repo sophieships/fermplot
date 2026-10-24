@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.listing import OffsetPage
 from app.services.run_data_revisions import RunDataRevision
 
 CurationActionType = Literal[
@@ -124,9 +125,10 @@ class CurationActionResponse(BaseModel):
     updated_at: datetime | None = None
 
 
-class CurationActionListResponse(BaseModel):
+class CurationActionListResponse(OffsetPage):
     """Paginated list of curation actions for one run."""
 
+    paging_after = "run_id"
     run_id: UUID
     total: int = Field(ge=0)
     limit: int = Field(ge=1)

@@ -13,6 +13,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
 from app.core.run_status import RunPatchStatus
 from app.core.timezone import validate_iana_timezone
@@ -172,13 +173,11 @@ class RunUpdate(BaseModel):
         return self
 
 
-class RunListResponse(BaseModel):
+class RunListResponse(OffsetPage):
     """Paginated list of runs."""
 
+    paging_after = "runs"
     runs: list[RunListItem]
-    total: int
-    limit: int
-    offset: int
 
 
 class RunFacetBucket(BaseModel):

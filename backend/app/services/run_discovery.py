@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.elapsed import parse_day_bound
+from app.core.listing import escape_like
 from app.core.quality import FLAGGED_QUALITIES
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import DataSource, Experiment, IngestionJob, Measurement, Run
@@ -267,8 +268,7 @@ def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
             )
         )
     if filters.search is not None:
-        escaped = filters.search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        pattern = f"%{escaped}%"
+        pattern = f"%{escape_like(filters.search)}%"
         query = query.filter(
             or_(
                 Run.name.ilike(pattern, escape="\\"),

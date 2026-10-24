@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
+from app.core.listing import OffsetPage
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.experiments import LongText, Program
 
@@ -221,13 +222,11 @@ class FactorRead(BaseModel):
     active_version: FactorVersionRead
 
 
-class FactorListResponse(BaseModel):
+class FactorListResponse(OffsetPage):
     """Bounded factor discovery including retained retired definitions."""
 
+    paging_after = "factors"
     factors: list[FactorRead]
-    total: int
-    limit: int
-    offset: int
 
 
 class PlannedUnitRead(BaseModel):
@@ -248,13 +247,11 @@ class PlannedUnitRead(BaseModel):
     retired_at: datetime | None
 
 
-class UnitListResponse(BaseModel):
+class UnitListResponse(OffsetPage):
     """Bounded planned-unit page including retained retired slots."""
 
+    paging_after = "units"
     units: list[PlannedUnitRead]
-    total: int
-    limit: int
-    offset: int
 
 
 class ConditionRead(BaseModel):
@@ -274,10 +271,8 @@ class ConditionRead(BaseModel):
     factor_version: FactorVersionRead
 
 
-class ConditionListResponse(BaseModel):
+class ConditionListResponse(OffsetPage):
     """Bounded current assignment page with planned and recorded values kept distinct."""
 
+    paging_after = "assignments"
     assignments: list[ConditionRead]
-    total: int
-    limit: int
-    offset: int

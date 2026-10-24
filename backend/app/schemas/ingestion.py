@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from app.core.listing import OffsetPage
 from app.schemas.bioprocess import ResolutionStatus
 from app.schemas.upload_destination import BoundUploadDestination
 from app.services.run_data_revisions import DataRevision
@@ -80,9 +81,10 @@ class IngestionJobListItem(IngestionJobSummary):
     assay_results_created: Optional[int] = Field(default=None, ge=0)
 
 
-class IngestionJobListResponse(BaseModel):
+class IngestionJobListResponse(OffsetPage):
     """Paginated list of ingestion jobs."""
 
+    paging_after = "jobs"
     jobs: list[IngestionJobListItem]
     total: int = Field(..., ge=0)
     limit: int = Field(..., ge=1)

@@ -8,7 +8,6 @@ then inserts the immutable manifest, edges and materialization and advances the 
 
 from __future__ import annotations
 
-import base64
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -17,10 +16,11 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select, tuple_
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.listing import after_cursor, encode_cursor, keyset_page
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
@@ -75,37 +75,6 @@ class InputsChanged(Refusal):
 
     def __init__(self) -> None:
         super().__init__(RefusalKind.BUSY, "inputs_changed", headers={"Retry-After": "1"})
-
-
-class CursorInvalid(HTTPException):
-    """A list cursor did not belong to this scoped listing."""
-
-    def __init__(self) -> None:
-        super().__init__(422, detail={"code": "invalid_cursor"}, headers=NO_STORE)
-
-
-def encode_cursor(scope: str, moment: datetime, identity: UUID) -> str:
-    """Encode one opaque cursor bound to the listing scope that produced it."""
-    raw = f"{scope}|{moment.isoformat()}|{identity}".encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
-
-
-def decode_cursor(scope: str, cursor: str) -> tuple[datetime, UUID]:
-    """Decode a cursor, refusing one minted for another listing, workspace or parent.
-
-    Raises:
-        CursorInvalid: The cursor is malformed or was scoped to a different listing.
-    """
-    try:
-        padded = cursor + "=" * (-len(cursor) % 4)
-        prefix, moment, identity = base64.urlsafe_b64decode(padded).decode().split("|")
-        if prefix != scope:
-            raise CursorInvalid()
-        return datetime.fromisoformat(moment), UUID(identity)
-    except CursorInvalid:
-        raise
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise CursorInvalid() from exc
 
 
 def visible_artifact(
@@ -574,26 +543,25 @@ def read_artifacts(
         statement = statement.where(Artifact.state == state)
     if kind is not None:
         statement = statement.where(Artifact.kind == kind)
-    if cursor is not None:
-        moment, identity = decode_cursor(scope, cursor)
-        statement = statement.where(
-            tuple_(Artifact.created_at, Artifact.id) < tuple_(moment, identity)
-        )
-    statement = statement.order_by(Artifact.created_at.desc(), Artifact.id.desc())
+    key = {"moment": Artifact.created_at, "identity": Artifact.id}
     if data_state is None:
-        rows = list(db.scalars(statement.limit(limit + 1)).all())
-        page, last = rows[:limit], rows[limit - 1] if len(rows) > limit else None
+        page, next_cursor = keyset_page(
+            db, statement, scope=scope, cursor=cursor, limit=limit, **key
+        )
         reported = page_freshness(db, workspace_id, page)
     else:
         page, reported, last = _matching_freshness(
-            db, workspace_id, statement, limit=limit, data_state=data_state
+            db,
+            workspace_id,
+            after_cursor(statement, scope, cursor, **key),
+            limit=limit,
+            data_state=data_state,
         )
+        next_cursor = None if last is None else encode_cursor(scope, last.created_at, last.id)
     specs = _head_specs(db, page)
     return ArtifactPage(
         items=[_artifact_read(row, reported.get(row.id), specs.get(row.id)) for row in page],
-        next_cursor=(
-            encode_cursor(scope, last.created_at, last.id) if last is not None else None
-        ),
+        next_cursor=next_cursor,
     )
 
 
@@ -670,25 +638,16 @@ def read_versions(
         ArtifactVersion.artifact_id == artifact_id,
         ArtifactVersion.workspace_id == workspace_id,
     )
-    if cursor is not None:
-        moment, identity = decode_cursor(scope, cursor)
-        statement = statement.where(
-            tuple_(ArtifactVersion.created_at, ArtifactVersion.id) < tuple_(moment, identity)
-        )
-    rows = list(
-        db.scalars(
-            statement.order_by(
-                ArtifactVersion.created_at.desc(), ArtifactVersion.id.desc()
-            ).limit(limit + 1)
-        ).all()
+    page, next_cursor = keyset_page(
+        db,
+        statement,
+        scope=scope,
+        cursor=cursor,
+        limit=limit,
+        moment=ArtifactVersion.created_at,
+        identity=ArtifactVersion.id,
     )
-    page, more = rows[:limit], len(rows) > limit
-    return ArtifactVersionPage(
-        items=[_version_read(row) for row in page],
-        next_cursor=(
-            encode_cursor(scope, page[-1].created_at, page[-1].id) if more and page else None
-        ),
-    )
+    return ArtifactVersionPage(items=[_version_read(row) for row in page], next_cursor=next_cursor)
 
 
 def read_materialization(

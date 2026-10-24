@@ -565,6 +565,34 @@ def test_a_failed_attempt_leaves_the_request_discoverable_with_its_reason(series
     assert [item["id"] for item in filtered["items"]] == [str(request_id)]
 
 
+def test_the_request_listing_pages_newest_first_behind_its_own_cursor(series_study):
+    spec = _timeseries_spec(series_study)
+    created = [
+        series_study.client.post(
+            "/api/artifacts",
+            headers={"Idempotency-Key": str(uuid4())},
+            json={"spec": spec, "preparation": "async"},
+        ).json()["result"]["id"]
+        for _ in range(2)
+    ]
+    first = series_study.client.get(
+        "/api/artifact-materialization-requests", params={"limit": 1}
+    ).json()
+    assert [item["id"] for item in first["items"]] == [created[1]]
+    second = series_study.client.get(
+        "/api/artifact-materialization-requests",
+        params={"limit": 1, "cursor": first["next_cursor"]},
+    ).json()
+    assert [item["id"] for item in second["items"]] == [created[0]]
+    assert second["next_cursor"] is None
+    foreign = series_study.client.get(
+        "/api/artifact-materialization-requests",
+        params={"limit": 1, "cursor": first["next_cursor"], "state": "queued"},
+    )
+    assert foreign.status_code == 422
+    assert foreign.json()["detail"]["code"] == "invalid_cursor"
+
+
 def test_a_stale_token_can_neither_heartbeat_nor_publish(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     _async_refresh(series_study, artifact_id)

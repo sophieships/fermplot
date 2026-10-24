@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
+from app.core.listing import escape_like
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     Acquisition,
@@ -154,8 +155,8 @@ def _finish(payload):
 def _search(query, value, columns):
     if value is None:
         return query
-    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return query.where(or_(*(column.ilike(f"%{escaped}%", escape="\\") for column in columns)))
+    pattern = f"%{escape_like(value)}%"
+    return query.where(or_(*(column.ilike(pattern, escape="\\") for column in columns)))
 
 
 def list_input_runs(
