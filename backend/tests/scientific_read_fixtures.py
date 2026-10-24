@@ -21,15 +21,16 @@ from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.scientific_catalog import unit_evidence_fingerprints
 
 
-def _unavailable_condition(row) -> str | None:
+def unavailable_condition(value_numeric, value_text=None) -> str | None:
+    """Name why a reading has no finite number, or None for a finite one."""
     # A finite row leaves the column to its server default so the fixture still loads at
     # migration revisions before the column exists.
-    if row.value_numeric is None:
-        return "blank" if row.value_text is None else "invalid_lexical"
-    if math.isnan(row.value_numeric):
+    if value_numeric is None:
+        return "blank" if value_text is None else "invalid_lexical"
+    if math.isnan(value_numeric):
         return "nan"
-    if math.isinf(row.value_numeric):
-        return "pos_inf" if row.value_numeric > 0 else "neg_inf"
+    if math.isinf(value_numeric):
+        return "pos_inf" if value_numeric > 0 else "neg_inf"
     return None
 
 
@@ -45,6 +46,7 @@ def curated_measurement(run, metric, *, time_hours, value, quality, ts_utc=None)
         time_hours=time_hours,
         ts_utc=ts_utc,
         value_numeric=value,
+        value_condition=unavailable_condition(value),
         quality=quality,
     )
 
@@ -145,7 +147,7 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     value_numeric=row.value_numeric
                     if row.value_numeric is None or math.isfinite(row.value_numeric)
                     else None,
-                    value_condition=_unavailable_condition(row),
+                    value_condition=unavailable_condition(row.value_numeric, row.value_text),
                     value_raw=row.value_text,
                 )
             )
@@ -172,7 +174,7 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     if row.value_numeric is None or math.isfinite(row.value_numeric)
                     else None,
                     value_text=row.value_text,
-                    value_condition=_unavailable_condition(row),
+                    value_condition=unavailable_condition(row.value_numeric, row.value_text),
                     quality=row.quality,
                 )
             )

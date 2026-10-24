@@ -81,6 +81,7 @@ def _seed_run(database_url: str) -> None:
                         quality="suspect",
                         time_hours=1.0,
                         value_json={"reading": 6.8, "probe": "A"},
+                        value_condition="invalid_lexical",
                     ),
                     Measurement(
                         **common,
@@ -90,6 +91,7 @@ def _seed_run(database_url: str) -> None:
                         quality="good",
                         time_hours=2.0,
                         value_text="7.1",
+                        value_condition="invalid_lexical",
                     ),
                 ]
             )

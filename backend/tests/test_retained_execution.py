@@ -1427,6 +1427,7 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
                           .order_by(Measurement.time_hours)).all()
         for row, time, value in zip(rows[:3], [0.0, 1.0, 3.0], [1.0, 2.0, 2.0], strict=True):
             row.time_hours, row.value_numeric, row.quality = time, value, "good"
+            row.value_condition = "finite"
         db.get(Run, fixture.run_id).data_revision += 1
         db.commit()
     rate = RateApproval(fit="linear", input_basis={"unit_id": basis_id}, output_unit_id=output_id,
@@ -1475,6 +1476,7 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
                           .order_by(Measurement.time_hours)).all()
         for row, time, value in zip(rows, [0.0, 1.0, 3.0, 2.0], [1.0, 2.0, 8.0, 100.0], strict=True):
             row.time_hours, row.value_numeric, row.quality = time, value, "good"
+            row.value_condition = "finite"
             metadata = dict(row.measurement_metadata)
             metadata["scientific_unit_review"] = {
                 **metadata["scientific_unit_review"], "catalogue_fingerprint": fingerprints[str(row.measurement_type_id)]}
