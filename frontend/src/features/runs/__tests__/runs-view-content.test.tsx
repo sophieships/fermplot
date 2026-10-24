@@ -730,4 +730,34 @@ describe('RunsView empty and failed states', () => {
     await screen.findByRole('link', { name: 'Dense Run' });
     expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
   });
+
+  it('keeps focus on a run link when the run summaries arrive', async () => {
+    let resolveSummary: (value: typeof EMPTY_SUMMARY_RESPONSE) => void = () => {};
+    vi.mocked(runsAPI.summary).mockReturnValue(
+      new Promise((resolve) => {
+        resolveSummary = resolve;
+      })
+    );
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [
+        {
+          id: 'focused',
+          name: 'Focused Run',
+          status: RunStatus.COMPLETED,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ] as never,
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+
+    renderWithProviders(<RunsView />);
+    const link = await screen.findByRole('link', { name: 'Focused Run' });
+    act(() => link.focus());
+
+    await act(async () => resolveSummary(EMPTY_SUMMARY_RESPONSE));
+
+    expect(screen.getByRole('link', { name: 'Focused Run' })).toHaveFocus();
+  });
 });
