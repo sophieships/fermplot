@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from contextlib import contextmanager
@@ -21,22 +22,20 @@ from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
 
 from app.api.endpoints import audit as audit_endpoints
-from app.api.endpoints import runs as runs_endpoints
 from app.api.endpoints.audit import (
     _verification_error_detail,
     get_audit_logs,
     verify_audit_logs,
 )
 from app.core.auth import require_auth
-from app.core.authorization import get_authorization_context
 from app.core.rate_limit import limiter
 from app.db.app_role import ensure_app_role
-from app.db.database import get_db
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+from app.db.database import SessionLocal, get_db
 from app.middleware.audit_context import AuditContextMiddleware
-from app.models.domain import AuditAction, AuditLog, TargetType
+from app.models.domain import AuditAction, AuditLog, ServicePrincipal, TargetType
+from app.models.experiments import Run
 from app.schemas.audit import AuditLogEntry, AuditLogVerifyResponse
-from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
 import app.services.audit as audit_module
 from app.services.audit import (
@@ -48,6 +47,7 @@ from app.services.audit import (
     warn_if_audit_not_staged,
 )
 from app.services.audit_context import AuditContext
+from tests.unit_resolution_support import register_ingest_principal
 
 import psycopg
 import psycopg.sql
@@ -206,39 +206,6 @@ def _audit_validation_client() -> TestClient:
 
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[require_auth] = _override_require_auth
-    return TestClient(app)
-
-
-def _runs_api_client(audit_db: AuditDbHarness) -> TestClient:
-    app = FastAPI()
-    app.state.limiter = limiter
-    app.include_router(runs_endpoints.router, prefix="/api", tags=["runs"])
-    app.add_middleware(AuditContextMiddleware)
-
-    def _override_get_db():
-        db = audit_db.session_factory()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    actor = _make_principal(admin=True).model_copy(
-        update={
-            "active_workspace": WorkspaceAccess(
-                id=LEGACY_QUARANTINE_ID,
-                slug="legacy-quarantine",
-                name="Legacy Quarantine",
-                role="admin",
-            )
-        }
-    )
-
-    async def _override_actor() -> Principal:
-        return actor
-
-    app.dependency_overrides[get_db] = _override_get_db
-    app.dependency_overrides[require_auth] = _override_actor
-    app.dependency_overrides[get_authorization_context] = _override_actor
     return TestClient(app)
 
 
@@ -505,7 +472,6 @@ def test_warn_if_audit_not_staged_ignores_success():
     mock_warning.assert_not_called()
 
 
-
 _VALID_ENTRY_KWARGS = {
     "id": 1,
     "event_time": datetime(2026, 1, 1, tzinfo=timezone.utc),
@@ -530,8 +496,6 @@ _VALID_ENTRY_KWARGS = {
 def test_audit_log_entry_rejects_invalid_field(field_name: str, value: object):
     with pytest.raises(ValidationError):
         AuditLogEntry(**{**_VALID_ENTRY_KWARGS, field_name: value})
-
-
 
 
 @pytest.mark.parametrize("field_name", ["first_id", "last_id", "broken_at_id"])
@@ -613,7 +577,9 @@ def test_get_audit_logs_returns_paginated_results(audit_db, audit_request):
         pytest.param("target_type", "upload", "metric", "target_type", id="target_type"),
     ],
 )
-def test_get_audit_logs_filters_by_column(audit_db, column, matching, other, filter_arg, audit_request):
+def test_get_audit_logs_filters_by_column(
+    audit_db, column, matching, other, filter_arg, audit_request
+):
     filters = {
         "actor_filter": None,
         "action": None,
@@ -1116,34 +1082,34 @@ def test_middleware_catches_attribute_error_on_state():
     assert response.headers["X-Request-ID"]
 
 
-@requires_guarded_postgres
-def test_create_run_event_endpoint_writes_audit_log(audit_db):
-    with audit_db() as db:
-        run_id = db.execute(
-            text(
-                """
-                INSERT INTO runs (workspace_id, name, status, timezone)
-                VALUES (:workspace_id, 'Audit run', 'draft', 'UTC')
-                RETURNING id
-                """
-            ),
-            {"workspace_id": LEGACY_QUARANTINE_ID},
-        ).scalar_one()
+def test_create_run_event_endpoint_writes_audit_log(requires_postgres, client, monkeypatch):
+    api_key = "audit-run-event"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+    workspace_id = register_ingest_principal(api_key)
+    with SessionLocal() as db:
+        run = Run(workspace_id=workspace_id, name="Audit run", status="draft", timezone="UTC")
+        db.add(run)
         db.commit()
+        run_id = run.id
+        actor_name = db.query(ServicePrincipal.name).filter_by(api_key_hash=api_key_hash).scalar()
 
-    client = _runs_api_client(audit_db)
     payload = RunEventCreate(
         event_type="note",
         event_ts_utc=datetime.now(timezone.utc),
         description="Audit trail test",
     ).model_dump(mode="json")
 
-    response = client.post(f"/api/runs/{run_id}/events", json=payload)
+    response = client.post(
+        f"/api/runs/{run_id}/events",
+        json=payload,
+        headers={"X-Api-Key": api_key, "Idempotency-Key": f"audit-event-{run_id}"},
+    )
 
-    assert response.status_code == 200
-    event_id = response.json()["id"]
+    assert response.status_code == 201, response.text
+    event_id = response.json()["result"]["id"]
 
-    with audit_db() as db:
+    with SessionLocal() as db:
         audit_row = (
             db.query(AuditLog)
             .filter(
@@ -1154,7 +1120,7 @@ def test_create_run_event_endpoint_writes_audit_log(audit_db):
             .one()
         )
 
-    assert audit_row.actor == "audit-admin"
+    assert audit_row.actor == actor_name
     assert audit_row.after_json["run_id"] == str(run_id)
     assert audit_row.request_id is not None
 
@@ -1236,8 +1202,6 @@ def test_resolve_audit_actor_name_strict_override_false():
         assert result == "unknown"
 
 
-
-
 def test_normalize_json_payload_returns_none_for_none():
     assert _normalize_json_payload(None) is None
 
@@ -1278,8 +1242,6 @@ def test_normalize_json_payload_uses_default_str():
     assert result["ts"] == "2025-01-01 00:00:00"
 
 
-
-
 class _FakePrincipal:
     display_name = "Alice"
 
@@ -1293,8 +1255,6 @@ class _FakePrincipal:
 )
 def test_resolve_audit_actor_name_happy_path(candidate: object, expected: str):
     assert resolve_audit_actor_name(candidate) == expected
-
-
 
 
 @pytest.mark.parametrize(

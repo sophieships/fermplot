@@ -16,7 +16,7 @@ from pydantic import (
 from app.core.quality import MeasurementQuality
 from app.core.run_status import RunPatchStatus
 from app.core.timezone import validate_iana_timezone
-from app.schemas.common import Digest
+from app.schemas.common import CommandReceiptRead, Digest
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
@@ -128,6 +128,18 @@ class RunDetail(BaseModel):
     updated_at: datetime
 
     model_config = {"populate_by_name": True}
+
+
+class RunCommandResultRead(BaseModel):
+    """Reference to a committed run, event or phase and the run's data revision."""
+
+    kind: Literal["run", "run_event", "process_phase"]
+    id: UUID
+    data_revision: DataRevision
+
+
+class RunCommandReceiptRead(CommandReceiptRead[RunCommandResultRead]):
+    """Receipt of a run command, identical on first execution and replay."""
 
 
 class RunUpdate(BaseModel):
@@ -658,12 +670,6 @@ class RunEventSummary(BaseModel):
     created_by: Optional[str] = None
 
 
-class RunEventMutationResponse(RunEventSummary):
-    """New event paired with the run's resulting data revision."""
-
-    data_revision: DataRevision
-
-
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
@@ -710,12 +716,6 @@ class ProcessPhaseRead(BaseModel):
     updated_at: datetime
 
     model_config = {"populate_by_name": True}
-
-
-class ProcessPhaseMutationResponse(ProcessPhaseRead):
-    """Phase mutation paired with the run's resulting data revision."""
-
-    data_revision: DataRevision
 
 
 class ProcessPhaseCreate(BaseModel):

@@ -1,8 +1,8 @@
 """Endpoints for run-centric data access."""
 
 import logging
-from datetime import datetime
-from typing import Annotated
+from collections.abc import Callable
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -21,6 +21,7 @@ from app.services.scientific_catalog import (
     scientific_metric_definitions,
 )
 from app.core.authorization import (
+    active_workspace,
     parse_id_or_not_found,
     require_workspace_admin,
     require_workspace_scientist,
@@ -29,6 +30,8 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
+from app.api.command_routes import command_receipt, run_scoped_command
+from app.core.commands import apply_receipt_headers, require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import validate_hour_window
 from app.core.performance import performance_phase
@@ -45,11 +48,9 @@ from app.db.database import (
     ScientificReadUnavailable,
 )
 from app.models.domain import (
-    AuditAction,
     ProcessPhase,
     Run,
     RunEvent,
-    TargetType,
 )
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
@@ -74,7 +75,8 @@ from app.schemas.runs import (
     RunDataWarning,
     RunDetail,
     RunEventCreate,
-    RunEventMutationResponse,
+    RunCommandReceiptRead,
+    RunCommandResultRead,
     RunEventsResponse,
     RunFacetBucket,
     RunFacetField,
@@ -88,15 +90,13 @@ from app.schemas.runs import (
     RunUpdate,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
-    ProcessPhaseMutationResponse,
     ProcessPhaseUpdate,
 )
 from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
-from app.services.audit import log_event, warn_if_audit_not_staged
-from app.services.audit_context import AuditContext
+from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.series_queries import (
     SeriesScope,
     SeriesSelection,
@@ -109,9 +109,15 @@ from app.services.series_queries import (
     run_detail_read,
     run_event_summary,
 )
-from app.services.run_archive import archive_run_with_audit, run_audit_payload
+from app.services.run_commands import (
+    archive_run as archive_run_command,
+    create_run_event as create_run_event_command,
+    create_run_phase as create_run_phase_command,
+    update_run as update_run_command,
+    update_run_phase as update_run_phase_command,
+    visible_run,
+)
 from app.services.run_data_revisions import (
-    bump_run_data_revisions,
     parse_data_revision_wire,
 )
 from app.services.run_export import (
@@ -138,7 +144,6 @@ from app.services.run_discovery import (
     run_summary_query,
 )
 from app.services.run_summaries import parse_summary_columns, summarize_runs
-from app.services.run_temporal_boundaries import declare_run_origin
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -227,77 +232,6 @@ def _run_summary_from_model(run: Run) -> RunSummary:
         ),
         duration_hours=run.duration_hours,
     )
-
-
-def _phase_audit_payload(phase: ProcessPhase) -> dict:
-    return {
-        "run_id": str(phase.run_id),
-        "phase_type": phase.phase_type,
-        "start_event_id": str(phase.start_event_id) if phase.start_event_id else None,
-        "end_event_id": str(phase.end_event_id) if phase.end_event_id else None,
-        "start_ts_utc": str(phase.start_ts_utc) if phase.start_ts_utc else None,
-        "end_ts_utc": str(phase.end_ts_utc) if phase.end_ts_utc else None,
-        "start_time_hours": phase.start_time_hours,
-        "end_time_hours": phase.end_time_hours,
-        "description": phase.description,
-        "metadata": phase.phase_metadata,
-    }
-
-
-def _get_process_phase_or_404(db: Session, run_id: UUID, phase_id: UUID) -> ProcessPhase:
-    phase = db.get(ProcessPhase, phase_id)
-    if phase is None or phase.run_id != run_id:
-        raise HTTPException(404, "Process phase not found")
-    return phase
-
-
-def _validate_phase_event(
-    db: Session,
-    run_id: UUID,
-    event_id: UUID | None,
-    field_name: str,
-) -> None:
-    if event_id is None:
-        return
-    event = (
-        db.query(RunEvent)
-        .filter(
-            RunEvent.id == event_id,
-            RunEvent.run_id == run_id,
-        )
-        .first()
-    )
-    if event is None:
-        raise HTTPException(status_code=422, detail=f"{field_name} not found")
-
-
-def _validate_phase_interval(
-    *,
-    start_event_id: UUID | None,
-    start_ts_utc: datetime | None,
-    end_ts_utc: datetime | None,
-    start_time_hours: float | None,
-    end_time_hours: float | None,
-) -> None:
-    if start_event_id is None and start_ts_utc is None and start_time_hours is None:
-        raise HTTPException(
-            status_code=422,
-            detail="process phase requires start_event_id, start_ts_utc, or start_time_hours",
-        )
-    if start_ts_utc is not None and end_ts_utc is not None and end_ts_utc < start_ts_utc:
-        raise HTTPException(
-            status_code=422,
-            detail="end_ts_utc must be greater than or equal to start_ts_utc",
-        )
-    if (
-        start_time_hours is not None
-        and end_time_hours is not None
-        and end_time_hours < start_time_hours
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="end_time_hours must be greater than or equal to start_time_hours",
-        )
 
 
 def _get_scoped_run_or_404(
@@ -699,16 +633,62 @@ def get_run(
     return run_detail_read(db, run)
 
 
+def _run_command(
+    request: Request,
+    response: Response,
+    db: Session,
+    actor: Principal,
+    key: str,
+    *,
+    operation: str,
+    run_id: str | UUID,
+    minimum_role: str,
+    handler: Callable[[CommandContext, UUID], CommandResult],
+    path: dict[str, str] | None = None,
+    body: dict[str, Any] | None = None,
+) -> RunCommandReceiptRead:
+    scoped_id = parse_id_or_not_found(run_id)
+    workspace_id = active_workspace(actor).id
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation=operation,
+            idempotency_key=key,
+            path={"run_id": str(scoped_id), **(path or {})},
+            body=body or {},
+        ),
+        handler=lambda context: handler(context, scoped_id),
+        check_visibility=lambda: visible_run(db, workspace_id, scoped_id),
+        minimum_role=minimum_role,
+        capability=None,
+    )
+    receipt = outcome.receipt
+    apply_receipt_headers(response, receipt, replayed=outcome.replayed)
+    return command_receipt(
+        receipt,
+        RunCommandReceiptRead,
+        result=RunCommandResultRead(
+            kind=receipt.result_kind,
+            id=receipt.result_id,
+            data_revision=receipt.result_record_revision,
+        ),
+    )
+
+
 @router.patch(
     "/runs/{run_id}",
-    response_model=RunDetail,
+    response_model=RunCommandReceiptRead,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
 def update_run(
     request: Request,
+    response: Response,
     run_id: str,
     run_update: RunUpdate,
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
@@ -716,76 +696,32 @@ def update_run(
 
     Archiving stays on the admin-gated DELETE, so no status here can archive.
     """
-    run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
-    before = run_audit_payload(run)
-
-    updates = run_update.model_dump(exclude_unset=True)
-    declared_origin = updates.pop("origin_ts_utc", None)
-    origin_result = (
-        None if declared_origin is None else declare_run_origin(db, run, declared_origin)
+    return _run_command(
+        request, response, db, actor, key,
+        operation="run.update",
+        run_id=run_id,
+        minimum_role="scientist",
+        body=run_update.model_dump(mode="json", exclude_unset=True),
+        handler=lambda context, scoped_id: update_run_command(db, context, scoped_id, run_update),
     )
-    # Rows can leave their frame without the origin moving, so the revision has to
-    # follow the rows as well as the columns.
-    origin_published = origin_result is not None and (
-        origin_result.changed or origin_result.rows_rebased > 0
-    )
-    for field_name, value in updates.items():
-        setattr(run, field_name, value)
-    after = run_audit_payload(run)
-    if after == before and not origin_published:
-        # No state change, so no audit row: before == after would claim a mutation that
-        # never ran.
-        return run_detail_read(db, run)
-    db.flush()
-
-    ctx = AuditContext.from_request(request, actor)
-    audited = log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.UPDATE,
-        target_type=TargetType.RUN,
-        target_id=str(run.id),
-        before=before,
-        after=after,
-        workspace_id=run.workspace_id,
-    )
-    warn_if_audit_not_staged(
-        audited,
-        action=AuditAction.UPDATE,
-        target_type=TargetType.RUN,
-        target_id=str(run.id),
-        operation="update_run",
-        details={
-            "workspace_id": str(run.workspace_id),
-            "fields": sorted(run_update.model_fields_set),
-        },
-    )
-    if origin_published:
-        bump_run_data_revisions(
-            db,
-            workspace_id=run.workspace_id,
-            run_ids=[run.id],
-        )
-    db.commit()
-    db.refresh(run)
-
-    return run_detail_read(db, run)
 
 
 @router.delete(
     "/runs/{run_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=RunCommandReceiptRead,
     dependencies=[Depends(require_workspace_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
 def archive_run(
     request: Request,
+    response: Response,
     run_id: str,
     reason: str | None = Query(
         None,
         max_length=500,
         description="Why the run is being archived. Recorded in the audit trail.",
     ),
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
 ):
@@ -794,8 +730,14 @@ def archive_run(
     ``reason`` is audit trail only, and optional on the wire so a client that predates
     the field can still archive.
     """
-    run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
-    return archive_run_with_audit(db, run, AuditContext.from_request(request, actor), reason)
+    return _run_command(
+        request, response, db, actor, key,
+        operation="run.archive",
+        run_id=run_id,
+        minimum_role="admin",
+        body={"reason": reason},
+        handler=lambda context, scoped_id: archive_run_command(db, context, scoped_id, reason),
+    )
 
 
 @router.get(
@@ -1114,65 +1056,29 @@ def get_run_events(
 
 @router.post(
     "/runs/{run_id}/events",
-    response_model=RunEventMutationResponse,
+    response_model=RunCommandReceiptRead,
+    status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
 def create_run_event(
     request: Request,
+    response: Response,
     run_id: str,
     event: RunEventCreate,
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Create a new event for a run (requires authentication)."""
-    run = _get_scoped_run_or_404(db, run_id, actor)
-
-    ctx = AuditContext.from_request(request, actor)
-    db_event = RunEvent(
-        run_id=run.id,
-        event_type=event.event_type,
-        event_ts_utc=event.event_ts_utc,
-        event_ts_raw=event.event_ts_raw,
-        time_source=event.time_source,
-        timezone=event.timezone,
-        description=event.description,
-        event_metadata=event.metadata,
-        created_by=ctx.actor_name,
+    return _run_command(
+        request, response, db, actor, key,
+        operation="run.event.create",
+        run_id=run_id,
+        minimum_role="technician",
+        body=event.model_dump(mode="json", exclude_unset=True),
+        handler=lambda context, scoped_id: create_run_event_command(db, context, scoped_id, event),
     )
-    db.add(db_event)
-    db.flush()
-
-    log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.CREATE,
-        target_type=TargetType.RUN_EVENT,
-        target_id=str(db_event.id),
-        after={
-            "run_id": str(run_id),
-            "event_type": event.event_type,
-            "event_ts_utc": str(event.event_ts_utc) if event.event_ts_utc else None,
-        },
-        workspace_id=run.workspace_id,
-    )
-    (revision,) = bump_run_data_revisions(
-        db,
-        workspace_id=run.workspace_id,
-        run_ids=[run.id],
-    )
-    response = RunEventMutationResponse(
-        id=str(db_event.id),
-        event_type=db_event.event_type,
-        event_ts_utc=db_event.event_ts_utc,
-        time_source=db_event.time_source,
-        description=db_event.description,
-        created_at=db_event.created_at,
-        created_by=db_event.created_by,
-        data_revision=revision.data_revision,
-    )
-    db.commit()
-    return response
 
 
 @router.get(
@@ -1208,125 +1114,56 @@ def list_run_phases(
 
 @router.post(
     "/runs/{run_id}/phases",
-    response_model=ProcessPhaseMutationResponse,
+    response_model=RunCommandReceiptRead,
+    status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
 def create_run_phase(
     request: Request,
+    response: Response,
     run_id: UUID,
     phase: ProcessPhaseCreate,
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Create a process phase for a run."""
-    run = _get_scoped_run_or_404(db, run_id, actor)
-    _validate_phase_event(db, run.id, phase.start_event_id, "start_event_id")
-    _validate_phase_event(db, run.id, phase.end_event_id, "end_event_id")
-
-    db_phase = ProcessPhase(
-        run_id=run.id,
-        phase_type=phase.phase_type,
-        start_event_id=phase.start_event_id,
-        end_event_id=phase.end_event_id,
-        start_ts_utc=phase.start_ts_utc,
-        end_ts_utc=phase.end_ts_utc,
-        start_time_hours=phase.start_time_hours,
-        end_time_hours=phase.end_time_hours,
-        description=phase.description,
-        phase_metadata=phase.metadata,
+    return _run_command(
+        request, response, db, actor, key,
+        operation="run.phase.create",
+        run_id=run_id,
+        minimum_role="technician",
+        body=phase.model_dump(mode="json", exclude_unset=True),
+        handler=lambda context, scoped_id: create_run_phase_command(db, context, scoped_id, phase),
     )
-    db.add(db_phase)
-    db.flush()
-
-    ctx = AuditContext.from_request(request, actor)
-    log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.CREATE,
-        target_type=TargetType.PROCESS_PHASE,
-        target_id=str(db_phase.id),
-        after=_phase_audit_payload(db_phase),
-        workspace_id=run.workspace_id,
-    )
-    (revision,) = bump_run_data_revisions(
-        db,
-        workspace_id=run.workspace_id,
-        run_ids=[run.id],
-    )
-    response = ProcessPhaseMutationResponse(
-        **process_phase_read(db_phase).model_dump(by_alias=True),
-        data_revision=revision.data_revision,
-    )
-    db.commit()
-    return response
 
 
 @router.put(
     "/runs/{run_id}/phases/{phase_id}",
-    response_model=ProcessPhaseMutationResponse,
+    response_model=RunCommandReceiptRead,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
 def update_run_phase(
     request: Request,
+    response: Response,
     run_id: UUID,
     phase_id: UUID,
     phase_update: ProcessPhaseUpdate,
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Update a process phase for a run."""
-    run = _get_scoped_run_or_404(db, run_id, actor)
-    phase = _get_process_phase_or_404(db, run.id, phase_id)
-    before = _phase_audit_payload(phase)
-
-    updates = phase_update.model_dump(exclude_unset=True)
-    if "metadata" in updates:
-        updates["phase_metadata"] = updates.pop("metadata")
-
-    if "start_event_id" in updates:
-        _validate_phase_event(db, run.id, updates["start_event_id"], "start_event_id")
-    if "end_event_id" in updates:
-        _validate_phase_event(db, run.id, updates["end_event_id"], "end_event_id")
-
-    candidate = {
-        "start_event_id": phase.start_event_id,
-        "start_ts_utc": phase.start_ts_utc,
-        "end_ts_utc": phase.end_ts_utc,
-        "start_time_hours": phase.start_time_hours,
-        "end_time_hours": phase.end_time_hours,
-    }
-    candidate.update({key: value for key, value in updates.items() if key in candidate})
-    _validate_phase_interval(**candidate)
-
-    for field_name, value in updates.items():
-        setattr(phase, field_name, value)
-
-    db.flush()
-    ctx = AuditContext.from_request(request, actor)
-    after = _phase_audit_payload(phase)
-    log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.UPDATE,
-        target_type=TargetType.PROCESS_PHASE,
-        target_id=str(phase.id),
-        before=before,
-        after=after,
-        workspace_id=run.workspace_id,
+    return _run_command(
+        request, response, db, actor, key,
+        operation="run.phase.update",
+        run_id=run_id,
+        minimum_role="technician",
+        path={"phase_id": str(phase_id)},
+        body=phase_update.model_dump(mode="json", exclude_unset=True),
+        handler=lambda context, scoped_id: update_run_phase_command(
+            db, context, scoped_id, phase_id, phase_update
+        ),
     )
-    data_revision = run.data_revision
-    if before != after:
-        (revision,) = bump_run_data_revisions(
-            db,
-            workspace_id=run.workspace_id,
-            run_ids=[run.id],
-        )
-        data_revision = revision.data_revision
-    response = ProcessPhaseMutationResponse(
-        **process_phase_read(phase).model_dump(by_alias=True),
-        data_revision=data_revision,
-    )
-    db.commit()
-    return response

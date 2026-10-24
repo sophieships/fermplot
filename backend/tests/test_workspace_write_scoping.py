@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -47,6 +47,10 @@ pytestmark = pytest.mark.core
 UNKNOWN_COLUMN = "Private Catalyst Signal XYZ"
 COLLIDING_COLUMN = "glucose!!!"
 COMPANY_HEADERS = {"X-Dev-Persona": "company-scientist"}
+
+
+def _keyed(headers: dict[str, str] | None = None) -> dict[str, str]:
+    return {**(headers or {}), "Idempotency-Key": f"scoping-{uuid4()}"}
 
 
 @pytest.fixture(autouse=True)
@@ -309,10 +313,12 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 client.post(
                     f"/api/runs/{company_run_id}/events",
                     json={"event_type": "feed_start"},
+                    headers=_keyed(),
                 ),
                 client.post(
                     f"/api/runs/{company_run_id}/phases",
                     json={"phase_type": "production", "start_time_hours": 1},
+                    headers=_keyed(),
                 ),
                 client.post(
                     f"/api/runs/{company_run_id}/samples",
@@ -321,6 +327,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 client.patch(
                     f"/api/runs/{company_run_id}",
                     json={"name": "Hijacked run name"},
+                    headers=_keyed(),
                 ),
                 client.patch(
                     f"/api/metric-mappings/{company_mapping.id}",
@@ -421,15 +428,15 @@ def test_run_rename_and_archive_stay_workspace_local(
         with TestClient(app) as client:
             hidden_archive = client.delete(
                 f"/api/runs/{run_id}",
-                headers=sandbox_admin,
+                headers=_keyed(sandbox_admin),
             )
             malformed_archive = client.delete(
                 "/api/runs/not-a-uuid",
-                headers=company_admin,
+                headers=_keyed(company_admin),
             )
             malformed_patch = client.patch(
                 "/api/runs/not-a-uuid",
-                headers=COMPANY_HEADERS,
+                headers=_keyed(COMPANY_HEADERS),
                 json={"name": "Probe"},
             )
             for response in (hidden_archive, malformed_archive, malformed_patch):
@@ -445,34 +452,36 @@ def test_run_rename_and_archive_stay_workspace_local(
             ):
                 rejected = client.patch(
                     f"/api/runs/{run_id}",
-                    headers=COMPANY_HEADERS,
+                    headers=_keyed(COMPANY_HEADERS),
                     json=body,
                 )
                 assert rejected.status_code == 422, (body, rejected.text)
 
             renamed = client.patch(
                 f"/api/runs/{run_id}",
-                headers=COMPANY_HEADERS,
+                headers=_keyed(COMPANY_HEADERS),
                 json={
                     "name": "Company rename target v2",
                     "description": "Typo fixed",
                 },
             )
             assert renamed.status_code == 200, renamed.text
-            assert renamed.json()["name"] == "Company rename target v2"
-            assert renamed.json()["description"] == "Typo fixed"
+            assert renamed.json()["result"]["kind"] == "run"
+            renamed_detail = client.get(f"/api/runs/{run_id}", headers=COMPANY_HEADERS).json()
+            assert renamed_detail["name"] == "Company rename target v2"
+            assert renamed_detail["description"] == "Typo fixed"
 
             facets_before = client.get("/api/runs/facets", headers=COMPANY_HEADERS)
             assert facets_before.status_code == 200, facets_before.text
 
-            denied = client.delete(f"/api/runs/{run_id}", headers=COMPANY_HEADERS)
+            denied = client.delete(f"/api/runs/{run_id}", headers=_keyed(COMPANY_HEADERS))
             assert denied.status_code == 403, denied.text
             assert denied.json()["detail"] == {"code": "workspace_permission_denied"}
 
-            archived = client.delete(f"/api/runs/{run_id}", headers=company_admin)
-            assert archived.status_code == 204, archived.text
-            repeat = client.delete(f"/api/runs/{run_id}", headers=company_admin)
-            assert repeat.status_code == 204, repeat.text
+            archived = client.delete(f"/api/runs/{run_id}", headers=_keyed(company_admin))
+            assert archived.status_code == 200, archived.text
+            repeat = client.delete(f"/api/runs/{run_id}", headers=_keyed(company_admin))
+            assert repeat.status_code == 200, repeat.text
 
             listed = client.get("/api/runs", headers=COMPANY_HEADERS)
             assert run_id not in [item["id"] for item in listed.json()["runs"]]
@@ -497,18 +506,19 @@ def test_run_rename_and_archive_stay_workspace_local(
 
             noop = client.patch(
                 f"/api/runs/{run_id}",
-                headers=COMPANY_HEADERS,
+                headers=_keyed(COMPANY_HEADERS),
                 json={"name": detail.json()["name"]},
             )
             assert noop.status_code == 200, noop.text
 
             restored = client.patch(
                 f"/api/runs/{run_id}",
-                headers=COMPANY_HEADERS,
+                headers=_keyed(COMPANY_HEADERS),
                 json={"status": "completed"},
             )
             assert restored.status_code == 200, restored.text
-            assert restored.json()["status"] == "completed"
+            restored_detail = client.get(f"/api/runs/{run_id}", headers=COMPANY_HEADERS)
+            assert restored_detail.json()["status"] == "completed"
 
         with Session(engine) as db:
             stored = db.get(Run, UUID(run_id))

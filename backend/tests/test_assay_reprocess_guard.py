@@ -271,7 +271,7 @@ def test_rebase_preserves_sample_coordinates_on_reprocess(
         client, headers, monkeypatch, tmp_path, "rebase", csv=original_csv
     )
     response = client.patch(
-        f"/api/runs/{run_id}", headers=headers,
+        f"/api/runs/{run_id}", headers={**headers, "Idempotency-Key": f"rebase-{run_id}"},
         json={"origin_ts_utc": "2024-12-31T23:00:00Z"},
     )
     assert response.status_code == 200, response.text
