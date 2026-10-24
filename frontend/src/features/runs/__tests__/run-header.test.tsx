@@ -1,0 +1,38 @@
+import { screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { RunHeader } from '@/features/runs/components/run-header';
+import { RunDetailSchema } from '@/lib/validation/runs.schema';
+import { renderWithProviders } from './test-utils';
+
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
+}));
+
+const relativeRun = RunDetailSchema.parse({
+  id: 'run-relative',
+  name: 'Relative hours only',
+  status: 'completed',
+  catalog_fingerprint: 'a'.repeat(64),
+  data_revision: '3',
+  origin_ts_utc: null,
+  origin_kind: null,
+  run_start_ts_utc: null,
+  run_end_ts_utc: null,
+  duration_hours: 48,
+  metadata: {},
+  created_at: '2026-08-17T00:00:00Z',
+  updated_at: '2026-08-17T00:00:00Z',
+});
+
+describe('RunHeader', () => {
+  it('shows the stored duration of a run without an origin', () => {
+    renderWithProviders(
+      <RunHeader run={relativeRun} workspaceRole="viewer" onRunUpdated={() => {}} onArchived={() => {}} />
+    );
+
+    expect(screen.getByText('Duration')).toBeInTheDocument();
+    expect(screen.getByText('48 h')).toBeInTheDocument();
+    expect(screen.queryByText('Started')).not.toBeInTheDocument();
+  });
+});

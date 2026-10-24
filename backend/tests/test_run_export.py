@@ -72,6 +72,7 @@ def _run(**overrides):
         "origin_kind": "declared",
         "run_start_ts_utc": NOW,
         "run_end_ts_utc": NOW + timedelta(hours=48),
+        "duration_hours": 48.0,
         "run_metadata": {"program": "alpha"},
         "experiment_id": uuid4(),
         "created_at": NOW,

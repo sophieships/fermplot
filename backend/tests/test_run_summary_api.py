@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Query, Session
 
 from app.services.run_summaries import summary_quality_counts
+from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -937,6 +938,7 @@ def test_run_list_default_science_excludes_bad_extrema(guarded_database, monkeyp
                 value_numeric=1_000_000.0,
             )
         )
+        refresh_run_temporal_boundaries(db, db.get(Run, UUID(run_id)))
         establish_scientific_read_fixture(
             db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
         )

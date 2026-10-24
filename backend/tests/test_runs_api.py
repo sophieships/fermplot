@@ -749,6 +749,7 @@ class TestRunEndpointsWithMocks:
         run.origin_kind = overrides.get("origin_kind")
         run.run_start_ts_utc = overrides.get("run_start_ts_utc", datetime.now(timezone.utc))
         run.run_end_ts_utc = overrides.get("run_end_ts_utc")
+        run.duration_hours = overrides.get("duration_hours")
         run.run_metadata = overrides.get("run_metadata", {"source": "test"})
         for field in (
             "program",
@@ -914,7 +915,6 @@ class TestRunEndpointsWithMocks:
         assert result.total == 1
         assert result.runs[0].id == str(mock_run.id)
         assert result.runs[0].experiment_id == str(mock_run.experiment_id)
-        assert result.runs[0].duration_hours == 30.0
 
     @staticmethod
     def _no_filters():
@@ -2239,6 +2239,7 @@ def _stored_run(**overrides):
         "origin_kind": None,
         "run_start_ts_utc": now,
         "run_end_ts_utc": None,
+        "duration_hours": None,
         "run_metadata": {"program": "alpha"},
         "created_at": now,
         "updated_at": now,

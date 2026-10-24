@@ -474,9 +474,8 @@ def test_discovery_contract_is_workspace_local_and_bounded(
                     actor=actor,
                     db=db,
                 )
-            # Count, page, and one grouped duration query over the page's ids: a constant
-            # number of statements per page, never one per row.
-            assert len(statements) == 3
+            # Count and page: a constant number of statements per page, never one per row.
+            assert len(statements) == 2
             assert first_page.total == 55
             assert len(first_page.runs) == 50
             assert [run.created_at for run in first_page.runs] == sorted(
@@ -691,10 +690,6 @@ def _sort_value(run: Run, field: str):
         return run.run_start_ts_utc
     if field == "end_time":
         return run.run_end_ts_utc
-    if field == "duration_hours":
-        if run.run_start_ts_utc is None or run.run_end_ts_utc is None:
-            return None
-        return run.run_end_ts_utc - run.run_start_ts_utc
     if field in {"program", "site", "scale_l"}:
         return metadata.get(field)
     return getattr(run, field)
@@ -718,6 +713,7 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
                 "status": "running",
                 "run_start_ts_utc": day + timedelta(hours=48),
                 "run_end_ts_utc": day + timedelta(hours=72),
+                "duration_hours": 24.0,
                 "created_at": day + timedelta(seconds=2),
                 "run_metadata": {"program": "Pear", "site": "Oslo", "scale_l": 250},
             }
@@ -731,6 +727,7 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
                     status="completed",
                     run_start_ts_utc=day,
                     run_end_ts_utc=day + timedelta(hours=120),
+                    duration_hours=120.0,
                     created_at=day + timedelta(seconds=5),
                     run_metadata={"program": "Fig", "site": "Zurich", "scale_l": 2},
                 ),
@@ -741,6 +738,7 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
                     status="draft",
                     run_start_ts_utc=day + timedelta(hours=96),
                     run_end_ts_utc=day + timedelta(hours=144),
+                    duration_hours=48.0,
                     created_at=day + timedelta(seconds=1),
                     run_metadata={"program": "Apple", "site": "Lima", "scale_l": 15},
                 ),

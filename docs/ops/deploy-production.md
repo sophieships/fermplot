@@ -6,7 +6,9 @@ The deployment authority for FermPlot's one deployment, `alpha.fermplot.com`.
 the command is copy-pasteable. The service topology follows the current Compose files;
 recheck host observations before a maintenance window.
 
-Section letters (a)-(p) are referenced from other docs; keep them.
+Section letters (a)-(m) are referenced from other docs; keep them. The
+[metric catalog](metric-catalog.md), the [company-history corpus](company-history-corpus.md)
+and [bootstrapping an empty database](empty-database-bootstrap.md) have their own files.
 
 ---
 
@@ -90,11 +92,15 @@ Already on the box; do not redo:
 | Root volume | gp3 20 GB |
 | Data volume | gp3 40 GB, ext4, in `/etc/fstab` by UUID with `nofail`, mounted at `/srv/fermplot` |
 | S3 bucket | `s3://fermplot-backups-695259538164`, us-east-1, versioning on, SSE-S3, block public access, lifecycle: current 35d / noncurrent 7d |
-| IAM | role `fermplot-alpha-backup`, attached as the instance profile; no AWS keys on the box. Inline policies: `s3:PutObject` and `s3:ListBucket` on that bucket's `alpha/` prefix; `ses:SendEmail` as `noreply@fermplot.com` on the us-east-1 `fermplot.com` identity and `fermplot-beta` configuration set; `cloudwatch:PutMetricData` in namespace `fermplot/capacity` (added by hand, not in Terraform) |
+| IAM | role `fermplot-alpha-backup`, attached as the instance profile; no AWS keys on the box. Inline policies: `s3:PutObject` and `s3:ListBucket` on that bucket's `alpha/` prefix; `ses:SendEmail` as `noreply@fermplot.com` on the us-east-1 `fermplot.com` identity and `fermplot-beta` configuration set; `cloudwatch:PutMetricData` in namespace `fermplot/capacity` in any region, used by the capacity metrics and the backup heartbeat (added by hand, not in Terraform) |
 | DNS | `alpha.fermplot.com` A -> `<origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
 `nofail` is required: without it a detached data volume stops the box booting into
 anything reachable over SSH.
+
+Container logs are on the root volume. `docker-compose.prod.yml` caps each service at
+three 10 MB `json-file` files, 210 MB for the seven services; `docker logs <container>`
+reads the rotated files too, and anything older is gone.
 
 The instance, volumes, EIP, security group, role, SES and backup policies and the DNS
 record are Terraform in `infra/alpha/`. State is local and outside the repository at
@@ -139,9 +145,9 @@ ssh fermplot-alpha 'sudo mkdir -p /srv/fermplot/{pgdata,storage/uploads,backend-
 - `70:70` is `postgres` in `postgres:16-alpine`. That image's entrypoint chowns
   `PGDATA` itself, so this line is a precaution only.
 - `corpus` is bind-mounted **read-only** at `/corpus`, so the container user does not
-  matter, but `ubuntu` must own it because section (o) `rsync`s into it over `ssh`.
+  matter, but `ubuntu` must own it because the [corpus load](company-history-corpus.md) `rsync`s into it over `ssh`.
   Compose creates it root-owned on first `up` if missing; the stack starts either way,
-  but the (o) copy fails until it is chowned.
+  but that copy fails until it is chowned.
 
 ### Capacity metrics
 
@@ -271,6 +277,14 @@ starts an nginx container with no config.
 Re-run this after every merge that changes a compose file, the nginx template or
 `scripts/ops/`.
 
+The compose nginx reads its template only when it starts, and `up -d` does not recreate a
+container whose bind-mounted file changed: after a sync that changed `docker/nginx/*`, run
+`docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml restart nginx`
+on the box. Recreating `backend` or `frontend` needs no nginx restart: the template
+re-resolves both names through Docker's DNS every 10 s, so a container that comes back on a
+new address is reached within that window. `scripts/ops/nginx-reresolve-rehearsal.sh`
+checks this on a workstation's Docker.
+
 The production stack runs one API process and one ingestion worker from the same
 backend image. The worker waits for the API health check, so the entrypoint has applied
 migrations and readiness checks before it claims jobs. The API, ingestion worker and
@@ -348,7 +362,7 @@ Five values fail without naming themselves when wrong:
   `TrustedOriginMiddleware` (`backend/app/middleware/trusted_origin.py`) uses it as the
   CSRF trusted set for every `POST`, `PUT`, `PATCH` and `DELETE`, including
   `/api/auth/login`, `logout` and `refresh` and every state-changing request from the
-  study adapter (p), which sends `Origin: <base-url>`. A wrong origin fails
+  study adapter ([empty-database-bootstrap.md](empty-database-bootstrap.md)), which sends `Origin: <base-url>`. A wrong origin fails
   sign-in with `403 untrusted_origin` while everything else looks healthy.
 - **`JWT_SECRET` must be at least 32 characters** (`MIN_SECRET_LENGTH` in
   `backend/app/core/tokens.py`). It signs sessions: changing it signs everyone out.
@@ -454,7 +468,7 @@ replaces the prompt for a non-TTY run; prefer the prompt. Use the project-owned
 administrator address (`sophie@fermplot.com`), not a personal one: access-request
 notifications go to the address that must be able to sign in to the review page.
 Alpha's workspace is `alpha-studies`: pass
-`--workspace-slug alpha-studies --workspace-name "Example experiments"`, then continue with (p).
+`--workspace-slug alpha-studies --workspace-name "Example experiments"`, then continue with [empty-database-bootstrap.md](empty-database-bootstrap.md).
 
 The command is idempotent and never rewrites an existing account's password. It refuses
 if the database already holds accounts and the given address is not already a platform
@@ -479,7 +493,8 @@ including which workspace it creates and which files it uploads. The corpus is e
 synthetic.
 
 That is the `--profile qa` default: ten runs, a few MB. The 1,000-run company-history
-corpus is section (o) and needs the metric catalog of section (n) first.
+corpus is in [company-history-corpus.md](company-history-corpus.md) and needs the
+[metric catalog](metric-catalog.md) first.
 
 **Demo entry.** `/demo` signs a visitor in, without credentials, as the account
 `DEMO_USER_EMAIL` names (`demo@fermplot.com` on alpha), and the login page offers
@@ -736,8 +751,8 @@ assuming a code-only rollback is enough.
 **Backups run on the box.** `scripts/ops/pg-backup-to-s3.sh` pipes
 `pg_dump | gzip | aws s3 cp -` to `s3://fermplot-backups-695259538164/alpha/<UTC date>.sql.gz`,
 logging to `/var/log/fermplot-backup.log`. It needs no AWS keys: the instance profile
-`fermplot-alpha-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and
-nothing else. Versioning keeps an overwritten object for 7 days; the lifecycle rule
+`fermplot-alpha-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and no
+`s3:GetObject`. Versioning keeps an overwritten object for 7 days; the lifecycle rule
 expires current objects at 35.
 
 Install (the script is synced to the box by (d)(2)):
@@ -756,8 +771,44 @@ Root's crontab (`sudo crontab -e`) carries:
 ```
 
 09:41 UTC is off the hour and in the small hours of US Pacific. Root, because the log
-file and the docker socket both need it, and cron mails root on any non-zero exit. The
-script sets its own `PATH`; cron's does not include `docker` or `aws`.
+file and the docker socket both need it. Cron sends no mail: the script writes only to
+its log and the box has no mail agent. The script appends the system directories to
+`PATH`; cron's does not include `docker` or `aws`.
+
+**A failed or missed backup raises an alarm.** After `aws s3 ls` finds the uploaded
+object, the script publishes `backup_succeeded` = 1 (namespace `fermplot/capacity`,
+dimension `Prefix=alpha`, us-east-1); a failed dump, upload or check publishes nothing
+and the script exits 1. The existing `fermplot-cloudwatch-capacity-metric` policy already
+allows this, so the role needs no IAM change. The us-east-1 alarm
+`fermplot-backup-missed` goes to `ALARM` after 26 hours with no heartbeat and notifies
+the SNS topic `fermplot-ses-events`, which mails `sophie@fermplot.com` (see (m)). CloudWatch
+alarms notify only a topic in their own region, which is why the heartbeat goes to
+us-east-1. The topic's policy admitted only SES, so it also names this alarm. Run the
+script once first: with no heartbeat at all the alarm fires within the hour. Create or
+update both from the Mac; rerunning replaces them:
+
+```bash
+aws sns set-topic-attributes --region us-east-1 \
+  --topic-arn arn:aws:sns:us-east-1:695259538164:fermplot-ses-events --attribute-name Policy \
+  --attribute-value '{"Version":"2012-10-17","Statement":[
+    {"Sid":"AllowSESPublish","Effect":"Allow","Principal":{"Service":"ses.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:695259538164:fermplot-ses-events","Condition":{"StringEquals":{"AWS:SourceAccount":"695259538164"}}},
+    {"Sid":"AllowBackupAlarm","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:695259538164:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":"arn:aws:cloudwatch:us-east-1:695259538164:alarm:fermplot-backup-missed"}}}]}'
+aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-backup-missed \
+  --alarm-description "No verified alpha backup in 26 hours (scripts/ops/pg-backup-to-s3.sh)" \
+  --namespace fermplot/capacity --metric-name backup_succeeded --dimensions Name=Prefix,Value=alpha \
+  --statistic Sum --period 3600 --evaluation-periods 26 --datapoints-to-alarm 26 \
+  --threshold 1 --comparison-operator LessThanThreshold --treat-missing-data breaching \
+  --alarm-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
+  --ok-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events
+aws cloudwatch describe-alarms --region us-east-1 --alarm-names fermplot-backup-missed \
+  --query 'MetricAlarms[].{state:StateValue,missing:TreatMissingData}'
+```
+
+Rehearse the alarm by commenting out the cron entry, waiting 26 hours past the last
+heartbeat for the `ALARM` mail, then restoring the entry and running the script once by
+hand, which returns the alarm to `OK`. `aws cloudwatch set-alarm-state --region us-east-1
+--alarm-name fermplot-backup-missed --state-value ALARM --state-reason rehearsal` tests
+only the mail route.
 
 Confirm the schedule and that objects are arriving:
 
@@ -857,9 +908,9 @@ Other unexpected containers (a second stack from an `up` in the wrong directory,
 - **Two EBS volumes**, 20 GB root and 40 GB data, and one S3 bucket under a 35-day
   lifecycle. Watch `df -h /srv/fermplot` and
   `aws s3 ls s3://fermplot-backups-695259538164/alpha/ --summarize --human-readable`. The
-  company-history corpus (o) costs about 11 MB of database per run, so the full 1,000 is
+  [company-history corpus](company-history-corpus.md) costs about 11 MB of database per run, so the full 1,000 is
   10-11 GB of the data volume, and the nightly dump of it goes to S3 too. The
-  retained-storage floor and allowance (p) come out of the same volume.
+  retained-storage floor and allowance ([empty-database-bootstrap.md](empty-database-bootstrap.md)) come out of the same volume.
 - **Prune after a few deploys.** Superseded image layers accumulate on the 20 GB root
   volume: `docker image prune -f` (never `-a` while a rollback tag matters, and never
   `docker system prune --volumes`).
@@ -967,419 +1018,3 @@ recovery path for an expired, used, or superseded invite.
 
 Schema changes do not touch accounts: a revision is applied to the existing data by
 `alembic upgrade head` during a routine deploy (g), never by rebuilding the database.
-
----
-
-## (n) Metric catalog
-
-The bioprocess metric catalog (`measurement_types`) is global reference data, identical
-in every environment. Ingestion resolves every CSV column against it, so an empty
-catalog is a fault, not a degraded mode: `MetricResolver` matches nothing, normalize
-skips every parsed row, curate writes nothing, and `POST /api/runs/compare` returns
-`series: []`.
-
-The container seeds the catalog on every start, through `MIGRATION_DATABASE_URL` when
-one is configured, before the readiness probe, and `app.db.workspace_readiness` refuses
-to boot on an empty catalog and prints the row count. The steps below are the recovery
-path for a database that took uploads against an empty catalog.
-
-Every command runs from the deploy directory on the box. Once per shell:
-
-```bash
-ssh fermplot-alpha
-cd /srv/fermplot/deploy
-alias dcp='docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml'
-```
-
-### 1. Verify
-
-```bash
-# Catalog size. 0 is the fault; a healthy catalog has ~30 rows.
-dcp exec -T backend python -c \
-  "from app.db.database import engine;from sqlalchemy import text;print(engine.connect().execute(text('SELECT count(*) FROM measurement_types')).scalar_one())"
-
-# Ingestion outcome across the workspace. rows_normalized = 0 with rows_parsed > 0
-# is the same fault seen from the other end.
-dcp exec -T db psql -U fermplot -d fermplot -c \
-  "SELECT status, count(*) FROM ingestion_jobs GROUP BY status;
-   SELECT count(*) AS normalized FROM measurements_normalized;
-   SELECT count(*) AS curated FROM measurements;
-   SELECT count(*) FILTER (WHERE measurement_type_id IS NULL) AS unmapped, count(*) AS mappings FROM metric_mappings;"
-```
-
-The startup log carries the same numbers:
-
-```bash
-dcp logs backend | grep -E 'metric catalog|Metric catalog'
-```
-
-### 2. Seed the catalog
-
-Idempotent upsert; safe to re-run. `fermplot_app` holds write privileges on
-`measurement_types` once `REPAIR_APP_DB_ROLE=1` has run, but seed through the owner DSN
-so the command does not depend on that repair:
-
-```bash
-dcp exec -T -e DATABASE_URL="$MIGRATION_DATABASE_URL" backend \
-  python -m app.db.seeds.runner metrics
-```
-
-Without an owner DSN in the environment, the plain form uses the runtime DSN:
-
-```bash
-dcp exec -T backend python -m app.db.seeds.runner metrics
-```
-
-Re-verify with the count from step 1.
-
-### 3. Re-ingest the uploads that produced nothing
-
-The uploaded CSVs are still on the `uploads` volume, so the data is recovered by
-re-running the pipeline. Preview first:
-
-```bash
-dcp exec -T backend python -m app.db.reprocess_uploads --workspace alpha-studies --dry-run
-```
-
-It lists every time-series data source in that workspace with no
-`measurements_normalized` rows (assay sources are excluded; see the ingestion-worker
-contract). Drop `--dry-run` to write:
-
-```bash
-dcp exec -T backend python -m app.db.reprocess_uploads --workspace alpha-studies
-```
-
-Each data source commits on its own and each line reports the curated row count, so one
-unreadable source does not discard the rest. The sweep is idempotent (a second run finds
-nothing) and refuses to run while the catalog is empty. Repeat for any other workspace
-(`--workspace default`).
-
-Re-running the pipeline also refreshes `run_start_ts_utc` / `run_end_ts_utc`, so the
-Start and End columns on the run list populate.
-
-For a single data source with an operator signed in, the HTTP route does the same:
-
-```
-POST /api/ingestions/{data_source_id}/reprocess
-  X-Api-Key: ...            (or a session cookie)
-  X-Workspace-ID: ...       (workspace technician or above)
-```
-
-### 4. Confirm the recovery
-
-```bash
-dcp exec -T db psql -U fermplot -d fermplot -c \
-  "SELECT count(*) AS curated FROM measurements;
-   SELECT status, count(*) FROM ingestion_jobs GROUP BY status;
-   SELECT count(*) FILTER (WHERE run_start_ts_utc IS NULL) AS runs_without_bounds FROM runs;
-   SELECT status, count(*) FROM uploaded_files GROUP BY status;"
-```
-
-`measurements` must be non-zero, `ingestion_jobs` must hold no `failed` rows for the
-recovered sources, and `runs_without_bounds` must be 0. Then open `/analytics/compare`,
-pick two runs and Relative time: the chart draws. An upload that maps no column
-finishes `failed` with the reason on the job, the upload row, and the Data Library.
-
----
-
-## (o) The 1,000-run company-history corpus
-
-Optional and its own step: about 1,000 runs and 6.2 M measurements, two orders of
-magnitude more than `--profile qa`, and too large for the upload endpoint. It is
-generated on the Mac, copied to the box, and loaded by a command inside the backend
-container reading the read-only `/corpus` bind mount that `docker-compose.prod.yml`
-declares.
-
-**Check all four first:**
-
-1. **Disk.** PostgreSQL grows by about 10-11 GB for the full 1,000 runs (about 11 MB per
-   run: measurements plus raw/normalized siblings and their indexes), plus about 70 MB
-   for the corpus on the host and 70 MB of retained upload copies under
-   `/srv/fermplot/storage/uploads`. The 40 GB data volume also holds the `alpha_studies`
-   corpus and the retained-storage floor and allowance (p). Check what is free, then
-   grow the EBS volume (g) or load a subset with `--limit`.
-
-   ```bash
-   ssh fermplot-alpha 'df -h /srv/fermplot'
-   ```
-
-2. **The workspace exists and is active.** `app.db.ensure_demo_workspace` does that, and
-   step (e) has already run it. The loader refuses an archived or quarantined workspace.
-3. **The metric catalog is seeded (section (n)).** The loader resolves every corpus
-   column to a metric before writing and refuses if the catalog is empty, naming the
-   seed command. The container seeds it at start; verify with (n) step 1 anyway.
-4. **The corpus staging directory exists and `ubuntu` can write it.** Compose creates
-   `/srv/fermplot/corpus` root-owned on first `up`, which `rsync` cannot write into:
-
-   ```bash
-   ssh fermplot-alpha 'sudo mkdir -p /srv/fermplot/corpus && sudo chown ubuntu:ubuntu /srv/fermplot/corpus && ls -ld /srv/fermplot/corpus'
-   ```
-
-   The container only reads it (`:ro`). The mount and the command exist on the box only
-   after the current `docker-compose.prod.yml` has been synced and the backend
-   container recreated (`up -d`; a running container never gains a volume) with an
-   image that contains `app.db.load_demo_corpus`. Both are an ordinary deploy (g).
-
-**Run it from the Mac as one command:**
-
-```bash
-cd ~/repos/fermplot-redesign/backend
-uv run python -m app.db.seed_demo_corpus --profile company-full
-```
-
-It generates `backend/generated-data/company_history_1k/` if absent (about 3 min, 70 MB,
-git-ignored; it refuses to write anywhere git tracks), `rsync`s it to
-`/srv/fermplot/corpus/company_history_1k/`, then starts the container-side load
-**detached** under `setsid` and tails its log. Flags: `--skip-workspace` (skip the `ssh`
-workspace step when it has already run), `--corpus-host-dir`, `--actor`,
-`--load-timeout-hours`.
-
-**Duration.** The load walks every run through the full ingestion pipeline one at a
-time. Measured on an M-series Mac against local PostgreSQL: about 10.9 s per run, about
-3 h for 1,000 runs, after about 2 min of manifest and checksum validation. The rate is
-flat as the database grows, so `--limit N` costs about `N x 11 s`. A `t4g.medium` is
-slower; budget 5-9 h. The load is detached and survives the `ssh` session ending;
-`--load-timeout-hours` (default 12) only bounds how long the Mac follows the log.
-
-**Watching and resuming.** The container writes
-`/srv/fermplot/corpus/load-company_history_1k.log` on the host and its exit status to
-`...log.status`:
-
-```bash
-ssh fermplot-alpha 'tail -f /srv/fermplot/corpus/load-company_history_1k.log'
-```
-
-Re-running `--profile company-full` is always safe: if a load is still running it
-follows that one, otherwise it resumes from the `corpus_loads` ledger, skipping runs
-already loaded (after re-verifying their checksums) and retrying the ones that failed.
-To run the loader directly in the container, without the copy step:
-
-```bash
-ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/company_history_1k/manifest.jsonl --workspace demo-lab --actor sophie'
-```
-
-Its flags: `--dry-run` (validate the manifest, every checksum, and the metric catalog;
-write nothing), `--limit N` (load the first N runs and stop, still resumable),
-`--progress-every N`, `--timezone`. Exit codes: `0` loaded, `1` some runs failed and the
-ledger is resumable, `2` it could not start.
-
-Everything loaded is synthetic. Program, site, scale, organism, and product are stored
-in `run_metadata`, which is where `GET /api/runs` and `/api/runs/facets` read the Runs
-table's Program / Site / Scale columns from.
-
-### Repairing a corpus loaded before absolute timestamps
-
-A corpus loaded before the loader anchored its runs (#533) has a correct run start and
-nothing else absolute: `measurements.ts_utc` is NULL, the events sit about eighteen
-months earlier at the loader's old fixed epoch, and the phases have no timestamps, so
-Compare warns `missing_absolute_timestamps` on every corpus series and anchoring to an
-event changes nothing. Reloading costs the 3-9 h above; the backfill derives every value
-from each run's own start in minutes. Preview first:
-
-```bash
-dcp exec -T backend python -m app.db.backfill_corpus_timestamps \
-  --workspace demo-lab --dry-run
-```
-
-Drop `--dry-run` to write. Only runs the corpus loader created are touched, so an
-operator's own uploads in the same workspace are left alone; each run commits on its
-own, so an interrupted sweep keeps what it finished and is resumed by re-running; a
-second run reports no work. The sweep also gives the `feed` phase an extent on corpora
-generated with a zero-length one.
-
-Confirm; all three counts must be 0:
-
-```bash
-dcp exec -T db psql -U fermplot -d fermplot -c \
-  "SELECT count(*) AS measurements_without_ts
-     FROM measurements m JOIN runs r ON r.id = m.run_id
-    WHERE r.metadata->>'corpus_run_key' IS NOT NULL AND m.ts_utc IS NULL;
-   SELECT count(*) AS events_outside_run_window
-     FROM run_events e JOIN runs r ON r.id = e.run_id
-    WHERE r.metadata->>'corpus_run_key' IS NOT NULL
-      AND (e.event_ts_utc < r.run_start_ts_utc OR e.event_ts_utc > r.run_end_ts_utc);
-   SELECT count(*) AS phases_without_extent
-     FROM process_phases p JOIN runs r ON r.id = p.run_id
-    WHERE r.metadata->>'corpus_run_key' IS NOT NULL
-      AND (p.start_ts_utc IS NULL OR p.end_ts_utc <= p.start_ts_utc);"
-```
-
-### Rebasing a corpus that starts at load time
-
-A corpus loaded before the loader placed it on the calendar (#547) has every run
-starting at load time, so the company history occupies one morning and its completed
-runs end weeks in the future. The run offsets survive only in the manifest, so the
-repair reads it, recomputes the timeline the loader would compute today (day zero is
-the load ledger's creation time minus the corpus's `run_start_day` spread and its
-longest run), and declares that instant as each run's origin through the same
-service the run API uses, which restates the measurements, phases and samples from
-it (#633). Preview first:
-
-```bash
-dcp exec -T backend python -m app.db.backfill_corpus_timestamps \
-  --workspace demo-lab --rebase-starts \
-  --manifest /corpus/company_history_1k/manifest.jsonl --dry-run
-```
-
-Drop `--dry-run` to write. The manifest must be the one the workspace was loaded from:
-the command refuses a corpus fingerprint the load ledger does not carry, and refuses to
-run while the workspace holds a corpus run the manifest does not describe, because
-rebasing from another generation would move the runs to plausible-looking wrong dates.
-A second run reports no work.
-
-Confirm; the corpus should span months, nothing may end after the load, and every
-measurement must sit in its run's origin frame:
-
-```bash
-dcp exec -T db psql -U fermplot -d fermplot -c \
-  "SELECT count(DISTINCT r.origin_ts_utc::date) AS distinct_start_days,
-          min(r.origin_ts_utc), max(r.run_end_ts_utc),
-          (SELECT max(created_at) FROM corpus_loads) AS load_anchor
-     FROM runs r WHERE r.metadata->>'corpus_run_key' IS NOT NULL;" \
-  -c "SELECT count(*) AS rows_outside_the_origin_frame
-        FROM measurements m JOIN runs r ON r.id = m.run_id
-       WHERE r.metadata->>'corpus_run_key' IS NOT NULL
-         AND abs(m.time_hours
-                 - EXTRACT(EPOCH FROM (m.ts_utc - r.origin_ts_utc)) / 3600.0) > 1e-9;"
-```
-
----
-
-## (p) Bootstrapping an empty database
-
-A fresh database migrates from empty to head in the backend entrypoint, which also seeds
-the metric catalogue, so (n) does not apply. Experiments and Results need the steps
-below after the administrator and `alpha-studies` workspace exist (e). Every command
-runs from the deploy directory on the box:
-
-```bash
-fp() { docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml "$@"; }
-```
-
-### 1. Canonical units
-
-The metric seed does not set canonical units; without them the pilot plan in step 3
-does not validate. `scp` `docs/ops/canonical-unit-plan-20260905.json` to the box, then
-preview and apply:
-
-```bash
-docker cp canonical-unit-plan-20260905.json "$(fp ps -q backend)":/tmp/
-fp exec backend python -m app.db.adopt_canonical_units --plan /tmp/canonical-unit-plan-20260905.json --actor "Sophie"
-fp exec backend python -m app.db.adopt_canonical_units --plan /tmp/canonical-unit-plan-20260905.json --actor "Sophie" --apply
-```
-
-The commands need the owner DSN; if the container's `DATABASE_URL` is the restricted
-application role, pass `-e DATABASE_URL="$MIGRATION_DATABASE_URL"` to `exec`.
-
-### 2. Retained storage
-
-With responses enabled, every upload and every corpus load refuses with
-`retained_capacity_unconfigured` until a capacity plan is applied for the workspace.
-Apply the first plan for `alpha-studies`: it creates the deployment capacity row. Every
-workspace approved after that gets `RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592`
-(8 GiB) automatically, with an audit row, and `DEMO_WORKSPACE_SLUG=alpha-studies` admits
-each new account to the example studies as a viewer (m). A workspace approved before the
-capacity row existed has no budget; apply a plan for it the same way.
-
-```bash
-fp exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> --output /tmp/retained-measure
-```
-
-Fill `minimum_free_bytes`, `retained_limit_bytes` and `rationale` in the generated plan
-(`docs/ops/retained-storage.md`), then:
-
-```bash
-fp exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> \
-  --apply /tmp/retained-plan.json --expected-digest <PLAN_DIGEST> \
-  --actor "Sophie" --reason "Alpha prototype"
-```
-
-The floor can never be lowered once applied. Each response attempt reserves 2 GiB and
-two run concurrently, so an allowance under about 5 GiB refuses the first recompute with
-`storage_refused`. A 3 GiB floor and 8 GiB allowance worked on the local stack.
-
-### 3. Pilot catalogue plan
-
-Response previews and recomputes refuse with `pilot_plan_inactive` until a reviewed plan
-is registered and activated (`docs/ops/pilot-catalogue.md`). A plan is bound to the
-catalogue digest, so generate it against the deployed catalogue rather than reusing a
-file written for another image.
-
-```bash
-fp exec backend python -m app.db.pilot_catalogue                       # snapshot and digest
-docker cp pilot-plan.json "$(fp ps -q backend)":/tmp/
-fp exec backend python -m app.db.pilot_catalogue --plan /tmp/pilot-plan.json --register --activate --actor "Sophie"
-```
-
-Rate-type responses also need #850. A workspace admin can release withheld pH and OD600
-observations only after the plan approves them as dimensionless
-(`docs/ops/pilot-catalogue.md`, "Approving pH and OD600 as unitless").
-
-Any later image whose metric catalogue differs stales the registration and withholds
-every series ingested under the old catalogue (#858). After such a deploy: regenerate,
-register and activate the plan, then run the repair in `docs/ops/scientific-readiness.md`.
-
-### 4. Corpus
-
-Generate on the Mac from the same commit as the deployed image:
-
-```bash
-cd backend
-uv run python -m scripts.synth_data.generate --campaign alpha_studies --out generated-data/alpha_studies
-rsync -av generated-data/alpha_studies/ fermplot-alpha:/srv/fermplot/corpus/alpha_studies/
-```
-
-Load inside the backend container, dry run first, detached because it takes hours
-(180 runs took about three hours on the Mac; CHO runs are the slow ones):
-
-```bash
-fp exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
-  --workspace alpha-studies --actor "Sophie" --dry-run
-nohup docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
-  exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
-  --workspace alpha-studies --actor "Sophie" > ~/load-alpha-studies.log 2>&1 &
-```
-
-Watch `df -h /srv/fermplot` during the load.
-
-To reload a regenerated corpus into a workspace that already holds an older one, add
-`--replace` to both commands (dry run first). It archives the old workspace as
-`alpha-studies-retired-<YYYYMMDD>` and loads into a fresh `alpha-studies` that takes over the
-name and members (`docs/company-scale-synthetic-data.md`, "Replacing a loaded corpus"). Then
-run step 5 with a new journal file.
-
-### 5. Studies
-
-From the Mac, against the public URL, with a credentials file holding the administrator
-login (mode 600, outside the repository):
-
-```bash
-cd backend
-DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
-  uv run python -m app.db.adapt_demo_studies --base-url https://alpha.fermplot.com \
-  --credentials /private/operator/alpha-login.json --workspace alpha-studies \
-  --studies generated-data/alpha_studies/studies.json --output /private/operator/alpha-study-plan.json
-```
-
-The adapter talks only HTTP, but it imports a module that refuses to load without
-`DATABASE_URL`, so the placeholder above is enough and is never connected to.
-
-Review the plan, then repeat with `--apply --journal /private/operator/alpha-study-journal.json`.
-After the last study, `--apply` checks that every declared study exists with all its runs
-bound and fails otherwise. Repeat with `--verify` in place of `--output` to run that check
-alone.
-The adapter's user agent is `fermplot-alpha-study-adapter/1`. If Cloudflare challenges
-it, add a WAF skip rule for the operator address or run the adapter on the box against
-`http://127.0.0.1:8080` with a matching `ALLOWED_ORIGINS` entry.
-
-The local run produced nine studies and 370 response cells, none unresolved.
-
-### 6. Acceptance
-
-- Sign in; the workspace picker shows Example experiments.
-- A run from each organism family draws its chart panels; the Data tab shows no
-  `unit evidence unreviewed` notice.
-- Compare three runs; event bands draw (#856).
-- A designed study opens; the Results table, summary plot and design matrix fill.
-- Run header → Export bundle downloads.
-- Upload one small CSV and open the resulting run.

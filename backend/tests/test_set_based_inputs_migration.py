@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementType, Run, UploadedFile, Workspace
+from app.models.domain import Measurement, MeasurementType, UploadedFile, Workspace
 from tests.migration_fixtures import _alembic, prepared_target
 
 PREVIOUS_REVISION = "admin_audit_targets_20261011_01"
@@ -53,7 +53,10 @@ def _seed(engine) -> dict[str, object]:
         db.flush()
         for run, workspace in (("run_a", "workspace_a"), ("run_a2", "workspace_a"),
                                ("run_b", "workspace_b")):
-            db.add(Run(id=ids[run], workspace_id=ids[workspace], name=run))
+            db.execute(
+                text("INSERT INTO runs (id, workspace_id, name) VALUES (:id, :workspace_id, :name)"),
+                {"id": ids[run], "workspace_id": ids[workspace], "name": run},
+            )
         for file, workspace in (("file_a", "workspace_a"), ("file_a2", "workspace_a"),
                                 ("file_b", "workspace_b")):
             db.add(UploadedFile(id=ids[file], workspace_id=ids[workspace],

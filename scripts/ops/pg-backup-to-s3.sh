@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Nightly production backup: pg_dump -> gzip -> S3, from root's crontab on the deploy host
 # (docs/ops/deploy-production.md). The instance profile grants s3:PutObject and s3:ListBucket
-# only, so this box cannot read a backup back; restores run from a workstation via
+# but not s3:GetObject, so this box cannot read a backup back; restores run from a workstation via
 # scripts/ops/pg-restore-rehearsal.sh.
 
 set -euo pipefail
 
 # cron's PATH lacks docker and aws.
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export PATH
 
 DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
@@ -15,6 +15,8 @@ ENV_FILE="${FERMPLOT_ENV_FILE:-$DEPLOY_DIR/.env.prod}"
 BUCKET="${FERMPLOT_BACKUP_BUCKET:-fermplot-backups-695259538164}"
 PREFIX="${FERMPLOT_BACKUP_PREFIX:-alpha}"
 LOG_FILE="${FERMPLOT_BACKUP_LOG:-/var/log/fermplot-backup.log}"
+# Beside the alarm that watches the heartbeat and the SNS topic it notifies.
+METRIC_REGION="${FERMPLOT_BACKUP_METRIC_REGION:-us-east-1}"
 
 # Appended, not truncated: this log is the only evidence that earlier backups ran.
 exec >>"$LOG_FILE" 2>&1
@@ -68,6 +70,11 @@ fi
 # `aws s3 ls` on a missing key exits non-zero, which proves the object landed.
 log "uploaded:"
 aws s3 ls "$DESTINATION" --human-readable || fail "$DESTINATION is not listed after upload"
+
+# The alarm fermplot-backup-missed fires when this heartbeat is absent for 26 hours.
+aws cloudwatch put-metric-data --region "$METRIC_REGION" --namespace fermplot/capacity \
+    --metric-name backup_succeeded --dimensions "Prefix=$PREFIX" --value 1 --unit Count \
+    || fail "backup verified but the heartbeat was not published"
 
 log "recent backups:"
 aws s3 ls "s3://$BUCKET/$PREFIX/" --human-readable | tail -n 7
