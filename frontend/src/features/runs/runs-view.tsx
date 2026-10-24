@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
@@ -330,7 +331,7 @@ function RunsViewContent() {
       const failed: { id: string; name: string; reason: string }[] = [];
       for (const run of selectedRuns) {
         try {
-          await runsAPI.archive(run.id, reason);
+          await runsAPI.archive(run.id, newIdempotencyKey(), reason);
         } catch (error) {
           logError(error, { runId: run.id, operation: 'archiveRuns' });
           failed.push({

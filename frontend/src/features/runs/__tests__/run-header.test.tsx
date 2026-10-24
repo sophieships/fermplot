@@ -28,7 +28,7 @@ const relativeRun = RunDetailSchema.parse({
 describe('RunHeader', () => {
   it('shows the stored duration of a run without an origin', () => {
     renderWithProviders(
-      <RunHeader run={relativeRun} workspaceRole="viewer" onRunUpdated={() => {}} onArchived={() => {}} />
+      <RunHeader run={relativeRun} workspaceRole="viewer" onArchived={() => {}} />
     );
 
     expect(screen.getByText('Duration')).toBeInTheDocument();

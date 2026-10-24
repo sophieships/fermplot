@@ -18,7 +18,6 @@ import type { RunDetail } from '@/lib/validation/runs.schema';
 interface RunHeaderProps {
   run: RunDetail;
   workspaceRole: string | undefined;
-  onRunUpdated: (run: RunDetail) => void;
   onArchived: () => void;
 }
 
@@ -55,7 +54,7 @@ function runFacts(run: RunDetail): RunFact[] {
   return candidates.filter((fact): fact is RunFact => fact !== null && fact.node !== null);
 }
 
-export function RunHeader({ run, workspaceRole, onRunUpdated, onArchived }: RunHeaderProps) {
+export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
   const router = useRouter();
   const facts = runFacts(run);
   const meta = [
@@ -104,7 +103,6 @@ export function RunHeader({ run, workspaceRole, onRunUpdated, onArchived }: RunH
           <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
           <RunActionsMenu
             run={run}
-            onRunUpdated={onRunUpdated}
             onArchived={onArchived}
             workspaceRole={workspaceRole}
           />

@@ -42,6 +42,7 @@ import { formatTimestamp } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
 import type { DataRevision, Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { runKeys } from '../lib/query-keys';
 import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { AssayEntryForm } from './assay-entry-form';
@@ -149,12 +150,12 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   // staleTime 0 keeps the read-on-open the tab always had: curation and screening imports
   // change these rows without invalidating these keys.
   const samplesQuery = useQuery({
-    queryKey: ['run-samples', scopeKey, runId],
+    queryKey: runKeys.samples(scopeKey, runId),
     queryFn: () => samplesAPI.listAllRun(runId),
     staleTime: 0,
   });
   const resultsQuery = useQuery({
-    queryKey: ['run-assay-results', scopeKey, runId],
+    queryKey: runKeys.assayResults(scopeKey, runId),
     queryFn: () => assayResultsAPI.listAllRun(runId),
     staleTime: 0,
   });
@@ -171,8 +172,8 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const reload = useCallback(
     () =>
       Promise.all(
-        ['run-samples', 'run-assay-results'].map((key) =>
-          queryClient.invalidateQueries({ queryKey: [key, scopeKey, runId] })
+        [runKeys.samples(scopeKey, runId), runKeys.assayResults(scopeKey, runId)].map(
+          (queryKey) => queryClient.invalidateQueries({ queryKey })
         )
       ),
     [queryClient, scopeKey, runId]
@@ -182,7 +183,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
     async (dataRevision: DataRevision) => {
       await Promise.all([
         reload(),
-        queryClient.invalidateQueries({ queryKey: ['run-assay-count', scopeKey, runId] }),
+        queryClient.invalidateQueries({ queryKey: runKeys.assayCount(scopeKey, runId) }),
       ]);
       setTablePage(1);
       onAssaysChanged(dataRevision);
