@@ -5,25 +5,21 @@ from time import sleep
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AuditLog,
     MeasurementType,
     ResponseJob,
     ResponseJobAttempt,
-    Run,
 )
-from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers.response_control import (
     PUBLISHED,
     finalize_attempt,
 )
 from tests.response_fixtures import (
+    _activate_plan,
     _claim,
-    _plan,
     _put_responses,
     _recompute,
     _spec,
@@ -40,25 +36,15 @@ pytestmark = pytest.mark.integration
 def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     responses, guarded_database, tmp_path, monkeypatch, expire_before_final_fence
 ):
-    import hashlib
-    import math
     from threading import Event
 
     from app.models.domain import (
         AnalysisResult,
         AnalysisRun,
-        DataSource,
         ExperimentResponseResult,
-        Measurement,
-        RetainedStorageCapacity,
-        ScientificStorageBudget,
-        UploadedFile,
     )
     from app.workers.response_child import run_attempt
-    from tests.scientific_read_fixtures import (
-        establish_scientific_read_fixture,
-        unavailable_condition,
-    )
+    from tests.retained_execution_fixtures import attach_retained_source, retained_run
 
     client, engine, actor, catalogue = responses
     created = client.post(
@@ -69,83 +55,17 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     experiment_id = UUID(created.json()["result"]["id"])
     with Session(engine) as db:
         metric = db.get(MeasurementType, catalogue["metric_id"])
-        run = Run(
-            id=uuid4(),
-            workspace_id=DEVELOPMENT_SANDBOX_ID,
-            experiment_id=experiment_id,
+        run = retained_run(
+            db,
+            metric,
             name="Retained run",
-            origin_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            origin_kind="declared",
+            experiment_id=experiment_id,
+            unit_id=catalogue["unit_id"],
         )
-        db.add(run)
-        db.flush()
-        for index, (value, quality) in enumerate(
-            ((1.0, "good"), (3.0, "good"), (8.0, "bad"), (math.nan, "good"))
-        ):
-            db.add(
-                Measurement(
-                    id=uuid4(),
-                    workspace_id=run.workspace_id,
-                    run_id=run.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=metric.current_version,
-                    unit_id=catalogue["unit_id"],
-                    time_hours=float(index),
-                    value_numeric=value,
-                    quality=quality,
-                    value_condition=unavailable_condition(value),
-                )
-            )
-        db.flush()
-        establish_scientific_read_fixture(db, run_ids=[run.id])
-        source = db.scalar(select(DataSource).where(DataSource.run_id == run.id))
-        path = tmp_path / str(source.id) / "input.csv"
-        path.parent.mkdir()
-        path.write_bytes(b"synthetic fixture source: 1,3,8,NaN\n")
-        uploaded = UploadedFile(
-            id=uuid4(),
-            workspace_id=run.workspace_id,
-            filename="input.csv",
-            file_path=f"{source.id}/input.csv",
-            file_size=path.stat().st_size,
-        )
-        db.add(uploaded)
-        db.flush()
-        source.uploaded_file_id = uploaded.id
-        source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
-        digest = hashlib.sha256(
-            b"Synthetic test quota, not production capacity approval"
-        ).hexdigest()
-        db.add(
-            RetainedStorageCapacity(
-                id=1,
-                volume_device=tmp_path.stat().st_dev,
-                minimum_free_bytes=0,
-                reserved_bytes=0,
-                measurement_digest=digest,
-            )
-        )
-        db.add(
-            ScientificStorageBudget(
-                workspace_id=run.workspace_id,
-                retained_limit_bytes=64 * 1024**2,
-                accounted_bytes=0,
-                reserved_bytes=0,
-                measurement_digest=digest,
-            )
-        )
+        attach_retained_source(db, run, tmp_path)
         db.commit()
         run_id = run.id
-    with Session(engine) as db:
-        registration, report = register_pilot_plan(
-            db,
-            plan=_plan(db, catalogue, source_unit_ids=[catalogue["unit_id"]]),
-            operator="test-operator",
-            activate=True,
-        )
-        assert report["ready"], report["issues"]
-        db.commit()
-        registration_id = registration.id
+    registration_id = _activate_plan(engine, catalogue, source_unit_ids=[catalogue["unit_id"]])
     spec = {**_spec(catalogue, "sample_mean:v1")}
     assert (
         _put_responses(

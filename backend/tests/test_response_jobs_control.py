@@ -41,6 +41,19 @@ from tests.response_fixtures import (
 pytestmark = pytest.mark.integration
 
 
+def _expire_lease(db, claimed):
+    return finalize_attempt(
+        db,
+        job_id=claimed.job_id,
+        attempt_id=claimed.attempt_id,
+        token=claimed.token,
+        code="lease_expired",
+        exit_confirmed=True,
+        backend_confirmed=True,
+        actor_name="test",
+    )
+
+
 def test_claims_respect_slots_fence_heartbeats_and_route_failures_to_retry_or_terminal(
     responses, monkeypatch
 ):
@@ -147,18 +160,7 @@ def test_a_response_job_runs_three_immediate_attempts_on_a_two_minute_lease(
                     claimed.wall_deadline_at - claimed.claimed_at,
                 )
             )
-            states.append(
-                finalize_attempt(
-                    db,
-                    job_id=claimed.job_id,
-                    attempt_id=claimed.attempt_id,
-                    token=claimed.token,
-                    code="lease_expired",
-                    exit_confirmed=True,
-                    backend_confirmed=True,
-                    actor_name="test",
-                )
-            )
+            states.append(_expire_lease(db, claimed))
             db.commit()
     assert states == ["queued", "queued", "failed"]
     assert windows == [(timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))] * 3
@@ -492,19 +494,7 @@ def test_failed_containment_proofs_preserve_backend_identity_and_occupancy(respo
                 assert _claim(db) is None
         with Session(engine) as db:
             assert stop_registered_backend(db, attempt, terminate=True)
-            assert (
-                finalize_attempt(
-                    db,
-                    job_id=claimed.job_id,
-                    attempt_id=claimed.attempt_id,
-                    token=claimed.token,
-                    code="lease_expired",
-                    exit_confirmed=True,
-                    backend_confirmed=True,
-                    actor_name="test",
-                )
-                == "queued"
-            )
+            assert _expire_lease(db, claimed) == "queued"
             db.commit()
             released = db.get(ResponseJobAttempt, claimed.attempt_id)
             assert released.backend_pid is None and released.released_at is not None
