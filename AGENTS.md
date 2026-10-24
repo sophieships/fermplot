@@ -101,7 +101,8 @@ study and revision names, and timestamp column defaults.
   caller; ruff rejects a blind `except` without a `noqa: BLE001 - reason`. A parser that
   rejects a value records which value and why, as `services/screening_csv.py` does.
 - New write handlers go through `run_scoped_command` (`api/command_routes.py`), which
-  takes the advisory lock, re-checks live workspace authority and records a receipt.
+  takes the advisory lock, re-checks live workspace authority and records a receipt;
+  `docs/agents/write-path.md` names the chain from hook to receipt row.
   The older pattern of an admission-time `Depends(require_workspace_*)` plus a bare
   `db.commit()` (as in `api/endpoints/samples.py`) is not copied into new code.
   Global writes (settings, units, metrics, users, access requests) go through
