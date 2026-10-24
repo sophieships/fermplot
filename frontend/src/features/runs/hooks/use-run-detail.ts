@@ -16,12 +16,12 @@ import type { RunDetail } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 /** The cached run record with the ETag its next conditional read presents. */
-export interface RunDetailRecord {
+interface RunDetailRecord {
   run: RunDetail;
   etag: string | null;
 }
 
-export interface UseRunDetailResult {
+interface UseRunDetailResult {
   run: RunDetail | null;
   loading: boolean;
   notFound: boolean;
