@@ -96,7 +96,10 @@ Already on the box; do not redo:
 | DNS | `alpha.fermplot.com` A -> `<origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
 `nofail` is required: without it a detached data volume stops the box booting into
-anything reachable over SSH.
+anything reachable over SSH. A drop-in from `infra/alpha/bootstrap-host.sh` sets
+`RequiresMountsFor=/srv/fermplot` on `docker.service`, so a boot without the volume
+leaves Docker failed with `Dependency failed` and starts no container. Once the volume
+is attached, `sudo systemctl start docker` mounts it and starts the stack.
 
 Container logs are on the root volume. `docker-compose.prod.yml` caps each service at
 three 10 MB `json-file` files, 210 MB for the seven services; `docker logs <container>`

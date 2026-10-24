@@ -147,6 +147,7 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
         "scripts/metrics_ratchet.py",
         "scripts/ratchet_guard.py",
         "scripts/ops/pg-backup-to-s3.sh",
+        "infra/alpha/bootstrap-host.sh",
     ],
 )
 def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path):
