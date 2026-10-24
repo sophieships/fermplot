@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.listing import OffsetPage
+
 
 class ReferenceRunAdd(BaseModel):
     """Add a reference with an explicit label and display order."""
@@ -37,10 +39,8 @@ class ReferenceRunRemove(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class ReferenceRunList(BaseModel):
+class ReferenceRunList(OffsetPage):
     """Bounded reference page with explicit historical status for archived targets."""
 
+    paging_after = "references"
     references: list[ReferenceRunRead]
-    total: int
-    limit: int
-    offset: int

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
+from app.core.listing import escape_like
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -284,8 +285,7 @@ def list_metrics(
         query = query.filter(MeasurementType.measurement_category == category)
 
     if search:
-        escaped = search.replace("%", r"\%").replace("_", r"\_")
-        search_pattern = f"%{escaped}%"
+        search_pattern = f"%{escape_like(search)}%"
         query = query.filter(
             (MeasurementType.name.ilike(search_pattern, escape="\\"))
             | (MeasurementType.code.ilike(search_pattern, escape="\\"))

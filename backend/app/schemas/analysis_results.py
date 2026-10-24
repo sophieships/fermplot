@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.listing import OffsetPage
+
 
 class AnalysisRunCreate(BaseModel):
     """Request to run and persist analysis for an uploaded file."""
@@ -61,9 +63,10 @@ class AnalysisRunRead(BaseModel):
     results: list[AnalysisResultRead]
 
 
-class AnalysisRunListResponse(BaseModel):
+class AnalysisRunListResponse(OffsetPage):
     """Paginated list of analysis runs."""
 
+    paging_after = "analysis_runs"
     analysis_runs: list[AnalysisRunRead]
     total: int = Field(..., ge=0)
     limit: int = Field(..., ge=1)

@@ -54,3 +54,32 @@ def test_metric_search_matches_alternative_names(guarded_database, api_client, p
     assert literal_percent.json() == {"metrics": [], "total": 0, "limit": 50, "offset": 0}
     assert last_page.json()["total"] == 3
     assert [row["code"] for row in last_page.json()["metrics"]] == ["qzx_unnamed"]
+
+
+@pytest.mark.integration
+def test_metric_search_text_is_literal(guarded_database, api_client, principal_factory):
+    engine = create_engine(guarded_database.database_url)
+    names = {
+        "qvb_backslash": "Qvb a\\b",
+        "qvb_percent": "Qvb 5% w/v",
+        "qvb_underscore": "Qvb x_y",
+        "qvb_plain": "Qvb xay 5 w/v ab",
+    }
+    try:
+        with Session(engine) as db:
+            db.add_all(
+                [MeasurementType(id=uuid4(), code=code, name=name) for code, name in names.items()]
+            )
+            db.flush()
+            client = api_client(db=db, principal=principal_factory())
+            found = {
+                search: client.get("/api/metrics", params={"search": search}).json()
+                for search in ("a\\b", "\\", "5%", "x_y")
+            }
+    finally:
+        engine.dispose()
+
+    assert [row["code"] for row in found["a\\b"]["metrics"]] == ["qvb_backslash"]
+    assert [row["code"] for row in found["\\"]["metrics"]] == ["qvb_backslash"]
+    assert [row["code"] for row in found["5%"]["metrics"]] == ["qvb_percent"]
+    assert [row["code"] for row in found["x_y"]["metrics"]] == ["qvb_underscore"]

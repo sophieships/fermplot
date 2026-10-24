@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.core.listing import OffsetPage
 from app.models.domain import UnitResolutionState
 from app.schemas.common import Digest
 
@@ -104,9 +105,10 @@ class MetricMappingRead(BaseModel):
     updated_at: datetime
 
 
-class MetricMappingListResponse(BaseModel):
+class MetricMappingListResponse(OffsetPage):
     """Paginated metric mapping review response."""
 
+    paging_after = "mappings"
     mappings: list[MetricMappingRead]
     total: int = Field(..., ge=0)
     limit: int = Field(..., ge=1)

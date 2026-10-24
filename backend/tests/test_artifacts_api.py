@@ -364,7 +364,8 @@ def test_reads_are_private_paged_and_scoped_to_their_own_cursor(series_study):
         params={"limit": 2, "cursor": body["next_cursor"], "state": "active"},
     )
     assert foreign.status_code == 422
-    assert foreign.json()["detail"]["code"] == "invalid_cursor"
+    assert foreign.json() == {"detail": {"code": "invalid_cursor"}}
+    assert foreign.headers["Cache-Control"] == "private, no-store"
     assert series_study.client.get("/api/artifacts", params={"limit": 101}).status_code == 422
 
 

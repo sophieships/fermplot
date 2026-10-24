@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.listing import OffsetPage
 from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
 from app.schemas.common import ClosedStrict, Revision
 from app.schemas.metrics import MeasurementCategoryType
@@ -57,7 +58,7 @@ class ResponseInputContext(ClosedStrict):
     run: ResponseInputRun
 
 
-class _Page(ClosedStrict):
+class _Page(OffsetPage, ClosedStrict):
     total: int = Field(ge=0)
     limit: int = Field(ge=1, le=200)
     offset: int = Field(ge=0)

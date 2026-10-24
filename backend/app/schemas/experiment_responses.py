@@ -16,6 +16,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.listing import OffsetPage
 from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.models.domain import ResponseJobState, ResponseObjective
 from app.schemas.common import CommandReceiptRead, Revision
@@ -110,13 +111,11 @@ class ResponseDefinitionRead(BaseModel):
     active_spec: SpecVersionRead
 
 
-class ResponseListResponse(BaseModel):
+class ResponseListResponse(OffsetPage):
     """Bounded page of an experiment's responses in display order."""
 
+    paging_after = "responses"
     responses: list[ResponseDefinitionRead]
-    total: int
-    limit: int
-    offset: int
 
 
 class RecomputeRequest(BaseModel):
@@ -172,13 +171,11 @@ class ResponseJobRead(BaseModel):
     result: ResponseJobResultRead | None
 
 
-class ResponseJobListResponse(BaseModel):
+class ResponseJobListResponse(OffsetPage):
     """Bounded page of jobs with a complete total for reload rediscovery."""
 
+    paging_after = "jobs"
     jobs: list[ResponseJobRead]
-    total: int
-    limit: int
-    offset: int
 
 
 class JobCommandResultRead(BaseModel):
