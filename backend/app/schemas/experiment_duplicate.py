@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.experiments import ExperimentTypeInput, Name
 
 
@@ -14,9 +15,11 @@ class ExperimentDuplicate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Name
     experiment_type: ExperimentTypeInput | None = None
-    unit_ids: list[UUID] | None = Field(None, min_length=1, max_length=500)
+    unit_ids: list[UUID] | None = Field(
+        None, min_length=1, max_length=PLANNING_LIMITS["planned_units"]
+    )
     sample_role_overrides: dict[UUID, Literal["treatment", "control", "blank"]] = Field(
-        default_factory=dict, max_length=500
+        default_factory=dict, max_length=PLANNING_LIMITS["planned_units"]
     )
     copy_references: StrictBool = False
     owner_membership_id: UUID | None = None

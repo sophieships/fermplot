@@ -9,8 +9,9 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
+from app.api.command_routes import private_refusals
 from app.core.authorization import active_workspace, require_workspace_viewer
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal
@@ -55,7 +56,7 @@ def get_export(
     db: Session = Depends(get_scientific_db),
 ):
     """Download an explicitly described selection without implying a full-cohort export."""
-    try:
+    with private_refusals():
         if representation == "matrix":
             if unit_ids is not None or include_retired:
                 raise HTTPException(422, detail={"code": "invalid_export_selection"})
@@ -91,11 +92,6 @@ def get_export(
         else:
             content = json.dumps(manifest.model_dump(mode="json"), sort_keys=True).encode()
             media_type = "application/json"
-    except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), **NO_STORE}
-        if exc.status_code == 404:
-            exc.detail = {"code": "not_found"}
-        raise
     return Response(
         content=content,
         media_type=media_type,

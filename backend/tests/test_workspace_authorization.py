@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 
 from app.core.auth import require_auth
 from app.core.authorization import (
-    get_scoped_object_or_404,
     require_platform_admin,
     require_workspace_admin,
     require_workspace_scientist,
@@ -41,11 +40,13 @@ ROLE_DEPENDENCIES = {
     "scientist": require_workspace_scientist,
     "admin": require_workspace_admin,
 }
-ROLE_LEVEL = {
-    "viewer": 0,
-    "technician": 1,
-    "scientist": 2,
-    "admin": 3,
+REACHES = {
+    "viewer": {"viewer"},
+    "technician": {"viewer", "technician"},
+    "scientist": {"viewer", "technician", "scientist"},
+    "admin": {"viewer", "technician", "scientist", "admin"},
+    "owner": set(),
+    None: set(),
 }
 
 
@@ -91,20 +92,22 @@ def _dependency_calls(route: APIRoute) -> set[object]:
 
 
 @pytest.mark.acceptance
-@pytest.mark.parametrize("actual_role", ROLE_LEVEL)
-@pytest.mark.parametrize("required_role", ROLE_LEVEL)
+@pytest.mark.parametrize("actual_role", REACHES)
+@pytest.mark.parametrize("required_role", ROLE_DEPENDENCIES)
 def test_workspace_role_hierarchy(
-    actual_role: str,
+    actual_role: str | None,
     required_role: str,
 ):
     dependency = ROLE_DEPENDENCIES[required_role]
+    principal = _principal("viewer")
+    principal.active_workspace = principal.active_workspace.model_copy(update={"role": actual_role})
 
-    if ROLE_LEVEL[actual_role] >= ROLE_LEVEL[required_role]:
-        result = dependency(principal=_principal(actual_role))
+    if required_role in REACHES[actual_role]:
+        result = dependency(principal=principal)
         assert result.active_workspace is not None
     else:
         with pytest.raises(HTTPException) as exc_info:
-            dependency(principal=_principal(actual_role))
+            dependency(principal=principal)
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == {"code": "workspace_permission_denied"}
 
@@ -197,27 +200,6 @@ def test_company_scientist_cannot_reach_global_admin_surfaces(
 
     assert response.status_code == 403
     assert response.json()["detail"] == {"code": "platform_admin_required"}
-
-
-def test_scoped_object_lookup_uses_one_generic_not_found_response():
-    model = MagicMock()
-    model.id = MagicMock()
-    model.workspace_id = MagicMock()
-    query = MagicMock()
-    query.filter.return_value.first.return_value = None
-    db = MagicMock()
-    db.query.return_value = query
-
-    with pytest.raises(HTTPException) as exc_info:
-        get_scoped_object_or_404(
-            db,
-            model,
-            uuid4(),
-            _principal("viewer"),
-        )
-
-    assert exc_info.value.status_code == 404
-    assert exc_info.value.detail == {"code": "object_not_found"}
 
 
 def test_production_cors_allows_workspace_header_and_patch():

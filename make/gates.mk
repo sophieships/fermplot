@@ -24,10 +24,10 @@ ci-pr: gates
 endif
 
 metrics-ratchet:
-	python3 scripts/metrics_ratchet.py check
+	$(REPO_GATES) metrics check
 
 metrics-baseline:
-	python3 scripts/metrics_ratchet.py tighten
+	$(REPO_GATES) metrics tighten
 
 golden-openapi:
 	GOLDEN_UPDATE=1 $(MAKE) test-unit TEST_PATHS=tests/test_openapi_snapshot.py

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 import re
 from collections import Counter
@@ -16,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT_FINITE, Sha256Stream, canonical_digest, sha256_hex
 from app.models.domain import (
     Acquisition,
     AuditAction,
@@ -66,7 +65,7 @@ def _readiness_evidence_value(value):
     if isinstance(value, float) and not math.isfinite(value):
         return {"float": str(value)}
     if isinstance(value, bytes):
-        return {"bytes_sha256": hashlib.sha256(value).hexdigest(), "length": len(value)}
+        return {"bytes_sha256": sha256_hex(value), "length": len(value)}
     if isinstance(value, (UUID, datetime)):
         return str(value)
     if isinstance(value, dict):
@@ -78,10 +77,7 @@ def _readiness_evidence_value(value):
 
 def readiness_digest(value: object) -> str:
     """Hash complete private evidence while exposing only its content identity."""
-    encoded = json.dumps(
-        _readiness_evidence_value(value), sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-    return hashlib.sha256(encoded.encode()).hexdigest()
+    return canonical_digest(_readiness_evidence_value(value), ASCII_COMPACT_FINITE)
 
 
 def _stored(row) -> dict | None:
@@ -195,7 +191,7 @@ class ReadinessInventory:
                 if size > SOURCE_BYTE_LIMIT:
                     state = "source_too_large"
                 else:
-                    digest = hashlib.sha256()
+                    digest = Sha256Stream()
                     consumed = 0
                     with path.open("rb") as handle:
                         while chunk := handle.read(1024 * 1024):

@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.orm import Session, attributes
 
 from app.core.authorization import workspace_not_found
+from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     Acquisition,
     AssayResult,
@@ -42,6 +43,7 @@ from app.services.catalogue_readiness import (
     validate_pilot_catalogue,
 )
 from app.services.retained_storage import RetainedStorageError
+from app.services.retained_windows import window_row
 from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.services.scientific_eligibility import (
     assay_ineligibility_reason,
@@ -312,49 +314,6 @@ def select_acquisition(
     return AcquisitionRead.model_validate(acquisition), None, count
 
 
-def _window_row(db, model, selector, run_id, label):
-    columns = (
-        (model.id, model.event_ts_utc)
-        if label == "event"
-        else (
-            model.id,
-            model.start_event_id,
-            model.end_event_id,
-            model.start_ts_utc,
-            model.end_ts_utc,
-            model.start_time_hours,
-            model.end_time_hours,
-        )
-    )
-    if selector.policy == "explicit_per_run:v1":
-        binding = next((item for item in selector.bindings if item.run_id == run_id), None)
-        if binding is None:
-            return None, ReasonCode(f"{label}_binding_missing")
-        identity = getattr(binding, f"{label}_id")
-        row = db.execute(
-            select(*columns).where(model.id == identity, model.run_id == run_id)
-        ).one_or_none()
-        if row is None:
-            raise workspace_not_found()
-        return row, None
-    rows = list(
-        db.execute(
-            select(*columns)
-            .where(
-                model.run_id == run_id,
-                getattr(model, f"{label}_type") == getattr(selector, f"{label}_type"),
-            )
-            .order_by(model.id)
-            .limit(2)
-        )
-    )
-    if not rows:
-        return None, ReasonCode(f"{label}_missing")
-    if len(rows) > 1:
-        return None, ReasonCode(f"{label}_repeated")
-    return rows[0], None
-
-
 def resolve_window(
     db: Session, run, acquisition: AcquisitionRead | None, spec: ScientificSpecV1
 ) -> RetainedWindow:
@@ -367,7 +326,7 @@ def resolve_window(
             kind="interval", start_hours=window.start_hours, end_hours=window.end_hours
         )
     label = window.kind
-    row, reason = _window_row(
+    row, reason = window_row(
         db, ProcessPhase if label == "phase" else RunEvent, getattr(window, label), run.id, label
     )
     if reason:
@@ -394,7 +353,7 @@ def resolve_window(
         return RetainedWindow(
             kind="event",
             instance_id=row.id,
-            event_hours=(row.event_ts_utc - run.origin_ts_utc).total_seconds() / 3600,
+            event_hours=elapsed_hours(row.event_ts_utc, run.origin_ts_utc),
             evidence=evidence,
         )
     coordinates = []
@@ -427,7 +386,7 @@ def resolve_window(
                     evidence=evidence,
                 )
             timestamp = event.event_ts_utc
-        actual = (timestamp - run.origin_ts_utc).total_seconds() / 3600 if timestamp else hours
+        actual = elapsed_hours(timestamp, run.origin_ts_utc) if timestamp else hours
         if actual is None:
             return RetainedWindow(
                 kind="unresolved", reason=ReasonCode.PHASE_OPEN, evidence=evidence
@@ -552,7 +511,7 @@ def observation_records(
                 and run.origin_ts_utc is not None
             ):
                 if row["timestamp"] is not None:
-                    evaluation_time = (row["timestamp"] - run.origin_ts_utc).total_seconds() / 3600
+                    evaluation_time = elapsed_hours(row["timestamp"], run.origin_ts_utc)
                 elif acquisition.native_origin.kind == "absolute_utc":
                     evaluation_time = None
             yield RetainedObservation(

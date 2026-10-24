@@ -7,7 +7,6 @@ child has no network. It runs only in the dedicated export image on Linux.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -17,10 +16,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.workers.export_control import (
-    DEFAULT_HEARTBEAT_SECONDS,
-    DEFAULT_LEASE_SECONDS,
-    WALL_DEADLINE_SECONDS,
     heartbeat_worker,
     register_worker,
     retire_worker,
@@ -38,7 +35,7 @@ NODE_HEAP_MB = 768
 
 def renderer_build(build_manifest: bytes) -> str:
     """Hash the image's build manifest into the build identity every row carries."""
-    return hashlib.sha256(build_manifest).hexdigest()
+    return sha256_hex(build_manifest)
 
 
 def build_digests(manifest: dict) -> dict[str, str]:
@@ -81,9 +78,6 @@ def build_supervisor() -> tuple[ExportSupervisor, dict, float, object]:
             str(render_root / "render.js"),
         ],
         temp_root=temp_root,
-        lease_seconds=DEFAULT_LEASE_SECONDS,
-        heartbeat_seconds=DEFAULT_HEARTBEAT_SECONDS,
-        wall_deadline_seconds=WALL_DEADLINE_SECONDS,
         data_limit_bytes=DATA_LIMIT_BYTES,
         build_digests=build_digests(build),
     )

@@ -30,7 +30,7 @@ from app.schemas.artifacts import (
 from app.schemas.common import Closed, Digest, Revision
 from app.schemas.prepared_study import SampleRole
 from app.schemas.scientific_queries import QueryRevision
-from app.services.artifact_canonical import canonical_bytes, canonical_digest, payload_digest
+from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_digest, payload_digest
 
 PUBLICATION_RENDERER_PROFILE = "publication-v1"
 PAYLOAD_BYTES_MAX = 16 * 1024 * 1024
@@ -302,7 +302,8 @@ class PublicationManifest(Closed):
             chart_panels=sum(chart_panels(payload) for payload in series),
             retained_points=retained_points,
             payload_bytes=sum(
-                len(canonical_bytes(item.payload.model_dump(mode="json"))) for item in self.items
+                len(canonical_bytes(item.payload.model_dump(mode="json"), ARTIFACT_V1))
+                for item in self.items
             ),
             warnings=len(self.warnings) + sum(len(item.warnings) for item in self.items),
         )
@@ -327,10 +328,10 @@ def parse_manifest(document: bytes | str | dict) -> PublicationManifest:
     Python mode.
     """
     if isinstance(document, dict):
-        document = canonical_bytes(document)
+        document = canonical_bytes(document, ARTIFACT_V1)
     return PublicationManifest.model_validate_json(document)
 
 
 def manifest_digest(manifest: PublicationManifest) -> str:
     """Hash the whole frozen manifest under the artifact canonical JSON profile."""
-    return canonical_digest(manifest.model_dump(mode="json"))
+    return canonical_digest(manifest.model_dump(mode="json"), ARTIFACT_V1)

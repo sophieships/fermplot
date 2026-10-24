@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
+import {
+  CountSchema,
+  DatetimeSchema,
+  JsonValueSchema,
+  QualitySchema,
+  UuidSchema,
+} from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 
 /** `SCREENING_LIMITS` in `backend/app/core/capabilities.py`. */
@@ -10,7 +16,6 @@ export const SCREENING_REPORTED_PROBLEMS = 100;
 
 export const ScreeningModeSchema = z.enum(['culture_endpoint:v1', 'sample_assay:v1']);
 export const PlateFormatSchema = z.enum(['96', '384']);
-export const ScreeningQualitySchema = z.enum(['good', 'suspect', 'bad']);
 const ScreeningStateSchema = z.enum(['previewed', 'queued', 'running', 'published', 'failed']);
 const CultureWellStateSchema = z.enum([
   'unoccupied',
@@ -66,7 +71,7 @@ const MappingBaseShape = {
   columns: z.array(ScreeningColumnInputSchema).min(1).max(SCREENING_MAX_MAPPED_METRICS),
   timezone: z.string().max(64).nullable(),
   method: z.string().max(100).nullable(),
-  quality: ScreeningQualitySchema,
+  quality: QualitySchema,
 };
 
 export const ScreeningMappingSchema = z
@@ -127,12 +132,12 @@ export const ScreeningPreviewSchema = z
     parser_version: z.string(),
     state: ScreeningStateSchema.nullable(),
     file_sha256: DigestSchema,
-    byte_length: z.number().int().nonnegative(),
+    byte_length: CountSchema,
     mapping_digest: DigestSchema,
     manifest_digest: DigestSchema,
-    row_count: z.number().int().nonnegative(),
-    mapped_metric_count: z.number().int().nonnegative(),
-    problem_total: z.number().int().nonnegative(),
+    row_count: CountSchema,
+    mapped_metric_count: CountSchema,
+    problem_total: CountSchema,
     problems: z.array(ScreeningProblemSchema),
     plate: z.array(PlateCellSchema),
     expected_record_revision: RevisionSchema,
@@ -151,13 +156,13 @@ export const ScreeningBatchSchema = z
     parser_version: z.string(),
     state: ScreeningStateSchema,
     file_sha256: DigestSchema,
-    byte_length: z.number().int().nonnegative(),
+    byte_length: CountSchema,
     mapping_digest: DigestSchema,
     manifest_digest: DigestSchema,
     result_digest: DigestSchema.nullable(),
-    row_count: z.number().int().nonnegative(),
-    mapped_metric_count: z.number().int().nonnegative(),
-    problem_count: z.number().int().nonnegative(),
+    row_count: CountSchema,
+    mapped_metric_count: CountSchema,
+    problem_count: CountSchema,
     failure_code: z.string().nullable(),
     failure_detail: z.record(z.string(), JsonValueSchema).nullable(),
     control_revision: RevisionSchema,
@@ -182,12 +187,12 @@ const ScreeningManifestSchema = z
     parser_version: z.string(),
     counts: z
       .object({
-        rows: z.number().int().nonnegative(),
-        runs_created: z.number().int().nonnegative(),
-        runs_affected: z.number().int().nonnegative(),
-        samples: z.number().int().nonnegative(),
-        acquisitions: z.number().int().nonnegative(),
-        assay_results: z.number().int().nonnegative(),
+        rows: CountSchema,
+        runs_created: CountSchema,
+        runs_affected: CountSchema,
+        samples: CountSchema,
+        acquisitions: CountSchema,
+        assay_results: CountSchema,
       })
       .strict(),
     run_revisions: z.array(
@@ -226,7 +231,6 @@ export const ScreeningResultSchema = z
 
 export type ScreeningMode = z.infer<typeof ScreeningModeSchema>;
 export type PlateFormat = z.infer<typeof PlateFormatSchema>;
-export type ScreeningQuality = z.infer<typeof ScreeningQualitySchema>;
 export type CultureWellState = z.infer<typeof CultureWellStateSchema>;
 export type ScreeningMapping = z.infer<typeof ScreeningMappingSchema>;
 export type ScreeningCommitRequest = z.infer<typeof ScreeningCommitRequestSchema>;

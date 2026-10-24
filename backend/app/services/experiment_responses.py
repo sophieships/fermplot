@@ -5,9 +5,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, Select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
+from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
@@ -15,7 +17,6 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.catalogue_json import canonical_digest
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -27,7 +28,6 @@ from app.services.experiment_design import (
 )
 from app.services.experiments import publish_experiment_change, visible_experiment
 
-RESPONSE_LIMIT = 12
 DEFINITION_FIELDS = (
     "label",
     "position",
@@ -49,7 +49,7 @@ _NEW_DEFAULTS = {
 
 def canonical_spec_digest(spec: dict) -> str:
     """Return the SHA-256 of an effective spec's canonical JSON."""
-    return canonical_digest(spec, allow_nan=False)
+    return canonical_digest(spec, ASCII_COMPACT_FINITE)
 
 
 def latest_spec_version(db: Session, response_id: UUID) -> ExperimentResponseSpecVersion:
@@ -179,7 +179,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             ):
                 context_changed = True
         changes.append((row, content, spec, digest))
-    _capacity(db, ExperimentResponseDefinition, experiment, added, retired, RESPONSE_LIMIT)
+    _capacity(db, ExperimentResponseDefinition, experiment, added, retired, RESPONSE_DEFINITIONS)
     changed_ids = {row.id for row, *_ in changes}
     untouched = [
         definition

@@ -12,7 +12,6 @@ on coordinator loss, and owns cleanup of its private work directory.
 from __future__ import annotations
 
 import ctypes
-import hashlib
 import json
 import logging
 import os
@@ -31,16 +30,14 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.models.domain import REPORT_EXPORT_FILE_MAX_BYTES
 from app.schemas.report_publication import PublicationManifest
-from app.services.artifact_canonical import canonical_digest
+from app.core.digests import ARTIFACT_V1, canonical_digest, sha256_hex
 from app.services.command_receipts import is_bounded_wait_error
 from app.workers.child_process import FramedReader
 from app.workers.export_control import (
-    DEFAULT_HEARTBEAT_SECONDS,
-    DEFAULT_LEASE_SECONDS,
     RENDERED,
-    WALL_DEADLINE_SECONDS,
     ExportClaim,
     attach_output,
     attempt_refused,
@@ -106,9 +103,9 @@ class ExportSupervisor:
         render_command: list[str],
         temp_root: Path,
         renderer_profile: str = "publication-v1",
-        lease_seconds: int = DEFAULT_LEASE_SECONDS,
-        heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
-        wall_deadline_seconds: float = WALL_DEADLINE_SECONDS,
+        lease_seconds: int = FAMILY_POLICIES["export"].lease_seconds,
+        heartbeat_seconds: float = FAMILY_POLICIES["export"].heartbeat_seconds,
+        wall_deadline_seconds: float = FAMILY_POLICIES["export"].wall_deadline_seconds,
         data_limit_bytes: int = DATA_LIMIT_BYTES,
         build_digests: dict[str, str] | None = None,
     ) -> None:
@@ -296,10 +293,12 @@ class ExportSupervisor:
             return "render_failed"
         if len(content) > REPORT_EXPORT_FILE_MAX_BYTES or not content:
             return "output_too_large" if content else "render_failed"
-        sha256 = hashlib.sha256(content).hexdigest()
+        sha256 = sha256_hex(content)
         digests = {
             **self._build_digests,
-            "payloads": canonical_digest([item.payload_hash for item in manifest.items]),
+            "payloads": canonical_digest(
+                [item.payload_hash for item in manifest.items], ARTIFACT_V1
+            ),
             "profile": claim.renderer_profile,
             "image": claim.renderer_build,
             "echarts": str(report.get("echarts", "")),

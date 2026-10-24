@@ -318,11 +318,6 @@ def test_matrix_reports_complete_scope_empty_units_and_explicit_reference_state(
 
 
 def test_matrix_bounds_visibility_and_legacy_pages_never_claim_complete_sorting(responses):
-    from fastapi import HTTPException
-    from app.db.database import scientific_read_session
-    from app.schemas.prepared_study import PreparedSelection
-    from app.services.prepared_study import prepare_study
-
     client, engine, _, catalogue = responses
     experiment_id, run_ids, foreign_id = _experiment_with_runs(client, engine, runs=501)
     created = _put_responses(client, experiment_id, {"responses": [
@@ -351,9 +346,6 @@ def test_matrix_bounds_visibility_and_legacy_pages_never_claim_complete_sorting(
         transformed = client.get(path, params=controls)
         assert transformed.status_code == 409, transformed.text
         assert transformed.json()["detail"]["code"] == "prepared_cohort_over_capacity"
-    with scientific_read_session(engine) as db, pytest.raises(HTTPException) as failure:
-        prepare_study(db, DEVELOPMENT_SANDBOX_ID, experiment_id, PreparedSelection())
-    assert failure.value.detail["code"] == "prepared_cohort_over_capacity"
     for params in ({"limit": 201}, [("run_ids", str(run_ids[0]))] * 2,
                    [("response_ids", str(uuid4()))] * 13):
         assert client.get(path, params=params).status_code == 422
@@ -374,7 +366,7 @@ def test_matrix_snapshot_keeps_context_and_run_revisions_coherent_during_a_concu
     experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=1)
     path = f"/api/experiments/{experiment_id}/matrix"
     before = client.get(path).json()
-    original = prepared_study._cohort
+    original = prepared_study.resolve_cohort
 
     def concurrent_change(db, workspace_id, identity, selection):
         with Session(engine) as writer:
@@ -384,10 +376,10 @@ def test_matrix_snapshot_keeps_context_and_run_revisions_coherent_during_a_concu
             study.record_revision += 1
             study.context_revision += 1
             writer.commit()
-        monkeypatch.setattr(prepared_study, "_cohort", original)
+        monkeypatch.setattr(prepared_study, "resolve_cohort", original)
         return original(db, workspace_id, identity, selection)
 
-    monkeypatch.setattr(prepared_study, "_cohort", concurrent_change)
+    monkeypatch.setattr(prepared_study, "resolve_cohort", concurrent_change)
     concurrent = client.get(path)
     assert concurrent.status_code == 200, concurrent.text
     assert concurrent.json() == before
@@ -493,7 +485,6 @@ def test_response_discovery_metadata_pages_omit_large_blobs_and_refuse_bytes_bef
     responses, monkeypatch,
 ):
     from sqlalchemy import event
-    from app.api.endpoints import runs
     from app.db import database
     from app.models.domain import Acquisition, ProcessPhase, RunEvent
     from app.services import scientific_methods
@@ -535,7 +526,6 @@ def test_response_discovery_metadata_pages_omit_large_blobs_and_refuse_bytes_bef
         queries.append(lowered)
 
     monkeypatch.setattr(scientific_methods, "evaluate", no_science)
-    monkeypatch.setattr(runs, "_measured_durations", no_science)
     base = f"/api/experiments/{experiment_id}/response-input-runs/{run_id}"
     event.listen(database.engine, "before_cursor_execute", record)
     try:

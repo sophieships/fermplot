@@ -1,10 +1,11 @@
 'use client';
 
 import { SHARED_REFUSALS } from '@/lib/api/problem';
-import { Fact } from './screening-fact';
+import { Fact } from '@/components/fact';
 import { useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { formatCount } from '@/lib/format-number';
 import {
   SCREENING_REPORTED_PROBLEMS,
   type ScreeningPreview,
@@ -31,11 +32,11 @@ function ProblemTable({ preview }: { preview: ScreeningPreview }) {
       </h3>
       <p className="text-sm" data-testid="problem-total">
         <span className="font-mono tabular-nums">
-          {preview.problem_total.toLocaleString('en-GB')}
+          {formatCount(preview.problem_total)}
         </span>{' '}
         {pluralize(preview.problem_total, 'problem')} in this file.{' '}
         {hidden > 0
-          ? `The first ${SCREENING_REPORTED_PROBLEMS} are listed; ${hidden.toLocaleString('en-GB')} more are not.`
+          ? `The first ${SCREENING_REPORTED_PROBLEMS} are listed; ${formatCount(hidden)} more are not.`
           : 'All of them are listed.'}
       </p>
       <div className="overflow-x-auto rounded-md border">
@@ -122,20 +123,18 @@ export function ScreeningPreviewReview({
           Preview
         </h2>
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Fact label="Mode" value={SCREENING_MODE_LABEL[preview.mode]} />
-          <Fact label="Plate format" value={`${preview.plate_format} wells`} />
-          <Fact label="Importable rows" value={preview.row_count.toLocaleString('en-GB')} />
-          <Fact
-            label="Mapped metric columns"
-            value={preview.mapped_metric_count.toLocaleString('en-GB')}
-          />
-          <Fact label="File digest" value={preview.file_sha256.slice(0, 12)} />
-          <Fact label="Manifest digest" value={preview.manifest_digest.slice(0, 12)} />
-          <Fact label="Parser" value={preview.parser_version} />
-          <Fact
-            label="Preview expires"
-            value={preview.expires_at ? new Date(preview.expires_at).toISOString() : '—'}
-          />
+          <Fact label="Mode" numeric>{SCREENING_MODE_LABEL[preview.mode]}</Fact>
+          <Fact label="Plate format" numeric>{`${preview.plate_format} wells`}</Fact>
+          <Fact label="Importable rows" numeric>{formatCount(preview.row_count)}</Fact>
+          <Fact label="Mapped metric columns" numeric>
+            {formatCount(preview.mapped_metric_count)}
+          </Fact>
+          <Fact label="File digest" numeric>{preview.file_sha256.slice(0, 12)}</Fact>
+          <Fact label="Manifest digest" numeric>{preview.manifest_digest.slice(0, 12)}</Fact>
+          <Fact label="Parser" numeric>{preview.parser_version}</Fact>
+          <Fact label="Preview expires" numeric>
+            {preview.expires_at ? new Date(preview.expires_at).toISOString() : '—'}
+          </Fact>
         </dl>
       </section>
 

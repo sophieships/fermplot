@@ -6,7 +6,6 @@ The shipped loading half of the synthetic-data toolchain; generation stays under
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import shutil
@@ -19,12 +18,19 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.digests import (
+    ASCII_COMPACT,
+    ASCII_SPACED,
+    canonical_bytes,
+    canonical_digest,
+    sha256_hex,
+)
 from app.core.csv_processor import CSVProcessor
 from app.db.bulk import insert_models_in_batches
+from app.db.corpus.entry_run import build_corpus_run
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
-    sha256_json as _sha256_json,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.workspace_lock import workspace_corpus_lock
@@ -195,7 +201,7 @@ def _validate_manifest_identity(entries: list[dict[str, Any]]) -> None:
                 f"calculated {calculated_entry_fingerprint}"
             )
     canonical_payload = [_manifest_fingerprint_payload(entry) for entry in validated_entries]
-    actual_fingerprint = _sha256_json(canonical_payload)
+    actual_fingerprint = canonical_digest(canonical_payload, ASCII_COMPACT)
     declared_fingerprint = next(iter(fingerprints))
     if actual_fingerprint != declared_fingerprint:
         raise ValueError(
@@ -253,12 +259,8 @@ def _resolve_manifest_artifact(base_dir: Path, relative_path: str) -> Path:
     return resolved
 
 
-def _file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _require_checksum(path: Path, expected: str) -> None:
-    actual = _file_sha256(path)
+    actual = sha256_hex(path.read_bytes())
     if actual != expected:
         raise ValueError(
             f"artifact checksum mismatch for {path.name}: expected {expected}, got {actual}"
@@ -618,12 +620,12 @@ class _SourceWrite:
 
 def _source_identity(data_source_id, workspace_id) -> bytes:
     return (
-        json.dumps(
+        canonical_bytes(
             {"data_source_id": str(data_source_id), "workspace_id": str(workspace_id)},
-            sort_keys=True,
+            ASCII_SPACED,
         )
-        + "\n"
-    ).encode()
+        + b"\n"
+    )
 
 
 def _planned_source_write(
@@ -818,15 +820,7 @@ def _load_entry(
     storage_root: Path,
 ) -> tuple[Run, DataSource, UploadedFile]:
     """Write one entry's source, rows and assays; the caller holds the source exclusion."""
-    run = Run(
-        id=uuid4(),
-        workspace_id=workspace.id,
-        name=entry["run_name"],
-        description=f"Synthetic {entry['organism']} process for {entry['product']}",
-        status="completed",
-        timezone=timezone_name,
-        run_metadata=_run_metadata(entry),
-    )
+    run = build_corpus_run(entry, timezone_name, workspace)
     uploaded = UploadedFile(
         id=uuid4(),
         workspace_id=workspace.id,
@@ -986,7 +980,7 @@ def _changed_artifacts(
         retained = build_durable_upload_path(
             str(source_id), artifact.name, storage_root=storage_root, create=False
         )
-        if not (retained.is_file() and _file_sha256(retained) == digest):
+        if not (retained.is_file() and sha256_hex(retained.read_bytes()) == digest):
             changed.append((retained, artifact.stat().st_size))
     marker = directory / SOURCE_IDENTITY_MARKER
     if not (marker.is_file() and marker.read_bytes() == identity):
@@ -1073,33 +1067,6 @@ def _remove_orphaned_retained_sources(
         except RetainedStorageError as exc:
             if exc.code not in {"retained_storage_busy", "retained_evidence_pinned"}:
                 raise
-
-
-def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "synthetic": True,
-        "manifest_schema_version": entry.get("manifest_schema_version"),
-        "corpus_name": entry.get("corpus_name"),
-        "corpus_run_key": entry.get("corpus_run_key"),
-        "corpus_fingerprint": entry.get("corpus_fingerprint"),
-        "entry_fingerprint": entry.get("entry_fingerprint"),
-        "expected_run_count": entry.get("expected_run_count"),
-        "csv_sha256": entry.get("csv_sha256"),
-        "truth_sha256": entry.get("truth_sha256"),
-        "campaign": entry.get("campaign"),
-        "generator_revision": entry.get("generator_revision"),
-        "program": entry.get("program"),
-        "site": entry.get("site"),
-        "scale_l": entry.get("scale_l"),
-        "organism": entry.get("organism"),
-        "product": entry.get("product"),
-        "model_key": entry.get("model_key"),
-        "operation_mode": entry.get("operation_mode"),
-        "anomaly_profile": entry.get("anomaly_profile"),
-        "seed": entry.get("seed"),
-        "tags": entry.get("tags", []),
-        "expected_demo_tags": entry.get("expected_demo_tags", []),
-    }
 
 
 def _create_events_and_phases(

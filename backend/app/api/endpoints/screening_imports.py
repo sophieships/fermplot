@@ -1,6 +1,5 @@
 """Screening plate import: preview a reviewed file, admit one publication, read its result."""
 
-import hashlib
 import logging
 import tempfile
 import uuid
@@ -22,9 +21,10 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import planning_command_errors, run_scoped_command
+from app.core.digests import sha256_hex
+from app.api.command_routes import run_scoped_command
 from app.api.endpoints.upload import ALLOWED_MIME_TYPES
-from app.core.screening_limits import MAX_FILE_BYTES
+from app.core.study_limits import SCREENING_LIMITS
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -33,7 +33,7 @@ from app.core.authorization import (
 )
 from app.core.capabilities import require_capability_enabled
 from app.core.commands import apply_receipt_headers, require_idempotency_key, versioned_etag
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -122,11 +122,10 @@ def _parse_mapping(mapping: str = Form(...)) -> ScreeningMapping:
 
 
 def _read_bounded(upload: UploadFile) -> bytes:
-    payload = upload.file.read(MAX_FILE_BYTES + 1)
-    if len(payload) > MAX_FILE_BYTES:
-        raise HTTPException(
-            413, detail={"code": "screening_file_too_large", "limit_bytes": MAX_FILE_BYTES}
-        )
+    limit = SCREENING_LIMITS["file_bytes"]
+    payload = upload.file.read(limit + 1)
+    if len(payload) > limit:
+        raise HTTPException(413, detail={"code": "screening_file_too_large", "limit_bytes": limit})
     if not payload:
         raise HTTPException(422, detail={"code": "screening_file_empty"})
     return payload
@@ -263,7 +262,7 @@ def post_preview(
             status="completed",
             upload_metadata={
                 "file_kind": "screening",
-                "sha256": hashlib.sha256(payload).hexdigest(),
+                "sha256": sha256_hex(payload),
             },
         )
         db.add(uploaded)
@@ -389,7 +388,6 @@ def post_commit(
         check_visibility=lambda: visible_batch(db, workspace_id, batch_id),
         minimum_role="technician",
         capability="screening",
-        errors=planning_command_errors,
     )
     committed = visible_batch(db, workspace_id, batch_id)
     apply_receipt_headers(response, outcome.receipt, replayed=False, etag=batch_etag(committed))

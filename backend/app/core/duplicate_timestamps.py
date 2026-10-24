@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from app.kernel.refusals import CodedError
 from app.models.domain import MeasurementNormalized
 
 DUPLICATE_TIMESTAMP_CODE = "duplicate_timestamp"
@@ -17,7 +18,7 @@ DUPLICATE_TIMESTAMP_CODE = "duplicate_timestamp"
 DUPLICATE_TIME_DETAIL_LIMIT = 20
 
 
-class DuplicateTimestampError(ValueError):
+class DuplicateTimestampError(CodedError, ValueError):
     """Raised when one metric column reports two values at one source instant.
 
     Timestamp-shaped sources name a physical instant, so a repeated instant for one
@@ -43,17 +44,13 @@ class DuplicateTimestampError(ValueError):
         super().__init__(
             f"Column {column_name!r} reports two values at {ts_utc.isoformat()}: "
             # One-based to match how a spreadsheet counts data rows.
-            f"rows {first_row_index + 1} and {second_row_index + 1}"
+            f"rows {first_row_index + 1} and {second_row_index + 1}",
+            context={
+                "column": column_name,
+                "ts_utc": ts_utc.isoformat(),
+                "row_indexes": [first_row_index, second_row_index],
+            },
         )
-
-    @property
-    def context(self) -> dict[str, Any]:
-        """Row and column detail for the ingestion job's structured error record."""
-        return {
-            "column": self.column_name,
-            "ts_utc": self.ts_utc.isoformat(),
-            "row_indexes": [self.first_row_index, self.second_row_index],
-        }
 
 
 class DuplicateMetricInstantError(ValueError):

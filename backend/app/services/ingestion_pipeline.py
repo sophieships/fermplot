@@ -1,8 +1,6 @@
 """Staged ingestion pipeline: raw -> normalized -> curated."""
 
-import hashlib
 import logging
-import os
 import time
 from collections import Counter
 from collections.abc import Sequence
@@ -14,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query, Session
 
+from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
     DUPLICATE_TIMESTAMP_CODE,
@@ -30,6 +29,7 @@ from app.core.source_interpretation import (
     stored_interpretation,
 )
 from app.db.bulk import insert_models_in_batches
+from app.kernel.refusals import CodedError
 from app.models.domain import (
     AssayResult,
     AuditAction,
@@ -71,11 +71,15 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import record_normalization_unit_evidence
-from app.services.audit import _is_strict, log_event
+from app.services.audit import log_event
 from app.services.attempt_lease import AttemptProgress
-from app.services.audit_context import AuditContext
+from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
+from app.services.ingestion_artifacts import (
+    demote_empty_ingestion_artifacts,
+    restore_demoted_ingestion_artifacts,
+)
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import publish_run_time_frame
@@ -102,7 +106,6 @@ logger = logging.getLogger(__name__)
 
 EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
 EMPTY_PARSE_CODE = "no_rows_parsed"
-RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
 
 
 def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRaw]:
@@ -114,7 +117,7 @@ def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRa
     return db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
 
 
-class CodedIngestionInputError(ValueError):
+class CodedIngestionInputError(CodedError, ValueError):
     """Carry a stable parser code across the worker's rollback boundary."""
 
     def __init__(
@@ -124,9 +127,7 @@ class CodedIngestionInputError(ValueError):
         code: str,
         context: dict[str, Any] | None = None,
     ) -> None:
-        self.code = code
-        self.context = dict(context or {})
-        super().__init__(message)
+        super().__init__(message, code=code, context=context)
 
 
 class AssayRowResolutionError(CodedIngestionInputError):
@@ -435,13 +436,13 @@ class IngestionPipeline:
             job.status = "completed"
             job.error_message = None
             job.error_detail = None
-            self._restore_demoted_ingestion_artifacts(job)
+            restore_demoted_ingestion_artifacts(self._db, job)
         else:
             message, detail = failure
             job.status = "failed"
             job.error_message = message
             job.error_detail = detail
-            self._demote_empty_ingestion_artifacts(job, message)
+            demote_empty_ingestion_artifacts(self._db, job, message)
         self._db.flush()
         log_event(
             self._db,
@@ -501,66 +502,6 @@ class IngestionPipeline:
             "unresolved_columns": unresolved_columns,
         }
 
-    def _demote_empty_ingestion_artifacts(
-        self,
-        job: IngestionJob,
-        message: str,
-    ) -> None:
-        """Stop an empty ingestion from presenting as a finished upload and run."""
-        data_source = self._db.get(DataSource, job.data_source_id)
-        if data_source is None:
-            return
-
-        if data_source.uploaded_file_id is not None:
-            uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
-            if uploaded_file is not None:
-                uploaded_file.status = "failed"
-                upload_metadata = dict(uploaded_file.upload_metadata or {})
-                upload_metadata["ingestion_error"] = message
-                upload_metadata["ingestion_error_code"] = job.error_detail["code"]
-                uploaded_file.upload_metadata = upload_metadata
-
-        run = self._db.get(Run, data_source.run_id)
-        if run is None or run.status != "completed":
-            return
-        curated_rows = (
-            self._db.query(Measurement).filter(Measurement.run_id == run.id).count()
-        )
-        if curated_rows == 0:
-            run.status = "draft"
-            run_metadata = dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
-            run_metadata[RUN_INGESTION_INCOMPLETE_KEY] = True
-            run.run_metadata = run_metadata
-
-    def _restore_demoted_ingestion_artifacts(self, job: IngestionJob) -> None:
-        """Undo a demotion once a rerun curated data for the same source."""
-        data_source = self._db.get(DataSource, job.data_source_id)
-        if data_source is None:
-            return
-
-        if data_source.uploaded_file_id is not None:
-            uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
-            if uploaded_file is not None and uploaded_file.status == "failed":
-                uploaded_file.status = "completed"
-                upload_metadata = (
-                    dict(uploaded_file.upload_metadata)
-                    if isinstance(uploaded_file.upload_metadata, dict)
-                    else {}
-                )
-                upload_metadata.pop("ingestion_error", None)
-                upload_metadata.pop("ingestion_error_code", None)
-                uploaded_file.upload_metadata = upload_metadata
-
-        run = self._db.get(Run, data_source.run_id)
-        if run is None:
-            return
-        run_metadata = dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
-        if not run_metadata.pop(RUN_INGESTION_INCOMPLETE_KEY, False):
-            return
-        run.run_metadata = run_metadata
-        if run.status == "draft":
-            run.status = "completed"
-
     def _handle_pipeline_failure(
         self,
         job: IngestionJob,
@@ -594,10 +535,10 @@ class IngestionPipeline:
             logger.error(
                 "Audit event for ingestion failure was lost for job %s (strict=%s)",
                 job.id,
-                os.getenv("AUDIT_STRICT", "true"),
+                is_audit_strict(),
                 exc_info=True,
             )
-            if _is_strict():
+            if is_audit_strict():
                 raise
 
     @staticmethod
@@ -607,7 +548,7 @@ class IngestionPipeline:
         key = f"{prefix}{event}"
         if len(key) <= 160:
             return key
-        return f"{prefix}{hashlib.sha256(event.encode('utf-8')).hexdigest()}"
+        return f"{prefix}{sha256_hex(event.encode('utf-8'))}"
 
     def _reset_generation(self, job: IngestionJob) -> None:
         """Remove artifacts owned by this incomplete generation; keep this attempt's intake."""

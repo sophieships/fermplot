@@ -1,104 +1,120 @@
-"""How a run list reports elapsed time when the export carried no wall clock."""
-
-from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
-from uuid import uuid4
+"""One stored run duration, read the same way by the list, its sort, comparison and run detail."""
 
 import pytest
 
-from app.api.endpoints.runs import (
-    _duration_from_timestamps,
-    _measured_durations,
-    _run_summary_from_model,
-)
+from app.core.digests import sha256_hex
+from app.db.database import SessionLocal
+from app.models.domain import Measurement, Run
+from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
+
+pytestmark = pytest.mark.integration
+
+RELATIVE_CSV = "Time (h),Glucose (g/L)\n5,1.0\n20,2.0\n48,3.0\n60,4.0\n"
 
 
-class TestDurationFromTimestamps:
-    def test_reports_the_span_between_absolute_timestamps(self):
-        start = datetime(2026, 8, 1, 6, 0, tzinfo=timezone.utc)
-        assert _duration_from_timestamps(start, start + timedelta(hours=36, minutes=30)) == 36.5
-
-    def test_has_no_answer_without_both_ends(self):
-        moment = datetime(2026, 8, 1, tzinfo=timezone.utc)
-        assert _duration_from_timestamps(None, moment) is None
-        assert _duration_from_timestamps(moment, None) is None
-        assert _duration_from_timestamps(None, None) is None
-
-    def test_discards_a_negative_span_rather_than_showing_it(self):
-        end = datetime(2026, 8, 1, tzinfo=timezone.utc)
-        assert _duration_from_timestamps(end + timedelta(hours=3), end) is None
-
-    def test_a_run_that_starts_and_ends_together_lasted_no_time(self):
-        moment = datetime(2026, 8, 1, tzinfo=timezone.utc)
-        assert _duration_from_timestamps(moment, moment) == 0
+def _timestamp_csv(end: str) -> str:
+    return f"Timestamp,Glucose (g/L)\n2025-01-01T00:00:00Z,1.0\n{end},3.0\n"
 
 
-def _grouped_extent_db(rows):
-    """A db whose grouped min/max over measurements yields `rows`."""
-    db = MagicMock()
-    query = db.query.return_value
-    query.filter.return_value.filter.return_value.group_by.return_value.all.return_value = rows
-    return db
-
-
-class TestMeasuredDurations:
-    @pytest.fixture
-    def actor(self, principal_factory):
-        return principal_factory("viewer")
-
-    def test_reads_the_extent_of_the_relative_time_axis(self, actor):
-        run_id = uuid4()
-        durations = _measured_durations(_grouped_extent_db([(run_id, 0.0, 42.5)]), actor, [run_id])
-
-        assert durations == {str(run_id): 42.5}
-
-    def test_measures_from_the_first_reading_not_from_zero(self, actor):
-        run_id = uuid4()
-        durations = _measured_durations(_grouped_extent_db([(run_id, 6.0, 30.0)]), actor, [run_id])
-
-        assert durations == {str(run_id): 24.0}
-
-    def test_omits_a_run_whose_readings_share_one_instant(self, actor):
-        run_id = uuid4()
-        assert _measured_durations(_grouped_extent_db([(run_id, 5.0, 5.0)]), actor, [run_id]) == {}
-
-    def test_omits_a_run_with_no_extent_to_report(self, actor):
-        run_id = uuid4()
-        assert (
-            _measured_durations(_grouped_extent_db([(run_id, None, None)]), actor, [run_id]) == {}
+def _measurement_ids_by_hour(run_id: str) -> dict[float, str]:
+    with SessionLocal() as db:
+        rows = (
+            db.query(Measurement.time_hours, Measurement.id)
+            .filter(Measurement.run_id == run_id)
+            .all()
         )
-
-    def test_asks_nothing_of_the_database_for_an_empty_page(self):
-        db = MagicMock()
-
-        assert _measured_durations(db, MagicMock(), []) == {}
-        db.query.assert_not_called()
+    return {time_hours: str(measurement_id) for time_hours, measurement_id in rows}
 
 
-class TestRunSummaryDuration:
-    def _run(self, **overrides):
-        run = MagicMock()
-        run.id = uuid4()
-        run.name = "Fed-batch 12"
-        run.status = "completed"
-        run.data_revision = 0
-        run.timezone = "UTC"
-        run.experiment_id = None
-        run.created_at = datetime(2026, 8, 1, tzinfo=timezone.utc)
-        run.run_metadata = {}
-        run.origin_ts_utc = overrides.get("origin_ts_utc")
-        run.origin_kind = overrides.get("origin_kind")
-        run.run_start_ts_utc = overrides.get("run_start_ts_utc")
-        run.run_end_ts_utc = overrides.get("run_end_ts_utc")
-        return run
+def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    day_run = create_run("Timed for a day")
+    three_day_run = create_run("Timed for three days")
+    relative_run = create_run("Relative hours only")
+    ingest(client, api_key, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), day_run)
+    ingest(client, api_key, "three-days.csv", _timestamp_csv("2025-01-04T00:00:00Z"), three_day_run)
+    ingest(client, api_key, "relative.csv", RELATIVE_CSV, relative_run)
 
-    def test_carries_the_timestamp_span_onto_the_summary(self):
-        start = datetime(2026, 8, 1, tzinfo=timezone.utc)
-        summary = _run_summary_from_model(
-            self._run(run_start_ts_utc=start, run_end_ts_utc=start + timedelta(hours=12))
+    with SessionLocal() as db:
+        relative = db.get(Run, relative_run)
+        assert (relative.origin_ts_utc, relative.run_end_ts_utc) == (None, None)
+        assert relative.duration_hours == 60.0
+
+    ids = _measurement_ids_by_hour(relative_run)
+    actions = {}
+    for route, hour in (("mark-suspect", 48.0), ("mark-invalid", 60.0)):
+        response = client.post(
+            f"/api/curation/measurements/{route}",
+            json={"measurement_ids": [ids[hour]], "reason": "Probe drift"},
+            headers=headers,
         )
+        assert response.status_code == 200, response.text
+        actions[route] = response.json()["id"]
 
-        assert summary.duration_hours == 12.0
+    listing = client.get("/api/runs", headers=headers)
+    assert listing.status_code == 200, listing.text
+    listed = {run["id"]: run["duration_hours"] for run in listing.json()["runs"]}
+    assert (listed[day_run], listed[relative_run], listed[three_day_run]) == (24.0, 48.0, 72.0)
 
-    def test_leaves_the_duration_unknown_without_timestamps(self):
-        assert _run_summary_from_model(self._run()).duration_hours is None
+    for order, expected in (
+        ("asc", [day_run, relative_run, three_day_run]),
+        ("desc", [three_day_run, relative_run, day_run]),
+    ):
+        ordered = client.get(
+            "/api/runs", params={"sort": "duration_hours", "order": order}, headers=headers
+        )
+        assert ordered.status_code == 200, ordered.text
+        assert [
+            run["id"] for run in ordered.json()["runs"] if run["id"] in listed
+        ] == expected
+
+    detail = client.get(f"/api/runs/{relative_run}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["duration_hours"] == 48.0
+
+    compared = client.post(
+        "/api/runs/compare",
+        json={
+            "series_representation": "acquisition-v1",
+            "run_ids": [relative_run, day_run],
+            "metrics": ["glucose"],
+        },
+        headers=headers,
+    )
+    assert compared.status_code == 200, compared.text
+    summaries = {run["id"]: run["duration_hours"] for run in compared.json()["runs"]}
+    assert summaries == {relative_run: 48.0, day_run: 24.0}
+
+    reversed_invalid = client.post(
+        f"/api/curation/actions/{actions['mark-invalid']}/reverse",
+        json={"reason": "Probe was fine"},
+        headers=headers,
+    )
+    assert reversed_invalid.status_code == 200, reversed_invalid.text
+    restored = client.get(f"/api/runs/{relative_run}", headers=headers)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["duration_hours"] == 60.0
+
+
+def test_a_run_detail_cached_before_the_duration_existed_is_sent_again(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Cached before the duration")
+    ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)
+    fingerprint = client.get(f"/api/runs/{run_id}", headers=headers).json()["catalog_fingerprint"]
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        identity = f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{fingerprint}"
+    pre_deploy_etag = f'"{sha256_hex(identity.encode())}"'
+
+    detail = client.get(
+        f"/api/runs/{run_id}", headers={**headers, "If-None-Match": pre_deploy_etag}
+    )
+
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["duration_hours"] == 60.0

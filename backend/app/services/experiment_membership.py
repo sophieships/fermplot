@@ -8,6 +8,8 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
     ExperimentDesignUnit,
     ExperimentReferenceRun,
@@ -125,7 +127,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
             if unit is current_unit:
                 continue
             _binding_conflict(f"/bindings/{index}/run_id", "run_already_bound")
-        if run.status == "archived":
+        if run.status == ARCHIVED_RUN_STATUS:
             _binding_conflict(f"/bindings/{index}/run_id", "run_archived")
         if unit is not None:
             if unit.retired_at is not None:
@@ -150,18 +152,21 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
             new_units.append(unit)
         new_homes += run.experiment_id is None
         changes.append((run, unit))
-    _capacity(db, ExperimentDesignUnit, experiment, len(new_units), 0, 500)
+    _capacity(
+        db, ExperimentDesignUnit, experiment, len(new_units), 0, PLANNING_LIMITS["planned_units"]
+    )
     current_home_count = (
         db.query(func.count(Run.id))
         .filter(
             Run.workspace_id == context.workspace_id,
             Run.experiment_id == experiment_id,
-            Run.status != "archived",
+            Run.status != ARCHIVED_RUN_STATUS,
         )
         .scalar()
     )
-    if new_homes and current_home_count + new_homes > 500:
-        raise HTTPException(409, detail={"code": "experiment_capacity_exceeded", "limit": 500})
+    limit = PLANNING_LIMITS["home_runs"]
+    if new_homes and current_home_count + new_homes > limit:
+        raise HTTPException(409, detail={"code": "experiment_capacity_exceeded", "limit": limit})
     placements = [row.placement for row in new_units if row.placement is not None]
     if len(placements) != len(set(placements)):
         _batch_error("/bindings", "duplicate_placement")
@@ -242,7 +247,7 @@ def unassign_execution(
     change_id = uuid4()
     if run.experiment_id is None:
         return publish_experiment_change(db, context, experiment, {}, {}, change_id=change_id)
-    if run.status in {"running", "archived"}:
+    if run.status in {RunStatus.RUNNING, ARCHIVED_RUN_STATUS}:
         raise HTTPException(409, detail={"code": "run_not_assignable"})
     unit = (
         db.query(ExperimentDesignUnit)

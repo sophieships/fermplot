@@ -4,19 +4,25 @@ from collections.abc import Iterable
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Float, and_, case, cast, func, literal, null, select
+from sqlalchemy import and_, case, func, null, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.measurement_identity import metric_filter
-from app.core.quality import DEFAULT_QUALITY_FILTER
+from app.core.quality import DEFAULT_QUALITY_FILTER, missing_reading_sql
 from app.models.domain import DataSource, Measurement, MeasurementType, MetricMapping
 from app.schemas.auth import Principal
-from app.schemas.runs import (
+from app.schemas.run_summaries import (
     MAX_SUMMARY_COLUMNS,
     SPARKLINE_MAX_POINTS,
     RunSummaryAggregation,
+    RunSummaryColumn,
+    RunSummaryEntry,
+    RunSummaryMetric,
+    RunSummaryMetricValue,
+    RunSummaryQuality,
+    RunSummaryResponse,
     RunSummarySparkline,
 )
 from app.services.retained_measurements import (
@@ -25,6 +31,7 @@ from app.services.retained_measurements import (
     measurement_series_statement,
     retained_cte,
 )
+from app.services.scientific_catalog import unit_evidence_fingerprints
 
 
 def parse_summary_columns(
@@ -135,7 +142,7 @@ def summary_metric_aggregates(
     """Every requested aggregation of every requested metric, in one grouped scan."""
     if not codes:
         return {}
-    domain = measurement_series_statement(
+    measured = measurement_series_statement(
         [
             _summary_measurement_query(
                 db, actor, run_ids, codes, measurement_type_ids, quality_filter=False
@@ -143,10 +150,27 @@ def summary_metric_aggregates(
         ],
         unit_fingerprints=unit_fingerprints,
     ).cte("summary_measurement_domain")
-    usable = and_(
-        domain.c.value_numeric.isnot(None),
-        domain.c.value_numeric != cast(literal("NaN"), Float),
-        domain.c.quality.in_(DEFAULT_QUALITY_FILTER),
+
+    def usable(columns):
+        return and_(
+            ~missing_reading_sql(columns.value_numeric),
+            columns.quality.in_(DEFAULT_QUALITY_FILTER),
+        )
+
+    series = (
+        *(measured.c[name] for name in SERIES_COLUMNS),
+        measured.c.variable_name,
+        measured.c.ineligibility_reason,
+    )
+    domain = select(
+        measured,
+        func.max(measured.c.time_hours)
+        .filter(usable(measured.c))
+        .over(partition_by=series)
+        .label("final_time"),
+    ).cte("summary_final_time")
+    tie_count = func.count().filter(
+        usable(domain.c), domain.c.time_hours == domain.c.final_time
     )
     native = (
         select(
@@ -154,19 +178,22 @@ def summary_metric_aggregates(
             domain.c.variable_name,
             domain.c.ineligibility_reason,
             func.count().label("row_count"),
-            func.count().filter(usable).label("value_count"),
-            func.min(domain.c.value_numeric).filter(usable).label("min"),
-            func.max(domain.c.value_numeric).filter(usable).label("max"),
-            func.avg(domain.c.value_numeric).filter(usable).label("mean"),
-            func.array_agg(
-                aggregate_order_by(
-                    domain.c.value_numeric,
-                    domain.c.time_hours.desc(),
-                    *(domain.c[name] for name in ORIGIN_COLUMNS),
-                )
-            )
-            .filter(usable)[1]
-            .label("last"),
+            func.count().filter(usable(domain.c)).label("value_count"),
+            func.min(domain.c.value_numeric).filter(usable(domain.c)).label("min"),
+            func.max(domain.c.value_numeric).filter(usable(domain.c)).label("max"),
+            func.avg(domain.c.value_numeric).filter(usable(domain.c)).label("mean"),
+            # Rows tied at the final time have no last value, matching last:v1.
+            case(
+                (tie_count > 1, null()),
+                else_=func.array_agg(
+                    aggregate_order_by(
+                        domain.c.value_numeric,
+                        domain.c.time_hours.desc(),
+                        *(domain.c[name] for name in ORIGIN_COLUMNS),
+                    )
+                ).filter(usable(domain.c))[1],
+            ).label("last"),
+            tie_count.label("last_tie_count"),
         )
         .group_by(
             *(domain.c[name] for name in SERIES_COLUMNS),
@@ -187,7 +214,7 @@ def summary_metric_aggregates(
             case(
                 (series_count == 1, func.max(native.c[name]).filter(eligible)), else_=null()
             ).label(name)
-            for name in ("min", "max", "mean", "last", "unit")
+            for name in ("min", "max", "mean", "last", "last_tie_count", "unit")
         ),
     ).group_by(native.c.run_id, native.c.variable_name)
     aggregates = {}
@@ -208,6 +235,7 @@ def summary_metric_aggregates(
             "max": row.max,
             "mean": row.mean,
             "last": row.last,
+            "last_tie_count": row.last_tie_count,
             "unit": row.unit,
             "series_count": row.series_count,
             "numeric_observation_count": row.value_count,
@@ -280,3 +308,115 @@ def summary_sparklines(
         sparkline.times.append(row.time_hours)
         sparkline.values.append(row.value)
     return sparklines
+
+
+def summarize_runs(
+    db: Session,
+    actor: Principal,
+    visible: list[UUID],
+    requested: list[tuple[str, RunSummaryAggregation]],
+    candidates: list[str],
+) -> RunSummaryResponse:
+    """Quality counts, the headline trend and every requested metric column for visible runs."""
+    unit_fingerprints = unit_evidence_fingerprints(db)
+    quality = summary_quality_counts(db, actor, visible)
+    mappings = summary_mappings_to_review(db, actor, visible)
+    codes = sorted({code for code, _ in requested} | set(candidates))
+    type_ids, names = summary_metric_reference(db, codes)
+    aggregates = summary_metric_aggregates(
+        db, actor, visible, codes, type_ids.values(), unit_fingerprints
+    )
+    present_codes = {
+        code
+        for (_, code), aggregate in aggregates.items()
+        if aggregate["numeric_observation_count"] > 0
+    }
+    headline = next((code for code in candidates if code in present_codes), None)
+    headline_type_ids = [type_ids[headline]] if headline in type_ids else []
+    eligible_headline_runs = [
+        run_id
+        for run_id in visible
+        if headline and aggregates.get((str(run_id), headline), {}).get("series_count") == 1
+    ]
+    sparklines = (
+        summary_sparklines(
+            db, actor, eligible_headline_runs, headline, headline_type_ids, unit_fingerprints
+        )
+        if headline and eligible_headline_runs
+        else {}
+    )
+
+    entries: list[RunSummaryEntry] = []
+    for run_id in visible:
+        key = str(run_id)
+        counts = quality.get(key, {})
+        entries.append(
+            RunSummaryEntry(
+                run_id=key,
+                quality=RunSummaryQuality(
+                    good=counts.get("good", 0),
+                    suspect=counts.get("suspect", 0),
+                    bad=counts.get("bad", 0),
+                ),
+                mappings_to_review=mappings.get(key, 0),
+                sparkline=sparklines.get(key),
+                sparkline_series_count=aggregates.get((key, headline), {}).get("series_count", 0),
+                sparkline_unavailable_reason=aggregates.get((key, headline), {}).get(
+                    "unavailable_reason"
+                ),
+                metrics=[
+                    RunSummaryMetricValue(
+                        code=code,
+                        aggregation=aggregation,
+                        value=aggregates.get((key, code), {}).get(aggregation),
+                        unit=aggregates.get((key, code), {}).get("unit"),
+                        series_count=aggregates.get((key, code), {}).get("series_count", 0),
+                        unavailable_reason=aggregates.get((key, code), {}).get(
+                            "unavailable_reason", "no_eligible_series"
+                        ),
+                        excluded_observation_count=aggregates.get((key, code), {}).get(
+                            "excluded_observation_count", 0
+                        ),
+                        tie_count=aggregates.get((key, code), {}).get("last_tie_count")
+                        if aggregation == "last"
+                        else None,
+                    )
+                    for code, aggregation in requested
+                ],
+            )
+        )
+
+    resolved_columns: list[RunSummaryColumn] = []
+    for code, aggregation in requested:
+        units = {
+            aggregates[(str(run_id), code)]["unit"]
+            for run_id in visible
+            if (str(run_id), code) in aggregates
+        }
+        resolved_columns.append(
+            RunSummaryColumn(
+                code=code,
+                name=names.get(code, code),
+                aggregation=aggregation,
+                unit=units.pop() if len(units) == 1 else None,
+            )
+        )
+
+    headline_unit = {
+        aggregates[(str(run_id), headline)]["unit"]
+        for run_id in visible
+        if headline and (str(run_id), headline) in aggregates
+    }
+    return RunSummaryResponse(
+        sparkline_metric=(
+            RunSummaryMetric(
+                code=headline,
+                name=names.get(headline, headline),
+                unit=headline_unit.pop() if len(headline_unit) == 1 else None,
+            )
+            if headline
+            else None
+        ),
+        columns=resolved_columns,
+        runs=entries,
+    )

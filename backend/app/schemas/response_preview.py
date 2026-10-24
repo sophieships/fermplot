@@ -14,7 +14,6 @@ from app.schemas.scientific_specs import ScientificSpecV1
 
 PREVIEW_REQUEST_BYTES = 64 * 1024
 PREVIEW_PAYLOAD_BYTES = SCIENTIFIC_PAYLOAD_BYTES
-PREVIEW_TOTAL_SECONDS = 10
 
 PreviewFailureCode = Literal[
     "preview_deadline_exceeded",

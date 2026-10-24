@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 
+from app.kernel.refusals import Refusal
 from app.main import app
 from app.services.curation_errors import (
     CurationConflictError,
@@ -18,7 +19,7 @@ from app.services.curation_errors import (
 
 
 def _mapped_response(http_request, exc: CurationError):
-    handler = app.exception_handlers[CurationError]
+    handler = app.exception_handlers[Refusal]
     return handler(http_request("POST", "/api/curation/test"), exc)
 
 

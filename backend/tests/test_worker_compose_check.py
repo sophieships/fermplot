@@ -40,7 +40,7 @@ def _service(command: list[str]) -> dict[str, Any]:
 def rendered() -> dict[str, Any]:
     worker = _service(["python", "-m", "app.workers"])
     worker["environment"] |= {"POOL_SIZE": "2", "POOL_MAX_OVERFLOW": "1"}
-    return {
+    config = {
         "services": {
             "backend": _service(["python", "-m", "uvicorn", "app.main:app"]),
             "worker": worker,
@@ -67,6 +67,12 @@ def rendered() -> dict[str, Any]:
             "frontend_network": {"name": "fermplot_frontend_network", "internal": True},
         },
     }
+    for service in config["services"].values():
+        service["logging"] = {
+            "driver": "json-file",
+            "options": {"max-size": "10m", "max-file": "3"},
+        }
+    return config
 
 
 def test_a_shared_storage_parent_passes_and_is_reported(rendered: dict[str, Any]):
@@ -150,4 +156,24 @@ def test_a_frontend_on_a_routed_network_is_refused(rendered):
 
 def test_development_does_not_require_an_isolated_frontend(rendered):
     rendered["services"]["frontend"]["networks"] = {"fermplot_network": None}
+    assert "Development" in check_worker_compose.verify(rendered, production=False)
+
+
+@pytest.mark.parametrize(
+    "logging",
+    [
+        None,
+        {"driver": "json-file"},
+        {"driver": "json-file", "options": {"max-size": "10m"}},
+        {"driver": "syslog", "options": {"max-size": "10m", "max-file": "3"}},
+    ],
+)
+def test_a_production_service_with_unbounded_logs_is_refused(rendered, logging):
+    rendered["services"]["nginx"] = {"restart": "unless-stopped", "logging": logging}
+    with pytest.raises(AssertionError, match="^nginx would log to the root volume without bound"):
+        check_worker_compose.verify(rendered)
+
+
+def test_development_does_not_require_bounded_logs(rendered):
+    del rendered["services"]["frontend"]["logging"]
     assert "Development" in check_worker_compose.verify(rendered, production=False)

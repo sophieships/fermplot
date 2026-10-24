@@ -3,9 +3,7 @@
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import (
-    batch_validation_route, command_receipt, move_command_errors, run_scoped_command,
-)
+from app.api.command_routes import batch_validation_route, command_receipt, run_scoped_command
 from app.core.authorization import (
     active_workspace, get_authorization_context, require_workspace_scientist,
 )
@@ -53,7 +51,7 @@ def post_moves(
         ),
         handler=lambda context: move_executions(db, context),
         check_visibility=lambda: check_move_visibility(db, active_workspace(actor).id, values),
-        minimum_role="scientist", capability="planning", errors=move_command_errors,
+        minimum_role="scientist", capability="planning",
     )
     receipt = outcome.receipt
     apply_receipt_headers(response, receipt, replayed=outcome.replayed)

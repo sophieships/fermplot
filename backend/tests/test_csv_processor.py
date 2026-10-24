@@ -68,12 +68,17 @@ def test_workspace_resolution_keeps_punctuation_header_for_review():
 
     code, status, candidates = processor.resolve_variable("!!!")
 
-    assert code.startswith("unknown_")
+    assert code == "unknown_9a7b006d"
     assert (status, candidates) == ("unresolved", None)
     processor.db.add.assert_not_called()
 
 
-def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate():
+@pytest.mark.parametrize(
+    ("column_name", "review_code"), [("Glucose", "glucose"), ("(kg)", "unknown_8898ce5d")]
+)
+def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate(
+    column_name, review_code
+):
     processor = CSVProcessor(db=MagicMock(), require_db=True)
     processor.resolver = MagicMock()
 
@@ -87,10 +92,10 @@ def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate():
         candidates=[(candidate_a, 100.0), (candidate_b, 100.0)],
     )
 
-    code, status, candidates = processor.resolve_variable("Glucose")
+    code, status, candidates = processor.resolve_variable(column_name)
 
     assert status == "ambiguous"
-    assert code == "glucose"
+    assert code == review_code
     assert candidates == ["glucose_method_hplc", "glucose_method_enzymatic"]
 
 
@@ -106,7 +111,7 @@ def test_empty_standardized_name_returns_fallback():
     code, status, _ = processor.resolve_variable("(kg)")
 
     assert status == "fallback"
-    assert code.startswith("unknown_")
+    assert code == "unknown_8898ce5d"
     processor.db.add.assert_not_called()
 
 
@@ -259,6 +264,25 @@ def test_parse_to_raw_rejects_non_finite_value(write_csv, bad_value):
         "column": "OD 600",
         "field": "value",
     }
+    assert result["raw_records"] == []
+
+
+@pytest.mark.parametrize(
+    ("csv_text", "context"),
+    [
+        (
+            "Time (h),OD 600\n0.0,0.1,7\n1.0,0.2,9\n",
+            {"failure": "extra_fields", "header_fields": 2},
+        ),
+        ("Time (h),OD 600\n0.0,0.1\n1.0,0.2,9,8\n", {"failure": "tokenize", "line": 3}),
+    ],
+)
+def test_parse_to_raw_names_where_a_malformed_file_fails(write_csv, csv_text, context):
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(write_csv(csv_text))
+
+    assert result["success"] is False
+    assert result["error_code"] == "csv_parse_invalid"
+    assert result["error_context"] == context
     assert result["raw_records"] == []
 
 

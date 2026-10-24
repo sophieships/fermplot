@@ -21,7 +21,9 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
-from app.core.http import NO_STORE
+from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.wire import NO_STORE
 from app.db.database import engine, scientific_read_session
 from app.models.domain import (
     Artifact,
@@ -53,7 +55,7 @@ from app.schemas.artifacts import (
     SUPPORTED_RENDERER_PROFILES,
 )
 from app.schemas.auth import Principal
-from app.services.artifact_canonical import CanonicalizationError, canonical_bytes, dedup_key
+from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes, dedup_key
 from app.services.artifact_kinds import PreparedArtifact, definition_scope, prepare_artifact
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -68,8 +70,11 @@ FRESHNESS_SCAN_LIMIT = 500
 FRESHNESS_WINDOW = 100
 
 
-class InputsChanged(Exception):
+class InputsChanged(Refusal):
     """The frozen input vector no longer matches the current one; nothing was published."""
+
+    def __init__(self) -> None:
+        super().__init__(RefusalKind.BUSY, "inputs_changed", headers={"Retry-After": "1"})
 
 
 class CursorInvalid(HTTPException):
@@ -262,7 +267,7 @@ def read_input_vector(
         )
     return InputVector(
         run_revisions={row[0]: int(row[1]) for row in run_rows},
-        archived_runs=frozenset(row[0] for row in run_rows if row[2] == "archived"),
+        archived_runs=frozenset(row[0] for row in run_rows if row[2] == ARCHIVED_RUN_STATUS),
         experiment_revisions={row[0]: int(row[1]) for row in experiment_rows},
         archived_experiments=frozenset(row[0] for row in experiment_rows if row[2] == "archived"),
         active_spec_versions=active,
@@ -328,7 +333,7 @@ def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
     ):
         return False
     try:
-        _PAYLOADS.validate_json(canonical_bytes(materialization.payload))
+        _PAYLOADS.validate_json(canonical_bytes(materialization.payload, ARTIFACT_V1))
     except (ValidationError, CanonicalizationError):
         return False
     return True
@@ -708,6 +713,7 @@ def prepare(actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
 
     Raises:
         HTTPException: The snapshot was unavailable, or the kind refused the selection.
+        ExperimentRefused: The prepared study refused the selection.
     """
     with scientific_read_session(engine) as snapshot:
         return prepare_artifact(snapshot, actor, spec)

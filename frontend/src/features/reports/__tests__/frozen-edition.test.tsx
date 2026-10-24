@@ -73,6 +73,19 @@ it.each([
   expect(screen.getByText(/Newer definitions available/)).toBeInTheDocument();
   expect(screen.getByText(/Newer evidence available/)).toBeInTheDocument();
 });
+it('lists the reasons sources moved in words', () => {
+  renderWithProviders(
+    <SourceStatus
+      status={{
+        source_state: 'newer',
+        definition_state: 'current',
+        evidence_state: 'newer',
+        reasons: ['run_changed', 'source_removed'],
+      }}
+    />
+  );
+  expect(screen.getByText('Run changed, Source removed')).toBeInTheDocument();
+});
 it('renders the edition at a mobile viewport with table scrolling inside the evidence', async () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
   const response = versionedReport({ source_state: 'newer', reasons: ['run_changed'] });

@@ -21,6 +21,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
+from app.core.attempt_policies import (
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_POLICY,
+    FAILURE_POLICIES,
+    FAMILY_POLICIES,
+    LEASE_EXPIRED_CODE,
+    RetryPolicy,
+)
 from app.models.domain import (
     AuditAction,
     CurationAction,
@@ -56,13 +64,7 @@ from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
 from app.workers.failure_envelope import FailureEnvelope, capture_failure_envelope
-from app.workers.retry_policy import (
-    DEFAULT_MAX_ATTEMPTS,
-    DEFAULT_POLICY,
-    FAILURE_POLICIES,
-    LEASE_EXPIRED_CODE,
-    RetryPolicy,
-)
+from app.workers.ingestion_result import complete_ingestion_artifacts
 
 logger = logging.getLogger(__name__)
 WORKER_FATAL_EXIT_CODE = 70
@@ -77,7 +79,6 @@ _UNIT_NOTICE_SENTENCES = {
 # job warnings, so a third one must fail at import rather than at the reader.
 assert set(_UNIT_NOTICE_SENTENCES) == set(UNIT_NOTICE_REASONS.values())
 
-DEFAULT_LEASE_SECONDS = 60
 INGESTION_NOTIFY_CHANNEL = "fermplot_ingestion_jobs"
 LISTENER_APPLICATION_NAME = "fermplot-ingestion-listener"
 LISTENER_MAX_BACKOFF_SECONDS = 60.0
@@ -579,7 +580,7 @@ class IngestionWorker:
         *,
         pipeline_cls: type[IngestionPipeline] = IngestionPipeline,
         worker_id: str | None = None,
-        lease_seconds: int = DEFAULT_LEASE_SECONDS,
+        lease_seconds: int = FAMILY_POLICIES["ingestion"].lease_seconds,
         heartbeat_session_factory: Callable[[], Session] | None = None,
         now: Callable[[], datetime] | None = None,
     ):
@@ -1258,22 +1259,10 @@ class IngestionWorker:
         }
         details["result"] = result
         job.step_details = details
-        if uploaded_file is not None:
-            uploaded_file.status = "completed"
-            # A transient failure records its cause on an upload it leaves in
-            # `processing`, and `GET /data/{file_id}` returns this metadata whole.
-            existing_metadata.pop("ingestion_error", None)
-            existing_metadata.pop("ingestion_error_code", None)
-            uploaded_file.upload_metadata = {
-                **existing_metadata,
-                "total_rows": rows_processed,
-                "original_columns": result["columns_detected"],
-                "time_ranges": result["time_ranges"],
-                "resolution_status": resolution_status,
-            }
-        if run.status == "draft":
-            run.status = "completed"
-        self._db.flush()
+        complete_ingestion_artifacts(
+            self._db, run, uploaded_file, existing_metadata,
+            rows_processed, result, resolution_status,
+        )
 
     def _commit(self) -> None:
         """Commit when backed by a real session; lightweight doubles may only flush."""
@@ -1542,7 +1531,7 @@ class IngestionWorker:
         empty-replacement rule of `docs/contracts/ingestion-worker.md` requires a
         failed reprocess to leave exactly as it was. A later attempt that curates
         rows clears the cause and restores a demoted upload, through
-        `_restore_demoted_ingestion_artifacts` and `_publish_terminal_result`.
+        `restore_demoted_ingestion_artifacts` and `_publish_terminal_result`.
 
         The cause written here comes from the failure code, never from the
         exception: `GET /data/{file_id}` returns `upload_metadata` whole, and

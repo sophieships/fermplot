@@ -3,11 +3,9 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from datetime import datetime
 from uuid import UUID
 
-from fastapi import HTTPException, Query
 from sqlalchemy import (
     BigInteger,
     Float,
@@ -30,11 +28,12 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
+from app.core.elapsed import parse_day_bound
 from app.core.quality import FLAGGED_QUALITIES
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import DataSource, Experiment, IngestionJob, Measurement, Run
 from app.schemas.auth import Principal
 from app.schemas.runs import (
-    ARCHIVED_RUN_STATUS,
     MAX_SEED,
     MIN_SEED,
     RunDataDuplicateTime,
@@ -43,6 +42,7 @@ from app.schemas.runs import (
     RunSortField,
     RunSortOrder,
 )
+from app.services.run_bounds import InvalidRunFilter
 
 DISCOVERY_STRING_FIELDS = (
     "program",
@@ -93,91 +93,60 @@ class RunDiscoveryFilters:
     ids: tuple[UUID, ...] = ()
 
 
-def _parse_started_bound(
-    value: str | None,
-    field: str,
+def validate_run_discovery_filters(
     *,
-    end_of_day: bool = False,
-) -> datetime | None:
-    """Parse a `started_*` bound as UTC, treating a date-only value as a whole day.
-
-    `run_start_ts_utc` is timestamptz, so a naive bound would be read in the session's
-    zone. A date-only upper bound advances to the following midnight (applied exclusively).
-    """
-    if value is None:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field} must be an ISO 8601 date or datetime",
-        ) from exc
-    date_only = len(value.strip()) == 10
-    if date_only and end_of_day:
-        parsed += timedelta(days=1)
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
-def run_discovery_filters(
-    status: list[str] | None = Query(None),
-    # `str`, not `datetime`: FastAPI's datetime coercion reads a date-only value as midnight
-    # and erases the whole-day meaning `_parse_started_bound` gives it.
-    started_after: str | None = Query(None),
-    started_before: str | None = Query(None),
-    experiment_id: UUID | None = Query(None),
+    status: list[str] | None = None,
+    started_after: str | None = None,
+    started_before: str | None = None,
+    experiment_id: UUID | None = None,
     unassigned: bool = False,
     flagged: bool = False,
-    ids: Annotated[list[UUID] | None, Query(max_length=200)] = None,
-    search: str | None = Query(None, min_length=1),
-    program: str | None = Query(None, min_length=1),
-    site: str | None = Query(None, min_length=1),
-    organism: str | None = Query(None, min_length=1),
-    product: str | None = Query(None, min_length=1),
-    model_key: str | None = Query(None, min_length=1),
-    operation_mode: str | None = Query(None, min_length=1),
-    anomaly_profile: str | None = Query(None, min_length=1),
-    campaign: str | None = Query(None, min_length=1),
-    seed: int | None = Query(None, ge=MIN_SEED, le=MAX_SEED),
-    scale_l_min: float | None = Query(None),
-    scale_l_max: float | None = Query(None),
-    tag: list[str] | None = Query(None),
+    ids: list[UUID] | None = None,
+    search: str | None = None,
+    program: str | None = None,
+    site: str | None = None,
+    organism: str | None = None,
+    product: str | None = None,
+    model_key: str | None = None,
+    operation_mode: str | None = None,
+    anomaly_profile: str | None = None,
+    campaign: str | None = None,
+    seed: int | None = None,
+    scale_l_min: float | None = None,
+    scale_l_max: float | None = None,
+    tag: list[str] | None = None,
 ) -> RunDiscoveryFilters:
-    """Validate the run list and facet query parameters into one filter set."""
+    """Validate the run list and facet filters into one filter set.
+
+    Raises:
+        Refusal: A value is blank, unparseable, non-finite or out of order.
+    """
     if unassigned and experiment_id is not None:
-        raise HTTPException(
-            status_code=422, detail="unassigned cannot be combined with experiment_id"
-        )
+        raise InvalidRunFilter("unassigned cannot be combined with experiment_id")
     normalized_statuses: list[str] = []
     for raw_status in status or []:
         normalized_status = raw_status.strip()
         if not normalized_status:
-            raise HTTPException(status_code=422, detail="status values cannot be empty")
+            raise InvalidRunFilter("status values cannot be empty")
         if normalized_status not in normalized_statuses:
             normalized_statuses.append(normalized_status)
-    after_bound = _parse_started_bound(started_after, "started_after")
-    before_bound = _parse_started_bound(started_before, "started_before", end_of_day=True)
+    after_bound = parse_day_bound(started_after, "started_after")
+    before_bound = parse_day_bound(started_before, "started_before", end_of_day=True)
     # `>=`, not `>`: the upper bound is exclusive, so equal bounds are an empty window and
     # must be refused. `after=X&before=X` is still X's whole day: its upper bound is X+1.
     if after_bound is not None and before_bound is not None and after_bound >= before_bound:
-        raise HTTPException(
-            status_code=422,
-            detail="started_after must be earlier than started_before",
-        )
+        raise InvalidRunFilter("started_after must be earlier than started_before")
     normalized_tags: list[str] = []
     for raw_tag in tag or []:
         normalized = raw_tag.strip()
         if not normalized:
-            raise HTTPException(status_code=422, detail="tag values cannot be empty")
+            raise InvalidRunFilter("tag values cannot be empty")
         if normalized not in normalized_tags:
             normalized_tags.append(normalized)
     if any(value is not None and not math.isfinite(value) for value in (scale_l_min, scale_l_max)):
-        raise HTTPException(status_code=422, detail="scale_l bounds must be finite")
+        raise InvalidRunFilter("scale_l bounds must be finite")
     if scale_l_min is not None and scale_l_max is not None and scale_l_min > scale_l_max:
-        raise HTTPException(
-            status_code=422,
-            detail="scale_l_min must be less than or equal to scale_l_max",
-        )
+        raise InvalidRunFilter("scale_l_min must be less than or equal to scale_l_max")
     return RunDiscoveryFilters(
         statuses=tuple(normalized_statuses),
         experiment_id=experiment_id,
@@ -330,15 +299,13 @@ def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
 
 
 # `program`, `site` and `scale_l` sort by the same JSONB extraction the filters and summary
-# columns use. `duration_hours` has no measurement-extent fallback (`_measured_durations` in
-# the run endpoints): that is a grouped scan of measurements, and ORDER BY would run it over
-# the whole corpus.
+# columns use.
 _RUN_SORT_EXPRESSIONS = {
     "name": Run.name,
     "status": Run.status,
     "start_time": Run.run_start_ts_utc,
     "end_time": Run.run_end_ts_utc,
-    "duration_hours": Run.run_end_ts_utc - Run.run_start_ts_utc,
+    "duration_hours": Run.duration_hours,
     "created_at": Run.created_at,
     "program": _metadata_text("program"),
     "site": _metadata_text("site"),
@@ -371,6 +338,7 @@ def run_summary_query(db: Session):
         Run.origin_kind.label("origin_kind"),
         Run.run_start_ts_utc.label("run_start_ts_utc"),
         Run.run_end_ts_utc.label("run_end_ts_utc"),
+        Run.duration_hours.label("duration_hours"),
         Run.created_at.label("created_at"),
         Run.experiment_id.label("experiment_id"),
         *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),

@@ -1,6 +1,6 @@
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
+import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/run-summaries.schema';
 import { RunsTable } from '../components/runs-table';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { buildSummaryColumns } from '../lib/summary-columns';
@@ -20,6 +20,20 @@ function run(index: number, overrides: Partial<RunView> = {}): RunView {
   };
 }
 
+type SummaryMetric = RunSummaryEntry['metrics'][number];
+
+function summaryMetric(overrides: Partial<SummaryMetric> = {}): SummaryMetric {
+  return {
+    series_count: 1,
+    unavailable_reason: null,
+    excluded_observation_count: 0,
+    code: 'titer',
+    aggregation: 'last',
+    value: null,
+    ...overrides,
+  };
+}
+
 function entry(index: number, overrides: Partial<RunSummaryEntry> = {}): RunSummaryEntry {
   return {
     run_id: `run-${index}`,
@@ -32,17 +46,7 @@ function entry(index: number, overrides: Partial<RunSummaryEntry> = {}): RunSumm
       values: [1, 4, 2, 9],
       original_point_count: 400,
     },
-    metrics: [
-      {
-        series_count: 1,
-        unavailable_reason: null,
-        excluded_observation_count: 0,
-        code: 'titer',
-        aggregation: 'last',
-        value: 14.82,
-        unit: 'g/L',
-      },
-    ],
+    metrics: [summaryMetric({ value: 14.82, unit: 'g/L' })],
     ...overrides,
   };
 }
@@ -149,16 +153,7 @@ describe('summary columns', () => {
       [run(1)],
       [
         entry(1, {
-          metrics: [
-            {
-              series_count: 1,
-              unavailable_reason: null,
-              excluded_observation_count: 0,
-              code: 'titer',
-              aggregation: 'last',
-              value: null,
-            },
-          ],
+          metrics: [summaryMetric()],
         }),
       ]
     );
@@ -174,14 +169,11 @@ describe('summary columns', () => {
       [
         entry(1, {
           metrics: [
-            {
-              code: 'titer',
-              aggregation: 'last',
-              value: null,
+            summaryMetric({
               series_count: 2,
               unavailable_reason: 'multiple_series',
               excluded_observation_count: 4,
-            },
+            }),
           ],
           sparkline: null,
           sparkline_series_count: 2,
@@ -197,33 +189,29 @@ describe('summary columns', () => {
     );
   });
 
+  it('says the final value is tied when readings share the final time', () => {
+    renderTable(
+      [run(1)],
+      [
+        entry(1, {
+          metrics: [summaryMetric({ tie_count: 2 })],
+        }),
+      ]
+    );
+    const cell = metricCell(dataRows()[0]);
+    expect(cell).toHaveTextContent(/^2 tied$/);
+    expect(within(cell).getByTitle('2 readings share the final time.')).toBeInTheDocument();
+  });
+
   it('lines up a column of figures at the precision the instruments recorded', () => {
     renderTable(
       [run(1), run(2)],
       [
         entry(1, {
-          metrics: [
-            {
-              series_count: 1,
-              unavailable_reason: null,
-              excluded_observation_count: 0,
-              code: 'titer',
-              aggregation: 'last',
-              value: 14.82,
-            },
-          ],
+          metrics: [summaryMetric({ value: 14.82 })],
         }),
         entry(2, {
-          metrics: [
-            {
-              series_count: 1,
-              unavailable_reason: null,
-              excluded_observation_count: 0,
-              code: 'titer',
-              aggregation: 'last',
-              value: 4.0,
-            },
-          ],
+          metrics: [summaryMetric({ value: 4.0 })],
         }),
       ]
     );
@@ -344,16 +332,7 @@ describe('a metric value outside the decimal band', () => {
         [
           'run-1',
           entry(1, {
-            metrics: [
-              {
-                series_count: 1,
-                unavailable_reason: null,
-                excluded_observation_count: 0,
-                code: 'cells',
-                aggregation: 'max',
-                value: 1.2e7,
-              },
-            ],
+            metrics: [summaryMetric({ code: 'cells', aggregation: 'max', value: 1.2e7 })],
           }),
         ],
       ]),

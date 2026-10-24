@@ -1,6 +1,5 @@
 """Bounded immutable response history with exact science and separate runtime changes."""
 
-import hashlib
 import json
 from uuid import UUID
 
@@ -10,8 +9,9 @@ from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
 from app.core.authorization import workspace_not_found
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
@@ -36,9 +36,7 @@ from app.schemas.response_history import (
     ResponseHistoryPage,
     ResponseHistoryScience,
 )
-from app.schemas.retained_inputs import (
-    RetainedManifestContext, RetainedScalarResult, canonical_retained_bytes,
-)
+from app.schemas.retained_inputs import RetainedManifestContext, RetainedScalarResult
 from app.services.experiments import visible_experiment
 
 HISTORY_BYTES = 5 * 1024**2
@@ -181,9 +179,9 @@ def _entry(row, *, workspace_id, run_id, current_execution_id):
         science=ResponseHistoryScience(
             spec=context.spec, scalar=scalar, units=units, rate=context.rate,
             input_evidence=ResponseInputEvidence(
-                digest=hashlib.sha256(canonical_retained_bytes({
+                digest=canonical_digest({
                     "chunks": row.input_chunks or [], "sources": row.input_sources or [],
-                })).hexdigest(),
+                }, ASCII_COMPACT_FINITE),
                 observation_count=sum(item["record_count"] for item in row.input_chunks or []
                                       if item["kind"] == "observations"),
                 provenance_count=sum(item["record_count"] for item in row.input_chunks or []
@@ -250,7 +248,9 @@ def _changes(before, after, path):
             part = str(key).replace("~", "~0").replace("/", "~1")
             changes.extend(_changes(before.get(key), after.get(key), f"{path}/{part}"))
         return changes
-    if canonical_retained_bytes({"value": before}) == canonical_retained_bytes({"value": after}):
+    if canonical_bytes({"value": before}, ASCII_COMPACT_FINITE) == canonical_bytes(
+        {"value": after}, ASCII_COMPACT_FINITE
+    ):
         return []
     return [ResponseFieldChange(path=path, before=before, after=after)]
 

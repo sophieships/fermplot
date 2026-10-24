@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QualitySchema, UuidSchema } from './common.schema';
+import { CountSchema, QualitySchema, UuidSchema } from './common.schema';
 import { matrixControlFields, refineMatrixControls } from './prepared-study.schema';
 import { SeriesRepresentationSchema } from './series.schema';
 
@@ -73,7 +73,7 @@ const preparedFields = {
   run_ids: z.array(UuidSchema).min(1).max(SELECTION_MAX_RUNS).nullable().default(null),
   reference_run_ids: z.array(UuidSchema).max(SELECTION_MAX_RESPONSES).default([]),
   limit: z.number().int().min(1).max(PREPARED_PAGE_MAX).default(PREPARED_PAGE_DEFAULT),
-  offset: z.number().int().nonnegative().default(0),
+  offset: CountSchema.default(0),
 };
 
 function refinePrepared(

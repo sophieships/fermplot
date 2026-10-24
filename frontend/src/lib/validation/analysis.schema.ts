@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QualitySchema } from './common.schema';
+import { CountSchema, QualitySchema } from './common.schema';
 
 /**
  * `detail` stays nullable and optional for rows older than `analysis_warning_snapshot`
@@ -28,9 +28,9 @@ const AnalysisRunListItemSchema = z.object({
 
 export const AnalysisRunListResponseSchema = z.object({
   analysis_runs: z.array(AnalysisRunListItemSchema),
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
   limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
+  offset: CountSchema,
   has_more: z.boolean(),
 });
 
@@ -74,7 +74,7 @@ export const DerivedMetricListResponseSchema = z.object({
   requested_quality_filter: z.array(QualitySchema).min(1),
   computed_quality_filters: z.array(z.array(QualitySchema).min(1)),
   metrics: z.array(DerivedMetricReadSchema),
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
 });
 
 export const DerivedMetricRecomputeResponseSchema = z.object({

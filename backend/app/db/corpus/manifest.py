@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.schemas.common import Digest
 
 AnomalyProfile = Literal["normal", "process_development", "underperforming", "pathology"]
 
@@ -15,7 +16,6 @@ EventType = Literal[
     "inoculation", "feed_start", "induction", "temperature_shift", "production_start", "harvest"
 ]
 MANIFEST_SCHEMA_VERSION = 2
-SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 # Read by the generator and by ``app.db.backfill_corpus_timestamps``; both must agree.
 MIN_FEED_PHASE_FRACTION = 0.05
 
@@ -57,8 +57,8 @@ class SyntheticRunManifest(BaseModel):
     manifest_schema_version: Literal[2] = MANIFEST_SCHEMA_VERSION
     corpus_name: str = Field(min_length=1)
     corpus_run_key: str = Field(min_length=1)
-    corpus_fingerprint: str = Field(pattern=SHA256_PATTERN.pattern)
-    entry_fingerprint: str = Field(pattern=SHA256_PATTERN.pattern)
+    corpus_fingerprint: Digest
+    entry_fingerprint: Digest
     expected_run_count: int = Field(gt=0)
     campaign: str = Field(min_length=1)
     generator_revision: str = Field(min_length=1)
@@ -75,8 +75,8 @@ class SyntheticRunManifest(BaseModel):
     run_start_day: int | None
     csv_path: str
     truth_path: str | None
-    csv_sha256: str = Field(pattern=SHA256_PATTERN.pattern)
-    truth_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN.pattern)
+    csv_sha256: Digest
+    truth_sha256: Digest | None = None
     expected_measurement_count: int | None = Field(default=None, ge=0)
     tags: list[str]
     phases: list[Phase]

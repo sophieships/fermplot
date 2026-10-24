@@ -19,8 +19,10 @@ def transaction_budget(
     timeout_ms: int,
     lock_timeout_ms: int,
     statement_timeout_ms: int | None = None,
-) -> Iterator[None]:
+) -> Iterator[float]:
     """Limit each database call to the remaining transaction allowance.
+
+    Yields the ``monotonic()`` deadline that the statement and commit checks use.
 
     The deadline is checked at statement and commit boundaries, not during Python
     processing or implicit server-cursor fetches. A streaming caller must check its
@@ -69,7 +71,7 @@ def transaction_budget(
     event.listen(connection, "before_cursor_execute", bound_statement)
     event.listen(connection, "commit", bound_commit)
     try:
-        yield
+        yield deadline
     finally:
         event.remove(connection, "before_cursor_execute", bound_statement)
         event.remove(connection, "commit", bound_commit)

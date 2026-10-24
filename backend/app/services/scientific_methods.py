@@ -7,15 +7,16 @@ retain bounded origin samples (docs/contracts/scientific-specifications.md).
 
 from __future__ import annotations
 
-import hashlib
 import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from fractions import Fraction
-from typing import Literal, Protocol, get_args
+from typing import Literal, Protocol
 from uuid import UUID
 
+from app.core.digests import sha256_hex
+from app.core.quality import QUALITY_VALUES, MeasurementQuality, classify_reading
 from app.schemas.scientific_specs import (
     EmptyParameters,
     EventSelection,
@@ -25,9 +26,9 @@ from app.schemas.scientific_specs import (
     ExplicitPhases,
     MethodName,
     RateParameters,
-    evaluator_input_basis,
     ScientificSpecV1,
     SourceKind,
+    evaluator_input_basis,
 )
 
 EVALUATOR_VERSION = 1
@@ -39,14 +40,10 @@ def version_digest(component: str, version: int) -> str:
 
     Job, pointer and manifest columns accept only 64 hex characters.
     """
-    return hashlib.sha256(f"{component}:{version}".encode()).hexdigest()
+    return sha256_hex(f"{component}:{version}".encode())
 
 
 IMPLEMENTATION_DIGEST = version_digest("evaluator", EVALUATOR_VERSION)
-
-ObservationQuality = Literal["good", "suspect", "bad"]
-_QUALITIES = frozenset(get_args(ObservationQuality))
-
 
 def _require_number(value: object, field: str) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -151,7 +148,7 @@ class Observation:
 
     origin_id: str
     acquisition_id: UUID
-    quality: ObservationQuality
+    quality: MeasurementQuality
     value: float | None
     time_hours: float | None = None
 
@@ -159,7 +156,7 @@ class Observation:
         """Reject invalid origins, quality labels and numeric inputs."""
         if not self.origin_id:
             raise ValueError("an observation needs a stable origin_id")
-        if self.quality not in _QUALITIES:
+        if self.quality not in QUALITY_VALUES:
             raise ValueError(f"unknown observation quality {self.quality!r}")
         if self.value is not None:
             _require_number(self.value, "value")
@@ -736,7 +733,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         value, time = observation.value, observation.time_hours
         if observation.quality not in allowed_quality:
             counts["quality_excluded"] += 1
-        elif value is None or math.isnan(value):
+        elif classify_reading(value) == "missing":
             counts["missing_value"] += 1
         elif time is None and time_required:
             counts["untimed"] += 1

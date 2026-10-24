@@ -10,6 +10,7 @@ from app.models.domain import (
     MetricMapping,
     Unit,
 )
+from app.schemas.common import DIGEST_PATTERN
 from app.services.unit_conversion import units_share_dimension
 
 EVIDENCE_KEY = "scientific_unit_evidence"
@@ -81,7 +82,7 @@ def assay_ineligibility_reason(result, *, unit_fingerprints: dict[str, str]):
         review["decision"].astext == "safe",
         review["catalogue_fingerprint"].astext
         == fingerprints[cast(result.measurement_type_id, String)].astext,
-        review["manifest_digest"].astext.op("~")("^[0-9a-f]{64}$"),
+        review["manifest_digest"].astext.op("~")(DIGEST_PATTERN),
         review["declared_canonical_unit_id"].astext.is_not(None),
     )
     return case(
@@ -181,7 +182,7 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
         review["decision"].astext == "safe",
         review["catalogue_fingerprint"].astext
         == fingerprints[cast(measurement.measurement_type_id, String)].astext,
-        review["manifest_digest"].astext.op("~")("^[0-9a-f]{64}$"),
+        review["manifest_digest"].astext.op("~")(DIGEST_PATTERN),
     )
     reviewed_dimensionless = and_(
         reviewed,

@@ -13,7 +13,7 @@ from app.core.authorization import (
     get_authorization_context,
     require_workspace_scientist,
 )
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal

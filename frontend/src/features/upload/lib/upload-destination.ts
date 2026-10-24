@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { commandSignature } from '@/hooks/use-command-replay';
 import {
   isAccessRefusal,
   isAPIError,
@@ -47,20 +48,22 @@ export interface DestinationUploadRequest {
   key: string;
 }
 
+const fileIdentities = new WeakMap<File, number>();
+let nextFileIdentity = 0;
+
 // Object identity only: name, size and lastModified can agree across different bytes, and a
 // replay under the same key must send the same bytes.
-export function sameDestinationRequest(
-  a: Omit<DestinationUploadRequest, 'key'>,
-  b: Omit<DestinationUploadRequest, 'key'>
-): boolean {
-  return (
-    a.file === b.file &&
-    a.fileKind === b.fileKind &&
-    a.timezone === b.timezone &&
-    a.destination.experiment_id === b.destination.experiment_id &&
-    a.destination.unit_id === b.destination.unit_id &&
-    a.etag === b.etag
-  );
+export function destinationSignature(request: Omit<DestinationUploadRequest, 'key'>): string {
+  const { file, fileKind, timezone, destination, etag } = request;
+  if (!fileIdentities.has(file)) fileIdentities.set(file, nextFileIdentity++);
+  return commandSignature('uploadToDestination', [
+    fileIdentities.get(file),
+    fileKind,
+    timezone,
+    destination.experiment_id,
+    destination.unit_id,
+    etag,
+  ]);
 }
 
 // Never `run_id` or `force_reprocess`: a destination upload is a new run by contract, and the

@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
 from app.core.authorization import (
     active_workspace,
@@ -15,7 +16,8 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     Acquisition,
     ExperimentReferenceRun,
@@ -26,7 +28,6 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.response_preview import (
-    PREVIEW_TOTAL_SECONDS,
     ResponsePreview,
     ResponsePreviewRequest,
 )
@@ -36,6 +37,8 @@ from app.services.experiments import visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
 from app.services.scientific_admission import admit_preparation
+
+_POLICY = FAMILY_POLICIES["preview"]
 
 
 def _conflict(code: str) -> HTTPException:
@@ -59,7 +62,7 @@ def _visible_run(db: Session, workspace_id: UUID, experiment_id: UUID, run_id: U
         select(Run.id).where(
             Run.id == run_id,
             Run.workspace_id == workspace_id,
-            Run.status != "archived",
+            Run.status != ARCHIVED_RUN_STATUS,
             or_(Run.experiment_id == experiment_id, reference),
         )
     )
@@ -130,7 +133,7 @@ def admit_preview(
         db,
         workspace_id=workspace_id,
         principal_id=actor.id,
-        ttl_seconds=PREVIEW_TOTAL_SECONDS,
+        ttl_seconds=_POLICY.wall_deadline_seconds,
         now=moment,
     )
     plan = active_plan(db)

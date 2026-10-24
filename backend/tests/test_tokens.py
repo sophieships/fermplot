@@ -19,7 +19,6 @@ from app.core.tokens import (
     issue_invite_token,
     issue_password_reset_token,
     issue_refresh_token,
-    password_fingerprint,
 )
 
 SECRET = "test-signing-secret-of-sufficient-length"
@@ -44,7 +43,7 @@ def jwt_secret(monkeypatch):
 ])
 def test_tokens_preserve_claims_ttl_and_type_boundary(monkeypatch, kind, default_seconds):
     principal_id, session_id = uuid4(), uuid4()
-    fingerprint = password_fingerprint("$argon2id$stored")
+    fingerprint = "5f1c0e3a9b7d2c48"
     extra = ({"session_id": session_id} if kind is TokenType.REFRESH else
              {"password_fingerprint": fingerprint} if kind in
              (TokenType.INVITE, TokenType.PASSWORD_RESET) else {})
@@ -130,12 +129,6 @@ def test_credential_bound_token_without_a_fingerprint_is_rejected(kind):
     }
     with pytest.raises(InvalidToken):
         decode_token(jwt.encode(payload, SECRET, algorithm=ALGORITHM), kind)
-
-
-def test_password_fingerprint_changes_with_the_hash():
-    assert password_fingerprint(None) == password_fingerprint("")
-    assert password_fingerprint(None) != password_fingerprint("$argon2id$stored")
-    assert len(password_fingerprint("$argon2id$stored")) == 16
 
 
 def test_session_tokens_identify_the_authenticated_family():

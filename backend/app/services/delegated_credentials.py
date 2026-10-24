@@ -9,6 +9,7 @@ from sqlalchemy import and_, func, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex, short_fingerprint
 from app.core.authorization import workspace_not_found
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
@@ -16,9 +17,7 @@ from app.core.delegated_credentials import (
     authority_busy_error,
     bound_credential_session,
     database_now,
-    fingerprint_of,
     issue_secret,
-    secret_digest,
 )
 from app.models.domain import (
     AuditAction,
@@ -198,14 +197,14 @@ def create_credential(
         else []
     )
     secret = issue_secret()
-    digest = secret_digest(secret)
+    digest = sha256_hex(secret.encode())
     credential = DelegatedCredential(
         id=uuid4(),
         workspace_id=workspace_id,
         user_id=actor.id,
         name=request.name,
         secret_hash=digest,
-        fingerprint=fingerprint_of(digest),
+        fingerprint=short_fingerprint(digest.encode()),
         role_ceiling=request.role_ceiling,
         resource_mode=request.resource_mode,
         issued_at=now,

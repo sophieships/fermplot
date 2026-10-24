@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.core.digests import sha256_hex
+from app.core.quality import QUALITY_VALUES
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
+from app.kernel.refusals import CodedError
 from app.services.csv_reader import CsvStructureError, read_csv_document
 
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
-QUALITY_VALUES = frozenset({"good", "suspect", "bad"})
 
 @dataclass
 class ParsedAssayRow:
@@ -74,7 +75,7 @@ class ResolvedSampleMetadata:
     phase_label: str | None
 
 
-class AssayCSVError(ValueError):
+class AssayCSVError(CodedError, ValueError):
     """Raised when an assay CSV is structurally invalid or a row fails validation."""
 
     def __init__(
@@ -84,9 +85,7 @@ class AssayCSVError(ValueError):
         code: str = "assay_csv_invalid",
         context: dict[str, object] | None = None,
     ) -> None:
-        self.code = code
-        self.context = dict(context or {})
-        super().__init__(message)
+        super().__init__(message, code=code, context=context)
 
 
 def _optional(value: str) -> str | None:
@@ -275,7 +274,7 @@ def _read_source_bytes(file_path: str, expected_checksum: str | None) -> tuple[s
             code="assay_source_read_failed",
         ) from exc
 
-    actual_checksum = hashlib.sha256(payload).hexdigest()
+    actual_checksum = sha256_hex(payload)
     if expected_checksum is not None and actual_checksum != expected_checksum.lower():
         raise AssayCSVError(
             "Retained assay source checksum changed before parsing",

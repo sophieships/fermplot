@@ -6,11 +6,12 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, attributes
 
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     DataSource, Measurement, MeasurementNormalized, MeasurementType, ScientificCatalogEpoch, Unit,
     Workspace,
 )
-from app.services.catalogue_json import canonical_digest
+from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.services.scientific_eligibility import EVIDENCE_KEY
 from app.services.unit_conversion import conversion_root
 
@@ -26,8 +27,16 @@ _UNIT_FIELDS = (
 _FINGERPRINT = MeasurementNormalized.norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"].astext
 
 
-class CatalogueEpochChanged(RuntimeError):
+class CatalogueEpochChanged(Refusal, RuntimeError):
     """The catalogue changed while scientific publication inputs were assembled."""
+
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(
+            RefusalKind.BUSY,
+            "scientific_catalogue_changed",
+            text=message,
+            headers={"Retry-After": "1"},
+        )
 
 
 def read_catalog_epoch(db: Session) -> int:
@@ -76,7 +85,7 @@ def scientific_catalog_fingerprint(db: Session) -> str:
         table = model.__table__
         rows = db.execute(select(table).order_by(table.c.id)).mappings().all()
         catalog[table.name] = [dict(row) for row in rows]
-    return canonical_digest(catalog, default=str)
+    return canonical_digest(catalog, ASCII_COMPACT_STR)
 
 
 def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
@@ -101,7 +110,7 @@ def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
             "measurement_types": [metric],
             "units": trees[roots[metric["default_unit_id"]]]
             if metric["default_unit_id"] is not None else [],
-        }, default=str)
+        }, ASCII_COMPACT_STR)
         for metric in metrics
     }
 

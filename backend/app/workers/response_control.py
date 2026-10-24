@@ -18,19 +18,17 @@ from sqlalchemy import Connection, Engine, create_engine, func, select, text, up
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
+from app.core.attempt_policies import FAMILY_POLICIES, decide
 from app.core.clock import utc_now
 from app.core.authorization import assert_command_credential_current
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.models.domain import (
     AuditAction,
-    Experiment,
-    ExperimentReferenceRun,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
     ResponseJob,
     ResponseJobAttempt,
-    Run,
     TargetType,
 )
 from app.schemas.auth import Principal
@@ -52,12 +50,9 @@ from app.workers.attempt_updates import (
     update_unfinished_attempt,
 )
 from app.workers.process_identity import HostIdentity, process_start_ticks
+from app.workers.response_run import response_run_state
 
-DEFAULT_LEASE_SECONDS = 120
-DEFAULT_HEARTBEAT_SECONDS = 20
-MAX_ATTEMPTS = 3
-SQL_DEADLINE_SECONDS = 300
-WALL_DEADLINE_SECONDS = 600
+_POLICY = FAMILY_POLICIES["response"]
 TRANSIENT_FAILURES = frozenset(
     {"supervisor_lost", "lease_expired", "busy_contention", "catalogue_changed"}
 )
@@ -155,9 +150,9 @@ def claim_next_attempt(
     host: HostIdentity,
     supervisor_pid: int,
     supervisor_start_ticks: int,
-    lease_seconds: int = DEFAULT_LEASE_SECONDS,
-    sql_deadline_seconds: int = SQL_DEADLINE_SECONDS,
-    wall_deadline_seconds: int = WALL_DEADLINE_SECONDS,
+    lease_seconds: int = _POLICY.lease_seconds,
+    sql_deadline_seconds: int = _POLICY.sql_deadline_seconds,
+    wall_deadline_seconds: int = _POLICY.wall_deadline_seconds,
 ) -> ClaimedAttempt | None:
     """Claim the oldest queued job of a workspace with a free slot and commit the claim.
 
@@ -358,7 +353,7 @@ def _transition_job(
     if job.cancel_requested_at is not None:
         job.state = "cancelled"
         job.finished_at = now
-    elif code in TRANSIENT_FAILURES and job.attempt_count < MAX_ATTEMPTS:
+    elif decide(_POLICY, job.attempt_count, retryable=code in TRANSIENT_FAILURES) is not None:
         if not released:
             return job.state
         job.state = "queued"
@@ -543,24 +538,7 @@ class ResponseAttemptGuard:
             )
             .with_for_update()
         ).scalar_one_or_none()
-        run = db.execute(select(Run).where(Run.id == job.run_id)).scalar_one()
-        referenced = (
-            db.execute(
-                select(ExperimentReferenceRun.id).where(
-                    ExperimentReferenceRun.experiment_id == job.experiment_id,
-                    ExperimentReferenceRun.run_id == job.run_id,
-                    ExperimentReferenceRun.removed_at.is_(None),
-                )
-            ).scalar_one_or_none()
-            is not None
-        )
-        self.editable = db.scalar(select(Experiment.status).where(
-            Experiment.id == job.experiment_id,
-            Experiment.workspace_id == job.workspace_id,
-        )) in {"planned", "active"}
-        self.member = run.status != "archived" and (
-            run.experiment_id == job.experiment_id or referenced
-        )
+        self.editable, self.member = response_run_state(db, job)
         plan = active_plan(db, lock=True)
         if plan is None or plan.registration.id != job.plan_registration_id:
             raise AttemptRefused("plan_changed")

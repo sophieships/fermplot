@@ -9,10 +9,12 @@ import { SampleReadSchema, AssayResultReadSchema } from './samples.schema';
 import { z } from 'zod';
 import { RunStatus } from '@/lib/run-status';
 import {
+  CountSchema,
   DatetimeSchema,
   DataRevisionSchema,
   QualitySchema,
   RunDataRevisionSchema,
+  UuidSchema,
 } from './common.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
@@ -102,6 +104,7 @@ export const RunDetailSchema = z
     origin_kind: RunOriginKindSchema.nullable(),
     run_start_ts_utc: z.string().nullable().optional(),
     run_end_ts_utc: z.string().nullable().optional(),
+    duration_hours: z.number().nonnegative().finite().nullable().optional(),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     experiment_id: z.string().min(1).nullable().optional(),
     created_at: z.string(),
@@ -138,96 +141,24 @@ export const RunListItemSchema = RunSummarySchema.extend({
 
 export const RunListResponseSchema = z.object({
   runs: z.array(RunListItemSchema),
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
   limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
+  offset: CountSchema,
 });
-
-/** `last` is the value at the largest curated time, not the largest value. */
-export const RunSummaryAggregationSchema = z.enum(['last', 'mean', 'min', 'max']);
 
 // Both mirror the summary route's caps; a larger request is a 422.
 export const MAX_SUMMARY_COLUMNS = 6;
-
-const RunSummaryQualitySchema = z.object({
-  good: z.number().int().nonnegative(),
-  suspect: z.number().int().nonnegative(),
-  bad: z.number().int().nonnegative(),
-});
-
-const RunSummarySparklineSchema = z
-  .object({
-    times: z.array(z.number()),
-    values: z.array(z.number()),
-    original_point_count: z.number().int().nonnegative(),
-  })
-  .superRefine((sparkline, ctx) => {
-    if (sparkline.times.length !== sparkline.values.length) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['values'],
-        message: `Length (${sparkline.values.length}) must match times length (${sparkline.times.length})`,
-      });
-    }
-  });
-
-const RunSummaryUnavailableReasonSchema = z.enum([
-  'multiple_series',
-  'no_eligible_series',
-  'no_numeric_measurements',
-]);
-
-const RunSummaryMetricValueSchema = z.object({
-  series_count: z.number().int().nonnegative(),
-  unavailable_reason: RunSummaryUnavailableReasonSchema.nullable(),
-  excluded_observation_count: z.number().int().nonnegative(),
-  code: z.string().min(1),
-  aggregation: RunSummaryAggregationSchema,
-  value: z.number().finite().nullable().optional(),
-  unit: z.string().min(1).nullable().optional(),
-});
-
-const RunSummaryEntrySchema = z.object({
-  sparkline_series_count: z.number().int().nonnegative(),
-  sparkline_unavailable_reason: RunSummaryUnavailableReasonSchema.nullable(),
-  run_id: z.string().min(1),
-  quality: RunSummaryQualitySchema,
-  mappings_to_review: z.number().int().nonnegative(),
-  sparkline: RunSummarySparklineSchema.nullable().optional(),
-  metrics: z.array(RunSummaryMetricValueSchema).default([]),
-});
-
-const RunSummaryColumnSchema = z.object({
-  code: z.string().min(1),
-  name: z.string().min(1),
-  aggregation: RunSummaryAggregationSchema,
-  // Null when the runs on the page disagree on the unit.
-  unit: z.string().min(1).nullable().optional(),
-});
-
-const RunSummaryMetricSchema = z.object({
-  code: z.string().min(1),
-  name: z.string().min(1),
-  unit: z.string().min(1).nullable().optional(),
-});
-
-export const RunSummaryResponseSchema = z.object({
-  sparkline_metric: RunSummaryMetricSchema.nullable().optional(),
-  columns: z.array(RunSummaryColumnSchema).default([]),
-  // Runs the caller cannot see are omitted, so this can be shorter than the ids sent.
-  runs: z.array(RunSummaryEntrySchema).default([]),
-});
 
 const RunFacetValueSchema = z.union([z.string(), z.number().finite()]);
 
 const RunFacetBucketSchema = z.object({
   value: RunFacetValueSchema,
-  count: z.number().int().nonnegative(),
+  count: CountSchema,
 });
 
 const RunFacetFieldSchema = z.object({
   buckets: z.array(RunFacetBucketSchema).max(50),
-  missing_count: z.number().int().nonnegative(),
+  missing_count: CountSchema,
 });
 
 const RunFacetsSchema = z.object({
@@ -246,7 +177,7 @@ const RunFacetsSchema = z.object({
 
 export const RunFacetsResponseSchema = z.object({
   facets: RunFacetsSchema,
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
 });
 
 const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute']);
@@ -277,13 +208,13 @@ const RunComparisonWarningCodeSchema = z.enum([
 export const RunComparisonRequestSchema = z.object({
   series_representation: SeriesRepresentationSchema,
   expected_revisions: z
-    .array(z.object({ run_id: z.string().uuid(), expected_data_revision: DataRevisionSchema }))
+    .array(z.object({ run_id: UuidSchema, expected_data_revision: DataRevisionSchema }))
     .nullish(),
   expected_catalog_fingerprint: z
     .string()
     .regex(/^[0-9a-f]{64}$/)
     .nullish(),
-  run_ids: z.array(z.string().uuid()).min(1).max(MAX_COMPARISON_RUNS),
+  run_ids: z.array(UuidSchema).min(1).max(MAX_COMPARISON_RUNS),
   metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
   alignment: RunComparisonAlignmentModeSchema.optional(),
   max_points_per_series: z.number().int().min(10).max(10000).optional(),
@@ -322,9 +253,9 @@ const RunComparisonPointSchema = z.object({
 
 const RunComparisonSeriesSchema = z
   .object({
-    run_id: z.string().uuid(),
+    run_id: UuidSchema,
     series_id: SeriesIdSchema,
-    acquisition_id: z.string().uuid(),
+    acquisition_id: UuidSchema,
     descriptor: SeriesDescriptorSchema,
     variable_name: z.string().min(1),
     variable_display_name: z.string().min(1),
@@ -332,9 +263,9 @@ const RunComparisonSeriesSchema = z
     points: z.array(RunComparisonPointSchema),
     median_interval_hours: z.number().finite().positive().nullable(),
     gap_after: z.array(z.boolean()),
-    point_count: z.number().int().nonnegative(),
+    point_count: CountSchema,
     // Optional: servers predating per-variable downsampling send none.
-    original_point_count: z.number().int().nonnegative().optional(),
+    original_point_count: CountSchema.optional(),
     downsampled: z.boolean(),
     frame: RunComparisonSeriesFrameSchema,
     anchor_event_type: z.string().min(1).nullable().optional(),
@@ -399,12 +330,12 @@ const RunComparisonMetricSchema = z.object({
   variable_name: z.string().min(1),
   variable_display_name: z.string().min(1),
   units: z.array(z.string().min(1)),
-  run_ids: z.array(z.string().uuid()),
+  run_ids: z.array(UuidSchema),
 });
 
 export const RunComparisonMissingSeriesSchema = z.object({
   descriptor: SeriesDescriptorSchema.nullable(),
-  run_id: z.string().uuid(),
+  run_id: UuidSchema,
   variable_name: z.string().min(1),
   reason: RunComparisonMissingReasonSchema,
 });
@@ -436,11 +367,11 @@ const RunQualityExclusionSchema = z.object({
 });
 
 const RunEligibilityExclusionSchema = z.object({
-  run_id: z.string().uuid(),
-  acquisition_id: z.string().uuid().nullable(),
-  measurement_type_id: z.string().uuid().nullable(),
+  run_id: UuidSchema,
+  acquisition_id: UuidSchema.nullable(),
+  measurement_type_id: UuidSchema.nullable(),
   variable_name: z.string().nullable(),
-  unit_id: z.string().uuid().nullable(),
+  unit_id: UuidSchema.nullable(),
   unit: z.string().nullable(),
   ineligibility_reason: z.enum([
     'acquisition_unresolved',
@@ -610,7 +541,7 @@ export const RunComparisonResponseSchema = z
 const RunDataVariableSchema = z
   .object({
     series_id: SeriesIdSchema,
-    acquisition_id: z.string().uuid(),
+    acquisition_id: UuidSchema,
     descriptor: SeriesDescriptorSchema,
     variable_name: z.string().min(1),
     variable_display_name: z.string().min(1),
@@ -625,7 +556,7 @@ const RunDataVariableSchema = z
     gap_reasons: z.array(z.enum(['cadence', 'source_unavailable']).nullable()).optional(),
     terminal_gap_reason: z.literal('source_unavailable').nullable().optional(),
     // Optional for the same reason as `RunComparisonSeriesSchema.original_point_count`.
-    original_point_count: z.number().int().nonnegative().optional(),
+    original_point_count: CountSchema.optional(),
     downsampled: z.boolean().optional(),
   })
   .superRefine((variable, ctx) => {
@@ -690,7 +621,7 @@ const RunDataVariableSchema = z
 const RunDataDuplicateTimeSchema = z.object({
   metric: z.string().min(1),
   time_hours: z.number(),
-  row_indexes: z.array(z.number().int().nonnegative()),
+  row_indexes: z.array(CountSchema),
 });
 
 /** Mirrors `RunDataUnresolvedUnit` (`backend/app/schemas/runs.py`). */
@@ -718,7 +649,7 @@ const RunDataWarningSchema = z.object({
 export const RunEventsResponseSchema = z.object({
   run_id: z.string().min(1),
   events: z.array(RunEventSummarySchema),
-  total: z.number().int().nonnegative(),
+  total: CountSchema,
 });
 
 /**
@@ -748,14 +679,14 @@ export const RunDataResponseSchema = z
     samples: z.array(SampleReadSchema),
     assay_results: z.array(
       AssayResultReadSchema.extend({
-        acquisition_id: z.string().uuid(),
+        acquisition_id: UuidSchema,
         descriptor: SeriesDescriptorSchema,
         observation_origin: ObservationOriginSchema,
       })
     ),
-    sample_total: z.number().int().nonnegative(),
-    assay_result_total: z.number().int().nonnegative(),
-    assay_projection_count: z.number().int().nonnegative(),
+    sample_total: CountSchema,
+    assay_result_total: CountSchema,
+    assay_projection_count: CountSchema,
     assay_eligibility_exclusions: z.array(RunEligibilityExclusionSchema),
     assay_quality_exclusions: z.array(RunQualityExclusionSchema),
     events: z.array(RunEventSummarySchema),
@@ -835,13 +766,8 @@ export const RunDataResponseSchema = z
     });
   });
 
-export type RunSummaryUnavailableReason = z.infer<typeof RunSummaryUnavailableReasonSchema>;
 export type RunSummary = z.infer<typeof RunSummarySchema>;
 export type RunListItem = z.infer<typeof RunListItemSchema>;
-export type RunSummaryAggregation = z.infer<typeof RunSummaryAggregationSchema>;
-export type RunSummarySparkline = z.infer<typeof RunSummarySparklineSchema>;
-export type RunSummaryEntry = z.infer<typeof RunSummaryEntrySchema>;
-export type RunSummaryResponse = z.infer<typeof RunSummaryResponseSchema>;
 export type RunDetail = z.infer<typeof RunDetailSchema>;
 export type RunUpdate = z.input<typeof RunUpdateSchema>;
 export type RunListResponse = z.infer<typeof RunListResponseSchema>;

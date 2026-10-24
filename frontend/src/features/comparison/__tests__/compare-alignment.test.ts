@@ -10,7 +10,6 @@ import {
   bandsInDomain,
   bandsNarrowerThanHalf,
   cohortEventBands,
-  runsMissingAnchor,
 } from '../lib/compare-events';
 
 const RUN_A = 'run-a';
@@ -80,6 +79,18 @@ describe('cohortEventBands', () => {
     ]);
   });
 
+  it('draws one band for event types that differ only in case, labelled as first spelled', () => {
+    const bands = cohortEventBands(
+      [
+        { runId: RUN_A, originMs: ORIGIN, events: events({ Feed_Start: 8 }) },
+        { runId: RUN_B, originMs: ORIGIN, events: events({ feed_start: 14 }) },
+      ],
+      'relative'
+    );
+
+    expect(bands).toEqual([{ label: 'Feed Start', from: 8, to: 14 }]);
+  });
+
   it('collapses to a rule when the cohort agrees on the event', () => {
     const bands = cohortEventBands(
       [
@@ -141,17 +152,6 @@ describe('bandsInDomain', () => {
 
   it('has nothing to place when nothing is plotted', () => {
     expect(bandsInDomain([{ label: 'Induction', from: 8, to: 14 }], null)).toEqual([]);
-  });
-});
-
-describe('runsMissingAnchor', () => {
-  it('reads the runs the server said it could not anchor', () => {
-    const missing = runsMissingAnchor([
-      { code: 'missing_anchor', detail: { run_id: RUN_A } },
-      { code: 'series_downsampled', detail: { run_id: RUN_B } },
-    ]);
-
-    expect([...missing]).toEqual([RUN_A]);
   });
 });
 

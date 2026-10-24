@@ -584,7 +584,7 @@ from nor written into a default read's entry.
 ### Run-list coverage
 
 The quality visibility amendment below extends the shared default to
-`summary_sparklines`, `summary_metric_aggregates` and `_measured_durations`.
+`summary_sparklines`, `summary_metric_aggregates` and the stored run duration.
 Quality inventory counts retain every flag.
 
 ### Verification (amended)
@@ -871,3 +871,23 @@ unavailable observation inside the requested time range breaks continuity whatev
 quality. A `source_unavailable` break between two `suspect` points therefore appears
 when the read asks for `quality=suspect` and the unavailable row is `good`. Series
 metadata counts only rows in the requested quality set.
+
+## Stored run duration amendment (2026-10-22)
+
+Each run stores one `duration_hours`, measured from 0 h. A run with an origin stores
+the hours from `origin_ts_utc` to its latest timestamped measurement; it is null when
+the run has no timestamped measurement. A run without an origin stores its largest
+finite good or suspect `time_hours`, the default quality set above; it is null when
+the run has no such row. A negative value is stored as null.
+
+A run with an origin counts measurements of every quality, as its boundaries do. A run
+without one counts good and suspect rows only. Declaring an origin on a relative run can
+therefore change its duration: a run with rows at 20 h (good) and 60 h (invalid) stores
+20 h before the origin is declared and 60 h after.
+
+`refresh_run_temporal_boundaries` writes the value whenever it restates the
+boundaries, and a curation action, including its reversal, refreshes it for every run
+whose rows it changed. `GET /api/runs`, its `sort=duration_hours`, the
+`POST /api/runs/compare` run summaries, the run detail response and the `run.json`
+member of the run export bundle all read the stored value; no reader computes a
+duration of its own.

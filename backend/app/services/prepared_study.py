@@ -1,26 +1,23 @@
 """Read bounded detached study responses without evaluating or replaying observations."""
 
 import json
-import hashlib
 import operator
 from decimal import Decimal
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import HTTPException
 from pydantic import JsonValue, ValidationError
-from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
+from sqlalchemy import Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
-from app.core.http import NO_STORE
+from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES, RESPONSE_DEFINITIONS
+from app.kernel.refusals import RefusalKind
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AnalysisResult,
     ConditionAssignment,
     ExperimentDesignUnit,
-    ExperimentReferenceRun,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
@@ -52,7 +49,9 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.artifact_canonical import canonical_bytes
+from app.core.digests import ARTIFACT_V1, canonical_digest
+from app.services.cohort import resolve_cohort
+from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.scientific_catalog import read_catalog_epoch
@@ -63,8 +62,6 @@ from app.services.response_dependencies import (
 )
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 
-PREPARED_BYTES = 5 * 1024**2
-HOME_LIMIT = 500
 
 
 @dataclass(frozen=True)
@@ -81,12 +78,6 @@ class RetainedProjection:
     manifest_resolver: str | None = None
 
 
-def _refuse(code: str, status: int = 422):
-    raise HTTPException(
-        status, detail={"code": code}, headers=NO_STORE
-    )
-
-
 def _decimal(value):
     return None if value is None else format(value, "f")
 
@@ -94,7 +85,7 @@ def _decimal(value):
 def _budget(payload) -> int:
     size = len(payload.model_dump_json().encode())
     if size > PREPARED_BYTES:
-        _refuse("prepared_payload_too_large", 413)
+        raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
     return size
 
 
@@ -108,7 +99,7 @@ def _bounded_rows(db, statement):
         ).select_from(projected)
     )
     if size > PREPARED_BYTES:
-        _refuse("prepared_payload_too_large", 413)
+        raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
     return db.execute(statement)
 
 
@@ -135,12 +126,12 @@ def _responses(db, workspace_id, experiment_id, selected):
     definitions = db.scalars(
         query.order_by(
             ExperimentResponseDefinition.position, ExperimentResponseDefinition.id
-        ).limit(12 if selected is not None else 4)
+        ).limit(RESPONSE_DEFINITIONS if selected is not None else 4)
     ).all()
     if selected is not None:
         by_id = {row.id: row for row in definitions}
         if set(selected) != set(by_id):
-            raise workspace_not_found()
+            raise ExperimentRefused("not_found", RefusalKind.NOT_FOUND)
         definitions = [by_id[identity] for identity in selected]
     versions = db.scalars(
         latest_spec_versions([row.id for row in definitions]).where(
@@ -164,70 +155,6 @@ def _responses(db, workspace_id, experiment_id, selected):
         for row in definitions
     ]
     return total, responses, by_response
-
-
-def _cohort(db, workspace_id, experiment_id, selection):
-    references = db.execute(
-        select(
-            ExperimentReferenceRun.run_id,
-            ExperimentReferenceRun.label,
-            ExperimentReferenceRun.removed_at,
-        )
-        .where(
-            ExperimentReferenceRun.workspace_id == workspace_id,
-            ExperimentReferenceRun.experiment_id == experiment_id,
-            ExperimentReferenceRun.run_id.in_(selection.reference_run_ids),
-        )
-        .distinct(ExperimentReferenceRun.run_id)
-        .order_by(
-            ExperimentReferenceRun.run_id,
-            ExperimentReferenceRun.added_at.desc(),
-            ExperimentReferenceRun.id.desc(),
-        )
-    ).all()
-    if {row.run_id for row in references} != set(selection.reference_run_ids):
-        raise workspace_not_found()
-    reference_ids = [row.run_id for row in references]
-    unit = ExperimentDesignUnit
-    query = (
-        select(
-            Run.id,
-            Run.name,
-            Run.data_revision,
-            (Run.status == "archived").label("archived"),
-            case(
-                (Run.experiment_id == experiment_id, literal("home")), else_=literal("reference")
-            ).label("membership"),
-            unit.id.label("unit_id"),
-            unit.label,
-            unit.position,
-            unit.sample_role,
-            unit.design_role,
-            unit.block_label,
-            unit.replicate_group,
-            unit.replicate_kind,
-            unit.placement,
-        )
-        .outerjoin(
-            unit,
-            and_(
-                unit.workspace_id == workspace_id,
-                unit.experiment_id == experiment_id,
-                unit.current_run_id == Run.id,
-                unit.retired_at.is_(None),
-            ),
-        )
-        .where(
-            Run.workspace_id == workspace_id,
-            or_(Run.experiment_id == experiment_id, Run.id.in_(reference_ids)),
-        )
-    )
-    if selection.run_ids is not None:
-        query = query.where(Run.id.in_(selection.run_ids))
-        count = db.scalar(select(func.count()).select_from(query.subquery()))
-        if count != len(selection.run_ids):
-            raise workspace_not_found()
-    return query, {row.run_id: row for row in references}
 
 
 def _totals(db, query, workspace_id, experiment_id, response_total):
@@ -309,7 +236,7 @@ def _conditions(db, workspace_id, experiment_id, unit_ids):
         )
         size += _budget(payload)
         if size > PREPARED_BYTES:
-            _refuse("prepared_payload_too_large", 413)
+            raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
         grouped.setdefault(row["unit_id"], []).append(payload)
     return grouped
 
@@ -627,7 +554,7 @@ def _factor_columns(rows, selection):
     if identities is None:
         identities = sorted(versions, key=lambda identity: (versions[identity].factor_id, identity))
     if not set(identities) <= versions.keys():
-        raise workspace_not_found()
+        raise ExperimentRefused("not_found", RefusalKind.NOT_FOUND)
     return [versions[identity] for identity in identities]
 
 
@@ -640,13 +567,13 @@ def _validate_columns(selection, columns, responses):
         if selector.kind == "factor":
             column = factor_ids.get(selector.factor_version_id)
             if column is None:
-                _refuse(f"matrix_{operation}_factor_not_selected")
+                raise ExperimentRefused(f"matrix_{operation}_factor_not_selected")
             if operation == "filter" and column.kind != "numeric":
-                _refuse("matrix_filter_factor_not_numeric")
+                raise ExperimentRefused("matrix_filter_factor_not_numeric")
         if selector.kind == "response" and selector.response_id not in response_ids:
-            _refuse(f"matrix_{operation}_response_not_selected")
+            raise ExperimentRefused(f"matrix_{operation}_response_not_selected")
     if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
-        _refuse("matrix_sort_response_not_selected")
+        raise ExperimentRefused("matrix_sort_response_not_selected")
 
 
 def _decimal_identity(value: str):
@@ -678,7 +605,7 @@ def _treatment_id(row, source, factor_universe):
             } for item in sorted(assignments,
                                  key=lambda item: (item.factor_id, item.factor_version_id))],
         }
-    return hashlib.sha256(canonical_bytes(key)).hexdigest()
+    return canonical_digest(key, ARTIFACT_V1)
 
 
 def project_matrix(study: PreparedStudy) -> PreparedStudy:
@@ -692,7 +619,7 @@ def project_matrix(study: PreparedStudy) -> PreparedStudy:
                    or selection.condition_kind is not None
                    or selection.factor_version_ids is not None)
     if study.over_capacity and transformed:
-        _refuse("prepared_cohort_over_capacity", 409)
+        raise ExperimentRefused("prepared_cohort_over_capacity", RefusalKind.CONFLICT)
     columns = _factor_columns(study.rows, selection)
     _validate_columns(selection, columns, study.responses)
     if selection.condition_kind is not None:
@@ -804,7 +731,7 @@ def prepare_study(
     )
     response_ids = [response.id for response in responses]
     if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
-        _refuse("matrix_sort_response_not_selected")
+        raise ExperimentRefused("matrix_sort_response_not_selected")
     epoch = read_catalog_epoch(db)
     plan = db.execute(
         select(PilotCatalogueRegistration.id, PilotCatalogueRegistration.plan_digest,
@@ -816,18 +743,20 @@ def prepare_study(
         .where(ActivePilotCataloguePlan.id == 1)
     ).first()
     plan_id, plan_digest = (plan.id, plan.plan_digest) if plan is not None else (None, None)
-    query, references = _cohort(db, workspace_id, experiment_id, selection)
+    query, references = resolve_cohort(db, workspace_id, experiment_id, selection)
     totals = _totals(db, query, workspace_id, experiment_id, total_responses)
-    over_capacity = totals.home_runs > HOME_LIMIT
+    over_capacity = totals.home_runs > PLANNING_LIMITS["home_runs"]
     if over_capacity and (require_complete or selection.sort_response_id is not None
                           or selection.sort is not None or selection.value_filter is not None
                           or selection.group_by is not None or selection.condition_kind is not None
                           or selection.factor_version_ids is not None):
-        _refuse("prepared_cohort_over_capacity", 409)
+        raise ExperimentRefused("prepared_cohort_over_capacity", RefusalKind.CONFLICT)
     if over_capacity:
         query = query.order_by(Run.id).offset(selection.offset).limit(selection.limit)
     else:
-        query = query.order_by(Run.id).limit(HOME_LIMIT + 12)
+        query = query.order_by(Run.id).limit(
+            PLANNING_LIMITS["home_runs"] + PLANNING_LIMITS["reference_runs"]
+        )
     run_rows = db.execute(query).mappings().all()
     run_ids = [row["id"] for row in run_rows]
     conditions = _conditions(
@@ -909,7 +838,7 @@ def prepare_study(
         )
         size += _budget(prepared)
         if size > PREPARED_BYTES:
-            _refuse("prepared_payload_too_large", 413)
+            raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
         rows.append(prepared)
     result = PreparedStudy(
         experiment_id=experiment.id,

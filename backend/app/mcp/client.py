@@ -13,11 +13,13 @@ from uuid import UUID
 
 import httpx2 as httpx
 
+from app.kernel.wire import (
+    IDEMPOTENCY_KEY_HEADER,
+    RECEIPT_ID_HEADER,
+    REPLAYED_HEADER,
+    WORKSPACE_ID_HEADER,
+)
 from app.mcp.settings import AdapterSettings, DelegatedCredential
-
-IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
-RECEIPT_ID_HEADER = "Command-Receipt-ID"
-REPLAYED_HEADER = "Command-Replayed"
 
 
 @dataclass(frozen=True)
@@ -137,7 +139,7 @@ class FermplotApi:
             content=json.dumps(body).encode() if body is not None else None,
             headers={
                 "Authorization": authorization,
-                "X-Workspace-ID": str(self._settings.workspace_id),
+                WORKSPACE_ID_HEADER: str(self._settings.workspace_id),
                 "Accept": "application/json",
                 **({"Content-Type": "application/json"} if body is not None else {}),
                 **(headers or {}),

@@ -532,7 +532,7 @@ def test_a_refused_bounded_read_answers_the_refusal_not_an_internal_error(series
 
     def refuse(*_args, **_kwargs):
         raise QueryRefused(
-            [QueryRefusal(limit="series_retained_points", requested=9, allowed=1)], status=422
+            [QueryRefusal(limit="series_retained_points", requested=9, allowed=1)]
         )
 
     monkeypatch.setattr(templates, "estimate_series", refuse)

@@ -7,7 +7,6 @@ healthy and 500 on every authenticated request.
 
 from __future__ import annotations
 
-import hashlib
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -15,6 +14,8 @@ from enum import Enum
 from uuid import UUID, uuid4
 
 import jwt
+
+from app.core.env import env_int
 
 ALGORITHM = "HS256"
 DEFAULT_ACCESS_TTL = timedelta(minutes=15)
@@ -91,52 +92,40 @@ def _secret() -> str:
     return secret
 
 
-def _ttl(variable_name: str, default: timedelta) -> timedelta:
-    """Return a TTL from the environment, falling back to the default.
-
-    Raises:
-        RuntimeError: If the variable is set to something other than a positive
-            whole number of seconds.
-    """
-    raw_value = os.getenv(variable_name)
-    if raw_value in (None, ""):
-        return default
-    try:
-        seconds = int(raw_value)
-    except ValueError:
-        raise RuntimeError(f"{variable_name} must be a whole number of seconds") from None
-    if seconds <= 0:
-        raise RuntimeError(f"{variable_name} must be a positive number of seconds")
-    return timedelta(seconds=seconds)
-
-
 def access_ttl() -> timedelta:
     """Return ``JWT_ACCESS_TTL_SECONDS`` or the 15-minute default."""
-    return _ttl(ACCESS_TTL_ENV, DEFAULT_ACCESS_TTL)
+    return timedelta(seconds=env_int(
+        ACCESS_TTL_ENV, default=int(DEFAULT_ACCESS_TTL.total_seconds()), minimum=0, blank="default",
+        invalid="must be a whole number of seconds",
+        below_minimum="must be a positive number of seconds",
+    ))
 
 
 def refresh_ttl() -> timedelta:
     """Return ``JWT_REFRESH_TTL_SECONDS`` or the 14-day default."""
-    return _ttl(REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL)
+    return timedelta(seconds=env_int(
+        REFRESH_TTL_ENV, default=int(DEFAULT_REFRESH_TTL.total_seconds()), minimum=0,
+        blank="default", invalid="must be a whole number of seconds",
+        below_minimum="must be a positive number of seconds",
+    ))
 
 
 def invite_ttl() -> timedelta:
     """Return ``JWT_INVITE_TTL_SECONDS`` or the 7-day default."""
-    return _ttl(INVITE_TTL_ENV, DEFAULT_INVITE_TTL)
+    return timedelta(seconds=env_int(
+        INVITE_TTL_ENV, default=int(DEFAULT_INVITE_TTL.total_seconds()), minimum=0, blank="default",
+        invalid="must be a whole number of seconds",
+        below_minimum="must be a positive number of seconds",
+    ))
 
 
 def password_reset_ttl() -> timedelta:
     """Return ``JWT_PASSWORD_RESET_TTL_SECONDS`` or the 1-hour default."""
-    return _ttl(PASSWORD_RESET_TTL_ENV, DEFAULT_PASSWORD_RESET_TTL)
-
-
-def password_fingerprint(password_hash: str | None) -> str:
-    """Reduce a stored password hash to the short value a credential-bound token carries.
-
-    Accepting the link changes the hash, so the fingerprint no longer matches and the
-    link is single-use. A never-set credential fingerprints the empty string.
-    """
-    return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
+    return timedelta(seconds=env_int(
+        PASSWORD_RESET_TTL_ENV, default=int(DEFAULT_PASSWORD_RESET_TTL.total_seconds()),
+        minimum=0, blank="default", invalid="must be a whole number of seconds",
+        below_minimum="must be a positive number of seconds",
+    ))
 
 
 def _issue(

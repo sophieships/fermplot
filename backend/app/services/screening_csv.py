@@ -7,7 +7,6 @@ blocks the commit.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
@@ -17,14 +16,18 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from app.core.screening_limits import (
-    MAX_FILE_BYTES,
-    MAX_MAPPED_METRIC_COLUMNS,
-    MAX_ROWS,
-    REPORTED_PROBLEM_LIMIT,
-)
+from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
+from app.core.elapsed import elapsed_hours
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
+from app.core.study_limits import (
+    ASSAY_REQUIRED_COLUMNS,
+    ASSAY_RESERVED_COLUMNS,
+    CULTURE_REQUIRED_COLUMNS,
+    CULTURE_RESERVED_COLUMNS,
+    CULTURE_TIME_COLUMNS,
+    SCREENING_LIMITS,
+)
 from app.models.domain import ScreeningImportMode, ScreeningPlateFormat
 from app.services.csv_reader import CsvDocument, CsvStructureError, read_csv_document
 
@@ -35,15 +38,6 @@ MAX_PLATE_KEY = 116
 MAX_SAMPLE_CODE = 100
 MAX_REPLICATE_ID = 120
 MAX_RUN_NAME = 255
-
-CULTURE_REQUIRED_COLUMNS = ("plate_key", "well", "sample_code")
-CULTURE_TIME_COLUMNS = ("sample_time_hours", "sample_ts_utc", "run_origin_ts_utc")
-CULTURE_RESERVED_COLUMNS = (*CULTURE_REQUIRED_COLUMNS, "run_name", *CULTURE_TIME_COLUMNS)
-ASSAY_REQUIRED_COLUMNS = ("sample_id", "assay_plate_key", "well", "technical_replicate_id")
-ASSAY_TIME_COLUMNS = ("acquisition_ts_utc",)
-# `acquisition_label` is reserved, not read: a mapping may not claim it as a metric, and
-# like every unmapped column its text survives in the row's original cells.
-ASSAY_RESERVED_COLUMNS = (*ASSAY_REQUIRED_COLUMNS, "acquisition_label", *ASSAY_TIME_COLUMNS)
 
 PLATE_LAST_ROW = {ScreeningPlateFormat.PLATE_96: "H", ScreeningPlateFormat.PLATE_384: "P"}
 PLATE_LAST_COLUMN = {ScreeningPlateFormat.PLATE_96: 12, ScreeningPlateFormat.PLATE_384: 24}
@@ -94,9 +88,10 @@ class ScreeningMapping:
         """
         if not self.columns:
             raise ScreeningMappingError("A screening mapping needs at least one metric column")
-        if len(self.columns) > MAX_MAPPED_METRIC_COLUMNS:
+        if len(self.columns) > SCREENING_LIMITS["mapped_metrics"]:
             raise ScreeningMappingError(
-                f"A screening mapping accepts at most {MAX_MAPPED_METRIC_COLUMNS} metric columns"
+                "A screening mapping accepts at most "
+                f"{SCREENING_LIMITS['mapped_metrics']} metric columns"
             )
         names = [column.column for column in self.columns]
         if len(set(names)) != len(names):
@@ -134,7 +129,7 @@ class ScreeningMapping:
     @property
     def digest(self) -> str:
         """Return the SHA-256 that the batch identity and the commit request both name."""
-        return canonical_digest(self.canonical)
+        return canonical_digest(self.canonical, ASCII_COMPACT)
 
 
 @dataclass(frozen=True)
@@ -248,8 +243,8 @@ class ScreeningRow:
 class ScreeningManifest:
     """The bounded normalized reading of one retained file under one mapping.
 
-    ``problems`` holds at most the first ``REPORTED_PROBLEM_LIMIT``; ``problem_total``
-    counts every one found. A manifest with any problem is a preview only.
+    ``problems`` holds at most the first ``SCREENING_LIMITS["reported_problems"]``;
+    ``problem_total`` counts every one found. A manifest with any problem is a preview only.
     """
 
     parser_version: str
@@ -282,14 +277,7 @@ class ScreeningManifest:
     @property
     def digest(self) -> str:
         """Return the SHA-256 the commit request must repeat."""
-        return canonical_digest(self.canonical)
-
-
-def canonical_digest(payload: object) -> str:
-    """Return the SHA-256 of one canonical JSON document."""
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+        return canonical_digest(self.canonical, ASCII_COMPACT)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -314,7 +302,7 @@ class _Collector:
     ) -> None:
         """Record one problem, retaining only the first reported prefix."""
         self.total += 1
-        if len(self.reported) < REPORTED_PROBLEM_LIMIT:
+        if len(self.reported) < SCREENING_LIMITS["reported_problems"]:
             self.reported.append(
                 ScreeningProblem(code=code, message=message, row=row, column=column, value=value)
             )
@@ -464,7 +452,7 @@ def _culture_time(
                 column="run_origin_ts_utc",
             )
             return None
-        implied = (observed - origin).total_seconds() / 3600
+        implied = elapsed_hours(observed, origin)
         if abs(implied - elapsed) > TIME_CONSISTENCY_TOLERANCE_HOURS:
             problems.add(
                 "time_inconsistent",
@@ -651,7 +639,7 @@ def parse_screening_csv(
     and a manifest with any problem can only be previewed.
     """
     problems = _Collector()
-    file_sha256 = hashlib.sha256(payload).hexdigest()
+    file_sha256 = sha256_hex(payload)
     mapped_columns = tuple(column.column for column in mapping.columns)
 
     def finish(
@@ -670,9 +658,10 @@ def parse_screening_csv(
             problem_total=problems.total,
         )
 
-    if len(payload) > MAX_FILE_BYTES:
+    if len(payload) > SCREENING_LIMITS["file_bytes"]:
         problems.add(
-            "file_too_large", f"The file is {len(payload)} bytes; the limit is {MAX_FILE_BYTES}"
+            "file_too_large",
+            f"The file is {len(payload)} bytes; the limit is {SCREENING_LIMITS['file_bytes']}",
         )
         return finish()
     try:
@@ -689,10 +678,10 @@ def parse_screening_csv(
     original_columns = document.original_columns
     if not _require_columns(columns, mapping, problems):
         return finish(original_columns)
-    if len(records) > MAX_ROWS:
+    if len(records) > SCREENING_LIMITS["rows"]:
         problems.add(
             "row_limit_exceeded",
-            f"The file has {len(records)} data rows; the limit is {MAX_ROWS}",
+            f"The file has {len(records)} data rows; the limit is {SCREENING_LIMITS['rows']}",
         )
         return finish(original_columns)
     if not records:

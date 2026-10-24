@@ -28,10 +28,12 @@ import {
   type CompareColumn,
   columnHeaderText,
   columnKey,
+  finalTieCount,
 } from '@/features/comparison/lib/compare-summary';
 import { decimalsForColumn } from '@/features/runs/lib/metric-columns';
 import { formatDuration } from '@/features/runs/lib/run-utils';
 import { formatColumnValue } from '@/lib/format-measurement';
+import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import { AddColumnPopover } from './add-column-popover';
@@ -143,9 +145,10 @@ export function CohortSummaryTable({
               note: excluded ? (formatUnitSymbol(excluded.unit) ?? 'no unit') : 'no series',
             };
           } else {
+            const ties = column.aggregation === 'last' ? finalTieCount(series.samples) : 1;
             cells[columnKey(column)] = {
               value: aggregateSamples(series.samples, column),
-              note: null,
+              note: ties > 1 ? `${ties} tied` : null,
             };
           }
         }
@@ -223,7 +226,7 @@ export function CohortSummaryTable({
           id: 'readings',
           header: 'Readings',
           meta: { align: 'right' },
-          cell: ({ getValue }) => (getValue() > 0 ? getValue().toLocaleString() : '—'),
+          cell: ({ getValue }) => (getValue() > 0 ? formatCount(getValue()) : '—'),
         }),
         ...columns.map((column) => {
           const key = columnKey(column);

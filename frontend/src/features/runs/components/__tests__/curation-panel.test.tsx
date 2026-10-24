@@ -111,8 +111,8 @@ describe('CurationPanel reversal UX', () => {
   it('rejects empty reversal reasons before calling the API', async () => {
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
-    await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
+    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reverse Mark suspect' }));
     const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
 
@@ -124,8 +124,8 @@ describe('CurationPanel reversal UX', () => {
     const onRunDataChanged = vi.fn();
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
-    await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
+    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reverse Mark suspect' }));
     const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
@@ -180,12 +180,12 @@ describe('CurationPanel reversal UX', () => {
       offset: 0,
     }) as never);
     const view = renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
-    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
 
     view.rerender(<CurationPanel runId={otherRunId} onRunDataChanged={vi.fn()} />);
 
-    expect(await screen.findByText('mark invalid')).toBeInTheDocument();
-    expect(screen.queryByText('mark suspect')).not.toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Mark invalid' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Mark suspect' })).not.toBeInTheDocument();
   });
 
   it('labels applied and reversed actions in the history table', async () => {
@@ -206,8 +206,8 @@ describe('CurationPanel reversal UX', () => {
     } as never);
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
-    const appliedRow = (await screen.findByText('mark suspect')).closest('tr')!;
-    const reversedRow = screen.getByText('mark invalid').closest('tr')!;
+    const appliedRow = (await screen.findByRole('cell', { name: 'Mark suspect' })).closest('tr')!;
+    const reversedRow = screen.getByRole('cell', { name: 'Mark invalid' }).closest('tr')!;
 
     expect(within(appliedRow).getByText('Completed')).toBeInTheDocument();
     expect(within(reversedRow).getByText('Reversed')).toBeInTheDocument();
@@ -236,7 +236,7 @@ describe('CurationPanel reversal UX', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-    expect(screen.getByText('mark suspect')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
     expect(screen.queryByText('No curation actions recorded for this run.')).not.toBeInTheDocument();
   });
 
@@ -244,7 +244,7 @@ describe('CurationPanel reversal UX', () => {
     state.workspaceRole = 'viewer';
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
-    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
     for (const name of ['Action', 'Metric']) {
       const select = screen.getByRole('combobox', { name });
       expect(select).toBeDisabled();
@@ -253,7 +253,7 @@ describe('CurationPanel reversal UX', () => {
     }
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Edit value' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reverse mark suspect' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reverse Mark suspect' })).toBeDisabled();
     const reason = 'Curating data quality needs the scientist role in this workspace.';
     expect(screen.getAllByTitle(reason)).toHaveLength(3);
     expect(screen.getByText(reason)).toBeInTheDocument();
@@ -266,7 +266,7 @@ describe('CurationPanel reversal UX', () => {
     );
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
-    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
     await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
     await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
@@ -281,7 +281,7 @@ describe('CurationPanel reversal UX', () => {
     state.workspaceRole = 'viewer';
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
-    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
     expect(curationAPI.listRunCurationMetrics).not.toHaveBeenCalled();
     expect(curationAPI.listMetricMeasurements).not.toHaveBeenCalled();
   });
@@ -290,7 +290,7 @@ describe('CurationPanel reversal UX', () => {
     vi.mocked(curationAPI.listMetricMeasurements).mockReturnValue(new Promise(() => {}));
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
-    expect(await screen.findByText('mark suspect')).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
     expect(curationAPI.listMetricMeasurements).not.toHaveBeenCalled();
     await userEvent.type(screen.getByLabelText('From (h)'), '1');
     await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
@@ -303,7 +303,7 @@ describe('CurationPanel reversal UX', () => {
         endHours: null,
       })
     );
-    expect(screen.getByText('mark suspect')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
 
@@ -353,13 +353,13 @@ describe('CurationPanel reversal UX', () => {
     }) as never);
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
-    expect(await screen.findAllByText('mark suspect')).toHaveLength(50);
+    expect(await screen.findAllByRole('cell', { name: 'Mark suspect' })).toHaveLength(50);
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Next/ }));
 
-    expect(await screen.findByText('mark invalid')).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Mark invalid' })).toBeInTheDocument();
     expect(curationAPI.listRunActions).toHaveBeenLastCalledWith(runId, { limit: 50, offset: 50 });
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reverse mark invalid' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reverse Mark invalid' })).toBeEnabled();
   });
 });

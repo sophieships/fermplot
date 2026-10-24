@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
-import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
@@ -20,12 +19,14 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
+from app.core.env import env_int
+from app.kernel.refusals import Refusal, RefusalKind
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
 from app.services.audit_context import AuditContext
-from app.services.catalogue_json import canonical_digest
+from app.core.digests import ASCII_COMPACT_STR, canonical_digest, signed_lock_key
 
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
@@ -33,52 +34,59 @@ _TIMEOUT_SQLSTATES = frozenset({"55P03", "57014"})
 _DEADLOCK_SQLSTATE = "40P01"
 
 
-class CommandError(Exception):
-    """Base class for command outcomes that map to one stable HTTP response."""
-
-
-class CommandBusyError(CommandError):
+class CommandBusyError(Refusal):
     """The command hit its lock or statement timeout, or lost a deadlock, and was rolled back."""
 
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(
+            RefusalKind.BUSY, "command_busy", text=message, headers={"Retry-After": "1"}
+        )
 
-class IdempotencyKeyMismatchError(CommandError):
+
+class IdempotencyKeyMismatchError(Refusal):
     """The scoped key was already committed for a different request."""
 
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(RefusalKind.CONFLICT, "idempotency_key_mismatch", text=message)
 
-class PreconditionRequiredError(CommandError):
+
+class PreconditionRequiredError(Refusal):
     """A versioned edit arrived without ``If-Match``."""
 
+    def __init__(self) -> None:
+        super().__init__(RefusalKind.PRECONDITION_REQUIRED, "precondition_required")
 
-class PreconditionFailedError(CommandError):
+
+class PreconditionFailedError(Refusal):
     """``If-Match`` did not name the current record revision."""
 
     def __init__(self, *, current_record_revision: int, etag: str) -> None:
-        super().__init__("stale precondition")
+        super().__init__(
+            RefusalKind.PRECONDITION_FAILED,
+            "precondition_failed",
+            text="stale precondition",
+            current_record_revision=str(current_record_revision),
+            etag=etag,
+        )
         self.current_record_revision = current_record_revision
         self.etag = etag
 
 
-def _timeout_ms(variable: str, default: int) -> int:
-    value = os.getenv(variable)
-    if value is None or value == "":
-        return default
-    try:
-        parsed = int(value)
-    except ValueError as exc:
-        raise RuntimeError(f"{variable} must be an integer number of milliseconds") from exc
-    if parsed <= 0:
-        raise RuntimeError(f"{variable} must be positive")
-    return parsed
-
-
 def command_lock_timeout_ms() -> int:
     """Return the per-command ``lock_timeout`` from ``COMMAND_LOCK_TIMEOUT_MS``."""
-    return _timeout_ms("COMMAND_LOCK_TIMEOUT_MS", DEFAULT_LOCK_TIMEOUT_MS)
+    return env_int(
+        "COMMAND_LOCK_TIMEOUT_MS", default=DEFAULT_LOCK_TIMEOUT_MS, minimum=0, blank="default",
+        invalid="must be an integer number of milliseconds", below_minimum="must be positive",
+    )
 
 
 def command_statement_timeout_ms() -> int:
     """Return the total command budget from ``COMMAND_STATEMENT_TIMEOUT_MS``."""
-    return _timeout_ms("COMMAND_STATEMENT_TIMEOUT_MS", DEFAULT_STATEMENT_TIMEOUT_MS)
+    return env_int(
+        "COMMAND_STATEMENT_TIMEOUT_MS", default=DEFAULT_STATEMENT_TIMEOUT_MS,
+        minimum=0, blank="default", invalid="must be an integer number of milliseconds",
+        below_minimum="must be positive",
+    )
 
 
 def canonical_request_hash(
@@ -89,15 +97,14 @@ def canonical_request_hash(
 ) -> str:
     """Return the SHA-256 of the canonical JSON form of a command's request."""
     request = {"path": dict(path), "body": dict(body), "precondition": precondition}
-    return canonical_digest(request, default=str)
+    return canonical_digest(request, ASCII_COMPACT_STR)
 
 
 def advisory_lock_key(*parts: object) -> int:
     """Return a stable signed 64-bit advisory-lock key for these parts."""
     # Length-prefixed so ("a|b", "c") and ("a", "b|c") cannot collide as a joined string would.
     payload = "".join(f"{len(part)}:{part}" for part in (str(item) for item in parts))
-    digest = hashlib.sha256(payload.encode("utf-8")).digest()
-    return int.from_bytes(digest[:8], byteorder="big", signed=True)
+    return signed_lock_key(payload.encode())
 
 
 def is_bounded_wait_error(exc: BaseException) -> bool:
@@ -133,6 +140,8 @@ class CommandContext:
     actor: Principal
     audit: AuditContext
     request: CommandRequest
+    deadline: float | None = None
+    """The command budget's ``monotonic()`` deadline, or ``None`` outside the kernel."""
 
 
 @dataclass(frozen=True)
@@ -249,6 +258,36 @@ def replay_command(
     return CommandOutcome(receipt=existing, replayed=True, experiments=references)
 
 
+@contextmanager
+def command_budget(db: Session, operation: str | None) -> Iterator[float]:
+    """Bound one command transaction by the command budget and yield its deadline.
+
+    Every failure rolls the transaction back; a lock or statement timeout, a deadlock or
+    an exhausted budget is re-raised as ``command_busy``.
+
+    Raises:
+        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
+    """
+    try:
+        with transaction_budget(
+            db.connection(),
+            timeout_ms=command_statement_timeout_ms(),
+            lock_timeout_ms=command_lock_timeout_ms(),
+        ) as deadline:
+            yield deadline
+    except DBAPIError as exc:
+        db.rollback()
+        if is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE:
+            raise CommandBusyError(operation) from exc
+        raise
+    except TransactionBudgetExceeded as exc:
+        db.rollback()
+        raise CommandBusyError(operation) from exc
+    except BaseException:
+        db.rollback()
+        raise
+
+
 def _execute_command(
     db: Session,
     *,
@@ -277,90 +316,75 @@ def _execute_command(
     if capability is None and request.operation != "response_job.cancel":
         raise ValueError("only response_job.cancel may run without its capability gate")
     workspace = active_workspace(actor)
-    try:
-        with transaction_budget(
-            db.connection(),
-            timeout_ms=command_statement_timeout_ms(),
-            lock_timeout_ms=command_lock_timeout_ms(),
-        ):
-            db.execute(
-                text("SELECT pg_advisory_xact_lock(:key)"),
-                {
-                    "key": advisory_lock_key(
-                        workspace.id, actor.id, request.operation, request.idempotency_key
-                    )
-                },
-            )
-            assert_live_workspace_authority(db, actor, minimum_role)
-            check_visibility()
-            if capability is not None:
-                require_capability_enabled(capability)
-            existing = _committed_receipt(db, workspace.id, actor, request)
-            if existing is not None:
-                references = receipt_experiment_references(db, existing)
-                db.expunge(existing)
-                db.rollback()
-                return CommandOutcome(receipt=existing, replayed=True, experiments=references)
+    with command_budget(db, request.operation) as deadline:
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {
+                "key": advisory_lock_key(
+                    workspace.id, actor.id, request.operation, request.idempotency_key
+                )
+            },
+        )
+        assert_live_workspace_authority(db, actor, minimum_role)
+        check_visibility()
+        if capability is not None:
+            require_capability_enabled(capability)
+        existing = _committed_receipt(db, workspace.id, actor, request)
+        if existing is not None:
+            references = receipt_experiment_references(db, existing)
+            db.expunge(existing)
+            db.rollback()
+            return CommandOutcome(receipt=existing, replayed=True, experiments=references)
 
-            context = CommandContext(
-                receipt_id=uuid4(),
-                workspace_id=workspace.id,
-                actor=actor,
-                audit=audit,
-                request=request,
-            )
-            result = handler(context)
-            receipt = CommandReceipt(
-                id=context.receipt_id,
-                workspace_id=workspace.id,
-                principal_id=actor.id,
-                principal_type=actor.principal_type,
-                operation=request.operation,
-                idempotency_key=request.idempotency_key,
-                request_hash=request.request_hash,
-                status_code=result.status_code,
-                result_kind=result.result_kind,
-                result_id=result.result_id,
-                result_record_revision=result.record_revision,
-                result_context_revision=result.context_revision,
-                experiment_id=result.experiment_id,
-                result_experiment_ids=(
-                    [row.experiment_id for row in result.experiments]
-                    if result.result_kind == "experiment_move"
-                    else None
+        context = CommandContext(
+            receipt_id=uuid4(),
+            workspace_id=workspace.id,
+            actor=actor,
+            audit=audit,
+            request=request,
+            deadline=deadline,
+        )
+        result = handler(context)
+        receipt = CommandReceipt(
+            id=context.receipt_id,
+            workspace_id=workspace.id,
+            principal_id=actor.id,
+            principal_type=actor.principal_type,
+            operation=request.operation,
+            idempotency_key=request.idempotency_key,
+            request_hash=request.request_hash,
+            status_code=result.status_code,
+            result_kind=result.result_kind,
+            result_id=result.result_id,
+            result_record_revision=result.record_revision,
+            result_context_revision=result.context_revision,
+            experiment_id=result.experiment_id,
+            result_experiment_ids=(
+                [row.experiment_id for row in result.experiments]
+                if result.result_kind == "experiment_move"
+                else None
+            ),
+        )
+        db.add(receipt)
+        references = result.experiments
+        if result.result_kind == "experiment":
+            references = (
+                ExperimentResultReference(
+                    result.experiment_id, result.record_revision, result.context_revision
                 ),
             )
-            db.add(receipt)
-            references = result.experiments
-            if result.result_kind == "experiment":
-                references = (
-                    ExperimentResultReference(
-                        result.experiment_id, result.record_revision, result.context_revision
-                    ),
-                )
-            db.add_all(
-                CommandReceiptExperiment(
-                    receipt_id=receipt.id,
-                    experiment_id=row.experiment_id,
-                    workspace_id=workspace.id,
-                    record_revision=row.record_revision,
-                    context_revision=row.context_revision,
-                )
-                for row in references
+        db.add_all(
+            CommandReceiptExperiment(
+                receipt_id=receipt.id,
+                experiment_id=row.experiment_id,
+                workspace_id=workspace.id,
+                record_revision=row.record_revision,
+                context_revision=row.context_revision,
             )
-            db.flush()
-            assert_command_credential_current(actor)
-            db.expunge(receipt)
-            db.commit()
-    except DBAPIError as exc:
-        db.rollback()
-        if is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE:
-            raise CommandBusyError(request.operation) from exc
-        raise
-    except TransactionBudgetExceeded as exc:
-        db.rollback()
-        raise CommandBusyError(request.operation) from exc
-    except BaseException:
-        db.rollback()
-        raise
+            for row in references
+        )
+        db.flush()
+        assert_command_credential_current(actor)
+        db.expunge(receipt)
+        db.commit()
     return CommandOutcome(receipt=receipt, replayed=False, experiments=result.experiments)

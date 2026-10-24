@@ -16,7 +16,7 @@ from app.models.domain import (
     UserSession,
 )
 from app.services.report_exports import read_content, read_export
-from app.workers import attempt_updates, export_control
+from app.workers import attempt_updates, export_control, export_supervisor
 from app.workers.export_control import (
     attempt_refused,
     expire_lost_attempts,
@@ -28,7 +28,7 @@ from app.workers.export_control import (
 from app.workers.response_control import AttemptRefused
 
 from tests.database_synchronization import wait_for_blocked_session
-from tests.export_control_fixtures import _attach, _claim, _lapse_lease
+from tests.export_control_fixtures import BUILD, HOST, _attach, _claim, _lapse_lease
 from tests.report_export_fixtures import exports as exports, register_worker
 
 
@@ -77,6 +77,35 @@ def test_a_lost_lease_requeues_twice_and_fails_the_third_attempt(exports):
         assert request.failure_code == "lease_expired" and request.finished_at is not None
         assert _claim(db) is None
         assert db.query(ReportExportFile).count() == 0
+
+
+def test_an_export_runs_three_immediate_attempts_on_a_thirty_second_lease(exports, monkeypatch, tmp_path):
+    export_id = _queued(exports)
+    monkeypatch.setattr(export_supervisor, "process_start_ticks", lambda pid: 1)
+    supervisor = export_supervisor.ExportSupervisor(
+        exports.engine,
+        host=HOST,
+        service_instance_id=HOST.service_instance_id,
+        renderer_build=BUILD,
+        render_command=[],
+        temp_root=tmp_path,
+    )
+    claims, windows = [], []
+    monkeypatch.setattr(supervisor, "run_attempt", claims.append)
+    while supervisor.run_once():
+        with Session(exports.engine) as db:
+            attempt = db.get_one(ReportExportAttempt, claims[-1].attempt_id)
+            windows.append((
+                attempt.lease_expires_at - attempt.claimed_at,
+                attempt.wall_deadline_at - attempt.claimed_at,
+            ))
+            _lapse_lease(db, attempt.id)
+    with Session(exports.engine) as db:
+        request = db.get_one(ReportExportRequest, export_id)
+        assert (request.state, request.failure_code) == ("failed", "lease_expired")
+    assert [claim.attempt_number for claim in claims] == [1, 2, 3]
+    assert windows == [(timedelta(seconds=30), timedelta(seconds=120))] * 3
+    assert supervisor.heartbeat_seconds == 5.0
 
 
 def test_a_superseded_owner_attaches_nothing(exports):

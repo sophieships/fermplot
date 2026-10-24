@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
@@ -12,22 +12,17 @@ from sqlalchemy.orm import Query, Session
 from app.core.auth import require_auth, resolve_workspace_context
 from app.core.delegated_credentials import database_now, restrict_delegated_resources
 from app.db.database import get_db
+from app.kernel.roles import WORKSPACE_ROLES, role_at_least
+from app.kernel.wire import WORKSPACE_ID_HEADER
 from app.schemas.auth import Principal, WorkspaceAccess
 
-WORKSPACE_ROLE_LEVEL = {
-    "viewer": 0,
-    "technician": 1,
-    "scientist": 2,
-    "admin": 3,
-}
 # The credential kinds that carry their own expiry and must still be current when a
 # command commits, however long the work between admission and publication took.
 EXPIRING_CREDENTIALS = frozenset({"session", "delegated"})
-ModelT = TypeVar("ModelT")
 
 
 def get_authorization_context(
-    x_workspace_id: str | None = Header(None, alias="X-Workspace-ID"),
+    x_workspace_id: str | None = Header(None, alias=WORKSPACE_ID_HEADER),
     principal: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> Principal:
@@ -59,14 +54,14 @@ def require_workspace_role(
     minimum_role: str,
 ) -> Callable[..., Principal]:
     """Build a dependency enforcing the minimum hierarchical workspace role."""
-    required_level = WORKSPACE_ROLE_LEVEL[minimum_role]
+    if minimum_role not in WORKSPACE_ROLES:
+        raise ValueError(f"unknown workspace role: {minimum_role}")
 
     def dependency(
         principal: Principal = Depends(get_authorization_context),
     ) -> Principal:
         workspace = _active_workspace(principal)
-        actual_level = WORKSPACE_ROLE_LEVEL.get(workspace.role, -1)
-        if actual_level < required_level:
+        if not role_at_least(workspace.role, minimum_role):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={"code": "workspace_permission_denied"},
@@ -88,11 +83,14 @@ def require_platform_admin(
 ) -> Principal:
     """Require the platform-admin role."""
     if not principal.registered or "admin" not in principal.platform_roles:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "platform_admin_required"},
-        )
+        raise _platform_admin_required()
     return principal
+
+
+def _platform_admin_required() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN, detail={"code": "platform_admin_required"}
+    )
 
 
 def active_workspace(principal: Principal) -> WorkspaceAccess:
@@ -126,57 +124,11 @@ def parse_id_or_not_found(object_id: str | UUID) -> UUID:
         raise workspace_not_found() from exc
 
 
-def get_scoped_object_or_404(
-    db: Session,
-    model: type[ModelT],
-    object_id: Any,
-    principal: Principal,
-) -> ModelT:
-    """Load a direct-owner object without revealing cross-workspace existence."""
-    workspace = active_workspace(principal)
-    result = (
-        restrict_delegated_resources(db.query(model), model.workspace_id, principal)
-        .filter(
-            model.id == object_id,
-            model.workspace_id == workspace.id,
-        )
-        .first()
-    )
-    if result is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "object_not_found"},
-        )
-    return result
-
-
-def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
-    """Protect live workspace, identity, credential and membership authority until commit.
-
-    A delegated credential locks its own row where a human session locks its session row,
-    so the command holds the same three-step order and a revocation racing a command waits
-    for the commit rather than landing inside it.
-    """
+def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID | None) -> None:
+    """Share-lock the live identity, then its session or delegated credential row."""
     from app.core.auth import AuthMode, get_auth_mode
-    from app.models.domain import (
-        DelegatedCredential,
-        Role,
-        ServicePrincipal,
-        User,
-        UserSession,
-        Workspace,
-        WorkspaceMembership,
-    )
+    from app.models.domain import DelegatedCredential, ServicePrincipal, User, UserSession
 
-    workspace_id = active_workspace(principal).id
-    workspace = (
-        db.query(Workspace.status)
-        .filter(Workspace.id == workspace_id)
-        .with_for_update(read=True)
-        .first()
-    )
-    if workspace is None or workspace.status != "active":
-        raise workspace_not_found()
     identity_model = User if principal.principal_type == "user" else ServicePrincipal
     identity = (
         db.query(identity_model)
@@ -234,6 +186,27 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     elif get_auth_mode() != AuthMode.DISABLED or not principal.registered:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+
+
+def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
+    """Protect live workspace, identity, credential and membership authority until commit.
+
+    A delegated credential locks its own row where a human session locks its session row,
+    so the command holds the same three-step order and a revocation racing a command waits
+    for the commit rather than landing inside it.
+    """
+    from app.models.domain import Role, Workspace, WorkspaceMembership
+
+    workspace_id = active_workspace(principal).id
+    workspace = (
+        db.query(Workspace.status)
+        .filter(Workspace.id == workspace_id)
+        .with_for_update(read=True)
+        .first()
+    )
+    if workspace is None or workspace.status != "active":
+        raise workspace_not_found()
+    _lock_live_credential(db, principal, workspace_id)
     principal_column = (
         WorkspaceMembership.user_id
         if principal.principal_type == "user"
@@ -248,14 +221,40 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
     )
     if membership is None or not membership.is_active:
         raise workspace_not_found()
-    live_level = WORKSPACE_ROLE_LEVEL.get(membership.name, -1)
+    allowed = role_at_least(membership.name, minimum_role)
     if principal.delegated is not None:
         # The dependency clamps the request role to min(live, ceiling); this final check
         # would otherwise read the unclamped membership and admit a command whose
         # minimum_role sits above the ceiling the credential was issued with.
-        live_level = min(live_level, WORKSPACE_ROLE_LEVEL[principal.delegated.role_ceiling])
-    if live_level < WORKSPACE_ROLE_LEVEL[minimum_role]:
+        allowed = allowed and role_at_least(principal.delegated.role_ceiling, minimum_role)
+    if not allowed:
         raise HTTPException(status_code=403, detail={"code": "workspace_permission_denied"})
+
+
+def assert_live_platform_admin(db: Session, principal: Principal) -> None:
+    """Protect live identity, credential and platform-admin grant until commit.
+
+    The ``roles`` row is never locked: deactivating an account locks it ``FOR UPDATE``.
+    """
+    from app.models.domain import Role, ServicePrincipalRole, UserRole
+
+    if principal.credential_type == "delegated":
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    _lock_live_credential(db, principal, None)
+    grant_model, grant_column = (
+        (UserRole, UserRole.user_id)
+        if principal.principal_type == "user"
+        else (ServicePrincipalRole, ServicePrincipalRole.service_principal_id)
+    )
+    grant = (
+        db.query(grant_column)
+        .join(Role, Role.id == grant_model.role_id)
+        .filter(grant_column == principal.id, Role.name == "admin")
+        .with_for_update(read=True, of=grant_model)
+        .first()
+    )
+    if grant is None:
+        raise _platform_admin_required()
 
 
 def assert_command_credential_current(principal: Principal) -> None:

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from os import PathLike
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.ambr.catalog import Catalog, check_catalog_size, parse_catalog
 from app.core.ambr.history import LocalTick, parse_interval_bound
 from app.core.ambr.package import StationPackage
@@ -72,22 +71,13 @@ def _length_delimited(parts: Iterable[str]) -> bytes:
 
 def channel_token(member_path: str, station: str, variable_key: str) -> str:
     """Return the ``column_name`` that identifies one history member's channel."""
-    digest = hashlib.sha256(
-        _length_delimited((ADAPTER_VERSION, member_path, station, variable_key))
-    ).hexdigest()
+    digest = sha256_hex(_length_delimited((ADAPTER_VERSION, member_path, station, variable_key)))
     return TOKEN_PREFIX + digest
 
 
 def manifest_digest(members: Iterable[tuple[str, str]]) -> str:
     """Return the SHA-256 over sorted ``(member path, member sha256)`` pairs."""
-    return hashlib.sha256(
-        _length_delimited(part for pair in sorted(members) for part in pair)
-    ).hexdigest()
-
-
-def canonical_json(value: object) -> str:
-    """Serialize options exactly as they are stored and fingerprinted."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return sha256_hex(_length_delimited(part for pair in sorted(members) for part in pair))
 
 
 def eligibility_code(catalog: Catalog, present: set[str], key: str) -> str | None:
@@ -176,10 +166,6 @@ def _interval(interval: tuple[str, str] | None) -> tuple[LocalTick, LocalTick] |
     return start, end
 
 
-def _sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
 def plan_station(
     package: StationPackage,
     channels: Sequence[str] | None,
@@ -231,8 +217,8 @@ def plan_station(
         )
 
     consumed = [
-        (package.catalog_path, _sha256(catalog_bytes)),
-        (package.experiment_path, _sha256(experiment_bytes)),
+        (package.catalog_path, sha256_hex(catalog_bytes)),
+        (package.experiment_path, sha256_hex(experiment_bytes)),
         *((str(member["path"]), str(member["sha256"])) for member in members),
     ]
     options = {
@@ -248,7 +234,7 @@ def plan_station(
         "members": members,
     }
     return StationPlan(
-        options_text=canonical_json(options),
+        options_text=canonical_bytes(options, UTF8_COMPACT).decode(),
         station=station,
         members=members,
         interval=bounds,

@@ -18,10 +18,11 @@ from typing import Self
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.env import env_bool
+
 logger = logging.getLogger(__name__)
 
 PERFORMANCE_TIMING_ENV = "PERFORMANCE_TIMING_ENABLED"
-_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _tracker: ContextVar[PerformanceTracker | None] = ContextVar(
     "performance_tracker",
     default=None,
@@ -157,7 +158,10 @@ _NO_OP_PHASE = _NoOpPhase()
 
 def performance_timing_enabled() -> bool:
     """Return whether request performance logging is explicitly enabled."""
-    return os.getenv(PERFORMANCE_TIMING_ENV, "").strip().lower() in _TRUE_VALUES
+    return env_bool(
+        PERFORMANCE_TIMING_ENV, default=False, minimum=None, blank="strip",
+        true_values={"1", "true", "yes", "on"},
+    )
 
 
 def performance_phase(name: str) -> PhaseTimer | _NoOpPhase:

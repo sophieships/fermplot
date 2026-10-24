@@ -9,6 +9,9 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_SPACED, canonical_bytes
+from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.core.study_limits import CONTEXT_BYTES
 from app.models.domain import (
     ConditionAssignment,
     Experiment,
@@ -22,8 +25,6 @@ from app.models.domain import (
 )
 from app.services.scientific_catalog import read_catalog_epoch
 
-CONTEXT_BYTES = 8 * 1024 * 1024
-MANIFEST_BYTES = 16 * 1024 * 1024
 PAGE_SIZE = 200
 
 
@@ -44,9 +45,17 @@ def _field_value(key, value):
     )
 
 
+def _context_document(value):
+    if isinstance(value, dict):
+        return {key: _context_document(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_context_document(item) for item in value]
+    return context_json_value(value)
+
+
 def encoded_context(value: dict, *, maximum: int = CONTEXT_BYTES) -> bytes:
     """Serialize complete evidence, rejecting an oversized payload before publication."""
-    encoded = json.dumps(value, sort_keys=True, default=context_json_value).encode()
+    encoded = canonical_bytes(_context_document(value), ASCII_SPACED)
     if len(encoded) > maximum:
         raise HTTPException(413, detail={"code": "context_snapshot_too_large", "limit": maximum})
     return encoded
@@ -204,7 +213,8 @@ def capture_experiment_context(db: Session, experiment: Experiment) -> dict:
         .with_for_update()
     )
     if not any(
-        row["experiment_id"] == str(experiment.id) and row["status"] != "archived" for row in runs
+        row["experiment_id"] == str(experiment.id) and row["status"] != ARCHIVED_RUN_STATUS
+        for row in runs
     ):
         raise HTTPException(409, detail={"code": "completion_requires_home_execution"})
     context = study_context(db, experiment, read, runs)

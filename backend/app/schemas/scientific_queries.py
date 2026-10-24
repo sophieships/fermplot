@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, computed_field, model_validator
 
+from app.core.quality import MeasurementQuality
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as PAYLOAD_BYTES
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import Closed, Digest
@@ -19,7 +20,6 @@ from app.schemas.prepared_study import (
     PreparedTotals,
 )
 from app.schemas.runs import (
-    MeasurementQuality,
     ProcessPhaseRead,
     RunComparisonMissingReason,
     RunEventSummary,
@@ -46,9 +46,6 @@ SERIES_MIN_POINT_BUDGET = 4
 SERIES_MAX_POINT_BUDGET = 2_000
 SERIES_DEFAULT_POINT_BUDGET = 1_000
 SERIES_RETAINED_POINT_LIMIT = 48_000
-PREPARED_HOME_RUN_LIMIT = 500
-PREPARED_REFERENCE_RUN_LIMIT = 12
-PREPARED_RESPONSE_LIMIT = 12
 PAGE_DEFAULT = 50
 PAGE_MAX = 200
 # Outer bounds that keep an unbounded list out of an IN query. The budget ceilings above

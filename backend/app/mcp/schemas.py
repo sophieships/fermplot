@@ -14,13 +14,14 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.quality import MeasurementQuality
+from app.core.run_status import RunStatus
+from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
 from app.models.domain import ExperimentStatus
 from app.schemas.common import Closed
 from app.schemas.prepared_study import MatrixControls
 
-MeasurementQuality = Literal["good", "suspect", "bad"]
 SeriesRepresentation = Literal["acquisition-v1"]
-RunStatusFilter = Literal["draft", "running", "completed", "archived"]
 
 SELECTION_MAX_RUNS = 512
 SELECTION_MAX_METRICS = 64
@@ -32,7 +33,6 @@ TITLE_MAX = 200
 NARRATIVE_TEXT_MAX = 2000
 DISCOVERY_PAGE_MAX = 100
 RUN_ID_FILTER_MAX = 200
-IDEMPOTENCY_KEY_PATTERN = r"^[A-Za-z0-9._~:-]{8,128}$"
 # One catalogue key as ``StarterTemplate.key`` spells it in ``app/services/artifact_templates.py``
 # (``run-comparison:v1``): a lowercase hyphenated name, a colon and a version. No character in
 # it is a path, query, fragment or percent-encoding separator, so a key can name a template
@@ -166,7 +166,7 @@ class RunSearch(Closed):
         description="Case-insensitive substring matched against each run's name and "
         "description.",
     )
-    statuses: list[RunStatusFilter] | None = Field(
+    statuses: list[Literal[*RunStatus]] | None = Field(
         default=None,
         min_length=1,
         max_length=8,
@@ -177,5 +177,5 @@ class RunSearch(Closed):
     offset: int = Field(default=0, ge=0, description="Runs to skip before this page.")
 
 
-DraftKey = Annotated[str, Field(pattern=IDEMPOTENCY_KEY_PATTERN)]
+DraftKey = Annotated[str, Field(pattern=IDEMPOTENCY_KEY_PATTERN.pattern)]
 TemplateKey = Annotated[str, Field(pattern=TEMPLATE_KEY_PATTERN, max_length=TEMPLATE_KEY_MAX)]

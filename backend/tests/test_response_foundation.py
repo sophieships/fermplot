@@ -881,7 +881,7 @@ def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypa
     from app.schemas.scientific_queries import TableQuery
     from app.schemas.study_summary import ResponseSummary
     from app.services import artifact_kinds
-    from app.services.artifact_canonical import canonical_bytes
+    from app.core.digests import ARTIFACT_V1, canonical_bytes
 
     study, _, definition, _ = _summary_fixture()
     prepared = study()
@@ -905,7 +905,7 @@ def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypa
     retained = ResponseSummary.model_validate_json(json.dumps(historical))
     monkeypatch.setattr(artifact_kinds, "_summary_for", lambda *args: (retained, response))
     frozen = artifact_kinds._prepare_kpi(None, None, spec)
-    assert canonical_bytes(frozen[0]) == canonical_bytes(live[0])
+    assert canonical_bytes(frozen[0], ARTIFACT_V1) == canonical_bytes(live[0], ARTIFACT_V1)
     assert frozen[1:] == live[1:]
 
 
@@ -1256,22 +1256,22 @@ def test_table_numeric_identity_is_context_independent_and_predicates_keep_sourc
 
 
 def test_table_filter_cannot_hide_original_payload_or_capacity(monkeypatch):
-    from fastapi import HTTPException
     from app.schemas.prepared_study import PreparedSelection
     from app.services import prepared_study
+    from app.services.experiment_refusals import ExperimentRefused
 
     study = _table_study(3)
     study = study.model_copy(update={"selection": PreparedSelection(value_filter={
         "kind": "response", "response_id": study.responses[0].id, "operator": "gt", "value": "1000",
     })})
-    with pytest.raises(HTTPException) as over:
+    with pytest.raises(ExperimentRefused) as over:
         prepared_study.project_matrix(study.model_copy(update={"over_capacity": True, "cohort_complete": False}))
-    assert over.value.status_code == 409
+    assert (over.value.status, over.value.code) == (409, "prepared_cohort_over_capacity")
     monkeypatch.setattr(prepared_study, "PREPARED_BYTES", len(study.model_dump_json().encode()) - 1)
     assert sum(len(row.model_dump_json().encode()) for row in study.rows) < prepared_study.PREPARED_BYTES
-    with pytest.raises(HTTPException) as large:
+    with pytest.raises(ExperimentRefused) as large:
         prepared_study.project_matrix(study)
-    assert large.value.status_code == 413
+    assert (large.value.status, large.value.code) == (413, "prepared_payload_too_large")
 
 
 def test_table_frozen_projection_exports_original_counts_and_selection_without_mutation():
@@ -1302,7 +1302,7 @@ def test_table_frozen_projection_exports_original_counts_and_selection_without_m
 
 def test_table_retained_artifact_spec_and_presentation_keep_original_hash_inputs():
     from app.schemas.artifacts import ResponseTableSpec
-    from app.services.artifact_canonical import canonical_bytes
+    from app.core.digests import ARTIFACT_V1, canonical_bytes
     from app.services.artifact_kinds import _presentation
 
     query = {"experiment_id": str(uuid4()), "response_ids": None, "run_ids": None,
@@ -1310,7 +1310,7 @@ def test_table_retained_artifact_spec_and_presentation_keep_original_hash_inputs
              "sort_response_id": None, "direction": "asc"}
     original = {"kind": "response_table:v1", "schema_version": 1, "title": "Results", "query": query}
     parsed = ResponseTableSpec.model_validate(original)
-    assert canonical_bytes(parsed.model_dump(mode="json")) == canonical_bytes(original)
+    assert canonical_bytes(parsed.model_dump(mode="json"), ARTIFACT_V1) == canonical_bytes(original, ARTIFACT_V1)
     assert _presentation(parsed) == {"title": "Results", "limit": 50, "offset": 0,
                                      "sort_response_id": None, "direction": "asc"}
     new = ResponseTableSpec.model_validate({**original, "query": {
@@ -1342,7 +1342,7 @@ def test_table_artifact_pins_the_first_512_candidates_even_when_filter_matches_n
         assert selection.value_filter is not None
         return select(Run).where(Run.workspace_id == workspace_id), {}
 
-    monkeypatch.setattr(artifact_kinds, "_cohort", cohort)
+    monkeypatch.setattr(artifact_kinds, "resolve_cohort", cohort)
     monkeypatch.setenv("ENV", "development")
     engine = create_engine(guarded_database.database_url)
     try:

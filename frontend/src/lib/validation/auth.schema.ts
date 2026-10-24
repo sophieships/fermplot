@@ -1,14 +1,15 @@
 import { z } from 'zod';
+import { UuidSchema } from './common.schema';
 
 const WorkspaceAccessSchema = z.object({
-  id: z.string().uuid(),
+  id: UuidSchema,
   slug: z.string().min(1),
   name: z.string().min(1),
   role: z.string().min(1),
 });
 
 export const PrincipalSchema = z.object({
-  id: z.string().uuid(),
+  id: UuidSchema,
   display_name: z.string().min(1),
   principal_type: z.enum(['user', 'service']),
   roles: z.array(z.string().min(1)),
@@ -16,7 +17,7 @@ export const PrincipalSchema = z.object({
   platform_roles: z.array(z.string().min(1)),
   workspaces: z.array(WorkspaceAccessSchema),
   active_workspace: WorkspaceAccessSchema.nullable(),
-  example_workspace_id: z.string().uuid().nullable(),
+  example_workspace_id: UuidSchema.nullable(),
   context_required: z.boolean(),
   demo: z.boolean(),
 });

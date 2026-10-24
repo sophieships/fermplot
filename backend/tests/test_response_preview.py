@@ -3,6 +3,7 @@
 import os
 import threading
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from time import monotonic
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
 from app.models.domain import (
     AnalysisResult,
@@ -31,7 +33,6 @@ from app.models.domain import (
 )
 from app.schemas.response_preview import (
     PREVIEW_PAYLOAD_BYTES,
-    PREVIEW_TOTAL_SECONDS,
     PreviewChildFailure,
     PreviewClaim,
     PreviewDescriptor,
@@ -110,7 +111,9 @@ def _claim(seconds: float = 10, *, now: datetime | None = None) -> PreviewClaim:
 @pytest.fixture
 def unanswered_budget(monkeypatch) -> int:
     """Shorten the budget a route waits out when no consumer ever claims its preview."""
-    monkeypatch.setattr(response_preview, "PREVIEW_TOTAL_SECONDS", 1)
+    monkeypatch.setattr(
+        response_preview, "_POLICY", replace(FAMILY_POLICIES["preview"], wall_deadline_seconds=1)
+    )
     return 1
 
 
@@ -594,7 +597,7 @@ def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(previe
                 db,
                 workspace_id=previewable.actor.active_workspace.id,
                 principal_id=previewable.actor.id,
-                ttl_seconds=PREVIEW_TOTAL_SECONDS,
+                ttl_seconds=FAMILY_POLICIES["preview"].wall_deadline_seconds,
             )
             is not None
         )
@@ -615,7 +618,7 @@ def test_occupancy_is_a_database_predicate_that_outlives_the_logical_deadline(pr
                 db,
                 workspace_id=previewable.actor.active_workspace.id,
                 principal_id=previewable.actor.id,
-                ttl_seconds=PREVIEW_TOTAL_SECONDS,
+                ttl_seconds=FAMILY_POLICIES["preview"].wall_deadline_seconds,
             )
         db.rollback()
 
@@ -667,12 +670,34 @@ def test_a_preview_without_proven_containment_keeps_its_preparation_slot(preview
                 db,
                 workspace_id=previewable.actor.active_workspace.id,
                 principal_id=previewable.actor.id,
-                ttl_seconds=PREVIEW_TOTAL_SECONDS,
+                ttl_seconds=FAMILY_POLICIES["preview"].wall_deadline_seconds,
             )
         db.rollback()
 
 
 @pytest.mark.integration
+def test_a_preview_runs_once_inside_ten_seconds(previewable):
+    _admit(previewable)
+    host = HostIdentity(uuid4(), 4026531836, uuid4())
+    with Session(previewable.engine) as db:
+        claim = claim_next_preview(db, host=host, supervisor_pid=os.getpid(), supervisor_start_ticks=0)
+        preview = db.get_one(ScientificPreviewAttempt, claim.preview_id)
+        assert preview.deadline_at - preview.created_at == timedelta(seconds=10)
+        assert finalize_preview(
+            db,
+            preview_id=claim.preview_id,
+            token=claim.token,
+            code="preview_runtime_unavailable",
+            payload=None,
+            exit_confirmed=True,
+            backend_confirmed=True,
+        ) == "preview_runtime_unavailable"
+        db.commit()
+        assert claim_next_preview(
+            db, host=host, supervisor_pid=os.getpid(), supervisor_start_ticks=0
+        ) is None
+
+
 def test_expiry_deletes_an_unclaimed_preview_and_keeps_one_with_a_live_child(previewable):
 
     engine = previewable.engine
@@ -788,7 +813,7 @@ def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable):
         stranded = db.scalars(select(ScientificPreviewAttempt)).one()
         assert stranded.released_at is None and stranded.finished_at is None
     assert ResponseWatchdog(
-        engine, host=host, now=clock_after(PREVIEW_TOTAL_SECONDS + 1)
+        engine, host=host, now=clock_after(FAMILY_POLICIES["preview"].wall_deadline_seconds + 1)
     ).run_once() == 1
     with Session(engine) as db:
         recovered = db.scalars(select(ScientificPreviewAttempt)).one()
@@ -810,7 +835,7 @@ def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable
         db.commit()
     host = HostIdentity(boot, inode, uuid4())
     assert ResponseWatchdog(
-        engine, host=host, now=clock_after(PREVIEW_TOTAL_SECONDS + 1)
+        engine, host=host, now=clock_after(FAMILY_POLICIES["preview"].wall_deadline_seconds + 1)
     ).run_once() == 0
     with Session(engine) as db:
         held = db.scalars(select(ScientificPreviewAttempt)).one()

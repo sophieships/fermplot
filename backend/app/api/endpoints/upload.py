@@ -1,6 +1,5 @@
 """Endpoint for CSV uploads and ingestion into the database."""
 
-import hashlib
 import logging
 import os
 import shutil
@@ -31,7 +30,9 @@ from sqlalchemy.orm import Session
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.api.command_routes import command_errors, run_scoped_command
+from app.core.digests import Sha256Stream
+from app.api.command_routes import run_scoped_command
+from app.api.endpoints.upload_source import create_run_and_datasource
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.auth import require_auth
@@ -53,6 +54,8 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import SessionLocal, get_db
+from app.kernel.refusals import Refusal
+from app.kernel.wire import IDEMPOTENCY_KEY_HEADER
 from app.models.domain import (
     AuditAction,
     DataSource,
@@ -296,7 +299,7 @@ def _build_durable_upload_path(data_source_id: str, filename: str) -> Path:
 class _HashingWriter:
     """Write-through file wrapper that updates a hash as bytes stream to disk."""
 
-    def __init__(self, destination: BinaryIO, hasher: "hashlib._Hash"):
+    def __init__(self, destination: BinaryIO, hasher: Sha256Stream):
         self._destination = destination
         self._hasher = hasher
         self._written = 0
@@ -314,7 +317,7 @@ class _HashingWriter:
 
 def _stream_upload_to_disk(file: UploadFile, destination: BinaryIO) -> str:
     """Stream an uploaded file to disk while computing a SHA-256 checksum."""
-    hasher = hashlib.sha256()
+    hasher = Sha256Stream()
     file.file.seek(0)
     shutil.copyfileobj(
         file.file,
@@ -468,49 +471,6 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
                     "candidates": candidates,
                 }
     return _build_resolution_status(resolved_status)
-
-
-def _create_run_and_datasource(
-    db: Session,
-    *,
-    safe_name: str,
-    interpretation: SourceInterpretation,
-    uploaded_file: UploadedFile,
-    checksum: str,
-    workspace_id: uuid.UUID,
-    source_kind: str,
-) -> tuple[Run, DataSource]:
-    """Create a new run and attached data source for an uploaded file."""
-    run_name = Path(safe_name).stem
-    db_run = Run(
-        workspace_id=workspace_id,
-        name=run_name,
-        status="draft",
-        timezone=interpretation.timezone,
-        run_metadata={"source_file": safe_name},
-    )
-    db.add(db_run)
-    db.flush()
-
-    db_data_source = DataSource(
-        id=uploaded_file.id,
-        workspace_id=workspace_id,
-        run_id=db_run.id,
-        uploaded_file_id=uploaded_file.id,
-        source_type="csv_upload",
-        source_kind=source_kind,
-        interpretation_timezone=interpretation.timezone,
-        timestamp_policy=interpretation.timestamp_policy,
-        parser_version=interpretation.parser_version,
-        interpretation_options=interpretation.options,
-        source_name=safe_name,
-        checksum=checksum,
-        ingested_at=datetime.now(tz.utc),
-    )
-    db.add(db_data_source)
-    db.flush()
-
-    return db_run, db_data_source
 
 
 def _attach_to_existing_run(
@@ -868,7 +828,7 @@ def _queue_destination_upload(
         )
         db.add(uploaded)
         db.flush()
-        run, source = _create_run_and_datasource(
+        run, source = create_run_and_datasource(
             db,
             safe_name=safe_name,
             interpretation=interpretation,
@@ -958,7 +918,6 @@ def _queue_destination_upload(
             ),
             minimum_role="technician",
             capability="planning",
-            errors=command_errors,
         )
         committed = not outcome.replayed
         receipt = outcome.receipt
@@ -1019,7 +978,7 @@ def upload_file(
     file_kind: UploadFileKind = Form("timeseries"),
     ambr_options: str | None = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
-    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(None, alias=IDEMPOTENCY_KEY_HEADER),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
@@ -1252,7 +1211,7 @@ def upload_file(
             db.flush()
 
             if existing_run is None:
-                db_run, db_data_source = _create_run_and_datasource(
+                db_run, db_data_source = create_run_and_datasource(
                     db,
                     safe_name=safe_name,
                     interpretation=interpretation,
@@ -1423,7 +1382,7 @@ def upload_file(
             if not committed:
                 _cleanup_upload_file(stored_file_path, workspace_id, file_id)
             raise HTTPException(409, detail={"code": exc.code}) from exc
-        except HTTPException:
+        except (HTTPException, Refusal):
             db.rollback()
             if not committed:
                 _cleanup_upload_file(stored_file_path, workspace_id, file_id)

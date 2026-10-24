@@ -7,7 +7,7 @@ import { summaryUnavailableLabel } from '../lib/summary-availability';
 import type {
   RunSummaryUnavailableReason,
   RunSummarySparkline,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/validation/run-summaries.schema';
 
 const WIDTH = 40;
 const HEIGHT = 16;

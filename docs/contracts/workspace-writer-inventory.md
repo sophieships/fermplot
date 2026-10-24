@@ -561,7 +561,7 @@ endpoint without changing what they read.
 | `app/api/endpoints/artifacts.py` | One ephemeral `scientific_preparation_admissions` row and the workspace control row it locks, through the shared `admit_preparation`; nothing else directly | The workspace comes from the resolved request context; the admission is taken and released on short control transactions of its own, separate from the request session, the read-only preparation snapshot and the command transaction, and the route gives the slot back the moment its snapshot closes rather than after the command commits |
 | `app/services/artifacts.py` | `artifacts`, `artifact_versions`, `artifact_input_manifests`, `artifact_dependencies`, `artifact_materializations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; the artifact is resolved through the workspace-scoped query first, and every parent chain is a composite key that includes the workspace |
 | `app/services/artifact_requests.py` | `artifact_materialization_requests`, and the `artifacts`/`artifact_versions` rows an asynchronous create or version needs | Same resolved workspace; the request's target version is reached through the same composite key, and cancellation locks the request row inside the command transaction |
-| `app/services/artifact_kinds.py`, `app/services/artifact_canonical.py` | Nothing | Preparation reads through the same bounded series and prepared-study services the typed queries use, which resolve visibility before any count |
+| `app/services/artifact_kinds.py`, `app/core/digests.py` | Nothing | Preparation reads through the same bounded series and prepared-study services the typed queries use, which resolve visibility before any count |
 
 `GET /api/artifact-kinds` returns only code-owned JSON Schemas. It carries no workspace
 row, is identical for every caller, and is classified `global`/`authenticated_global`
@@ -701,3 +701,33 @@ handler rejects writes neither the change nor an audit row.
 
 `app/api/endpoints/docs.py` serves only the platform-admin schema reads and writes nothing,
 so its row in the HTTP writers table no longer applies.
+
+## Platform commands (2026-10-22)
+
+Global writes to settings, units, metrics, users and access requests stay outside the
+workspace spine: no workspace owns their rows and `command_receipts.workspace_id` stays
+non-null. They run under the platform command rule, `execute_platform_command`
+(`app/services/platform_commands.py`), reached from a route through
+`run_platform_command` (`app/api/command_routes.py`), which applies the route's error
+policy after the rollback. In one transaction the executor:
+
+- runs the command budget (`COMMAND_STATEMENT_TIMEOUT_MS`, default 15 s, and
+  `COMMAND_LOCK_TIMEOUT_MS`, default 5 s) and passes its deadline to the handler;
+- takes the serializer the writer passes, if any, before any authority row is locked.
+  The serializer must take a transaction-scoped lock such as `pg_advisory_xact_lock`; a
+  session-level advisory lock outlives the commit and blocks every later command;
+- re-checks live platform-admin authority (`assert_live_platform_admin`). For a human
+  it share-locks the `users` row, then the `user_sessions` row, then the `admin` grant in
+  `user_roles`. For an API-key service principal, which has no session row, it
+  share-locks the `service_principals` row and checks its key hash, then the `admin`
+  grant in `service_principal_roles`. It never locks the `roles` row;
+- runs the handler, which stages the change and its strict audit row, then flushes,
+  checks that the credential is still current and commits once.
+
+It writes no receipt. A lost grant answers `403 platform_admin_required`; a revoked,
+expired, deactivated or delegated credential answers `401 credential_revoked`; a
+platform refusal is never a `404`. A lock or statement timeout, a deadlock or an
+exhausted budget rolls back and answers `409 command_busy` with `Retry-After: 1`.
+Writers that pass the same serializer run one after the other, so the second re-checks
+authority after the first commits. A writer listed here keeps its admission-time
+`require_platform_admin` gate and bare commit until it moves onto the executor.

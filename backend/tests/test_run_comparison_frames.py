@@ -287,3 +287,81 @@ def test_projected_rows_align_and_a_null_timestamp_excludes_the_series(
     # projected the run's relative-frame rows at ingestion; the anchor is one hour in.
     assert [point["time_hours"] for point in series["points"]] == [1.0, 5.0]
     assert _missing(body) == [(cohort.declared_partial, "missing_absolute_timestamps")]
+
+
+def _seed_event_run(
+    database_url: str, events: list[tuple[str, float | None]], measured_hours: list[float]
+) -> tuple[str, list]:
+    """Seed one run at BASE_TS with events at hour offsets and one value per measured hour."""
+    origin = BASE_TS
+    event_ids = [uuid4() for _ in events]
+    engine = create_engine(database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric_id = _metric_type(db).id
+            run = _run(db, "Event anchored", origin=origin)
+            db.add_all(
+                [
+                    RunEvent(
+                        id=event_id,
+                        run_id=run.id,
+                        event_type=event_type,
+                        event_ts_utc=None if hours is None else origin + timedelta(hours=hours),
+                        time_source="manual",
+                    )
+                    for event_id, (event_type, hours) in zip(event_ids, events)
+                ]
+                + [
+                    _measurement(run, metric_id, hours, 0.5, origin + timedelta(hours=hours))
+                    for hours in measured_hours
+                ]
+            )
+            establish_scientific_read_fixture(db, run_ids=[run.id])
+            db.commit()
+            return str(run.id), event_ids
+    finally:
+        engine.dispose()
+
+
+def _only_series(run_id: str) -> dict:
+    with TestClient(app) as client:
+        response = _compare(client, [run_id])
+    assert response.status_code == 200, response.text
+    (series,) = response.json()["series"]
+    return series
+
+
+@pytest.mark.integration
+def test_the_anchor_is_the_earliest_timed_event_of_any_case(guarded_database, compare_env):
+    run_id, (_, timed_id) = _seed_event_run(
+        guarded_database.database_url, [(ANCHOR, None), ("Inoculation", 2.0)], [2.0, 5.0]
+    )
+
+    series = _only_series(run_id)
+
+    view = series["descriptor"]["view"]
+    assert view["anchor_event_id"] == str(timed_id)
+    assert datetime.fromisoformat(view["anchor_ts_utc"]) == datetime(
+        2026, 5, 1, 14, tzinfo=timezone.utc
+    )
+    assert [point["time_hours"] for point in series["points"]] == [0.0, 3.0]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("stored_type", [" Inoculation ", "\tInoculation"])
+def test_an_anchor_stored_with_padding_still_anchors_the_run(
+    guarded_database, compare_env, stored_type
+):
+    run_id, (anchor_id,) = _seed_event_run(
+        guarded_database.database_url, [(stored_type, 3.0)], [3.0, 7.0]
+    )
+
+    series = _only_series(run_id)
+
+    view = series["descriptor"]["view"]
+    assert view["anchor_event_id"] == str(anchor_id)
+    assert datetime.fromisoformat(view["anchor_ts_utc"]) == datetime(
+        2026, 5, 1, 15, tzinfo=timezone.utc
+    )
+    assert [point["time_hours"] for point in series["points"]] == [0.0, 4.0]

@@ -7,7 +7,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from app.schemas.artifacts import ArtifactPayload
-from app.services.artifact_canonical import canonical_object, payload_digest
+from app.core.digests import ARTIFACT_V1, canonical_object, payload_digest
 
 FIXTURES = (
     Path(__file__).resolve().parents[2] / "docs" / "contracts" / "fixtures" / "artifact-payloads"
@@ -59,7 +59,7 @@ def _load(name):
 def test_supported_payload_fixtures_validate_and_hash_to_their_pinned_digest(name, payload_hash):
     document = _load(name)
     PAYLOADS.validate_json(json.dumps(document))
-    assert payload_digest(canonical_object(document)) == payload_hash
+    assert payload_digest(canonical_object(document, ARTIFACT_V1)) == payload_hash
 
 
 @pytest.mark.parametrize("name", UNSUPPORTED)

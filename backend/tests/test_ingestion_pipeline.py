@@ -28,6 +28,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
+from app.services.run_temporal_boundaries import RunTimeFramePublication
 from app.services.unit_resolution import UnitResolver
 from app.services.audit_context import AuditContext
 
@@ -303,6 +304,25 @@ class TestStepParse:
             "code": "source_interpretation_unsupported",
             "parser_version": parser_version,
             "timestamp_policy": timestamp_policy,
+        }
+        assert batches == []
+
+    def test_parse_stores_the_structure_refusal_on_the_job(self, write_csv):
+        source, job, pipeline = self._source_and_pipeline()
+
+        batches, patcher = _capture_bulk_inserts()
+        with patcher, pytest.raises(CodedIngestionInputError) as refused:
+            pipeline._step_parse(
+                job, write_csv("Time (h),OD 600\n0.0,0.1,7\n"), str(source.id)
+            )
+
+        assert refused.value.code == "csv_parse_invalid"
+        assert job.error_detail == {
+            "step": "parse",
+            "message": "CSV data rows have more fields than the header",
+            "code": "csv_parse_invalid",
+            "failure": "extra_fields",
+            "header_fields": 2,
         }
         assert batches == []
 
@@ -930,9 +950,14 @@ class TestReprocess:
         pipeline._step_validate = lambda *args, **kwargs: None
         pipeline._step_curate = lambda *args, **kwargs: None
 
-        job = pipeline.reprocess(
-            str(data_source_id), actor="test-user", workspace_id=LEGACY_QUARANTINE_ID
-        )
+        # The time frame reads measurements this double does not hold.
+        with patch(
+            "app.services.ingestion_pipeline.publish_run_time_frame",
+            return_value=RunTimeFramePublication(None, False, 0, 0),
+        ):
+            job = pipeline.reprocess(
+                str(data_source_id), actor="test-user", workspace_id=LEGACY_QUARANTINE_ID
+            )
 
         assert job.status == "completed"
         assert intake_calls == [str(file_path)]
@@ -1267,8 +1292,8 @@ class TestHandlePipelineFailure:
         assert mock_log_event.call_args.kwargs["workspace_id"] == workspace_id
 
     @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
-    @patch("app.services.ingestion_pipeline._is_strict", return_value=False)
-    def test_audit_failure_swallowed_in_non_strict(self, mock_strict, mock_log_event):
+    def test_audit_failure_swallowed_in_non_strict(self, mock_log_event, monkeypatch):
+        monkeypatch.setenv("AUDIT_STRICT", "false")
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
         pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
@@ -1276,8 +1301,8 @@ class TestHandlePipelineFailure:
         mock_log_event.assert_called_once()
 
     @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
-    @patch("app.services.ingestion_pipeline._is_strict", return_value=True)
-    def test_audit_failure_propagates_in_strict(self, mock_strict, mock_log_event):
+    def test_audit_failure_propagates_in_strict(self, mock_log_event, monkeypatch):
+        monkeypatch.setenv("AUDIT_STRICT", "true")
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
         with pytest.raises(RuntimeError, match="audit broken"):

@@ -3,7 +3,7 @@
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
-from time import monotonic, sleep
+from time import monotonic
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,6 +11,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.authorization import workspace_not_found
 from app.db.seeds.workspaces import (
     DEVELOPER_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
@@ -25,6 +26,7 @@ from app.models.domain import (
     ScientificPreparationAdmission,
     WorkspaceMembership,
 )
+from app.services import scientific_queries
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from app.workers.artifact_child import run_attempt
@@ -44,12 +46,15 @@ from tests.artifact_fixtures import (
     _created_artifact,
     _database_url,
     _detail,
+    _table_spec,
     _timeseries_spec,
 )
 from tests.artifact_fixtures import (
+    artifact_study as artifact_study,
     series_study as series_study,
 )
 from tests.preview_fixtures import _dead_pid
+from tests.response_fixtures import clock_after, runtime_supervisor_settings
 
 pytestmark = pytest.mark.integration
 
@@ -218,6 +223,22 @@ def test_an_input_edit_between_claim_and_publication_is_refused(series_study):
         assert db.query(ArtifactMaterialization).count() == 1
 
 
+def test_a_study_hidden_before_preparation_records_not_found(artifact_study, monkeypatch):
+    artifact_id = _created_artifact(artifact_study, _table_spec(artifact_study))
+    accepted = _async_refresh(artifact_study, artifact_id)
+    request_id = UUID(accepted.json()["result"]["id"])
+    claim = _claim(artifact_study.engine)
+    assert claim is not None
+
+    def hidden(*_args, **_kwargs):
+        raise workspace_not_found()
+
+    monkeypatch.setattr(scientific_queries, "visible_experiment", hidden)
+    outcome = run_attempt(claim, database_url=_database_url(artifact_study.engine), stop=Event())
+    assert outcome == {"outcome": "failed", "code": "not_found", "transient": False}
+    assert _request(artifact_study.engine, request_id).materialization_id is None
+
+
 def test_a_revoked_membership_publishes_nothing(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     accepted = _async_refresh(series_study, artifact_id)
@@ -302,6 +323,43 @@ def test_a_transient_failure_requeues_only_once_its_containment_is_proven(series
     assert _request(series_study.engine, request_id).state == "queued"
     second = _claim(series_study.engine)
     assert second is not None and second.attempt_number == 2
+
+
+def test_an_artifact_request_runs_three_immediate_attempts_on_a_two_minute_lease(
+    series_study, monkeypatch, tmp_path
+):
+    settings = runtime_supervisor_settings(monkeypatch, tmp_path, "build_artifact_supervisor")
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    _async_refresh(series_study, artifact_id)
+    states = []
+    while (claim := _claim(
+        series_study.engine,
+        lease_seconds=settings["lease_seconds"],
+        sql_deadline_seconds=settings["sql_deadline_seconds"],
+        wall_deadline_seconds=settings["wall_deadline_seconds"],
+    )) is not None:
+        with Session(series_study.engine) as db:
+            states.append(finalize_attempt(
+                db,
+                request_id=claim.request_id,
+                attempt_id=claim.attempt_id,
+                token=claim.token,
+                code="supervisor_lost",
+                exit_confirmed=True,
+                backend_confirmed=True,
+            ))
+            db.commit()
+    with series_study.engine.connect() as connection:
+        windows = connection.execute(text(
+            "SELECT lease_expires_at - claimed_at, sql_deadline_at - claimed_at,"
+            " wall_deadline_at - claimed_at FROM artifact_materialization_attempts"
+            " ORDER BY attempt_number"
+        )).all()
+    assert states == ["queued", "queued", "failed"]
+    assert [tuple(window) for window in windows] == [
+        (timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))
+    ] * 3
+    assert settings["heartbeat_seconds"] == 20
 
 
 def test_a_superseded_attempt_can_no_longer_transition_its_request(series_study):
@@ -661,9 +719,9 @@ def test_the_watchdog_releases_an_orphaned_attempt_and_ends_its_backend(series_s
             host=HOST,
             supervisor_pid=_dead_pid(),
             supervisor_start_ticks=1,
-            lease_seconds=1,
-            wall_deadline_seconds=2,
-            sql_deadline_seconds=1,
+            lease_seconds=60,
+            wall_deadline_seconds=60,
+            sql_deadline_seconds=60,
         )
     assert claim is not None
 
@@ -683,10 +741,10 @@ def test_the_watchdog_releases_an_orphaned_attempt_and_ends_its_backend(series_s
             assert attempt.admission_id is not None
             backend_pid = attempt.backend_pid
 
-        sleep(2.5)
         watchdog = ResponseWatchdog(
             control_engine(_database_url(series_study.engine), "fermplot-artifact-watchdog"),
             host=HOST,
+            now=clock_after(61),
         )
         assert watchdog.run_once() >= 1
     finally:
@@ -699,7 +757,7 @@ def test_the_watchdog_releases_an_orphaned_attempt_and_ends_its_backend(series_s
     with Session(series_study.engine) as db:
         attempt = db.get(ArtifactMaterializationAttempt, claim.attempt_id)
         assert attempt.finished_at is not None
-        assert attempt.terminal_reason in ("deadline_exceeded", "supervisor_lost")
+        assert attempt.terminal_reason == "deadline_exceeded"
         assert attempt.exit_confirmed_at is not None
         assert attempt.backend_pid is None and attempt.released_at is not None
         assert db.get(ScientificPreparationAdmission, attempt.admission_id).finished_at is not None

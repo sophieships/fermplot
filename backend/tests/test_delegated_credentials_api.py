@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from concurrent.futures import ThreadPoolExecutor
 import threading
@@ -17,15 +18,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex, short_fingerprint
 from app.core import delegated_credentials as core_credentials
 from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
 from app.core.delegated_credentials import (
     InvalidDelegatedCredential,
     LOCK_TIMEOUT_MS,
-    fingerprint_of,
     load_live_credential,
-    secret_digest,
 )
 from app.core.delegated_policy import (
     ALLOWED_OPERATIONS,
@@ -400,8 +400,9 @@ def test_only_the_digest_and_fingerprint_of_a_secret_are_ever_stored(delegated):
             )
         ).scalar()
 
-    assert credential.secret_hash == secret_digest(secret)
+    assert credential.secret_hash == hashlib.sha256(secret.encode()).hexdigest()
     assert credential.fingerprint == payload["credential"]["fingerprint"]
+    assert credential.fingerprint == hashlib.sha256(credential.secret_hash.encode()).hexdigest()[:16]
     assert secret not in stored
     assert secret[3:] not in stored
     assert credential.secret_hash not in stored.replace(credential.secret_hash, "", 1)
@@ -783,8 +784,8 @@ def test_a_malformed_or_expired_credential_shares_one_refusal(delegated):
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 user_id=DEVELOPER_USER_ID,
                 name="lapsed agent",
-                secret_hash=secret_digest(secret),
-                fingerprint=fingerprint_of(secret_digest(secret)),
+                secret_hash=sha256_hex(secret.encode()),
+                fingerprint=short_fingerprint(sha256_hex(secret.encode()).encode()),
                 role_ceiling="viewer",
                 resource_mode="workspace",
                 issued_at=datetime.now(UTC) - timedelta(days=2),
@@ -948,7 +949,7 @@ def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(
                 user_id=DEVELOPER_USER_ID,
                 name=f"retired {index}",
                 secret_hash=f"{index:064x}",
-                fingerprint=fingerprint_of(f"{index:064x}"),
+                fingerprint=short_fingerprint(f"{index:064x}".encode()),
                 role_ceiling="viewer",
                 resource_mode="workspace",
                 issued_at=issued,
@@ -1250,7 +1251,7 @@ def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(dele
     assert refused.json()["detail"] == {"code": "delegated_authority_busy"}
     assert refused.headers["Cache-Control"] == "private, no-store"
     assert ceiling <= elapsed < ceiling * 2
-    assert secret_digest(secret) not in caplog.text
+    assert sha256_hex(secret.encode()) not in caplog.text
     assert "secret_hash" not in caplog.text
 
 
@@ -1279,8 +1280,8 @@ def test_expiry_follows_database_wall_time_not_the_host_clock(delegated, monkeyp
                 "id": credential_id,
                 "workspace": DEVELOPMENT_SANDBOX_ID,
                 "user": DEVELOPER_USER_ID,
-                "digest": secret_digest(secret),
-                "fingerprint": fingerprint_of(secret_digest(secret)),
+                "digest": sha256_hex(secret.encode()),
+                "fingerprint": short_fingerprint(sha256_hex(secret.encode()).encode()),
             },
         )
         db.execute(
@@ -1396,7 +1397,7 @@ def test_a_credential_row_cannot_grant_a_run_from_another_workspace(delegated):
             user_id=DEVELOPER_USER_ID,
             name="hand-written",
             secret_hash="f" * 64,
-            fingerprint=fingerprint_of("f" * 64),
+            fingerprint=short_fingerprint(b"f" * 64),
             role_ceiling="viewer",
             resource_mode="runs",
             expires_at=datetime.now(UTC) + timedelta(days=1),
@@ -1463,7 +1464,7 @@ def test_a_bearer_cannot_hold_more_than_twenty_active_credentials(delegated):
                 user_id=DEVELOPER_USER_ID,
                 name=f"agent {index}",
                 secret_hash=f"{index:064x}",
-                fingerprint=fingerprint_of(f"{index:064x}"),
+                fingerprint=short_fingerprint(f"{index:064x}".encode()),
                 role_ceiling="viewer",
                 resource_mode="workspace",
                 expires_at=datetime.now(UTC) + timedelta(days=30),
@@ -1499,7 +1500,7 @@ def test_two_concurrent_issuances_cannot_pass_the_active_ceiling(delegated):
                 user_id=DEVELOPER_USER_ID,
                 name=f"agent {index}",
                 secret_hash=f"{index:064x}",
-                fingerprint=fingerprint_of(f"{index:064x}"),
+                fingerprint=short_fingerprint(f"{index:064x}".encode()),
                 role_ceiling="viewer",
                 resource_mode="workspace",
                 expires_at=datetime.now(UTC) + timedelta(days=30),

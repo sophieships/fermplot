@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AcquisitionSourceSegment,
     ArtifactEdgeKind,
@@ -57,7 +57,8 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.scientific_queries import PAYLOAD_BYTES
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
-from app.services.artifact_canonical import (
+from app.core.digests import (
+    ARTIFACT_V1,
     canonical_bytes,
     canonical_object,
     definition_digest,
@@ -65,7 +66,7 @@ from app.services.artifact_canonical import (
     payload_digest,
     presentation_digest,
 )
-from app.services.prepared_study import _cohort
+from app.services.cohort import resolve_cohort
 from app.services.scientific_queries import build_prepared_study, build_series_result
 from app.services.study_summary import summarize_study, summary_exclusion
 
@@ -281,7 +282,7 @@ def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> 
     remain in the freshness fence even when no matching row is currently displayed.
     """
     if study.selection.value_filter is not None:
-        query, _ = _cohort(db, workspace_id, study.experiment_id, study.selection)
+        query, _ = resolve_cohort(db, workspace_id, study.experiment_id, study.selection)
         return {run_id: int(revision) for run_id, revision in db.execute(
             query.with_only_columns(Run.id, Run.data_revision).order_by(Run.id).limit(512)
         ).all()}
@@ -522,7 +523,9 @@ def _prepare_markdown(
     db: Session, actor: Principal, spec: MarkdownSpec
 ) -> tuple[dict, list[dict], dict, dict]:
     """Freeze every citation to the exact materialization the author wrote against."""
-    narrative_bytes = len(canonical_bytes([block.model_dump(mode="json") for block in spec.blocks]))
+    narrative_bytes = len(
+        canonical_bytes([block.model_dump(mode="json") for block in spec.blocks], ARTIFACT_V1)
+    )
     if narrative_bytes > NARRATIVE_BYTES:
         raise ArtifactPreparationError("artifact_narrative_too_large", status=413)
     cited: list[UUID] = []
@@ -675,11 +678,12 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
         HTTPException: The selection exceeded a shared ceiling, produced evidence past
             the payload ceiling (413), named a hidden object, or the kind's own
             preconditions were not met.
+        ExperimentRefused: The prepared study refused the selection.
     """
     payload, edges, manifest, extra = _PREPARERS[type(spec)](db, actor, spec)
     ordered = [{**edge, "ordinal": index} for index, edge in enumerate(edges)]
-    canonical_payload = canonical_object(payload)
-    body = canonical_bytes(canonical_payload)
+    canonical_payload = canonical_object(payload, ARTIFACT_V1)
+    body = canonical_bytes(canonical_payload, ARTIFACT_V1)
     if len(body) > PAYLOAD_BYTES:
         raise ArtifactPreparationError("artifact_payload_too_large", status=413)
     return PreparedArtifact(

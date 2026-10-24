@@ -17,7 +17,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
     ArtifactMaterializationAttempt,
@@ -33,7 +33,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
-from app.services.artifact_canonical import canonical_digest, definition_digest
+from app.core.digests import ARTIFACT_V1, canonical_digest, definition_digest
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
@@ -143,7 +143,8 @@ def enqueue_request(
                 "artifact_id": str(artifact.id),
                 "version_id": str(version.id),
                 "spec": spec.model_dump(mode="json"),
-            }
+            },
+            ARTIFACT_V1,
         ),
         intent={"schema_version": 1, "spec": spec.model_dump(mode="json")},
         receipt_id=context.receipt_id,

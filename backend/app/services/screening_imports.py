@@ -7,7 +7,6 @@ one transaction.
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -16,20 +15,20 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
-from app.core.screening_limits import PREVIEW_TTL_HOURS, REPORTED_PROBLEM_LIMIT
 from app.core.source_interpretation import current_interpretation
+from app.core.study_limits import SCREENING_LIMITS
 from app.models.domain import (
     Acquisition,
     AssayResult,
     AuditAction,
     Experiment,
     ExperimentDesignUnit,
-    ExperimentReferenceRun,
     MeasurementType,
     Run,
     Sample,
@@ -49,6 +48,7 @@ from app.services.command_receipts import (
 )
 from app.services.experiments import assert_experiment_editable, visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
+from app.services.screening_capacity import culture_capacity_problems, eligible_run_ids
 from app.services.screening_csv import (
     ScreeningManifest,
     ScreeningMapping,
@@ -60,8 +60,7 @@ from app.services.unit_resolution import load_unit_resolver, units_share_dimensi
 from app.services.upload_storage import resolve_upload_path
 
 BATCH_ETAG_KIND = "screening_import"
-PREVIEW_TTL = timedelta(hours=PREVIEW_TTL_HOURS)
-MAX_CULTURE_POSITIONS = 500
+PREVIEW_TTL = timedelta(hours=SCREENING_LIMITS["preview_ttl_hours"])
 
 CultureWellState = Literal[
     "unoccupied", "planned_unexecuted", "executed_no_result", "executed_with_result"
@@ -262,7 +261,7 @@ def _culture_targets(
                 "well",
             )
         )
-    problems.extend(_culture_capacity_problems(db, workspace_id, experiment, len(manifest.rows)))
+    problems.extend(culture_capacity_problems(db, workspace_id, experiment, len(manifest.rows)))
     return targets, problems, plate
 
 
@@ -276,67 +275,11 @@ def _runs_with_results(db: Session, run_ids: set[UUID]) -> set[UUID]:
     )
 
 
-def _culture_capacity_problems(
-    db: Session, workspace_id: UUID, experiment: Experiment, incoming: int
-) -> list[ScreeningProblem]:
-    positions = db.execute(
-        select(func.count(ExperimentDesignUnit.id)).where(
-            ExperimentDesignUnit.workspace_id == workspace_id,
-            ExperimentDesignUnit.experiment_id == experiment.id,
-            ExperimentDesignUnit.retired_at.is_(None),
-            ExperimentDesignUnit.placement.isnot(None),
-        )
-    ).scalar_one()
-    homes = db.execute(
-        select(func.count(Run.id)).where(
-            Run.workspace_id == workspace_id,
-            Run.experiment_id == experiment.id,
-            Run.status != "archived",
-        )
-    ).scalar_one()
-    problems = []
-    if positions > MAX_CULTURE_POSITIONS:
-        problems.append(
-            ScreeningProblem(
-                "study_positions_exceeded",
-                f"The study declares {positions} placed positions; the limit is "
-                f"{MAX_CULTURE_POSITIONS}",
-            )
-        )
-    if homes + incoming > MAX_CULTURE_POSITIONS:
-        problems.append(
-            ScreeningProblem(
-                "study_capacity_exceeded",
-                f"The study holds {homes} executions and the file adds {incoming}; the limit "
-                f"is {MAX_CULTURE_POSITIONS}",
-            )
-        )
-    return problems
-
-
-def _eligible_run_ids(db: Session, workspace_id: UUID, experiment_id: UUID) -> set[UUID]:
-    homes = db.execute(
-        select(Run.id).where(
-            Run.workspace_id == workspace_id,
-            Run.experiment_id == experiment_id,
-            Run.status != "archived",
-        )
-    ).scalars()
-    references = db.execute(
-        select(ExperimentReferenceRun.run_id).where(
-            ExperimentReferenceRun.workspace_id == workspace_id,
-            ExperimentReferenceRun.experiment_id == experiment_id,
-            ExperimentReferenceRun.removed_at.is_(None),
-        )
-    ).scalars()
-    return set(homes) | set(references)
-
-
 def lock_assay_target_runs(
     db: Session, workspace_id: UUID, experiment_id: UUID, manifest: ScreeningManifest
 ) -> None:
     """Lock all candidate sample runs in UUID order before resolving replicate identities."""
-    eligible = _eligible_run_ids(db, workspace_id, experiment_id)
+    eligible = eligible_run_ids(db, workspace_id, experiment_id)
     codes = {row.sample_reference for row in manifest.rows}
     db.execute(
         select(Run.id).where(
@@ -353,7 +296,7 @@ def _assay_targets(
     experiment: Experiment,
     manifest: ScreeningManifest,
 ) -> tuple[dict[int, RowTarget], list[ScreeningProblem], list[PlateCell]]:
-    eligible = _eligible_run_ids(db, workspace_id, experiment.id)
+    eligible = eligible_run_ids(db, workspace_id, experiment.id)
     codes = {row.sample_reference for row in manifest.rows if row.sample_reference}
     by_code: dict[str, list[Sample]] = {}
     if eligible and codes:
@@ -562,7 +505,7 @@ def read_retained_source(db: Session, batch: ScreeningImportBatch) -> bytes:
             "retained_source_changed",
             f"Retained source is {measured} bytes; the batch recorded {batch.byte_length}",
         )
-    if hashlib.sha256(payload).hexdigest() != batch.file_sha256:
+    if sha256_hex(payload) != batch.file_sha256:
         raise RetainedSourceError(
             "retained_source_changed", "Retained source no longer matches its admitted digest"
         )
@@ -599,7 +542,7 @@ def create_preview(
     manifest = parse_screening_csv(payload, mapping, interpretation=interpretation)
     targets, target_problems, plate = resolve_targets(db, workspace_id, experiment, manifest)
     beyond_the_file = _mapping_problems(db, mapping) + target_problems
-    problems = (list(manifest.problems) + beyond_the_file)[:REPORTED_PROBLEM_LIMIT]
+    problems = (list(manifest.problems) + beyond_the_file)[:SCREENING_LIMITS["reported_problems"]]
     total = manifest.problem_total + len(beyond_the_file)
 
     batch = _existing_batch(
@@ -623,7 +566,7 @@ def create_preview(
         return ScreeningPreview(
             batch=None,
             manifest=manifest,
-            problems=tuple(problems[:REPORTED_PROBLEM_LIMIT]),
+            problems=tuple(problems[:SCREENING_LIMITS["reported_problems"]]),
             problem_total=total,
             plate=tuple(plate),
             record_revision=experiment.record_revision,
@@ -681,7 +624,7 @@ def create_preview(
     return ScreeningPreview(
         batch=batch,
         manifest=manifest,
-        problems=tuple(problems[:REPORTED_PROBLEM_LIMIT]),
+        problems=tuple(problems[:SCREENING_LIMITS["reported_problems"]]),
         problem_total=total,
         plate=tuple(plate),
         record_revision=experiment.record_revision,

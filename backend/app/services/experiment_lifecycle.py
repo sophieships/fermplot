@@ -1,20 +1,17 @@
 """Explicit study transitions with immutable completion context and retained history."""
 
-import hashlib
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
+from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
 from app.models.domain import ExperimentCompletionSnapshot
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.completion_responses import completion_scalar_pins, freeze_completion_responses
-from app.services.experiment_context import (
-    MANIFEST_BYTES,
-    capture_experiment_context,
-    encoded_context,
-)
+from app.services.experiment_context import capture_experiment_context, encoded_context
 from app.services.experiments import (
     assert_experiment_revision,
     experiment_command_result,
@@ -99,7 +96,7 @@ def transition_experiment(
         manifest = prepared_manifest.model_dump(mode="json")
         encoded_context(manifest, maximum=MANIFEST_BYTES)
         snapshot_id = uuid4()
-        digest = hashlib.sha256(
+        digest = sha256_hex(
             encoded_context(
                 {
                     "conclusion": body["conclusion"],
@@ -107,9 +104,9 @@ def transition_experiment(
                     "context": frozen_context,
                     "response_manifest": manifest,
                 },
-                maximum=MANIFEST_BYTES + 8 * 1024 * 1024,
+                maximum=MANIFEST_BYTES + CONTEXT_BYTES,
             )
-        ).hexdigest()
+        )
         db.add(
             ExperimentCompletionSnapshot(
                 id=snapshot_id,

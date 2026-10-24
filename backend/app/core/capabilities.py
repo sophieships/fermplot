@@ -1,20 +1,15 @@
 """Server capability gates and the current session's effective operation projection."""
 
-import os
 from typing import get_args
 
 from fastapi import HTTPException
 
-from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_policy import granted_operations
+from app.core.digests import ASCII_SPACED, canonical_digest
+from app.core.env import env_bool
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
-from app.core.screening_limits import (
-    MAX_FILE_BYTES,
-    MAX_MAPPED_METRIC_COLUMNS,
-    MAX_ROWS,
-    PREVIEW_TTL_HOURS,
-    REPORTED_PROBLEM_LIMIT,
-)
+from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS, SCREENING_LIMITS
+from app.kernel.roles import role_at_least
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
     REPORT_ITEM_LIMIT,
@@ -28,17 +23,7 @@ from app.schemas.capabilities import (
     DelegatedAuthority,
     SessionCapabilities,
 )
-from app.schemas.experiment_responses import RESPONSE_BATCH_MAX
-from app.services.catalogue_json import canonical_digest
 
-PLANNING_LIMITS = {
-    "home_runs": 500,
-    "planned_units": 500,
-    "factors": 20,
-    "reference_runs": 12,
-    "command_bytes": 4 * 1024 * 1024,
-    "read_page": 200,
-}
 PLANNING_OPERATIONS = {
     "experiments.upload_destination": "technician",
     "experiments.create": "scientist",
@@ -57,7 +42,7 @@ PLANNING_OPERATIONS = {
     "experiments.classify_legacy": "admin",
 }
 RESPONSE_LIMITS = {
-    "responses": RESPONSE_BATCH_MAX,
+    "responses": RESPONSE_DEFINITIONS,
     "recompute_pairs": 6144,
     "queued_jobs": 500,
     "active_jobs": 2,
@@ -91,14 +76,6 @@ AGENT_ACCESS_OPERATIONS = {
 }
 
 
-SCREENING_LIMITS = {
-    "file_bytes": MAX_FILE_BYTES,
-    "rows": MAX_ROWS,
-    "mapped_metrics": MAX_MAPPED_METRIC_COLUMNS,
-    "reported_problems": REPORTED_PROBLEM_LIMIT,
-    "preview_ttl_hours": PREVIEW_TTL_HOURS,
-    "culture_positions": 500,
-}
 SCREENING_OPERATIONS = {
     "screening.imports.preview": "technician",
     "screening.imports.commit": "technician",
@@ -118,10 +95,10 @@ def configured_capabilities() -> dict[CapabilityName, bool]:
     configured = {}
     for name in get_args(CapabilityName):
         variable = f"FEATURE_{name.upper()}_ENABLED"
-        raw = os.getenv(variable, "false").lower()
-        if raw not in {"true", "false"}:
-            raise RuntimeError(f"{variable} must be true or false")
-        configured[name] = raw == "true"
+        configured[name] = env_bool(
+            variable, default=False, minimum=None, blank="parse",
+            true_values={"true"}, false_values={"false"},
+        )
     return configured
 
 
@@ -156,24 +133,24 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
         and workspace
         and not principal.context_required
     )
-    level = WORKSPACE_ROLE_LEVEL.get(workspace.role, -1) if ready else -1
+    role = workspace.role if ready else None
     states = {}
     for name, enabled in configured.items():
         operations = []
-        if name == "planning" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "planning" and role_at_least(role, "viewer"):
             operations.extend(["experiments.read", "experiments.export"])
             if enabled:
                 operations.extend(
                     operation for operation, floor in PLANNING_OPERATIONS.items()
-                    if level >= WORKSPACE_ROLE_LEVEL[floor]
+                    if role_at_least(role, floor)
                 )
-        if name == "responses" and enabled and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "responses" and enabled and role_at_least(role, "viewer"):
             operations.extend(["responses.read", "response_jobs.read"])
             operations.extend(
                 operation for operation, floor in RESPONSE_OPERATIONS.items()
-                if level >= WORKSPACE_ROLE_LEVEL[floor]
+                if role_at_least(role, floor)
             )
-        if name == "artifacts" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "artifacts" and role_at_least(role, "viewer"):
             operations.extend(
                 [
                     "artifacts.read",
@@ -186,25 +163,25 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             if enabled:
                 operations.extend(
                     operation for operation, floor in ARTIFACT_OPERATIONS.items()
-                    if level >= WORKSPACE_ROLE_LEVEL[floor]
+                    if role_at_least(role, floor)
                 )
         if name == "agent_access" and enabled:
             operations.extend(
                 operation for operation, floor in AGENT_ACCESS_OPERATIONS.items()
-                if level >= WORKSPACE_ROLE_LEVEL[floor]
+                if role_at_least(role, floor)
             )
-        if name == "screening" and enabled and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "screening" and enabled and role_at_least(role, "viewer"):
             operations.append("screening.imports.read")
             operations.extend(
                 operation for operation, floor in SCREENING_OPERATIONS.items()
-                if level >= WORKSPACE_ROLE_LEVEL[floor]
+                if role_at_least(role, floor)
             )
-        if name == "reports" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+        if name == "reports" and role_at_least(role, "viewer"):
             operations.append("reports.read")
             if enabled and principal.principal_type == "user":
                 operations.extend(
                     operation for operation, floor in REPORT_OPERATIONS.items()
-                    if level >= WORKSPACE_ROLE_LEVEL[floor]
+                    if role_at_least(role, floor)
                 )
         states[name] = CapabilityState(enabled=enabled and ready, operations=sorted(operations))
     contract = {
@@ -226,7 +203,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
         },
     }
     return SessionCapabilities(
-        schema_digest=canonical_digest(contract, compact=False),
+        schema_digest=canonical_digest(contract, ASCII_SPACED),
         workspace_id=workspace.id if ready else None,
         context_required=principal.context_required,
         capabilities=states,

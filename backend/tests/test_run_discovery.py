@@ -8,7 +8,6 @@ from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
@@ -28,7 +27,10 @@ from app.main import app
 from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
-from app.services.run_discovery import RunDiscoveryFilters, run_discovery_filters
+from app.api.run_discovery import run_discovery_filters
+from app.kernel.refusals import Refusal
+from app.services.run_bounds import InvalidRunFilter
+from app.services.run_discovery import RunDiscoveryFilters
 from tests.factories.run_discovery import create_run_discovery_fixture
 from tests.database_synchronization import _count_statements
 
@@ -123,24 +125,24 @@ def test_an_instant_upper_bound_is_taken_literally():
 
 @pytest.mark.parametrize("value", ["last tuesday", "2024-13-01", ""])
 def test_discovery_rejects_a_started_bound_it_cannot_parse(value: str):
-    with pytest.raises(HTTPException, match="must be an ISO 8601 date or datetime"):
+    with pytest.raises(Refusal, match="must be an ISO 8601 date or datetime"):
         _bounds(value, None)
 
 
 # `after=2026-08-24&before=2026-08-23` is inverted by one day, and the date-only upper bound
 # advances to 2026-08-24 before the comparison, so a `>` check saw two equal instants.
 def test_discovery_rejects_a_window_inverted_by_a_single_day():
-    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+    with pytest.raises(InvalidRunFilter, match="started_after must be earlier than"):
         _bounds("2026-08-24", "2026-08-23")
 
 
 def test_discovery_rejects_identical_instant_bounds():
-    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+    with pytest.raises(InvalidRunFilter, match="started_after must be earlier than"):
         _bounds("2026-08-24T10:00:00Z", "2026-08-24T10:00:00Z")
 
 
 def test_discovery_rejects_an_inverted_started_window():
-    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+    with pytest.raises(InvalidRunFilter, match="started_after must be earlier than"):
         run_discovery_filters(
             status=None,
             started_after="2025-07-01",
@@ -163,7 +165,7 @@ def test_discovery_rejects_an_inverted_started_window():
 
 
 def test_discovery_rejects_a_blank_status():
-    with pytest.raises(HTTPException, match="status values cannot be empty"):
+    with pytest.raises(InvalidRunFilter, match="status values cannot be empty"):
         run_discovery_filters(
             status=[" "],
             started_after=None,
@@ -187,7 +189,7 @@ def test_discovery_rejects_a_blank_status():
 
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
 def test_discovery_rejects_non_finite_scale_bounds(bound: float):
-    with pytest.raises(HTTPException, match="scale_l bounds must be finite") as error:
+    with pytest.raises(InvalidRunFilter, match="scale_l bounds must be finite") as error:
         run_discovery_filters(
             status=None,
             started_after=None,
@@ -208,7 +210,7 @@ def test_discovery_rejects_non_finite_scale_bounds(bound: float):
             tag=None,
         )
 
-    assert error.value.status_code == 422
+    assert error.value.status == 422
 
 
 def test_model_summary_treats_malformed_discovery_values_as_missing():
@@ -472,9 +474,8 @@ def test_discovery_contract_is_workspace_local_and_bounded(
                     actor=actor,
                     db=db,
                 )
-            # Count, page, and one grouped duration query over the page's ids: a constant
-            # number of statements per page, never one per row.
-            assert len(statements) == 3
+            # Count and page: a constant number of statements per page, never one per row.
+            assert len(statements) == 2
             assert first_page.total == 55
             assert len(first_page.runs) == 50
             assert [run.created_at for run in first_page.runs] == sorted(
@@ -689,10 +690,6 @@ def _sort_value(run: Run, field: str):
         return run.run_start_ts_utc
     if field == "end_time":
         return run.run_end_ts_utc
-    if field == "duration_hours":
-        if run.run_start_ts_utc is None or run.run_end_ts_utc is None:
-            return None
-        return run.run_end_ts_utc - run.run_start_ts_utc
     if field in {"program", "site", "scale_l"}:
         return metadata.get(field)
     return getattr(run, field)
@@ -716,6 +713,7 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
                 "status": "running",
                 "run_start_ts_utc": day + timedelta(hours=48),
                 "run_end_ts_utc": day + timedelta(hours=72),
+                "duration_hours": 24.0,
                 "created_at": day + timedelta(seconds=2),
                 "run_metadata": {"program": "Pear", "site": "Oslo", "scale_l": 250},
             }
@@ -729,6 +727,7 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
                     status="completed",
                     run_start_ts_utc=day,
                     run_end_ts_utc=day + timedelta(hours=120),
+                    duration_hours=120.0,
                     created_at=day + timedelta(seconds=5),
                     run_metadata={"program": "Fig", "site": "Zurich", "scale_l": 2},
                 ),
@@ -739,6 +738,7 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
                     status="draft",
                     run_start_ts_utc=day + timedelta(hours=96),
                     run_end_ts_utc=day + timedelta(hours=144),
+                    duration_hours=48.0,
                     created_at=day + timedelta(seconds=1),
                     run_metadata={"program": "Apple", "site": "Lima", "scale_l": 15},
                 ),

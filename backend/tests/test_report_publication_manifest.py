@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from app.models.domain import REPORT_ITEM_LIMIT
 from app.schemas.report_publication import manifest_digest, parse_manifest
-from app.services.artifact_canonical import canonical_bytes
+from app.core.digests import ARTIFACT_V1, canonical_bytes
 from tests.report_fixtures import (
     build_manifest,
     fixture_payload,
@@ -166,7 +166,7 @@ FIXTURES = Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/report
 def test_the_shared_manifest_fixtures_are_the_builder_output():
     """The Zod mirror validates these files; both sides must see the same bytes."""
     stored = json.loads((FIXTURES / "four-kinds.json").read_text())
-    built = json.loads(canonical_bytes(manifest_document(four_kind_items())))
+    built = json.loads(canonical_bytes(manifest_document(four_kind_items()), ARTIFACT_V1))
     assert stored == built
     manifest = parse_manifest(stored)
     assert len(manifest.items) == 4
@@ -239,5 +239,5 @@ def test_pre_refresh_frozen_response_cells_keep_exact_payload_bytes_and_hashes()
                          for cell in cells)
     parsed = parse_manifest(document)
     restored = parsed.model_dump(mode="json")
-    assert canonical_bytes(restored["items"][1]["payload"]) == canonical_bytes(response["payload"])
+    assert canonical_bytes(restored["items"][1]["payload"], ARTIFACT_V1) == canonical_bytes(response["payload"], ARTIFACT_V1)
     assert restored["items"][1]["payload_hash"] == response["payload_hash"]

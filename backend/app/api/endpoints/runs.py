@@ -1,9 +1,6 @@
 """Endpoints for run-centric data access."""
 
 import logging
-import math
-import hashlib
-import json
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -11,17 +8,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy import (
-    func,
     union_all,
 )
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
-from app.core.http import NO_STORE
+from app.api.run_discovery import run_discovery_filters
+from app.kernel.wire import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
     scientific_catalog_fingerprint,
-    unit_evidence_fingerprints,
     scientific_metric_definitions,
 )
 from app.core.authorization import (
@@ -33,6 +29,8 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
+from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
+from app.core.elapsed import validate_hour_window
 from app.core.performance import performance_phase
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -48,22 +46,21 @@ from app.db.database import (
 )
 from app.models.domain import (
     AuditAction,
-    Measurement,
     ProcessPhase,
     Run,
     RunEvent,
     TargetType,
 )
 from app.schemas.auth import Principal
+from app.schemas.common import DIGEST_PATTERN
 from app.schemas.series import (
     SERIES_REPRESENTATION,
     SeriesRepresentation,
 )
 from app.schemas.runs import (
-    ARCHIVED_RUN_STATUS,
     MAX_SEED,
-    MAX_SUMMARY_RUNS,
     MIN_SEED,
+    RUN_DETAIL_REPRESENTATION,
     RunComparisonAlignment,
     RunComparisonMetric,
     RunComparisonMissingSeries,
@@ -88,18 +85,13 @@ from app.schemas.runs import (
     RunSortField,
     RunSortOrder,
     RunSummary,
-    RunSummaryColumn,
-    RunSummaryEntry,
-    RunSummaryMetric,
-    RunSummaryMetricValue,
-    RunSummaryQuality,
-    RunSummaryResponse,
     RunUpdate,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseMutationResponse,
     ProcessPhaseUpdate,
 )
+from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
@@ -117,6 +109,7 @@ from app.services.series_queries import (
     run_detail_read,
     run_event_summary,
 )
+from app.services.run_archive import archive_run_with_audit, run_audit_payload
 from app.services.run_data_revisions import (
     bump_run_data_revisions,
     parse_data_revision_wire,
@@ -141,18 +134,10 @@ from app.services.run_discovery import (
     facet_statements,
     facet_value,
     run_data_warnings,
-    run_discovery_filters,
     run_sort_criteria,
     run_summary_query,
 )
-from app.services.run_summaries import (
-    parse_summary_columns,
-    summary_mappings_to_review,
-    summary_metric_aggregates,
-    summary_metric_reference,
-    summary_quality_counts,
-    summary_sparklines,
-)
+from app.services.run_summaries import parse_summary_columns, summarize_runs
 from app.services.run_temporal_boundaries import declare_run_origin
 
 logger = logging.getLogger(__name__)
@@ -169,52 +154,6 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS.value,
     AnalysisWarningCode.UNSAFE_CONVERSION.value,
 }
-
-
-SECONDS_PER_HOUR = 3600.0
-
-
-def _duration_from_timestamps(start: datetime | None, end: datetime | None) -> float | None:
-    """Hours between a run's absolute start and end, or None when either is missing.
-
-    A negative span means the two columns disagree and is returned as None.
-    """
-    if start is None or end is None:
-        return None
-    hours = (end - start).total_seconds() / SECONDS_PER_HOUR
-    return hours if hours >= 0 else None
-
-
-def _measured_durations(db: Session, actor: Principal, run_ids: list) -> dict[str, float]:
-    """Elapsed hours per run, from the extent of its curated `time_hours` axis."""
-    if not run_ids:
-        return {}
-    rows = (
-        scope_workspace_query(
-            db.query(
-                Measurement.run_id,
-                func.min(Measurement.time_hours),
-                func.max(Measurement.time_hours),
-            ),
-            Measurement.workspace_id,
-            actor,
-        )
-        .filter(
-            Measurement.run_id.in_(run_ids),
-            Measurement.quality.in_(DEFAULT_QUALITY_FILTER),
-        )
-        .group_by(Measurement.run_id)
-        .all()
-    )
-    durations: dict[str, float] = {}
-    for run_id, lowest, highest in rows:
-        if lowest is None or highest is None:
-            continue
-        span = float(highest) - float(lowest)
-        # `>`, not `>=`: a single reading has extent zero, which is not a duration.
-        if span > 0:
-            durations[str(run_id)] = span
-    return durations
 
 
 def _run_list_item_from_row(row) -> RunListItem:
@@ -242,7 +181,7 @@ def _run_list_item_from_row(row) -> RunListItem:
         campaign=row.campaign,
         seed=row.seed,
         tags=row.tags,
-        duration_hours=_duration_from_timestamps(row.run_start_ts_utc, row.run_end_ts_utc),
+        duration_hours=row.duration_hours,
     )
 
 
@@ -286,9 +225,7 @@ def _run_summary_from_model(run: Run) -> RunSummary:
             if isinstance(tags, list) and all(isinstance(tag, str) and len(tag) > 0 for tag in tags)
             else None
         ),
-        # No measurement-extent fallback here; the list route fills it in with one grouped
-        # query for the whole page.
-        duration_hours=_duration_from_timestamps(run.run_start_ts_utc, run.run_end_ts_utc),
+        duration_hours=run.duration_hours,
     )
 
 
@@ -363,20 +300,6 @@ def _validate_phase_interval(
         )
 
 
-# Fields the server sets in response to a patched one, which the patch schema
-# therefore does not name but the audit snapshot still has to carry.
-RUN_AUDIT_SERVER_FIELDS = ("origin_kind",)
-
-
-def _run_audit_payload(run: Run) -> dict:
-    # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
-    # snapshot, plus the fields the server derives from one.
-    return {
-        field_name: getattr(run, field_name)
-        for field_name in (*RunUpdate.model_fields, *RUN_AUDIT_SERVER_FIELDS)
-    }
-
-
 def _get_scoped_run_or_404(
     db: Session,
     run_id: str | UUID,
@@ -441,21 +364,8 @@ def list_runs(
         )
         phase.annotate(row_count=len(rows))
 
-    with performance_phase("python_transform"):
-        summaries = [_run_list_item_from_row(row) for row in rows]
-    # Only runs without an absolute span, so a workspace with real timestamps never pays
-    # for the measurement scan.
-    without_timestamps = [
-        row.id
-        for row, summary in zip(rows, summaries, strict=True)
-        if summary.duration_hours is None
-    ]
-    with performance_phase("db_fetch"):
-        measured = _measured_durations(db, actor, without_timestamps)
     with performance_phase("python_transform") as phase:
-        for summary in summaries:
-            if summary.duration_hours is None:
-                summary.duration_hours = measured.get(summary.id)
+        summaries = [_run_list_item_from_row(row) for row in rows]
         phase.annotate(output_run_count=len(summaries))
 
     with performance_phase("response_model_validation"):
@@ -566,105 +476,7 @@ def get_run_summaries(
     if not visible:
         return RunSummaryResponse()
 
-    unit_fingerprints = unit_evidence_fingerprints(db)
-    quality = summary_quality_counts(db, actor, visible)
-    mappings = summary_mappings_to_review(db, actor, visible)
-    codes = sorted({code for code, _ in requested} | set(candidates))
-    type_ids, names = summary_metric_reference(db, codes)
-    aggregates = summary_metric_aggregates(
-        db, actor, visible, codes, type_ids.values(), unit_fingerprints
-    )
-    present_codes = {
-        code
-        for (_, code), aggregate in aggregates.items()
-        if aggregate["numeric_observation_count"] > 0
-    }
-    headline = next((code for code in candidates if code in present_codes), None)
-    headline_type_ids = [type_ids[headline]] if headline in type_ids else []
-    eligible_headline_runs = [
-        run_id
-        for run_id in visible
-        if headline and aggregates.get((str(run_id), headline), {}).get("series_count") == 1
-    ]
-    sparklines = (
-        summary_sparklines(
-            db, actor, eligible_headline_runs, headline, headline_type_ids, unit_fingerprints
-        )
-        if headline and eligible_headline_runs
-        else {}
-    )
-
-    entries: list[RunSummaryEntry] = []
-    for run_id in visible:
-        key = str(run_id)
-        counts = quality.get(key, {})
-        entries.append(
-            RunSummaryEntry(
-                run_id=key,
-                quality=RunSummaryQuality(
-                    good=counts.get("good", 0),
-                    suspect=counts.get("suspect", 0),
-                    bad=counts.get("bad", 0),
-                ),
-                mappings_to_review=mappings.get(key, 0),
-                sparkline=sparklines.get(key),
-                sparkline_series_count=aggregates.get((key, headline), {}).get("series_count", 0),
-                sparkline_unavailable_reason=aggregates.get((key, headline), {}).get(
-                    "unavailable_reason"
-                ),
-                metrics=[
-                    RunSummaryMetricValue(
-                        code=code,
-                        aggregation=aggregation,
-                        value=aggregates.get((key, code), {}).get(aggregation),
-                        unit=aggregates.get((key, code), {}).get("unit"),
-                        series_count=aggregates.get((key, code), {}).get("series_count", 0),
-                        unavailable_reason=aggregates.get((key, code), {}).get(
-                            "unavailable_reason", "no_eligible_series"
-                        ),
-                        excluded_observation_count=aggregates.get((key, code), {}).get(
-                            "excluded_observation_count", 0
-                        ),
-                    )
-                    for code, aggregation in requested
-                ],
-            )
-        )
-
-    resolved_columns: list[RunSummaryColumn] = []
-    for code, aggregation in requested:
-        units = {
-            aggregates[(str(run_id), code)]["unit"]
-            for run_id in visible
-            if (str(run_id), code) in aggregates
-        }
-        resolved_columns.append(
-            RunSummaryColumn(
-                code=code,
-                name=names.get(code, code),
-                aggregation=aggregation,
-                unit=units.pop() if len(units) == 1 else None,
-            )
-        )
-
-    headline_unit = {
-        aggregates[(str(run_id), headline)]["unit"]
-        for run_id in visible
-        if headline and (str(run_id), headline) in aggregates
-    }
-    return RunSummaryResponse(
-        sparkline_metric=(
-            RunSummaryMetric(
-                code=headline,
-                name=names.get(headline, headline),
-                unit=headline_unit.pop() if len(headline_unit) == 1 else None,
-            )
-            if headline
-            else None
-        ),
-        columns=resolved_columns,
-        runs=entries,
-    )
+    return summarize_runs(db, actor, visible, requested, candidates)
 
 
 @router.post(
@@ -719,8 +531,7 @@ def compare_runs(
         "input_revisions": [item.model_dump(mode="json") for item in input_revisions],
         "catalog_fingerprint": catalog_fingerprint,
     }
-    encoded_identity = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
-    fingerprint = hashlib.sha256(encoded_identity).hexdigest()
+    fingerprint = canonical_digest(identity, ASCII_COMPACT)
 
     with performance_phase("db_fetch") as phase:
         prepared = prepare_series(
@@ -871,9 +682,10 @@ def get_run(
 
     catalog_fingerprint = scientific_catalog_fingerprint(db)
     identity = (
-        f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{catalog_fingerprint}"
+        f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
+        f"{run.updated_at.isoformat()}:{catalog_fingerprint}"
     ).encode()
-    etag = f'"{hashlib.sha256(identity).hexdigest()}"'
+    etag = f'"{sha256_hex(identity)}"'
     cache_headers = {
         "Cache-Control": RUN_DETAIL_CACHE_CONTROL,
         "Vary": RUN_DATA_PRIVATE_VARY,
@@ -905,7 +717,7 @@ def update_run(
     Archiving stays on the admin-gated DELETE, so no status here can archive.
     """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
-    before = _run_audit_payload(run)
+    before = run_audit_payload(run)
 
     updates = run_update.model_dump(exclude_unset=True)
     declared_origin = updates.pop("origin_ts_utc", None)
@@ -919,7 +731,7 @@ def update_run(
     )
     for field_name, value in updates.items():
         setattr(run, field_name, value)
-    after = _run_audit_payload(run)
+    after = run_audit_payload(run)
     if after == before and not origin_published:
         # No state change, so no audit row: before == after would claim a mutation that
         # never ran.
@@ -983,37 +795,7 @@ def archive_run(
     the field can still archive.
     """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
-    if run.status == ARCHIVED_RUN_STATUS:
-        # No state change, so no audit row: before == after would claim a mutation that
-        # never ran.
-        return None
-
-    # `archive_reason` on both sides so before and after have the same shape.
-    before = {**_run_audit_payload(run), "archive_reason": None}
-    run.status = ARCHIVED_RUN_STATUS
-    db.flush()
-
-    ctx = AuditContext.from_request(request, actor)
-    audited = log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.DELETE,
-        target_type=TargetType.RUN,
-        target_id=str(run.id),
-        before=before,
-        after={**_run_audit_payload(run), "archive_reason": reason},
-        workspace_id=run.workspace_id,
-    )
-    warn_if_audit_not_staged(
-        audited,
-        action=AuditAction.DELETE,
-        target_type=TargetType.RUN,
-        target_id=str(run.id),
-        operation="archive_run",
-        details={"workspace_id": str(run.workspace_id)},
-    )
-    db.commit()
-    return None
+    return archive_run_with_audit(db, run, AuditContext.from_request(request, actor), reason)
 
 
 @router.get(
@@ -1035,7 +817,7 @@ def get_run_data(
     ] = None,
     start_hours: Annotated[float | None, Query()] = None,
     end_hours: Annotated[float | None, Query()] = None,
-    catalog: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
+    catalog: Annotated[str | None, Query(pattern=DIGEST_PATTERN)] = None,
     rev: Annotated[
         str | None,
         Query(description="Exact canonical run data revision expected by this read."),
@@ -1112,14 +894,7 @@ def get_run_data(
                 selected_metrics.append(metric)
                 seen_metrics.add(metric)
 
-    for name, bound in (("start_hours", start_hours), ("end_hours", end_hours)):
-        if bound is not None and not math.isfinite(bound):
-            raise HTTPException(status_code=422, detail=f"{name} must be finite")
-    if start_hours is not None and end_hours is not None and start_hours > end_hours:
-        raise HTTPException(
-            status_code=422,
-            detail="start_hours must be less than or equal to end_hours",
-        )
+    validate_hour_window(start_hours, end_hours)
 
     with performance_phase("db_fetch") as phase:
         prepared = prepare_series(

@@ -4,10 +4,11 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, case, func, literal, or_, select, text, update
-from sqlalchemy.dialects.postgresql import TIMESTAMP
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core.elapsed import elapsed_hours, elapsed_hours_sql, project_instant_sql
+from app.core.quality import DEFAULT_QUALITY_FILTER, missing_reading_sql
 from app.models.domain import (
     DataSource,
     DataSourceOriginProvenance,
@@ -68,18 +69,6 @@ def _as_utc(value: datetime | None) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
-def _elapsed_hours(ts_column, origin_ts_utc: datetime):
-    """Build the PostgreSQL expression for elapsed hours from one absolute origin."""
-    return func.extract("epoch", ts_column - origin_ts_utc) / 3600.0
-
-
-def _projected_ts_utc(hours_column, origin_ts_utc: datetime):
-    """Build the PostgreSQL expression placing relative hours on an absolute origin."""
-    return literal(origin_ts_utc, TIMESTAMP(timezone=True)) + hours_column * text(
-        "INTERVAL '1 hour'"
-    )
-
-
 def _phase_bound_hours(
     own_ts_column,
     own_hours_column,
@@ -94,7 +83,7 @@ def _phase_bound_hours(
     partner moved rather than staying where it was.
     """
     return case(
-        (own_ts_column.is_not(None), _elapsed_hours(own_ts_column, origin_ts_utc)),
+        (own_ts_column.is_not(None), elapsed_hours_sql(own_ts_column, origin_ts_utc)),
         (
             and_(
                 other_ts_column.is_not(None),
@@ -102,7 +91,7 @@ def _phase_bound_hours(
                 own_hours_column.is_not(None),
             ),
             own_hours_column
-            + (_elapsed_hours(other_ts_column, origin_ts_utc) - other_hours_column),
+            + (elapsed_hours_sql(other_ts_column, origin_ts_utc) - other_hours_column),
         ),
         else_=own_hours_column,
     )
@@ -182,9 +171,9 @@ def rebase_timestamp_measurements(
     would otherwise plot a phase or a sample in the pre-rebase frame.
     """
     sources = _run_sources(session, run.id)
-    raw_hours = _elapsed_hours(MeasurementRaw.ts_utc, origin_ts_utc)
-    normalized_hours = _elapsed_hours(MeasurementNormalized.ts_utc, origin_ts_utc)
-    curated_hours = _elapsed_hours(Measurement.ts_utc, origin_ts_utc)
+    raw_hours = elapsed_hours_sql(MeasurementRaw.ts_utc, origin_ts_utc)
+    normalized_hours = elapsed_hours_sql(MeasurementNormalized.ts_utc, origin_ts_utc)
+    curated_hours = elapsed_hours_sql(Measurement.ts_utc, origin_ts_utc)
     phase_start_hours = _phase_bound_hours(
         ProcessPhase.start_ts_utc,
         ProcessPhase.start_time_hours,
@@ -199,7 +188,7 @@ def rebase_timestamp_measurements(
         ProcessPhase.start_time_hours,
         origin_ts_utc,
     )
-    sample_hours = _elapsed_hours(Sample.sample_ts_utc, origin_ts_utc)
+    sample_hours = elapsed_hours_sql(Sample.sample_ts_utc, origin_ts_utc)
     return _execute_all(
         session,
         (
@@ -270,9 +259,9 @@ def project_relative_frame_timestamps(
     and curated layers carry the marker.
     """
     relative_sources = _run_sources(session, run.id).relative
-    raw_ts = _projected_ts_utc(MeasurementRaw.time_hours, origin_ts_utc)
-    normalized_ts = _projected_ts_utc(MeasurementNormalized.time_hours, origin_ts_utc)
-    curated_ts = _projected_ts_utc(Measurement.time_hours, origin_ts_utc)
+    raw_ts = project_instant_sql(MeasurementRaw.time_hours, origin_ts_utc)
+    normalized_ts = project_instant_sql(MeasurementNormalized.time_hours, origin_ts_utc)
+    curated_ts = project_instant_sql(Measurement.time_hours, origin_ts_utc)
     return _execute_all(
         session,
         (
@@ -318,12 +307,13 @@ def refresh_run_temporal_boundaries(
     dry_run: bool = False,
     log: logging.Logger | None = None,
 ) -> TemporalBoundaryResult:
-    """Restate a run's boundaries as its origin and its latest absolute measurement."""
-    max_ts_utc = _as_utc(
-        session.execute(
-            select(func.max(Measurement.ts_utc)).where(Measurement.run_id == run.id)
-        ).scalar_one()
-    )
+    """Restate a run's boundaries as its origin and its latest absolute measurement.
+
+    The duration is measured from 0 h: from the origin to the latest timestamped
+    measurement of any quality for a run with an origin, and the latest finite good or
+    suspect ``time_hours`` for a run without one. A negative duration means the inputs
+    disagree and is stored as NULL.
+    """
     origin = _as_utc(run.origin_ts_utc)
     if origin is None:
         (log or logger).warning(
@@ -331,11 +321,27 @@ def refresh_run_temporal_boundaries(
             run.id,
         )
         result = TemporalBoundaryResult(None, None)
+        duration_hours = session.execute(
+            select(func.max(Measurement.time_hours)).where(
+                Measurement.run_id == run.id,
+                Measurement.quality.in_(DEFAULT_QUALITY_FILTER),
+                ~missing_reading_sql(Measurement.time_hours),
+            )
+        ).scalar_one()
     else:
+        max_ts_utc = _as_utc(
+            session.execute(
+                select(func.max(Measurement.ts_utc)).where(Measurement.run_id == run.id)
+            ).scalar_one()
+        )
         result = TemporalBoundaryResult(origin, max_ts_utc or origin)
+        duration_hours = None if max_ts_utc is None else elapsed_hours(max_ts_utc, origin)
     if not dry_run:
         run.run_start_ts_utc = result.start_ts_utc
         run.run_end_ts_utc = result.end_ts_utc
+        run.duration_hours = (
+            duration_hours if duration_hours is not None and duration_hours >= 0 else None
+        )
     return result
 
 
@@ -375,7 +381,7 @@ def synchronize_derived_run_origin(
                 Sample.sample_ts_utc.is_not(None),
                 Sample.sample_time_hours.is_(None),
             )
-            .values(sample_time_hours=_elapsed_hours(Sample.sample_ts_utc, origin))
+            .values(sample_time_hours=elapsed_hours_sql(Sample.sample_ts_utc, origin))
         ).rowcount
     return RunOriginResult(origin, previous != origin, rows_rebased)
 

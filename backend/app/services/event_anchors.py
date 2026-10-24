@@ -6,10 +6,14 @@ from typing import Literal, Sequence
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.domain import RunEvent
 
 EventAnchorStatus = Literal["found", "missing", "missing_timestamp"]
+
+# PostgreSQL `trim` strips spaces only; both sides strip this set so SQL and Python agree.
+_EVENT_TYPE_WHITESPACE = " \t\n\r\f\v"
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,16 @@ class EventAnchorAlignmentInput:
     event_ts_utc: datetime | None = None
 
 
+def event_type_matches(column, event_type: str) -> ColumnElement[bool]:
+    """Match an event type trimmed of whitespace and lower-cased, as every event lookup does."""
+    stored = func.lower(func.btrim(column, _EVENT_TYPE_WHITESPACE))
+    return stored == _normalize_event_type(event_type)
+
+
+def _normalize_event_type(event_type: str) -> str:
+    return event_type.strip(_EVENT_TYPE_WHITESPACE).lower()
+
+
 def resolve_event_anchor_alignment_inputs(
     db: Session,
     run_ids: Sequence[str],
@@ -30,7 +44,7 @@ def resolve_event_anchor_alignment_inputs(
 ) -> list[EventAnchorAlignmentInput]:
     """Resolve the earliest matching event per run, in input order, with explicit misses."""
     normalized_run_ids = list(dict.fromkeys(str(run_id) for run_id in run_ids))
-    normalized_event_type = event_type.strip().lower()
+    normalized_event_type = _normalize_event_type(event_type)
     if not normalized_run_ids:
         return []
 
@@ -38,7 +52,7 @@ def resolve_event_anchor_alignment_inputs(
         db.query(RunEvent)
         .filter(
             RunEvent.run_id.in_(normalized_run_ids),
-            func.lower(RunEvent.event_type) == normalized_event_type,
+            event_type_matches(RunEvent.event_type, normalized_event_type),
         )
         .order_by(
             RunEvent.run_id,
@@ -49,10 +63,7 @@ def resolve_event_anchor_alignment_inputs(
     )
 
     first_event_by_run: dict[str, RunEvent] = {}
-    matching_events = [
-        event for event in events if event.event_type.strip().lower() == normalized_event_type
-    ]
-    for event in sorted(matching_events, key=_anchor_sort_key):
+    for event in sorted(events, key=_anchor_sort_key):
         run_id = str(event.run_id)
         first_event_by_run.setdefault(run_id, event)
 

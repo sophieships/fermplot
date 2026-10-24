@@ -1,0 +1,85 @@
+"""The nightly backup script publishes its heartbeat only after a verified upload."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BACKUP_SCRIPT = REPO_ROOT / "scripts" / "ops" / "pg-backup-to-s3.sh"
+
+STUB_DOCKER = """#!/bin/sh
+if [ "${STUB_FAIL:-}" = dump ]; then
+  echo "pg_dump: connection refused" >&2
+  exit 1
+fi
+echo "-- PostgreSQL database dump"
+"""
+
+STUB_AWS = """#!/bin/sh
+echo "$*" >> "$AWS_CALL_LOG"
+if [ "$1 $2" = "s3 cp" ]; then
+  cat > /dev/null
+  [ "${STUB_FAIL:-}" = upload ] && exit 1
+fi
+if [ "$1 $2" = "s3 ls" ]; then
+  case "$3" in
+    *.sql.gz) [ "${STUB_FAIL:-}" = verify ] && exit 1 ;;
+  esac
+  echo "2026-10-22 09:41:03   12.0 KiB 2026-10-22.sql.gz"
+fi
+exit 0
+"""
+
+
+def _run_backup(tmp_path: Path, failure: str | None) -> tuple[int, list[str]]:
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, body in (("docker", STUB_DOCKER), ("aws", STUB_AWS)):
+        stub = stubs / name
+        stub.write_text(body)
+        stub.chmod(0o755)
+    deploy = tmp_path / "deploy"
+    deploy.mkdir()
+    (deploy / ".env.prod").write_text('POSTGRES_USER=fermplot\nPOSTGRES_DB="fermplot"\n')
+    calls = tmp_path / "aws-calls.log"
+    calls.touch()
+    environment = {
+        **os.environ,
+        "PATH": f"{stubs}:{os.environ['PATH']}",
+        "AWS_CALL_LOG": str(calls),
+        "FERMPLOT_DEPLOY_DIR": str(deploy),
+        "FERMPLOT_BACKUP_LOG": str(tmp_path / "backup.log"),
+        "FERMPLOT_BACKUP_PREFIX": "alpha",
+    }
+    if failure:
+        environment["STUB_FAIL"] = failure
+
+    completed = subprocess.run(
+        [str(BACKUP_SCRIPT)], env=environment, capture_output=True, text=True, check=False
+    )
+
+    return completed.returncode, calls.read_text().splitlines()
+
+
+def test_a_verified_backup_publishes_one_heartbeat(tmp_path: Path):
+    returncode, calls = _run_backup(tmp_path, failure=None)
+
+    assert returncode == 0
+    heartbeats = [call for call in calls if call.startswith("cloudwatch put-metric-data")]
+    assert heartbeats == [
+        "cloudwatch put-metric-data --region us-east-1 --namespace fermplot/capacity"
+        " --metric-name backup_succeeded --dimensions Prefix=alpha --value 1 --unit Count"
+    ]
+
+
+@pytest.mark.parametrize("failure", ["dump", "upload", "verify"])
+def test_a_failed_backup_publishes_no_heartbeat(tmp_path: Path, failure: str):
+    returncode, calls = _run_backup(tmp_path, failure=failure)
+
+    assert returncode == 1
+    assert not [call for call in calls if call.startswith("cloudwatch")]
+    assert "FAILED" in (tmp_path / "backup.log").read_text()

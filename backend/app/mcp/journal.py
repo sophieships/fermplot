@@ -6,10 +6,11 @@ lost response can be recovered by repeating the same command with the same key.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
+
+from app.core.digests import ASCII_SPACED, canonical_bytes
 
 DraftStatus = Literal["submitted", "committed", "refused"]
 
@@ -20,7 +21,9 @@ class DraftKeyReused(Exception):
 
 def command_identity(template_key: str, bindings: dict[str, Any]) -> str:
     """Return the canonical JSON that identifies one draft command's body."""
-    return json.dumps({"template_key": template_key, "bindings": bindings}, sort_keys=True)
+    return canonical_bytes(
+        {"template_key": template_key, "bindings": bindings}, ASCII_SPACED
+    ).decode()
 
 
 @dataclass

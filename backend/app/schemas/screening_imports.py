@@ -6,8 +6,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.quality import MeasurementQuality
 from app.schemas.common import Closed, Digest, Revision
-from app.core.screening_limits import MAX_MAPPED_METRIC_COLUMNS
+from app.core.study_limits import SCREENING_LIMITS
 
 ScreeningModeName = Literal["culture_endpoint:v1", "sample_assay:v1"]
 PlateFormatName = Literal["96", "384"]
@@ -29,11 +30,11 @@ class _MappingBase(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     plate_format: PlateFormatName
     columns: list[ScreeningColumnInput] = Field(
-        min_length=1, max_length=MAX_MAPPED_METRIC_COLUMNS
+        min_length=1, max_length=SCREENING_LIMITS["mapped_metrics"]
     )
     timezone: str | None = Field(default=None, max_length=64)
     method: str | None = Field(default=None, max_length=100)
-    quality: Literal["good", "suspect", "bad"] = "good"
+    quality: MeasurementQuality = "good"
 
 
 class CultureMappingInput(_MappingBase):

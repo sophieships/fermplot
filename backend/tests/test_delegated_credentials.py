@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,13 +19,10 @@ from sqlalchemy.orm import Session
 from app.api.endpoints.api_tokens import require_agent_access
 from app.core import delegated_policy
 from app.core.delegated_credentials import (
-    SECRET_PATTERN,
-    fingerprint_of,
     issue_secret,
     looks_delegated,
     resource_denied_error,
     restrict_delegated_resources,
-    secret_digest,
 )
 from app.core.delegated_policy import (
     ALLOWED_OPERATIONS,
@@ -230,20 +226,10 @@ def test_a_secret_is_prefixed_random_and_stored_only_as_a_digest():
     second = issue_secret()
 
     assert first != second
-    assert SECRET_PATTERN.match(first)
+    assert re.fullmatch(r"fp_[A-Za-z0-9_-]{43}", first)
     assert len(first) == 46
     assert looks_delegated(first)
     assert not looks_delegated("eyJhbGciOiJIUzI1NiJ9.payload.signature")
-    assert secret_digest(first) == hashlib.sha256(first.encode()).hexdigest()
-
-
-def test_a_fingerprint_is_derived_from_the_digest_and_reveals_neither():
-    digest = secret_digest(issue_secret())
-    fingerprint = fingerprint_of(digest)
-
-    assert len(fingerprint) == 16
-    assert fingerprint == hashlib.sha256(digest.encode()).hexdigest()[:16]
-    assert fingerprint not in digest
 
 
 @pytest.mark.parametrize(

@@ -9,41 +9,15 @@ import threading
 
 from sqlalchemy.orm import sessionmaker
 
+from app.core.attempt_policies import FAMILY_POLICIES
+from app.core.env import env_float, env_int
 from app.workers.engine import create_worker_engine
-from app.workers.ingestion import DEFAULT_LEASE_SECONDS, IngestionWorker
+from app.workers.ingestion import IngestionWorker
 from app.workers.screening import ScreeningImportWorker
 from app.workers.session_purge import DEFAULT_SESSION_PURGE_SECONDS
 from app.workers.session_purge import run_until_stopped as purge_sessions_until_stopped
 
 logger = logging.getLogger(__name__)
-
-
-def _positive_float(name: str, default: float) -> float:
-    """Read a positive floating-point worker setting."""
-    raw = os.getenv(name)
-    if raw is None:
-        return default
-    try:
-        value = float(raw)
-    except ValueError as exc:
-        raise RuntimeError(f"{name} must be a number") from exc
-    if value <= 0:
-        raise RuntimeError(f"{name} must be greater than zero")
-    return value
-
-
-def _positive_int(name: str, default: int) -> int:
-    """Read a positive integer worker setting."""
-    raw = os.getenv(name)
-    if raw is None:
-        return default
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise RuntimeError(f"{name} must be an integer") from exc
-    if value <= 0:
-        raise RuntimeError(f"{name} must be greater than zero")
-    return value
 
 
 def main() -> int:
@@ -61,10 +35,16 @@ def main() -> int:
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
 
-    poll_seconds = _positive_float("INGESTION_WORKER_POLL_SECONDS", 5.0)
-    lease_seconds = _positive_int("INGESTION_WORKER_LEASE_SECONDS", DEFAULT_LEASE_SECONDS)
-    purge_seconds = _positive_float(
-        "SESSION_PURGE_INTERVAL_SECONDS", DEFAULT_SESSION_PURGE_SECONDS
+    poll_seconds = env_float(
+        "INGESTION_WORKER_POLL_SECONDS", default=5.0, minimum=0, blank="parse",
+    )
+    lease_seconds = env_int(
+        "INGESTION_WORKER_LEASE_SECONDS", default=FAMILY_POLICIES["ingestion"].lease_seconds,
+        minimum=0, blank="parse",
+    )
+    purge_seconds = env_float(
+        "SESSION_PURGE_INTERVAL_SECONDS", default=DEFAULT_SESSION_PURGE_SECONDS,
+        minimum=0, blank="parse",
     )
     engine = create_worker_engine()
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)

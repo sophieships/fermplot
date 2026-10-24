@@ -10,6 +10,7 @@ import {
 } from '@/components/charts/panel-table-sheet';
 import type { MetricPanelSpec } from '@/features/runs/components/metric-panel-grid';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { formatCount } from '@/lib/format-number';
 import { observationOriginLabel } from '@/lib/series-identity';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import { QUALITY_META } from '@/lib/status';
@@ -142,8 +143,8 @@ export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricT
       title={panel?.name}
       description={
         total > rows.length
-          ? `First ${rows.length.toLocaleString()} of ${total.toLocaleString()} points. Export the panel for all of them.`
-          : `${total.toLocaleString()} points, as plotted.`
+          ? `First ${formatCount(rows.length)} of ${formatCount(total)} points. Export the panel for all of them.`
+          : `${formatCount(total)} points, as plotted.`
       }
       columns={columns}
       data={rows}

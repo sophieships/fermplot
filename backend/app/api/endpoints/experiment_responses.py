@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import (
     batch_validation_route,
     command_receipt,
-    planning_command_errors,
+    private_refusals,
     run_scoped_command,
 )
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
@@ -23,7 +23,7 @@ from app.core.authorization import (
     require_workspace_viewer,
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
-from app.core.http import NO_STORE
+from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import (
@@ -293,7 +293,6 @@ def post_recompute(
         ),
         minimum_role="scientist",
         capability="responses",
-        errors=planning_command_errors,
     )
     return _job_receipt(response, outcome)
 
@@ -329,7 +328,7 @@ def post_refresh(
         check_visibility=lambda: check_recompute_visibility(
             db, active_workspace(actor).id, experiment_id, values,
         ),
-        minimum_role="scientist", capability="responses", errors=planning_command_errors,
+        minimum_role="scientist", capability="responses",
     )
     return _job_receipt(response, outcome)
 
@@ -453,7 +452,6 @@ def post_cancel(
         check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
         minimum_role="scientist",
         capability=None,
-        errors=planning_command_errors,
     )
     return _job_receipt(response, outcome)
 
@@ -505,13 +503,8 @@ def get_experiment_matrix(
             detail={"code": "invalid_matrix_selection"},
             headers=NO_STORE,
         ) from exc
-    try:
+    with private_refusals():
         return read_study_matrix(db, active_workspace(actor).id, experiment_id, selection)
-    except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), **NO_STORE}
-        if exc.status_code == 404:
-            exc.detail = {"code": "not_found"}
-        raise
 
 
 @router.get(
@@ -551,13 +544,8 @@ def get_experiment_summary(
             422, detail={"code": "invalid_summary_selection"},
             headers=NO_STORE,
         ) from exc
-    try:
+    with private_refusals():
         return read_study_summary(db, active_workspace(actor).id, experiment_id, selection, options)
-    except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), **NO_STORE}
-        if exc.status_code == 404:
-            exc.detail = {"code": "not_found"}
-        raise
 
 
 def _history_visibility(

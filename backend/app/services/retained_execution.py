@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import platform
@@ -19,6 +18,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Connection, Engine, func, null, or_, select, text
 from sqlalchemy.orm import Session, SessionTransaction
 
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
 from app.core.authorization import (
     active_workspace,
     assert_live_workspace_authority,
@@ -58,7 +58,6 @@ from app.schemas.retained_inputs import (
     RetainedWindow,
     ScalarSnapshotContext,
     ScalarSourceEvidence,
-    canonical_retained_bytes,
 )
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead
@@ -217,7 +216,7 @@ class _ChunkWriter:
 
     def append(self, record: RetainedObservation | RetainedProvenance) -> int:
         kind = "observations" if isinstance(record, RetainedObservation) else "provenance"
-        encoded = canonical_retained_bytes(record) + b"\n"
+        encoded = canonical_bytes(record.model_dump(mode="json"), ASCII_COMPACT_FINITE) + b"\n"
         if len(encoded) > MAX_CHUNK_BYTES:
             raise RetainedStorageError("retained_record_limit")
         if self.kind != kind or len(self.buffer) + len(encoded) > MAX_CHUNK_BYTES:
@@ -257,21 +256,20 @@ class _ChunkWriter:
         self.count = 0
 
 
-RESOLVER_VERSION = 1
+RESOLVER_VERSION = 2
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
 def _root_digest(context, chunks, sources) -> str:
-    return hashlib.sha256(
-        canonical_retained_bytes(
-            {
-                "schema_version": 1,
-                "context": context.model_dump(mode="json"),
-                "chunks": [item.model_dump(mode="json") for item in chunks],
-                "sources": [item.model_dump(mode="json") for item in sources],
-            }
-        )
-    ).hexdigest()
+    return canonical_digest(
+        {
+            "schema_version": 1,
+            "context": context.model_dump(mode="json"),
+            "chunks": [item.model_dump(mode="json") for item in chunks],
+            "sources": [item.model_dump(mode="json") for item in sources],
+        },
+        ASCII_COMPACT_FINITE,
+    )
 
 
 def _bounded_facts(db, model, identity, *scope):
@@ -457,7 +455,9 @@ def _input(
 def _observation(record: RetainedObservation) -> Observation:
     native = record.evaluation_time_hours.decode()
     return Observation(
-        origin_id=canonical_retained_bytes(record.origin).decode(),
+        origin_id=canonical_bytes(
+            record.origin.model_dump(mode="json"), ASCII_COMPACT_FINITE
+        ).decode(),
         acquisition_id=record.acquisition_id,
         quality=record.quality,
         value=record.output_value.decode(),
@@ -727,7 +727,8 @@ def prepare_retained_scalar(
             writer=writer,
         )
     context = RetainedManifestContext(reservation_id=reservation_id, **dict(snapshot.context))
-    if len(canonical_retained_bytes(context)) > MAX_CONTEXT_BYTES:
+    context_bytes = canonical_bytes(context.model_dump(mode="json"), ASCII_COMPACT_FINITE)
+    if len(context_bytes) > MAX_CONTEXT_BYTES:
         raise RetainedStorageError("retained_context_limit")
     chunks = tuple(writer.chunks)
     return PreparedScalarExecution(
@@ -789,7 +790,10 @@ def prepare_scalar_preview(
             budget=budget,
             writer=None,
         )
-    if len(canonical_retained_bytes(snapshot.context)) > MAX_CONTEXT_BYTES:
+    context_bytes = canonical_bytes(
+        snapshot.context.model_dump(mode="json"), ASCII_COMPACT_FINITE
+    )
+    if len(context_bytes) > MAX_CONTEXT_BYTES:
         raise RetainedStorageError("retained_context_limit")
     return snapshot.context, snapshot.evidence
 

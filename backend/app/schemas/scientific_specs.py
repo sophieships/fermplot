@@ -7,12 +7,12 @@ from uuid import UUID
 
 from pydantic import Field, StrictBool, StringConstraints, field_validator, model_validator
 
+from app.core.quality import SelectableQuality
 from app.schemas.common import Closed
 
 MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1", "rate:v1"]
 SourceKind = Literal["measurements", "assay_results"]
 EventSelection = Literal["exact", "prior", "next", "nearest"]
-SelectableQuality = Literal["good", "suspect"]
 WindowKind = Literal["all", "interval", "phase", "event"]
 
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False, strict=True)]

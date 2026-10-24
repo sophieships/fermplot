@@ -22,10 +22,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExperimentDesign } from './components/experiment-design';
 import { ExperimentResponses } from './components/experiment-responses';
 import { StudyResults } from './components/study-results';
+import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { pluralize } from '@/lib/count-label';
+import { humanizeCode } from '@/lib/status';
 import { ExperimentDetailSkeleton, ExperimentNotFound } from './components/experiment-detail-states';
 import { ExperimentStatusBadge } from './components/experiment-status-badge';
 import { ExperimentAuthoring } from './components/experiment-authoring';
@@ -149,7 +151,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
         >
           <span>
             <span className="font-mono tabular-nums">
-              {experiment.run_count.toLocaleString('en-GB')}
+              {formatCount(experiment.run_count)}
             </span>{' '}
             {pluralize(experiment.run_count, 'run')}
           </span>
@@ -185,9 +187,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
             <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <dt className="text-muted-foreground text-xs">Experiment type</dt>
-                <dd className="mt-1 capitalize">
-                  {experiment.experiment_type.replaceAll('_', ' ')}
-                </dd>
+                <dd className="mt-1">{humanizeCode(experiment.experiment_type)}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground text-xs">Program</dt>

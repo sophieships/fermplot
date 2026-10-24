@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
 from app.core.measurement_identity import metric_code_expression, metric_filter
+from app.core.quality import missing_reading_sql
 from app.models.domain import (
     Acquisition,
     Measurement,
@@ -320,10 +321,7 @@ def _unavailable_expression():
     return func.coalesce(
         and_(
             MeasurementNormalized.value_condition != ValueCondition.FINITE.value,
-            or_(
-                Measurement.value_numeric.is_(None),
-                Measurement.value_numeric == cast(literal("NaN"), Float),
-            ),
+            missing_reading_sql(Measurement.value_numeric),
         ),
         false(),
     )
@@ -371,10 +369,7 @@ def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
 
 def _series_metadata_statement(filtered):
     """Count each full native series without transferring its observations."""
-    usable_numeric = and_(
-        filtered.c.value_numeric.isnot(None),
-        filtered.c.value_numeric != cast(literal("NaN"), Float),
-    )
+    usable_numeric = ~missing_reading_sql(filtered.c.value_numeric)
     plottable = and_(
         filtered.c.ineligibility_reason.is_(None),
         filtered.c.variable_name.isnot(None),
@@ -577,10 +572,7 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
         filtered.c.variable_name.isnot(None),
         filtered.c.time_hours.isnot(None),
     )
-    usable = and_(
-        filtered.c.value_numeric.isnot(None),
-        filtered.c.value_numeric != cast(literal("NaN"), Float),
-    )
+    usable = ~missing_reading_sql(filtered.c.value_numeric)
     point_values = (
         filtered.c.measurement_id,
         *_series_columns(filtered),
@@ -908,8 +900,7 @@ def count_discovered_series(
         domain.c.ineligibility_reason.is_(None),
         domain.c.variable_name.isnot(None),
         domain.c.time_hours.isnot(None),
-        domain.c.value_numeric.isnot(None),
-        domain.c.value_numeric != cast(literal("NaN"), Float),
+        ~missing_reading_sql(domain.c.value_numeric),
     )
     partitions = (
         select(

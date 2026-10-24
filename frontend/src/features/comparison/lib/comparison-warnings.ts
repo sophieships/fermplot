@@ -1,3 +1,4 @@
+import { formatCount } from '@/lib/format-number';
 import type {
   RunComparisonResponse,
   RunComparisonWarning,
@@ -69,7 +70,7 @@ function groupSummary(
     const original = detailTotal(warnings, 'original_point_count');
     // Points dropped, not the budget: the budget is per series and understated a 69-series comparison (#563).
     return kept !== null && original !== null
-      ? `${count} series downsampled, keeping ${kept.toLocaleString()} of ${original.toLocaleString()} points`
+      ? `${count} series downsampled, keeping ${formatCount(kept)} of ${formatCount(original)} points`
       : `${count} series downsampled to ${maxPointsPerSeries} points`;
   }
 

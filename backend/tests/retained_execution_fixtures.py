@@ -15,7 +15,6 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     DataSource,
-    Measurement,
     MeasurementType,
     RetainedStorageCapacity,
     Run,
@@ -31,7 +30,7 @@ from app.services import retained_execution as execution
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.retained_storage import reserve_scientific_storage, retained_file_exclusion
 
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
 
 
 class SyntheticAttemptGuard:
@@ -98,19 +97,15 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
             ((1.0, "good"), (3.0, "good"), (8.0, "bad"), (math.nan, "good"))
         ):
             db.add(
-                Measurement(
-                    id=uuid4(),
-                    workspace_id=run.workspace_id,
-                    run_id=run.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=metric.current_version,
-                    unit_id=metric.default_unit_id,
+                curated_measurement(
+                    run,
+                    metric,
                     time_hours=float(index),
+                    value=value,
+                    quality=quality,
                     ts_utc=(run.origin_ts_utc + timedelta(hours=index + request.param))
                     if hasattr(request, "param")
                     else None,
-                    value_numeric=value,
-                    quality=quality,
                 )
             )
         db.flush()

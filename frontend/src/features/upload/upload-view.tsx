@@ -16,6 +16,7 @@ import { useIngestionJobs } from '@/features/data-library/hooks/use-ingestion-jo
 import { JobOutput } from './components/job-output';
 import { StatusUnavailable } from './components/status-unavailable';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { formatFileSize } from '@/lib/format-number';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { UuidSchema } from '@/lib/validation/common.schema';
@@ -25,10 +26,6 @@ import type { DestinationSelection } from './components/upload-destination-picke
 
 const RECENT_UPLOAD_COUNT = 5;
 const VIEWER_REASON = "You can see this workspace's uploads but not upload files.";
-
-function megabytes(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))} MB`;
-}
 
 function AcceptedFormats(): React.ReactElement | null {
   const { data } = useQuery({
@@ -41,7 +38,7 @@ function AcceptedFormats(): React.ReactElement | null {
   if (!data) return null;
   return (
     <p className="text-muted-foreground text-sm">
-      {data.accepted_extensions.join(', ')} up to {megabytes(data.max_file_size_bytes)}.
+      {data.accepted_extensions.join(', ')} up to {formatFileSize(data.max_file_size_bytes)}.
     </p>
   );
 }

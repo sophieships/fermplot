@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import os
-import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -14,7 +11,9 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
-from app.core.http import NO_STORE
+from app.core.digests import sha256_hex
+from app.core.env import env_int
+from app.kernel.wire import DELEGATED_SECRET_PATTERN, DELEGATED_SECRET_PREFIX, NO_STORE
 from app.db.database import SessionLocal
 from app.models.domain import (
     DelegatedCredential,
@@ -26,10 +25,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import DelegatedGrant, Principal
 
-SECRET_PREFIX = "fp_"
 SECRET_BYTES = 32
-SECRET_PATTERN = re.compile(r"^fp_[A-Za-z0-9_-]{43}$")
-FINGERPRINT_LENGTH = 16
 DEFAULT_TTL_DAYS = 30
 MAXIMUM_TTL_DAYS = 90
 MAXIMUM_ACTIVE_PER_USER_WORKSPACE = 20
@@ -51,38 +47,21 @@ class InvalidDelegatedCredential(Exception):
 
 def issue_secret() -> str:
     """Return a new delegated secret; the caller must show it once and keep no copy."""
-    return SECRET_PREFIX + secrets.token_urlsafe(SECRET_BYTES)
+    return DELEGATED_SECRET_PREFIX + secrets.token_urlsafe(SECRET_BYTES)
 
 
 def looks_delegated(value: str | None) -> bool:
     """Return whether a presented credential selects delegated authentication."""
-    return value is not None and value.startswith(SECRET_PREFIX)
-
-
-def secret_digest(secret: str) -> str:
-    """Return the stored SHA-256 hex digest of a delegated secret."""
-    return hashlib.sha256(secret.encode()).hexdigest()
-
-
-def fingerprint_of(digest: str) -> str:
-    """Return the public, non-invertible identifier derived from a stored digest."""
-    return hashlib.sha256(digest.encode()).hexdigest()[:FINGERPRINT_LENGTH]
+    return value is not None and value.startswith(DELEGATED_SECRET_PREFIX)
 
 
 def last_use_interval() -> timedelta:
     """Return the minimum spacing between last-use writes from the environment."""
-    raw = os.getenv("DELEGATED_LAST_USE_INTERVAL_SECONDS")
-    if raw in (None, ""):
-        return timedelta(seconds=DEFAULT_LAST_USE_INTERVAL_SECONDS)
-    try:
-        seconds = int(raw)
-    except ValueError as exc:
-        raise RuntimeError(
-            "DELEGATED_LAST_USE_INTERVAL_SECONDS must be an integer number of seconds"
-        ) from exc
-    if seconds <= 0:
-        raise RuntimeError("DELEGATED_LAST_USE_INTERVAL_SECONDS must be positive")
-    return timedelta(seconds=seconds)
+    return timedelta(seconds=env_int(
+        "DELEGATED_LAST_USE_INTERVAL_SECONDS", default=DEFAULT_LAST_USE_INTERVAL_SECONDS,
+        minimum=0, blank="default", invalid="must be an integer number of seconds",
+        below_minimum="must be positive",
+    ))
 
 
 def bound_credential_session(db: Session) -> None:
@@ -151,11 +130,11 @@ def load_live_credential(db: Session, secret: str) -> DelegatedCredential:
     Raises:
         InvalidDelegatedCredential: The secret is malformed, unknown, expired or revoked.
     """
-    if SECRET_PATTERN.match(secret) is None:
+    if DELEGATED_SECRET_PATTERN.match(secret) is None:
         raise InvalidDelegatedCredential("malformed secret")
     credential = (
         db.query(DelegatedCredential)
-        .filter(DelegatedCredential.secret_hash == secret_digest(secret))
+        .filter(DelegatedCredential.secret_hash == sha256_hex(secret.encode()))
         .populate_existing()
         .with_for_update(read=True)
         .first()
